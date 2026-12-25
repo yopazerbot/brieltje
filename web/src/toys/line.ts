@@ -4,14 +4,14 @@ import { key, type Control } from '../shortcuts';
 
 /** The line at the bottom of the screen by a trampoline, a swing or a bench (toys/toys.ts): what the keys do while it is new to you, what you just did after. */
 
-export type ToyHint = 'climb' | 'bounce' | 'sit' | 'swing' | 'rest' | 'up' | `darts.${'play' | 'join' | 'full'}` | null;
+export type ToyHint = 'climb' | 'bounce' | 'sit' | 'swing' | 'rest' | 'up' | `${'darts' | 'pool'}.${'play' | 'join' | 'full'}` | null;
 
 export function toyLine(hint: ToyHint, news: { kind: 'high' | 'far'; m: number; turns: number; best: boolean } | 'robin' | null, control: Control): string {
   const keys = { jump: key('jump', control), down: key('down', control), use: key('use', control) };
   if (hint === 'climb') return t('toy.climb', keys);
   if (hint === 'sit') return t('toy.sit', keys);
   if (hint === 'rest') return t('toy.rest', keys);
-  if (hint?.startsWith('darts.')) return t(hint as 'darts.play', keys);
+  if (hint?.includes('.')) return t(hint as 'darts.play', keys);
   if (news === 'robin') return t('toy.robin');
   if (news) {
     const m = num(news.m, 1);

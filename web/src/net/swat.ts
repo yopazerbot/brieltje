@@ -299,7 +299,7 @@ const DESK = { on: 0.13, over: -0.012, stack: 0.026, arm: 0.36, lean: 0.34, ease
  * At a game (toys/play.ts): each hand to what it holds, the body leaning and turned at the waist as it says; the feet go
  * to their places one after the other, `lift` m off the floor, in `step` s.
  */
-const PLAY = { ease: 9, lift: 0.045, step: 0.5, tip: 0.021 };
+const PLAY = { ease: 9, lift: 0.045, step: 0.5, tip: 0.021, back: [0.62, 0.23, 0.15] };
 /**
  * Turning over in the air above a trampoline (toys/toys.ts): tucked in from `in` of the way round to `out`, as a gymnast
  * turns: the knees up to the chest, the ankles `ahead` m before the hips and `below` m under them, the back `bend` rad over,
@@ -1991,7 +1991,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         floorWas = NaN;
         for (const l of legs) (l.off += (0 - l.off) * k(FOOTING.ease)), (l.stood = NaN);
       }
-      if (ikLegs && deathW < 0.99 && (crouchW > 0.005 || airW > 0.005 || flyW > 0.005 || swimW > 0.005 || ladW > 0.005 || sitW > 0.005 || riding || dip > 0 || footing || lockW > 0.01)) {
+      if (ikLegs && deathW < 0.99 && (crouchW > 0.005 || airW > 0.005 || flyW > 0.005 || swimW > 0.005 || ladW > 0.005 || sitW > 0.005 || riding || dip > 0 || footing || lockW > 0.01 || playW > 0.005)) {
         const live = 1 - deathW;
         for (const l of legs) {
           worldPos(l.ankle, l.planted);
@@ -2014,7 +2014,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           going ? Math.max(0, l.planted.y - e0[13] - l.rest) * (1 - crouchW) * smooth(0, FOOTING.behind, (e0[12] - l.planted.x) * footWay.x + (e0[14] - l.planted.z) * footWay.z) : 0;
         let step = footing ? Math.max(0, -legs[0].off - lift(legs[0]), -legs[1].off - lift(legs[1])) : 0;
         if (crouchW > 0.01 && kneeMost < step) step += (kneeMost - step) * crouchW;
-        const drop = (CROUCH_DROP * crouchW * ownCrouch + dip + sitDrop + step + PIVOT.drop * pivot.size * roundW + recoil.sink + jolt.sink) * live;
+        const drop = (CROUCH_DROP * crouchW * ownCrouch + dip + sitDrop + step + PIVOT.drop * pivot.size * roundW + recoil.sink + jolt.sink + (playOf?.drop ?? 0) * playW) * live;
         const ride = riding ? 1 : 0;
         const bob = flyW * Math.sin(clock * 1.7) * 0.04;
         // IDLE: the weight from one leg to the other, the hips a little lower over the one that takes it.
@@ -2395,7 +2395,14 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         // PLAY: the body leans, and turns at the waist.
         const [x, z] = playOf.lean;
         const by = Math.hypot(x, z);
-        if (by > 1e-3) rotateWorld(spine[0], swimT.set(z / by, 0, -x / by), by * playW);
+        const level = playOf.level ?? 0;
+        if (by > 1e-3) {
+          swimT.set(z / by, 0, -x / by);
+          // Bent far over it is shared by the whole back, and the head comes up out of it.
+          if (level) spine.forEach((b, i) => rotateWorld(b, swimT, by * playW * PLAY.back[i]));
+          else rotateWorld(spine[0], swimT, by * playW);
+          if (level) for (const b of [neck, head]) rotateWorld(b, swimT, -by * playW * level * 0.5);
+        }
         if (Math.abs(playOf.twist) > 1e-3) spine.forEach((b) => rotateWorld(b, UP, (playOf!.twist / 3) * playW));
       }
       // Looking round while walking its own way (as in the open-world games): the head, the neck and the chest share

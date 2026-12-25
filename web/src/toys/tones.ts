@@ -5,7 +5,8 @@ import { sound } from '../sound';
 export type At = { x: number; y: number; z: number };
 let noise: AudioBuffer | null = null;
 
-function noiseOf(ctx: AudioContext): AudioBuffer {
+/** A second of noise, made once. */
+export function noiseOf(ctx: AudioContext): AudioBuffer {
   if (!noise || noise.sampleRate !== ctx.sampleRate) {
     noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
     const d = noise.getChannelData(0);

@@ -2,7 +2,7 @@
 // proxy points at it (API_PORT=<server port> npx vite --port <n>): they walk in through the front door, one starts a game
 // and the other sees it, then takes part. And what the server must not take: a move out of turn, one from far away, and
 // one that isn't a move at all.
-//   node tools/dev/games_mp.mjs --url http://localhost:5742/ --ports 9926,9927 [--game darts] [--quality medium] [--out <folder>]
+//   node tools/dev/games_mp.mjs --url http://localhost:5742/ --ports 9926,9927 [--game darts|pool] [--quality medium] [--out <folder>]
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { launch, localOnly, options } from './cdp.mjs';
@@ -181,7 +181,102 @@ const DARTS = {
   },
 };
 
-const GAMES = { darts: DARTS };
+/** The café at the church as the Sparrenhof hands itself over (main.ts briel.sparrenhof): its plan, and whether its rooms are in: the floor by the pool table free, the table there. */
+const KEET = `(globalThis.KEET ??= (() => {
+  const get = (n) => fetch('/src/data/keet_' + n + '.json').then((r) => r.json());
+  const k = { cafe: null, pool: null, get installed() { return !!briel.keet(); }, get drawn() {
+    const free = (x, y) => { const b = k.pool, c = Math.cos(b.yaw), s = Math.sin(b.yaw); return briel.world.boxFree(b.x + x * c + y * s, b.z - x * s + y * c, 0, 0.2, 0.2, b.floor + 0.35, b.floor + 0.7); };
+    return !!k.cafe && !!k.pool && !!briel.keet() && free(0.4, 1.2) && !free(0, 0);
+  } };
+  Promise.all([import('/shared/keet.mjs'), import('/shared/toyPlaces.mjs'), get('shell'), get('rooms')]).then(([m, p, shell, rooms]) => { k.cafe = m.makeKeet(shell, rooms); k.pool = p.POOLS[0]; });
+  return k;
+})())`;
+
+/** Pool in the church café: the same shot ends the same on both pages, and as the server played it. */
+const POOL = {
+  spawn: 'church',
+  cafe: KEET,
+  async run(alice, bob) {
+    const b = await alice.evaluate(`import('/shared/toyPlaces.mjs').then((m) => m.POOLS[0])`, true);
+    const [c, s] = [Math.cos(b.yaw), Math.sin(b.yaw)];
+    // From the table's own plan to the world, and the camera's turn that looks along (x, y) on it.
+    const at = (x, y) => [b.x + x * c + y * s, b.z - x * s + y * c];
+    const along = (x, y) => Math.atan2(-(x * c + y * s), x * s - y * c);
+    const table = `briel.toys().play.tables.get('${b.id}')`;
+    const state = (page) => page.evaluate(`(() => { const t = ${table}, g = t?.game; if (!g) return null;
+      const lie = (l) => JSON.stringify(l.map((q) => (q.on ? [Math.round(q.x * 1e4), Math.round(q.y * 1e4)] : 0)));
+      return { players: g.players.map((p) => [p.name, p.shots, p.balls]), turn: g.players[g.turn]?.name, balls: lie(g.balls), seen: lie(t.balls), left: g.left, on: t.on }; })()`);
+    const ready = (page) => page.waitFor(`(() => { const t = ${table}; return t.on && t.up && t.there && Math.abs(t.turnBy) < 0.002 && t.seats.get(t.name).body.down > 0.9; })()`, 30000);
+    const still = (page) => page.waitFor(`(() => { const t = ${table}; return !t.under && t.racking <= 0 && !t.game.until; })()`, 40000);
+    /** A shot along (x, y) on the table with `k` (0 to 1) of all there is; both pages wait until everything lies still. */
+    const strike = async (page, x, y, k, name) => {
+      await ready(page);
+      await page.evaluate(`{ const t = ${table}, by = ${along(x, y)} - t.yaw; HAND.yaw = Math.atan2(Math.sin(by), Math.cos(by)); }`, false);
+      await page.sleep(500);
+      await ready(page);
+      if (name) await shot(page === alice ? bob : alice, `${name}-aims`);
+      await page.evaluate('HAND.fire = true', false);
+      await page.sleep(400);
+      await page.evaluate(`${table}.held = (1.35 / Math.PI) * Math.acos(1 - 2 * ${k}); HAND.fire = false`, false);
+      await page.sleep(900);
+      if (name) await shot(page === alice ? bob : alice, `${name}-rolls`);
+      await Promise.all([still(alice), still(bob)]);
+    };
+    const same = async () => {
+      const [p, q] = [await state(alice), await state(bob)];
+      return [p.balls === q.balls && p.seen === p.balls && q.seen === q.balls && JSON.stringify(p.players) === JSON.stringify(q.players) && p.turn === q.turn, p, q];
+    };
+    ok('Alice walks to the table', (await walk(alice, ...at(0.4, 1.2), b.floor, along(0, -1), -0.25)) < 0.1);
+    ok('Bob comes and stands by', (await walk(bob, ...at(-1.75, 0.5), b.floor, along(1, -0.2), -0.2)) < 0.1);
+    await alice.waitFor('!!briel.toys().play.near', 20000).catch(() => {});
+    ok('the game is offered', await alice.evaluate('!!briel.toys().play.near'));
+    await use(alice);
+    await alice.sleep(1200);
+    let [a, d] = [await state(alice), await state(bob)];
+    ok('Alice plays, and Bob is told', a?.players[0]?.[0] === A && d?.players[0]?.[0] === A, JSON.stringify([a?.players, d?.players]));
+    await strike(alice, 1, 0.02, 0.8, 'pool-alice-breaks');
+    let [fine, p, q] = await same();
+    ok('the break ends the same on both pages', fine && p.players[0][1] > 0, `${p.left} left; ${JSON.stringify(q.players)}`);
+    // The two of them.
+    await use(bob);
+    await bob.sleep(1800);
+    [a, d] = [await state(alice), await state(bob)];
+    ok('Bob takes part: racked anew, Alice first', d.on && a.players.length === 2 && a.players.every(([, n, l]) => !n && !l) && a.left === 15 && a.turn === A, JSON.stringify(a.players));
+    await bob.evaluate(`briel.toys().play.send({ t: 'toy', at: '${b.id}', do: 'shot', x: 10000, y: 0, v: 500, top: 0 })`, false);
+    await bob.sleep(500);
+    ok('a shot out of turn does nothing', (await state(alice)).players.every(([, n]) => !n));
+    for (const m of [{ x: 0.5, y: 0, v: 300, top: 0 }, { x: 10000, y: 0, v: 99999, top: 0 }, { x: '1', y: 0, v: 300, top: 0 }, { x: 0, y: 0, v: 300, top: 0 }, { x: 10000, y: 0, v: 300, top: 5000 }, {}]) {
+      await alice.evaluate(`briel.toys().play.send({ t: 'toy', at: '${b.id}', do: 'shot', ...${JSON.stringify(m)} })`, false);
+      await alice.sleep(450);
+    }
+    ok('nor does what is no shot', (await state(alice)).players.every(([, n]) => !n));
+    // Softly into the near cushion: nothing goes down, so it is Bob's shot.
+    await strike(alice, -1, 0.3, 0.12, 'pool-alice-soft');
+    [fine, p] = await same();
+    ok('after a shot that pots nothing it is Bob\'s', fine && p.turn === B, JSON.stringify(p.players));
+    await strike(bob, 1, 0.05, 0.75, 'pool-bob-breaks');
+    [fine, p] = await same();
+    ok('his shot ends the same on both pages', fine && p.players[1][1] > 0, `${p.left} left; ${JSON.stringify(p.players)}`);
+    await shot(alice, 'pool-after-bob');
+    await use(bob);
+    await bob.sleep(700);
+    ok('Bob stops: Alice plays on', (await state(alice)).players.length === 1 && !(await state(bob)).on);
+    // Further off than the server lets anyone play from (server/toyTables.mjs reach): the first free place there.
+    const far = await bob.evaluate(`(() => { for (let r = 3.4; r < 6; r += 0.2) for (let k = 0; k < 24; k++) {
+      const x = ${b.x} + Math.cos(k * 0.262) * r, z = ${b.z} + Math.sin(k * 0.262) * r;
+      if (${KEET}.cafe.contains(x, z) && Math.abs(briel.world.groundAt(x, z, ${b.floor}, 0.5).y - ${b.floor}) < 0.05 && briel.world.boxFree(x, z, 0, 0.3, 0.3, ${b.floor} + 0.3, ${b.floor} + 1.7)) return [x, z];
+    } return null; })()`);
+    ok('Bob walks off a little', !!far && (await walk(bob, ...far, b.floor, 0)) < 0.1, `${far && Math.hypot(far[0] - b.x, far[1] - b.z).toFixed(1)} m from the table`);
+    await bob.evaluate(`briel.toys().play.send({ t: 'toy', at: '${b.id}', do: 'join' })`, false);
+    await bob.sleep(600);
+    ok('from too far away nobody gets in', (await state(alice)).players.length === 1);
+    await use(alice);
+    await alice.sleep(700);
+    ok('the table is free again', !(await state(bob)).players.length);
+  },
+};
+
+const GAMES = { darts: DARTS, pool: POOL };
 const game = GAMES[o.game];
 if (!game) throw new Error(`--game is one of ${Object.keys(GAMES).join(', ')}`);
 const [alice, bob] = await Promise.all([player(pa, A, game.spawn), new Promise((r) => setTimeout(r, 4000)).then(() => player(pb, B, game.spawn))]);

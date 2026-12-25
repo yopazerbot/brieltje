@@ -996,7 +996,7 @@ export class Avatars {
       const up = Math.max(0, y - ground);
       const stair = up > 0.03 && up <= STAIR && this.stands(a.track.from) && this.stands(a.track.to);
       const flip = !seat && !saddle ? this.toy?.flipOf(name) ?? 0 : 0;
-      const play = alive && !seat && !saddle && !slide ? this.toy?.play.other(name, x, z, y, yaw, dt) ?? null : null; // at a game with a place of its own: the darts
+      const play = alive && !seat && !saddle && !slide ? this.toy?.play.other(name, x, z, y, look, dt) ?? null : null; // at a game with a place of its own: the darts, the pool table (aimed the way they look)
       a.body.animate(dt, {
         speed: a.speed, forward: a.forward, side: a.side, armed: t.armed && !cycling && !sitting && !cuffed && !play, aim: t.aim && !cuffed && !play, alive, crouch: t.c && !seat, flying: t.flying,
         pitch: sitting ? seat!.pitch ?? 0 : pitch, weapon: t.w as WeaponId, yaw: cycling || sitting ? seat!.yaw + Math.PI : yaw, air: stair ? 0 : up, vy: a.vy,

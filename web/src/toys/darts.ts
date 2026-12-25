@@ -9,6 +9,7 @@ import { AimMark, boardFace, BoardLamp, DART_LONG, DartSet, FLIGHTS } from './da
 import { OUT, SIDE, Thrower } from './dartPose';
 import { chalk as chalkSound, clatter, knock, thok, tug, whoosh } from './dartSound';
 import type { AtPlay, Held, Rider, ToyInput } from './held';
+import { Room } from './own';
 import type { Film, PlayDeps, Table } from './play';
 import { applause } from './tones';
 
@@ -108,6 +109,7 @@ export class DartCorner implements Table {
   private stuck: Stuck[] = [];
   private pull: { t: number; by: string; out: number } | null = null;
   private clock = 0;
+  private looked = 0;
   private aside: [number, number];
   /** You: the way your figure faces, your aim (mm), your hand, whether the fire key was down */
   private turn = 0;
@@ -123,7 +125,8 @@ export class DartCorner implements Table {
   private wiped = '';
   private due = 0;
   /** The café's own darts, found and (`off`) out of the way; the board's numbers and lamp are made */
-  private own: Own[] = [];
+  /** What stands out before the board's face: the café's own darts */
+  private readonly room: Room;
   private off = false;
   private numbers: THREE.Group | null = null;
   private lamp: BoardLamp | null = null;
@@ -142,6 +145,8 @@ export class DartCorner implements Table {
     this.face.rotation.y = b.yaw;
     this.face.add(this.mark.group);
     this.face.updateMatrixWorld(true);
+    const before = (v: THREE.Vector3) => Math.abs(v.x) < 0.22 && Math.abs(v.y) < 0.22 && v.z > -0.02 && v.z < 0.24;
+    this.room = new Room(this.face, 0.3, (c) => c.every(before) && c.some((v) => v.z >= 0.004));
     this.mark.group.visible = false;
     const [sx, sy, sz, w, h, hang] = b.slate;
     this.slate.position.set(sx, sy, sz);
@@ -460,21 +465,18 @@ export class DartCorner implements Table {
     this.find();
   }
 
-  /** The café's own darts, unless they are found already (its rooms may be made anew: another graphics setting). */
+  /** The café's own darts, found anew now and then. */
   private find(): void {
     const scene = this.deps.scene();
-    const there = (o: THREE.Object3D): boolean => {
-      for (let p: THREE.Object3D | null = o; p; p = p.parent) if (p === scene) return true;
-      return false;
-    };
-    if (scene && (!this.own.length || !this.own.every((o) => there(o.mesh)))) this.own = clear(scene, this.face);
+    this.looked = this.clock;
+    if (scene) this.room.find(scene);
   }
 
   /** Someone plays: the café's own darts make room, and the board's numbers can be read. */
   private begin(): void {
     this.ready();
     this.off = true;
-    for (const o of this.own) o.mesh.geometry.setIndex(o.next);
+    this.room.out(true);
   }
 
   private plant(x: number, y: number, by: number, t = 0): Stuck {
@@ -504,6 +506,7 @@ export class DartCorner implements Table {
 
   update(dt: number, camera: THREE.Vector3): void {
     this.clock += dt;
+    if (this.off && this.clock - this.looked > 1.5 && Math.hypot(camera.x - this.b.x, camera.z - this.b.z) < 12) this.find();
     if (this.local?.step(performance.now())) this.hear({ s: this.local.state() });
     if (!this.on) {
       this.film.w = Math.max(0, this.film.w - dt / 0.45);
@@ -666,7 +669,7 @@ export class DartCorner implements Table {
       mat.dispose();
     });
     this.chalk.dispose();
-    if (this.off) for (const o of this.own) o.mesh.geometry.setIndex(o.index);
+    this.room.out(false);
   }
 }
 
@@ -724,45 +727,4 @@ function slateBoard(w: number, h: number): THREE.Group {
     if (o instanceof THREE.Mesh) o.castShadow = o.receiveShadow = true;
   });
   return g;
-}
-
-/** A mesh of the café's with darts of its own in the board: its triangles as they are, and without those. */
-interface Own {
-  mesh: THREE.Mesh;
-  index: THREE.BufferAttribute;
-  next: THREE.BufferAttribute;
-}
-
-/** What stands out before the board's face (`board`: its place), in every mesh there: the café's own darts. */
-function clear(scene: THREE.Object3D, board: THREE.Object3D): Own[] {
-  const out: Own[] = [];
-  const to = board.matrixWorld.clone().invert();
-  const mid = new THREE.Vector3().setFromMatrixPosition(board.matrixWorld);
-  scene.traverse((o) => {
-    if (!(o instanceof THREE.Mesh) || (o as unknown as THREE.InstancedMesh).isInstancedMesh || (o as unknown as THREE.SkinnedMesh).isSkinnedMesh) return;
-    const g = o.geometry as THREE.BufferGeometry;
-    const pos = g.attributes.position;
-    if (!pos || !g.index) return;
-    let mine = false;
-    for (let p: THREE.Object3D | null = o; p && !mine; p = p.parent) mine = p === board;
-    if (mine) return;
-    if (!g.boundingSphere) g.computeBoundingSphere();
-    if (!g.boundingSphere || _w.copy(g.boundingSphere.center).applyMatrix4(o.matrixWorld).distanceTo(mid) > g.boundingSphere.radius * o.matrixWorld.getMaxScaleOnAxis() + 0.3) return;
-    const at = to.clone().multiply(o.matrixWorld);
-    const index = g.index;
-    const next = index.array.slice();
-    const inside = (i: number) => {
-      _v.fromBufferAttribute(pos, i).applyMatrix4(at);
-      return Math.abs(_v.x) < 0.22 && Math.abs(_v.y) < 0.22 && _v.z > -0.02 && _v.z < 0.24 ? _v.z : null;
-    };
-    let n = 0;
-    for (let i = 0; i < index.count; i += 3) {
-      const z = [inside(next[i]), inside(next[i + 1]), inside(next[i + 2])];
-      if (z.some((v) => v === null) || Math.max(...(z as number[])) < 0.004) continue;
-      next[i + 1] = next[i + 2] = next[i];
-      n++;
-    }
-    if (n) out.push({ mesh: o, index, next: new THREE.BufferAttribute(next, 1) });
-  });
-  return out;
 }

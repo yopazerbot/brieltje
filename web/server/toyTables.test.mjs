@@ -1,12 +1,14 @@
-// The dart boards together (server/toyTables.mjs): who may play, from where, how often, and what the others hear.
+// The dart boards and the pool table together (server/toyTables.mjs): who may play, from where, how often, and what the others hear.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { FAR, PULL_MS, START } from '../shared/darts.mjs';
-import { BOARDS, throwSpot } from '../shared/toyPlaces.mjs';
+import { FULL, Pool, TOP, WAY } from '../shared/poolGame.mjs';
+import { BOARDS, POOLS, throwSpot } from '../shared/toyPlaces.mjs';
 import { ToyTables } from './toyTables.mjs';
 
 const board = BOARDS[0];
-/** A game with these players at the line of the first board (`off`: m further back). */
+const pool = POOLS[0];
+/** A game with these players at the line of the first board. */
 function setUp(...names) {
   const sent = [];
   const game = {
@@ -129,4 +131,72 @@ test('who comes near later hears how it stands, once', () => {
   cas.state.x -= 190;
   for (let t = 1000; t < 4000; t += 50) toys.tick(t);
   assert.equal(take().filter((m) => m.to === 'cas').length, 1);
+});
+
+/** The same, round the pool table. */
+function atPool(...names) {
+  const g = setUp(...names);
+  names.forEach((n, i) => Object.assign(g.game.players.get(n).state, { x: pool.x + (i ? 1.4 : -1.4), z: pool.z, y: pool.floor }));
+  return { ...g, say: (n, m, now) => g.toys.hear(n, g.game.players.get(n), { t: 'toy', at: pool.id, ...m }, now) };
+}
+const straight = { do: 'shot', x: WAY, y: -400, v: 700, top: 0 };
+
+test('pool: the server rolls the balls itself and tells everyone the shot and how they lie then', () => {
+  const { say, take, toys } = atPool('ann', 'ben');
+  assert.ok(say('ann', { do: 'join' }, 1000));
+  take();
+  const before = structuredClone(toys.tables.get(pool.id).game.balls);
+  assert.equal(say('ann', { ...straight, b: [[1, 2]], s: { p: [['ann', 0, 15, 9]] } }, 2000), true, 'what else a page says is not looked at');
+  const heard = take();
+  assert.deepEqual(heard.map((m) => m.to), ['ann', 'ben']);
+  assert.deepEqual(heard[0].e, ['ann', WAY, -400, 700, 0]);
+  const g = Pool.read(heard[0].s);
+  assert.equal(g.players[0].shots, 1 + (g.scratch ? 1 : 0));
+  assert.ok(g.balls.some((b, i) => Math.hypot(b.x - before[i].x, b.y - before[i].y) > 0.1), 'the rack is broken');
+});
+
+test('pool: one shot at a time, by whose turn it is, from by the table', () => {
+  const { say, take, toys, game } = atPool('ann', 'ben');
+  assert.equal(say('ann', straight, 900), false, 'not playing');
+  say('ann', { do: 'join' }, 1000);
+  say('ben', { do: 'join' }, 1000);
+  assert.equal(say('ben', straight, 2000), false, 'not their turn');
+  game.players.get('ann').state.x -= 3;
+  assert.equal(say('ann', straight, 3000), false, 'across the room');
+  game.players.get('ann').state.x += 3;
+  take();
+  assert.ok(say('ann', { ...straight, v: 200 }, 4000));
+  assert.equal(say('ann', straight, 4500), false, 'the balls still roll');
+  assert.equal(say('ben', straight, 4500), false, 'for the other one too');
+  assert.equal(take().length, 2);
+  for (let t = 4500; t < 60_000; t += 50) toys.tick(t);
+  const table = toys.tables.get(pool.id).game;
+  assert.ok(table.shooter);
+  assert.ok(say(table.shooter, straight, 60_000));
+});
+
+test('pool: made-up numbers are no shot', () => {
+  const { say, take } = atPool('ann');
+  say('ann', { do: 'join' }, 1000);
+  take();
+  let now = 2000;
+  for (const m of [{ x: WAY + 1 }, { x: 0, y: 0 }, { x: 0.5 }, { x: '9000' }, { x: NaN }, { y: Infinity }, { v: 0 }, { v: -5 }, { v: FULL + 1 }, { v: 1e9 }, { v: null }, { top: TOP + 1 }, { top: 0.3 }, { top: undefined }, { x: [1], y: {} }]) {
+    assert.equal(say('ann', { ...straight, ...m }, (now += 500)), false, JSON.stringify(m));
+  }
+  assert.equal(say('ann', { do: 'dart', x: 0, y: 0 }, (now += 500)), false, 'no dart at the pool table');
+  assert.equal(take().length, 0);
+  assert.ok(say('ann', straight, (now += 500)));
+});
+
+test('pool: with two, whoever thinks for a minute and a half is out; alone you may think', () => {
+  const { say, toys } = atPool('ann', 'ben');
+  const table = toys.tables.get(pool.id).game;
+  say('ann', { do: 'join' }, 1000);
+  toys.tick(200_000);
+  assert.deepEqual(table.players.map((p) => p.name), ['ann']);
+  say('ben', { do: 'join' }, 201_000);
+  toys.tick(290_000);
+  assert.equal(table.players.length, 2);
+  toys.tick(292_000);
+  assert.deepEqual(table.players.map((p) => p.name), ['ben'], 'it was ann\'s turn');
 });

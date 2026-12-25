@@ -120,6 +120,10 @@ c, k = math.cos(shell["a"]), math.sin(shell["a"])
 keet = lambda u, v: (shell["o"][0] + u * c + v * k, shell["o"][1] - u * k + v * c)
 boards.append(board("keet", *keet(0.374, 6.3), c, -k, shell["floor"], [0.55, 0.0, -0.032, 0.32, 0.4, 0]))
 
+# Its pool table (tools/keet_fittings.py): the bed's middle, the way its length lies (a turn round up), the floor, the cloth over it.
+x, z = keet(2.5, 4.4)
+pools = [dict(id="keet-pool", x=round(float(x), 4), z=round(float(z), 4), yaw=round(float(shell["a"]), 6), floor=shell["floor"], cloth=0.745)]
+
 out = ROOT / "web/shared/toy_places.json"
-out.write_text(json.dumps({"_source": "tools/toy_seats.py", "boards": boards}, separators=(",", ":")) + "\n", encoding="utf-8", newline="\n")
-print(len(boards), "dart boards")
+out.write_text(json.dumps({"_source": "tools/toy_seats.py", "boards": boards, "pools": pools}, separators=(",", ":")) + "\n", encoding="utf-8", newline="\n")
+print(len(boards), "dart boards,", len(pools), "pool table")

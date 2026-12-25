@@ -24,8 +24,8 @@ import { EDGE, flipAngle, flipTime, matUnder, onSeat, overMat, PAD, padAhead, se
  *
  * All of it is your own movement, as a jump is: the server hears where you are, as always, and checks it as always. The
  * others are seen on a mat or a seat from where they are: the mat hangs down under them, the seat swings with them.
- * Sitting down on benches and chairs goes the same way (toys/rest.ts); the games with a place of their own, the darts in
- * the cafés, are in toys/play.ts.
+ * Sitting down on benches and chairs goes the same way (toys/rest.ts); the games with a place of their own, the darts and
+ * the pool table in the cafés, are in toys/play.ts.
  *
  * Built once the gardens are (main.ts), never on a phone; on Low only the ones in public places (`open`). None in Zombies, and
  * those in public places are gone while a game is fought there (`cleared`).
@@ -138,7 +138,7 @@ export class Toys implements Toy {
   private cleared = false;
   /** Sitting down on benches, chairs and low walls */
   readonly rest: Rest;
-  /** The games with a place of their own: the darts */
+  /** The games with a place of their own: the darts, the pool table */
   readonly play: Play;
   /** The robin that comes when you sit still by day (toys/robin.ts, fetched then), and until when its line shows */
   private robin: Robin | null = null;

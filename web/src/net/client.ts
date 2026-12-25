@@ -274,8 +274,8 @@ export type ServerMsg =
   | { t: 'ball'; b: string; st: number; p: number[]; s: number; n: number; sc: number[]; k?: [string, number][]; r?: 1 }
   /** A goal: in goal `g` of ball `b`'s pitch, by who touched it last, and the score */
   | { t: 'ballgoal'; b: string; g: number; by: string; sc: number[] }
-  /** How the game at place `at` stands (server/toyTables.mjs; shared/darts.mjs reads `s`), and the dart just thrown: by whom, where (mm) */
-  | { t: 'toy'; at: string; s: unknown; e?: [string, number, number] }
+  /** How the game at place `at` stands (server/toyTables.mjs; shared/darts.mjs or poolGame.mjs reads `s`), and what someone just did: who, and the dart's or the shot's numbers */
+  | { t: 'toy'; at: string; s: unknown; e?: [string, ...number[]] }
   /** Someone got on or off a bike (src/world/bike.ts), or the server's answer to yours (`no`: as a car's) */
   | { t: 'bike'; bike: BikeState; knock?: { ms: number; v: number }; home?: boolean; no?: 1 }
   /** A rider rang the bell of bike `id` (rung where that bike is drawn) */

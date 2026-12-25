@@ -13,6 +13,19 @@ export interface BoardPlace {
   lamp: [number, number] | null;
 }
 export const BOARDS: BoardPlace[];
+export interface PoolPlace {
+  id: string;
+  x: number;
+  z: number;
+  /** Its turn round up: its length lies along x at 0 */
+  yaw: number;
+  floor: number;
+  /** The cloth over the floor (m) */
+  cloth: number;
+}
+export const POOLS: PoolPlace[];
+export const POOL_EDGE: [number, number];
+export function toPool(b: PoolPlace, x: number, z: number): number;
 export function ahead(yaw: number): [number, number];
 export function right(yaw: number): [number, number];
 export function throwSpot(b: BoardPlace, back?: number, side?: number): [number, number];

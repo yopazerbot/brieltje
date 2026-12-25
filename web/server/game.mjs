@@ -658,7 +658,7 @@ export class Game {
     this.carAt = {}; // car id -> when its pose was taken (the server's clock, ms)
     this.horseAt = this.horses.map(() => 0);
     this.football = new Football((x, z) => HOUSE.ground + TERRAIN.height(x, z)); // the footballs (server/football.mjs)
-    this.toyTables = new ToyTables(this); // the darts in the cafés (server/toyTables.mjs)
+    this.toyTables = new ToyTables(this); // the darts and the pool table in the cafés (server/toyTables.mjs)
     // Every clock guarded (server/guard.mjs): an error in one is logged and the server goes on.
     this.timers = [
       setInterval(guard('tick', () => {
@@ -1357,7 +1357,7 @@ export class Game {
       // A football kicked (server/football.mjs checks reach, pace, rate and the kick itself).
       this.football.kick(name, player, m, now, this.onFoot(name));
     } else if (m.t === 'toy') {
-      // At the darts in a café (server/toyTables.mjs checks the place, the pace, whose turn it is and the dart itself).
+      // At the darts or the pool table in a café (server/toyTables.mjs checks the place, the pace, whose turn it is and the dart or the shot itself).
       this.toyTables.hear(name, player, m, now);
     } else if (m.t === 'pong') {
       // The answer to the server's ping (see pings): only to the one asked, once.
