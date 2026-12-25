@@ -24,7 +24,7 @@ stand, surround), with surrounds of stone and arched heads (`surround_arch`), le
 bars (`bars`), a row of small top lights (`toplight`), stone slabs or timber beams over the opening (`lintel_stone`,
 `beam`), glass of its own colour (glass blocks), garage doors with upright ribs, small windows and a door let in;
 on a wall: big patches of another brick or render round the openings (`strips` with a surface), basket-weave brick
-(`weave`), fleurs-de-lis as wall anchors at given places; weathered roof tiles in patches (`weather`); and as
+(`weave`), fleurs-de-lis as wall anchors at given places; weathered roof tiles in soft patches (`weather`); and as
 fittings a paved drive (`paving`) and board fences and gates (`fence`). Everything still goes into the same few
 meshes, one per material: no extra draw calls.
 
@@ -85,11 +85,12 @@ import json
 import math
 import os
 import random
+import statistics
 import sys
 
 import bmesh
 import bpy
-from mathutils import Vector
+from mathutils import Vector, noise
 from mathutils.bvhtree import BVHTree
 
 argv = sys.argv[sys.argv.index("--") + 1:]
@@ -351,6 +352,35 @@ def drawn(what, dice):
         return [("#a8532f", [(-0.6, -0.12), (-0.4, -0.52), (0.4, -0.52), (0.6, -0.12)]), disc(0.0, -0.12, 0.6, 0.09, "#e0a348", 10), box(-0.25, -0.6, 0.25, -0.5, "#7d3d22")] + [bar(x, 0.06, x + 0.08, 0.36, 0.025, soft) for x in (-0.26, 0.0, 0.26)] + [box(-0.62, 0.6, 0.45, 0.7, ink)]
     # wood: a walk among the spruces
     return [box(-0.86, -0.9, 0.86, 0.9, "#cfe0e6"), box(-0.86, -0.9, 0.86, -0.35, "#9dbb7e"), ("#e9dcc0", [(-0.2, -0.9), (0.3, -0.9), (0.12, -0.35), (0.02, -0.35)])] + [(c, [(x - w, y), (x + w, y), (x, y + h)]) for c, x, y, w, h in (("#3f6b4b", -0.5, -0.5, 0.3, 1.0), ("#2f5a3f", 0.52, -0.55, 0.32, 1.15), ("#547f58", -0.12, -0.35, 0.2, 0.62), ("#46734f", 0.2, -0.35, 0.18, 0.5))]
+
+
+def weathered(key, since, a, b, base, dark, share, place):
+    """The tiles of a roof's plane (the faces made since number `since`), darkened by the weather: soft patches of a metre or
+    two, longer down the roof than across it, from one tile's colour (`base`) to the other (`dark`). `share(u)`: how much of
+    the roof is dark at a fraction u of the way from a to b, its lower edge; `place`: another roof has other patches."""
+    A, along = V(*a), V(*b) - V(*a)
+    long = along.length
+    along.normalize()
+    bm = BM[key]
+    bm.faces.ensure_lookup_table()
+    lay = bm.loops.layers.float_color["Color"]
+    for f in bm.faces[since:]:
+        # The one colour the face had goes on in the last digits of the new ones, too little to see: which faces share a
+        # corner, and their order there, follow from it, and so does the layout of the light worked out for this roof
+        # (tools/bake/lightmap_uv.py).
+        was = tuple(f.loops[0][lay])
+        for lp in f.loops:
+            q = lp.vert.co - A
+            s = q.dot(along)
+            t = (q - along * s).length
+            big = noise.noise((s / 1.3, t / 2.6, place)) * 0.75 + noise.noise((s / 0.62, t / 1.2, place + 9)) * 0.4
+            at = statistics.NormalDist(0, 0.24).inv_cdf(1 - min(0.99, max(0.01, share(min(1.0, max(0.0, s / long))))))
+            k = min(1.0, max(0.0, (big - at + 0.14) / 0.28))
+            odd = noise.noise((s * 7.3, t * 7.9, place))  # one corner from the next
+            k = k * k * (3 - 2 * k) * (0.72 + 0.5 * odd)
+            light = 1 + 0.08 * noise.noise((s / 0.7, t / 0.8, place + 31)) + 0.09 * odd
+            c = colour("#%02x%02x%02x" % tuple(min(255, max(0, round((int(base[i:i + 2], 16) * (1 - k) + int(dark[i:i + 2], 16) * k) * light))) for i in (1, 3, 5)), key)
+            lp[lay] = (*(c[i] * (1 + 0.004 * was[i]) for i in range(3)), 1.0)
 
 
 def solid(key, pts, paint="#ffffff"):
@@ -1235,10 +1265,10 @@ def roof(vol, floor, P, L, W, rng):
         return
     paint = rc
     if vol.get("weather"):
-        # Weathered tiles: patches darkened with soot or moss, the more often towards one end of the ridge
-        # ([colour, share at the p0 end, share at the p1 end, cell size]); with a fifth number the change from one
-        # share to the other is not gradual but at that fraction of the ridge from the p0 end (over a short blend): one
-        # stretch of weathered tiles, as on the photos of 5 Nov 2026, and clean tiles beyond it.
+        # Weathered tiles, darker in patches, the more of them towards one end of the ridge ([colour, share at the p0 end,
+        # share at the p1 end, cell size]); with a fifth number the change from one share to the other is not gradual but at
+        # that fraction of the ridge from the p0 end (over a short blend): one stretch of weathered tiles, as on the photos of
+        # 5 Nov 2026, and clean tiles beyond it. A colour for each cell first; `weathered` makes patches of them.
         wc_, f0, f1, wcell = vol["weather"][:4]
         edge = vol["weather"][4] if len(vol["weather"]) > 4 else None
         wr = random.Random(f"weather{vol['p'][0]}")
@@ -1256,6 +1286,7 @@ def roof(vol, floor, P, L, W, rng):
     for pts, fascia_edges in planes:
         top = [P(*q) for q in pts]
         out = (0, 0, 1)
+        since = len(BM[RK].faces)
         if len(top) == 4 and vol.get("weather"):
             # u along the ridge from the p0 end: the planes run p0 -> p1 (first) or p1 -> p0 (second)
             back = pts[0][0] > pts[1][0]
@@ -1264,6 +1295,9 @@ def roof(vol, floor, P, L, W, rng):
             grid(RK, top[0], top[1], top[2], top[3], out, rc, 2.0)
         else:
             grid_tri(RK, top[0], top[1], top[2], out, (lambda u, v: paint(0.5, v)) if vol.get("weather") else rc, wcell if vol.get("weather") else 2.0)
+        if vol.get("weather"):  # u from the p0 end again; a hip's end is halfway between the two
+            weathered(RK, since, top[0], top[1], rc, wc_, lambda u, back=pts[0][0] > pts[1][0], n=len(top): share(0.5 if n == 3 else 1 - u if back else u),
+                      vol["p"][0][0] * 0.37 + vol["p"][0][1] * 0.11)
         face(("far", "roof"), top, out, shade(rc, 0.9))
         # The slab: underside and edges in the fascia colour, the edges facing out from the plane's middle.
         bot = [(q[0], q[1], q[2] - th) for q in top]
