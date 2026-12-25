@@ -279,6 +279,11 @@ export class Player {
     return m?.over ? { x: m.dx * m.over.v, z: m.dz * m.over.v } : { x: this.vx, z: this.vz };
   }
 
+  /** How fast you go up (m/s), in a jump or a fall. */
+  get rising(): number {
+    return this.vy;
+  }
+
   /** Put the player somewhere directly, camera included (used by the dev test hook). */
   place(x: number, z: number, feet: number, yaw: number, pitch: number): void {
     this.toy?.drop();

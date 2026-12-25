@@ -18,6 +18,7 @@ import type { Pass } from './blows';
 import { Climb } from './camWeight';
 import { strideSide, strideUp } from './viewMotion';
 import { loudness, PRECISE_M, reachOf, Voices } from './shotVoices';
+import { OWN, OwnArms } from './ownArms';
 import { reloading, taken, type Work, worked } from './handling';
 import { hands, ready } from './handlingSound';
 
@@ -1074,6 +1075,7 @@ export class Weapon {
   private tilt = 0;
   private dip = 0;
   private dipVel = 0;
+  private readonly arms = new OwnArms();
   private sprint = 0;
   /** Seconds standing idle with the gun, and how far it is turned over to look at (0..1) */
   private idle = 0;
@@ -1941,7 +1943,7 @@ export class Weapon {
    * `look`: where the player looks, sideways step input (-1..1, right positive), sprinting
    * and being in the air; this drives how the gun moves with the body.
    */
-  update(dt: number, moving: number, aiming: boolean, look?: { yaw: number; pitch: number; side: number; sprint: boolean; air: boolean; steady?: boolean; stride?: number | null }): void {
+  update(dt: number, moving: number, aiming: boolean, look?: { yaw: number; pitch: number; side: number; sprint: boolean; air: boolean; steady?: boolean; stride?: number | null; speed?: { x: number; z: number }; vy?: number; still?: boolean }): void {
     if (!this.enabled) return;
     const spec = this.spec;
     this.clock += dt;
@@ -2040,10 +2042,14 @@ export class Weapon {
       }
       this.lastLook = { yaw: look.yaw, pitch: look.pitch };
       this.tilt += (look.side * (1 - this.aim * 0.7) - this.tilt) * ease(6);
-      const sprinting = look.sprint && moving > 0.5 && !look.air && !aiming && this.reloading <= 0 && this.sinceShot > 0.35;
-      this.sprint += ((sprinting ? 1 : 0) - this.sprint) * ease(sprinting ? 7 : 12);
+      const air = look.air && look.stride != null; // a jump or a fall, not flying nor riding
+      const sprinting = look.sprint && moving > 0.5 && (air || !look.air) && !aiming && this.reloading <= 0 && this.sinceShot > 0.35;
+      this.arms.carry(dt, sprinting, air);
+      this.sprint = this.arms.low;
+      this.arms.step(dt, moving, air, look.speed, look.vy ?? 0, look.yaw, !!look.still);
     }
     const loose = 1 - this.aim * 0.8;
+    const arms = this.arms.at;
 
     // Hip position lower right; aiming brings the sights to the centre of the view. With the touch
     // controls the gun is held further in and up, clear of the buttons in the lower right.
@@ -2053,14 +2059,14 @@ export class Weapon {
     // Walking: a figure of eight, the gun swinging across with the stride and rolling with it, up and down with each
     // step; bigger running, much smaller aimed. Against the eye's own movement (viewMotion.ts strideUp, strideSide):
     // as the eye drops on a heel strike the gun lags and rises on screen, as it sways right the gun lags left.
-    const bob = (1 - this.aim * 0.8) * Math.min(1, moving) * (1 + this.sprint * 0.8);
+    const bob = (1 - this.aim * 0.8) * this.arms.sway * (1 + this.sprint * 0.8);
     const across = -strideSide(this.sway / Math.PI);
     const step = -0.6 * strideUp(this.sway / Math.PI - 0.06);
     const breathe = Math.sin(this.clock * 1.6) * (1 - this.aim * 0.7);
     const raised = 1 - (1 - this.raise) * (1 - this.raise); // eased: quick at first, settling in
-    pos.x += across * 0.0045 * bob + this.lag.x * 0.0022 * loose - this.sprint * 0.012;
-    pos.y += step * 0.0045 * bob - (1 - raised) * 0.08 - this.lag.y * 0.0018 * loose + breathe * 0.0012 + this.dip * 0.3 - this.sprint * 0.022;
-    pos.z += this.recoil[0] * (spec.pellets > 1 || this.current === 'sniper' || spec.lob ? 1.4 : 1);
+    pos.x += across * 0.0045 * bob + this.lag.x * 0.0022 * loose - this.sprint * 0.012 + arms.right * loose;
+    pos.y += step * 0.0045 * bob - (1 - raised) * 0.08 - this.lag.y * 0.0018 * loose + breathe * 0.0012 + this.dip * 0.3 - this.sprint * 0.022 + arms.up * loose;
+    pos.z += arms.back * loose + this.recoil[0] * (spec.pellets > 1 || this.current === 'sniper' || spec.lob ? 1.4 : 1);
 
     // Reload (p from 0 to 1): the gun comes in towards the middle, muzzle up a little, turned to show where it loads.
     const p = this.reloading > 0 ? 1 - this.reloading / this.reloadTime : 0;
@@ -2077,7 +2083,7 @@ export class Weapon {
     pos.z *= near;
     m.root.position.copy(pos);
     m.root.rotation.set(
-      (m.tilt ?? 0) * this.aim + this.recoil[1] + hold * (tube ? -0.15 : lob ? 0.25 : 0.2) - (1 - raised) * 0.6 - this.lag.y * 0.012 * loose + breathe * 0.004 - this.sprint * 0.32 + step * 0.012 * bob,
+      (m.tilt ?? 0) * this.aim + this.recoil[1] + hold * (tube ? -0.15 : lob ? 0.25 : 0.2) - (1 - raised) * 0.6 - this.lag.y * 0.012 * loose + breathe * 0.004 - this.sprint * 0.32 + step * 0.012 * bob + arms.up * OWN.tilt * loose,
       0.02 * (1 - this.aim) - this.lag.x * 0.016 * loose + this.sprint * 0.55 + hold * (tube ? 0 : lob ? 0.2 : 0.15),
       this.recoil[2] * 2 - this.tilt * 0.06 + this.sprint * 0.22 - across * 0.025 * bob,
     );

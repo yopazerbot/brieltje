@@ -5515,6 +5515,7 @@ renderer.setAnimationLoop((now: number) => {
       yaw: player.yaw, pitch: player.pitch, side: dead ? 0 : frame.moveX, sprint: frame.sprint && !player.crouching,
       air: player.flying || player.feet > player.ground.y + 0.05, steady: frame.steadyHeld,
       stride: inCar || onHorse || player.flying || player.chute !== null ? null : player.stride, // the bob on the stride's clock
+      speed: player.velocity, vy: player.rising, still: settings.value.motion === 'off', // your arms' weight (ownArms.ts)
     });
     footCam.lens(camera); // how wide the darts' own camera sees
     // The view moving with your body on foot (viewMotion.ts; the setting Camera movement): only the drawing, below.

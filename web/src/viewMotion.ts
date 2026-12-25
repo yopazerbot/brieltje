@@ -15,8 +15,8 @@
  *
  * A setting, "Camera movement" (settings.ts motion): Off, Subtle (the default) or Full, 1.8 times Subtle. Off where the
  * device asks for less motion (prefers-reduced-motion). With touch controls about two thirds as much: a small screen
- * held in the hand takes less. Off keeps the view still: no stride, no leans, no wider view; the landing keeps a small
- * dip (player.ts) and the gun its own life. Aiming fades it out with the aim; through a scope none of it.
+ * held in the hand takes less. Off keeps the view still: no stride, no leans, no wider view, nor the gun's sway with it
+ * (ownArms.ts); the landing keeps a small dip (player.ts), the gun its breath and its trailing as you turn. Aiming fades it out with the aim; through a scope none of it.
  * The view's own steps are what big shooters do (Xbox Accessibility Guideline 117 asks for such a setting, with a real
  * off): the eye's path is mostly up and down, side to side at half that rate, rotations of tenths of a degree.
  */
