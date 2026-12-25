@@ -15,6 +15,7 @@ import { figureShadowMesh } from './figureShadows';
 import type { HordeKind } from './horde';
 import { HEAD_UP, PART_BONES, PARTS, Ragdoll, segmentOf, SEGS, type RagdollWorld } from './ragdoll';
 import { Flinch, HIT, packSpot, partHit, skeletonOf, SPOT_GLSL, strengthOf, type Skeleton } from './flinch';
+import { REACH_S, Striker, strikeOf, STRIKES, SWIPE_S } from './strikes';
 import { among, type Said } from './throat';
 import { makeVoices, say } from './zombieVoice';
 
@@ -24,14 +25,15 @@ import { makeVoices, say } from './zombieVoice';
  *
  * The Zombies game's zombies on screen (shared/zombies.mjs runs them: the server together, the page
  * alone). Our own Blender models (tools/zombies.py, web/public/models/zombies.glb): four kinds and
- * a big one, each rigged, with their clips (walk, lurch, idle, swipe, flinch, fall; the runners'
- * sprint, the hoodie's own; the big one's stomp and pound) baked into the file. In the houses the
+ * a big one, each rigged, with their clips (walk, lurch, idle, flinch, fall; the runners'
+ * sprint, the hoodie's own; the big one's stomp and pound) baked into the file; how they strike is
+ * worked out here as it loads (world/strikes.ts). In the houses the
  * server says which floor one walks on (its tick's `y`); the page's own ground gives the exact height
  * there (a stair's step), and the figure eases up and down the steps.
  *
  * Cheap to draw: thirty zombies are a handful of draws. When the file loads, every clip of every
  * kind is sampled 30 times a second into one half-float picture of bone matrices (60 texels by
- * about 1,200 rows, 0.6 MB on the graphics card; values a few metres at most, so half floats hold
+ * about 2,150 rows, 1 MB on the graphics card; values a few metres at most, so half floats hold
  * them). Each kind (and its simpler far version, used beyond LOD_FAR m) is one instanced mesh: the
  * vertex shader skins every zombie from that picture at its own frame, blending two frames (or two
  * clips, for a fifth of a second when it changes what it does). So a kind costs one draw however many
@@ -195,6 +197,10 @@ interface Z extends ZombieState {
   fromTime: number;
   blend: number;
   actAt: number;
+  /** Which strike it does, how many it has done, and when the last one began */
+  swipe: string;
+  swipes: number;
+  swungAt: number;
   phase: number;
   flash: number;
   fade: number;
@@ -340,7 +346,9 @@ const GROANS = 3;
 const STEPS_NEAR = 11; // m: feet heard this close
 const TOE = 0.17; // m from the ankle to the ball of the foot
 const GRUNT_GAP = 0.7; // s: one hit again sooner stays quiet
-const SWING = 0.3; // s into a swipe its arm comes round (it lands at 0.45: shared/zombies.mjs impact)
+const SWING = 0.32; // s into a swipe its arm comes round (it lands at 0.45: world/strikes.ts, shared/zombies.mjs impact)
+const AT_YOU = 1.4; // s after a swipe began it stays bent at you when it stands (world/strikes.ts reach)
+const ONCE = new Set<string>(['Attack', 'Pound', 'Flinch', 'Fall', ...STRIKES]); // played once, from when it began to do it
 const POUND = 0.78; // s into the big one's pound its fists are on the ground (bigImpact)
 
 /** Of a zombie between the camera and you this much is drawn (net/seeThrough.ts): you see it, and yourself. */
@@ -659,8 +667,47 @@ export class Zombies {
         r.parts = PART_BONES.map((n) => bones.findIndex((b) => b.name.replace(/_\d+$/, '').replace(/[._\s]/g, '').toLowerCase() === n));
         const skin: number[] = [];
         const place: number[] = [];
+        // Its strikes and the stance between them, on its own skeleton from the walk's stance the swipe in the file begins in (world/strikes.ts).
+        const swipe = clips.get('Attack');
+        let striker: Striker | null = null;
+        if (swipe) {
+          toRest();
+          const stance = mixer.clipAction(swipe).reset().play();
+          mixer.setTime(0);
+          scene.updateMatrixWorld(true);
+          striker = Striker.of(bones, mesh.skeleton.boneInverses);
+          stance.stop();
+        }
+        /** The bones as they stand now: a row of the picture. */
+        const sample = (each?: (i: number) => void): void => {
+          const line = new Float32Array(bones.length * 12);
+          bones.forEach((b, i) => {
+            _n.copy(shift).multiply(b.matrixWorld);
+            place.push(..._n.elements);
+            _m.copy(_n).multiply(mesh.skeleton.boneInverses[i]).multiply(mesh.bindMatrix);
+            const e = _m.elements; // column-major: the three rows of the affine part
+            const rowsOf = [e[0], e[4], e[8], e[12], e[1], e[5], e[9], e[13], e[2], e[6], e[10], e[14]];
+            skin.push(...rowsOf);
+            line.set(rowsOf, i * 12);
+            each?.(i);
+          });
+          rows.push(line);
+          row++;
+        };
+        if (striker) {
+          const own = (name: string, frames: number, duration: number, loop: boolean, pose: (t: number) => void) => {
+            r.clips.set(name, { row, frames, loop, duration, stride: 0, falls: [] });
+            for (let f = 0; f < frames; f++) {
+              pose(loop ? (f * duration) / frames : Math.min(duration, f / FPS));
+              sample();
+            }
+          };
+          for (const what of STRIKES) own(what, Math.ceil(SWIPE_S * FPS) + 1, SWIPE_S, false, (t) => striker.strike(what, t));
+          own('Reach', Math.round(REACH_S * FPS / 2), REACH_S, true, (t) => striker.reach(t));
+        }
         for (const [clipName, clip] of clips) {
-          const loop = !/^(Attack|Pound|Flinch|Fall)$/.test(clipName);
+          if (striker && clipName === 'Attack') continue; // it strikes its own way
+          const loop = !ONCE.has(clipName);
           const frames = loop ? Math.max(2, Math.round(clip.duration * FPS)) : Math.max(2, Math.ceil(clip.duration * FPS) + 1);
           const entry: Clip = { row, frames, loop, duration: clip.duration, stride: 0, falls: [] };
           r.clips.set(clipName, entry);
@@ -679,21 +726,11 @@ export class Zombies {
             const t = loop ? (f * clip.duration) / frames : Math.min(clip.duration, f / FPS);
             mixer.setTime(t);
             scene.updateMatrixWorld(true);
-            const line = new Float32Array(bones.length * 12);
-            bones.forEach((b, i) => {
-              _n.copy(shift).multiply(b.matrixWorld);
-              place.push(..._n.elements);
-              _m.copy(_n).multiply(mesh.skeleton.boneInverses[i]).multiply(mesh.bindMatrix);
-              const e = _m.elements; // column-major: the three rows of the affine part
-              const rowsOf = [e[0], e[4], e[8], e[12], e[1], e[5], e[9], e[13], e[2], e[6], e[10], e[14]];
-              skin.push(...rowsOf);
-              line.set(rowsOf, i * 12);
+            sample((i) => {
               if (i !== foot && i !== other) return;
               const f = _n.elements, toe = TOE / Math.hypot(f[4], f[5], f[6]); // the bone runs from the ankle to the ball of the foot
               (i === foot ? feet : right).push({ ankle: f[13], toe: f[13] + f[5] * toe, along: f[14] });
             });
-            rows.push(line);
-            row++;
           }
           action.stop();
           // A walk in place: while a foot is planted (at its lowest) it goes back at the pace the figure
@@ -868,7 +905,7 @@ export class Zombies {
     this.hits.add(hits);
     return {
       ...s, track: null, seen: performance.now(), y: s.y ?? 0, floor: s.y ?? NaN, ground: 0, groundAt: [NaN, NaN], floorAt: NaN, lx: s.x, lz: s.z, speed: 0, clip: 'Idle', time: Math.random() * 2, from: '', fromTime: 0, blend: 1,
-      actAt: this.clock, phase: Math.random(), flash: 0, fade: 0, downAt: s.act === 'down' ? this.clock - 5 : 0, puffed: false, slot: -1, spots: [], hits, head, body,
+      actAt: this.clock, swipe: 'Attack', swipes: 0, swungAt: -9, phase: Math.random(), flash: 0, fade: 0, downAt: s.act === 'down' ? this.clock - 5 : 0, puffed: false, slot: -1, spots: [], hits, head, body,
       groanIn: 0.3 + Math.random() * 1.5, fresh: true, grunted: -9, swing: Infinity, rowA: 0, rowB: 0, mix: 0, lod: 0, drawn: false, rag: null, jolt: null, joltRow: -1, spot: 0, strike: null, killer: null,
     };
   }
@@ -880,6 +917,8 @@ export class Zombies {
       if (s.act === 'hurt' && !(z.strike && this.clock - z.strike.at < OWN_S)) this.joltAlone(z); // someone else's hit
       if (s.act === 'attack') {
         z.swing = z.kind === BIG ? POUND : SWING;
+        z.swipe = this.kinds[z.kind]?.rigs[0].clips.has('Grab') ? strikeOf(z.id, z.swipes++) : 'Attack';
+        z.swungAt = this.clock;
         this.speak(z, 'near', 0.3, 'growl');
       }
       if (s.act === 'down' && !z.downAt) this.fall(z);
@@ -1495,7 +1534,7 @@ export class Zombies {
   private clipFor(z: Z): string {
     const big = z.kind === BIG;
     if (z.downAt) return 'Fall';
-    if (z.act === 'attack') return big ? 'Pound' : 'Attack';
+    if (z.act === 'attack') return big ? 'Pound' : z.swipe;
     if (z.act === 'hurt') return 'Flinch';
     if (z.speed > 0.15) {
       if (big) return 'Stomp';
@@ -1503,7 +1542,7 @@ export class Zombies {
       if (z.kind === RUNNER && z.speed > RUN_FROM && this.kinds[z.kind]?.rigs[0].clips.has('Run')) return 'Run';
       return z.speed > LURCH_FROM ? 'Lurch' : 'Walk';
     }
-    return 'Idle';
+    return this.clock - z.swungAt < AT_YOU && z.swipe !== 'Attack' && !big ? 'Reach' : 'Idle';
   }
 
   /** The row of `clip` at time `t` (s; loops wrap), and the next row with how far between them. */
@@ -1573,7 +1612,7 @@ export class Zombies {
         // did (after a hit: flinch, a frame of standing, then the walk; the flinch was gone in one frame).
         const [was, at] = [z.clip, z.time];
         z.clip = want;
-        z.time = want === 'Attack' || want === 'Pound' || want === 'Flinch' || want === 'Fall' ? this.clock - (want === 'Fall' ? z.downAt : z.actAt) : z.time;
+        z.time = ONCE.has(want) ? this.clock - (want === 'Fall' ? z.downAt : z.actAt) : want === 'Reach' ? 0 : z.time;
         if (want === z.from && z.blend < 1) Object.assign(z, { from: was, fromTime: at, blend: 1 - z.blend });
         else if (!z.from || z.blend >= 0.5) Object.assign(z, { from: was, fromTime: at, blend: 0 });
       }
