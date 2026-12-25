@@ -1,3 +1,4 @@
+import { SADDLE_NEAR, Saddling, type BikeSeat } from '../world/bikeBoard';
 import { BOARD_NEAR, BOARD_S, boarded, copySeat, seatCopy, type CarSeat } from '../world/carBoard';
 import { FIRST, HAIRS, lookCode, parseLook, SKINS, SUITS, type Look } from '../../shared/look.mjs';
 import { inEveryday as everydayLook } from '../myLook';
@@ -400,7 +401,7 @@ export interface Seat {
   root?: { x: number; y: number; z: number };
   roll?: number;
   pitch?: number;
-  bike?: { pedals: [THREE.Vector3, THREE.Vector3]; tilt?: [number, number]; stands?: number; grips: [THREE.Vector3, THREE.Vector3]; bars?: [Bar, Bar] };
+  bike?: NonNullable<Pose['bike']>;
   /** In a car (world/carPeople.ts, with `root`): the root's turn in the world (the car's, the seat's lean back), the head's nod that undoes the lean (`pitch`), where the feet and hands go, and how many lines up the name goes; `frame`: a helicopter's turn (net/swat.ts) */
   car?: { feet: [THREE.Vector3, THREE.Vector3]; hands: [THREE.Vector3, THREE.Vector3]; head: number; knees: number; frame?: THREE.Quaternion; bars?: [Bar, Bar] };
   quat?: THREE.Quaternion;
@@ -499,8 +500,11 @@ interface Avatar {
   ride?: { w: number; ground: THREE.Vector3; seat: Seat & { horse: RiderFeel } };
   /** Getting into a car's seat or out of it (world/carBoard.ts): how far in, the seat as last drawn, where they stood, the seat to draw */
   board?: { w: number; seat: CarSeat; from: THREE.Vector3; out: CarSeat };
+  /** Getting on a bike or off it (world/bikeBoard.ts), and while they ride */
+  saddling?: Saddling;
   /** Where they last stood on their feet (not seated): where a step into a car starts */
   stood?: THREE.Vector3;
+  stoodYaw?: number;
 }
 
 const ANGLES = [false, false, false, true, true, true] as const; // x, y, z, yaw, pitch, the way the figure faces
@@ -979,7 +983,8 @@ export class Avatars {
       // The ground under them: for jumps and falls, and for their shadow patch (only near enough to see).
       const ground = this.groundAt && !t.d && seen < 80 ? this.groundAt(x, z, y) : y;
       // On a horse: in its saddle as it is drawn (it bounces and rocks), facing its way.
-      const seat = this.boardCar(a, alive && this.seatOf ? this.seatOf(name) : null, alive, dt, jumped, _stood.set(x + a.push.x, y, z + a.push.y)); // in a car's seat, or on the way in or out
+      const theirs = alive && this.seatOf ? this.seatOf(name) : null;
+      const seat = this.boardBike(a, theirs, alive, dt, jumped, yaw, _stood.set(x + a.push.x, y, z + a.push.y)) ?? this.boardCar(a, theirs, alive, dt, jumped, _stood); // on a bike or in a car's seat, or on the way there or back
       const saddle = this.mounting(a, seat, alive, dt, jumped, _foot.set(x + a.push.x, y, z + a.push.y)); // on or off a horse
       if (seat?.root) a.root.position.set(seat.root.x, seat.root.y, seat.root.z); // on a bike: leaning with it
       else if (saddle) a.root.position.copy(saddle.at);
@@ -1206,6 +1211,25 @@ export class Avatars {
       }
     }
     return boarded(b.out, b.seat, b.from, b.w);
+  }
+
+  /**
+   * On a bike and off it (world/bikeBoard.ts): from where they last stood beside it, and back to where they then stand. Seen
+   * already riding (just joined, a teleport), dead, or off it at a good speed: at once. Null: not on a bike, nor on the way.
+   */
+  private boardBike(a: Avatar, seat: Seat | null, alive: boolean, dt: number, jumped: boolean, yaw: number, foot: THREE.Vector3): Seat | null {
+    const on = seat?.bike?.at && seat.root ? (seat as BikeSeat) : null;
+    const at = on?.bike.at;
+    if (on && at) {
+      const s = a.stood;
+      if (!a.saddling) a.saddling = new Saddling(on, s ? { x: s.x, y: s.y, z: s.z, yaw: a.stoodYaw ?? yaw, ...a.body.limbs?.() } : { x: at.x, y: at.y, z: at.z, yaw }, jumped || !s || Math.hypot(s.x - at.x, s.z - at.z) > SADDLE_NEAR);
+      return a.saddling.on(dt, on);
+    }
+    a.stoodYaw = yaw;
+    if (!a.saddling) return null;
+    const off = alive && !seat && !a.saddling.ends ? a.saddling.off(dt, { x: foot.x, y: foot.y, z: foot.z, yaw }) : null;
+    if (!off) a.saddling = undefined;
+    return off;
   }
 
   /** Nobody is drawn standing in another, nor in you (net/apart.ts): the figures step aside, softly. */

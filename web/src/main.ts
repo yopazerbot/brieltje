@@ -3458,11 +3458,13 @@ function whistle(quiet = false): void {
   if (r === 'server') net.send({ t: 'whistle' });
   else if (r === false) chat.system(() => t('srv.horseCallNone'));
 }
+/** Where you stand, and the way your figure faces: from there it gets on (world/bikeBoard.ts), and back to there it gets off. */
+const stoodAt = () => ({ x: player.x, y: player.feet, z: player.z, yaw: footCam.facing ?? player.yaw, ...footCam.limbs });
 /** Get on bike `id`: alone right away; in multiplayer once the server says it's yours. Not during the Zombies game (the server refuses too). */
 function getOnBike(id: string): void {
   if (games.zombies) return chat.system(() => t('srv.zNoBike'));
   if (down()) return; // reconnecting: no saddle without the server's word
-  if (!net.connected) return bikes.mount(id, me?.username ?? 'you');
+  if (!net.connected) return bikes.mount(id, me?.username ?? 'you', stoodAt());
   net.send({ t: 'bike', op: 'on', id });
   bikeAsk.ask(id, performance.now());
 }
@@ -4055,7 +4057,7 @@ net.onMessage = (m: ServerMsg) => {
         driving: bikes.mounted === k.id, riding: false, waiting, no: m.no === 1 });
       if (step === 'drive') {
         bikeAsk.end();
-        bikes.mount(k.id, me!.username);
+        bikes.mount(k.id, me!.username, stoodAt());
       } else if (step === 'giveBack') net.send({ t: 'bike', op: 'off' }); // not asked for (an old connection's): give it back
       else if (step === 'out') getOffBike(false); // taken back: you died or respawned
       else if (step === 'stopWaiting') bikeAsk.end(); // refused, or someone was quicker
@@ -5782,7 +5784,8 @@ renderer.setAnimationLoop((now: number) => {
   // Your figure in the saddle while filmed from behind (world/horseCam.ts), where the horse is drawn this frame.
   horseCam.pose(dt, horses.mySeat(), { yaw: camera.rotation.y, pitch: horses.look.pitch, armed: weapon.enabled && !games.peaceful, aim: false, weapon: weapon.current, eye: camera.position });
   // Your figure on foot while filmed from behind (world/footCam.ts).
-  footCam.pose(dt, camera, driving || riding || helis.aboard || horses.mounted >= 0 || horseCall.behind >= 0 || bikes.mounted || watching ? null : footNow(weapon.aimAmount > 0.5 || (frame.aimHeld && !menu.open)), dropView.outside || leftCar !== null);
+  footCam.waits = bikes.leaving && combat.alive;
+  footCam.pose(dt, camera, driving || riding || helis.aboard || horses.mounted >= 0 || horseCall.behind >= 0 || bikes.mounted || watching ? null : footNow(weapon.aimAmount > 0.5 || (frame.aimHeld && !menu.open)), dropView.outside || leftCar !== null || footCam.waits);
   // The weight of the camera behind you, and what knocks the view (camWeight.ts). Behind the menu it waits.
   if (!menu.open) {
     camWeight.strength = player.motion.strength;
@@ -5797,7 +5800,7 @@ renderer.setAnimationLoop((now: number) => {
       hips: footCam.hips, aim: weapon.enabled ? weapon.aimAmount : 0, scoped: weapon.scoped, room: footCam.free,
     } : null, !cockpit?.on);
   }
-  bikes.update(dt, camera.position);
+  bikes.update(dt, camera.position, footCam.waits ? stoodAt() : null);
   christmas.update(dt, seasonNow().christmas, camera, renderer.domElement.height, !phone && quality !== 'low');
   sinterklaas.update(dt, camera, driving || riding || horses.mounted >= 0 || bikes.mounted ? null : { x: player.x, z: player.z }, !menu.open, { w: window.innerWidth, h: window.innerHeight });
   sintMaarten.update(dt, camera, driving || riding || horses.mounted >= 0 || bikes.mounted ? null : { x: player.x, z: player.z }, !menu.open, { w: window.innerWidth, h: window.innerHeight }, villagers);

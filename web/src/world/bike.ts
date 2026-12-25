@@ -9,10 +9,10 @@ import type { BikeSample } from '../../shared/wire.mjs';
 import { sway } from '../camWeight';
 import { netClock, Track } from '../net/track';
 import type { Body, Pose } from '../net/swat';
-import type { Seat } from '../net/avatars';
 import { newBar, type Bar } from '../net/grip';
 import type { Obstacle } from './car';
 import type { Point, World } from './collision';
+import { SADDLE_FAST, SADDLE_NEAR, Saddling, type BikeSeat, type Stood } from './bikeBoard';
 import { BikeSound, ringBell } from './bikeSound';
 import { pedalTilt, STAND, StandFoot } from './bikeStand';
 import { mood } from './mood';
@@ -338,6 +338,8 @@ export class Bikes {
   // Your figure on the bike you ride (the others' figures are posed by net/avatars.ts from seat()).
   private own: Body | null = null;
   private ownRoot = new THREE.Group();
+  /** You on your way onto the bike or off it, and while you ride (bikeBoard.ts) */
+  private saddling: { k: Bike; way: Saddling } | null = null;
   // The camera close behind you.
   private camHeading = 0;
   private camYaw = 0;
@@ -458,11 +460,12 @@ export class Bikes {
     k.rider = name;
   }
 
-  /** You are on bike `id` (alone right away; together once the server says so): the stand up, the camera behind. */
-  mount(id: string, me: string): void {
+  /** You are on bike `id` (alone right away; together once the server says so): the stand up, the camera behind. `stood`: where you stand. */
+  mount(id: string, me: string, stood?: Stood): void {
     const k = this.byId.get(id);
     if (!k) return;
     this.mounted = id;
+    this.saddling = { k, way: new Saddling(this.seatOf(k), stood ?? k, !stood || Math.hypot(stood.x - k.x, stood.z - k.z) > SADDLE_NEAR) };
     k.rider = me;
     this.onSaddle(k, true, true);
     k.speed = 0;
@@ -479,16 +482,25 @@ export class Bikes {
     this.ownRoot.visible = true;
   }
 
+  /** You are getting off: your figure on foot waits until you stand. */
+  get leaving(): boolean {
+    return !this.mounted && !!this.own && !!this.saddling && !this.saddling.way.ends;
+  }
+
+  private noOwn(): void {
+    this.saddling = null;
+    this.ownRoot.visible = false;
+    if (!this.own) return;
+    this.ownRoot.remove(this.own.root);
+    this.own.dispose?.();
+    this.own = null;
+  }
+
   /** Off the bike, on its left (else its right, behind or in front): where you stand, facing its way. Null when not riding. */
   dismount(): { x: number; y: number; z: number; yaw: number } | null {
     const k = this.mounted ? this.byId.get(this.mounted) : undefined;
     this.mounted = null;
-    this.ownRoot.visible = false;
-    if (this.own) {
-      this.ownRoot.remove(this.own.root);
-      this.own.dispose?.();
-      this.own = null;
-    }
+    if (!k || Math.abs(k.speed) > SADDLE_FAST) this.noOwn(); // off a bike that rolls: on your feet at once
     if (!k) return null;
     k.rider = null;
     this.onSaddle(k, false, true);
@@ -727,7 +739,7 @@ export class Bikes {
   }
 
   /** Where a player's figure sits on the bike they ride (drawn this frame), or null when they ride none. */
-  seat(name: string): Seat | null {
+  seat(name: string): BikeSeat | null {
     for (const k of this.bikes) {
       if (k.rider !== name || k.id === this.mounted || !k.shown) continue;
       return this.seatOf(k);
@@ -871,9 +883,10 @@ export class Bikes {
   /**
    * Every frame: the others' bikes where their ticks put them, then each bike's lean, bars, wheels,
    * cranks and stand from how it moves, its block in the collision world and its sound; drawn
-   * within DRAW m of `eye` once in the game. Then your figure on yours, pedalling.
+   * within DRAW m of `eye` once in the game. Then your figure on yours, pedalling, or on its way off it to where you
+   * stand (`you`; null: not on your feet).
    */
-  update(dt: number, eye: THREE.Vector3): void {
+  update(dt: number, eye: THREE.Vector3, you: Stood | null = null): void {
     if (dt > 0) this.clock += Math.min(dt, 0.25);
     let row = 0; // how many are drawn
     for (const k of this.bikes) {
@@ -923,7 +936,7 @@ export class Bikes {
       m.visible = row > 0;
       m.instanceMatrix.needsUpdate = row > 0;
     }
-    this.poseOwn(dt, eye);
+    this.poseOwn(dt, eye, you);
   }
 
   /** What a bike's motion does to it this frame: lean, bars, wheels, cranks, stand; the same for yours and the others'. */
@@ -1076,7 +1089,7 @@ export class Bikes {
    * Where a rider's figure goes on bike `k`: hips on the saddle, leaning with it; feet on the pedals, hands on the grips.
    * Standing, off the saddle to the left, onto the foot on the ground.
    */
-  private seatOf(k: Bike): Seat {
+  private seatOf(k: Bike): BikeSeat {
     const rests = k.foot.rests;
     const [fx, fz] = k.forward;
     const root = _v.copy(k.saddle).addScaledVector(k.up, SIT_UP - HIPS - STAND.slide[1] * rests);
@@ -1084,20 +1097,23 @@ export class Bikes {
     root.z += (-fx * STAND.slide[0] + fz * STAND.slide[2]) * rests;
     return {
       x: k.saddle.x, y: k.saddle.y, z: k.saddle.z, yaw: k.yaw - Math.PI, roll: -k.lean, pitch: k.pitch,
-      root: { x: root.x, y: root.y, z: root.z }, bike: { pedals: k.pedals, tilt: k.tilt, stands: rests, grips: k.grips, bars: k.bars },
+      root: { x: root.x, y: root.y, z: root.z }, bike: { pedals: k.pedals, tilt: k.tilt, stands: rests, grips: k.grips, bars: k.bars, at: { x: k.x, y: k.y, z: k.z, yaw: k.yaw, v: k.speed } },
     };
   }
 
   /** Your figure on the bike you ride, posed as the others see you. */
-  private poseOwn(dt: number, eye: THREE.Vector3): void {
-    const k = this.mounted ? this.byId.get(this.mounted) : undefined;
-    if (!k || !this.own || !this.rig) return;
-    const seat = this.seatOf(k);
-    this.ownRoot.position.set(seat.root!.x, seat.root!.y, seat.root!.z);
-    this.ownRoot.rotation.set(k.pitch, k.yaw, -k.lean, 'YXZ');
+  private poseOwn(dt: number, eye: THREE.Vector3, you: Stood | null): void {
+    const s = this.saddling;
+    if (!s || !this.own || !this.rig) return;
+    if (!this.mounted && (!you || s.way.ends)) return this.noOwn();
+    const seat = this.mounted ? s.way.on(dt, this.seatOf(s.k)) : s.way.off(dt, you!);
+    const yaw = seat.yaw + Math.PI;
+    this.ownRoot.position.set(seat.root.x, seat.root.y, seat.root.z);
+    this.ownRoot.rotation.set(seat.pitch ?? 0, yaw, seat.roll ?? 0, 'YXZ');
+    this.ownRoot.visible = s.way.sits || Math.hypot(eye.x - seat.root.x, eye.y - seat.root.y - 1.6, eye.z - seat.root.z) > 0.6; // (not round your own eyes)
     const pose: Pose = {
       speed: 0, forward: 0, side: 0, armed: false, alive: true, crouch: false, flying: false, pitch: 0, weapon: 'pistol',
-      yaw: k.yaw, air: 0, vy: 0, seat: k.yaw, far: eye.distanceTo(k.saddle), bike: seat.bike,
+      yaw, air: 0, vy: 0, seat: yaw, far: eye.distanceTo(s.k.saddle), bike: seat.bike,
     };
     this.own.animate(dt, pose);
   }

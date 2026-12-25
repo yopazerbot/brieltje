@@ -173,7 +173,13 @@ export class FootCam {
   }
   /** A mirror near you shows you (world/roomMirror.ts): your figure moves on while you look out of your own eyes, to be seen in there alone */
   mirrored = false;
+  /** Another figure of you gets off a bike (world/bikeBoard.ts): yours waits unseen where you stand, its feet and hands already as they will be */
+  waits = false;
   private posed = false;
+  /** Where its feet and hands are as last posed; undefined while it isn't. */
+  get limbs(): ReturnType<NonNullable<Body['limbs']>> | undefined {
+    return this.posed ? this.body?.limbs?.() : undefined;
+  }
   /** How much of your figure is drawn (a thin screen with the camera right by it) */
   private share = 1;
   private at = { x: NaN, y: 0, z: 0 };
@@ -503,7 +509,7 @@ export class FootCam {
     const look = `${this.looks()}|${bodiesIn()}`;
     if (!this.body || look !== this.look) this.build(look);
     this.root.visible = (this.outside || own1) && !elsewhere && s.play?.hidden !== true; // (at the pool table it is out of the picture while you aim)
-    this.posed = this.root.visible || (!elsewhere && this.mirrored);
+    this.posed = this.root.visible || (elsewhere ? this.waits : this.mirrored);
     if (!this.posed) return;
     // Back in the picture: out of a car the feet still held on where you got in, both legs stretched 70 cm behind for half a
     // second (measured 25 Dec 2026). They let go by themselves only from 1,5 m on.
@@ -630,5 +636,6 @@ export class FootCam {
     this.key = false;
     this.hand = 0;
     this.root.visible = this.posed = false;
+    this.at.x = NaN; // on foot again anywhere: no run to there
   }
 }

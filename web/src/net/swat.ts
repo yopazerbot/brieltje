@@ -83,6 +83,11 @@ export interface Pose {
     stands?: number;
     grips: [THREE.Vector3, THREE.Vector3];
     bars?: [Bar, Bar];
+    /** Where the bike itself is, and how fast it goes (m/s) */
+    at?: { x: number; y: number; z: number; yaw: number; v: number };
+    /** On the way on or off (world/bikeBoard.ts): how far over the bars (rad), and how far each knee goes out to its side (0..1), the leg over the bike */
+    lean?: number;
+    out?: [number, number];
   } | null;
   /**
    * In a car's seat (world/carPeople.ts, with `seat`): where the ankles and the wrists go, left then right, in the world;
@@ -156,6 +161,8 @@ export interface Body {
   see?(share: number): void;
   /** Drawn again after a while out of the picture (a ride, looking out of its own eyes): its feet start where it stands now */
   afresh?(): void;
+  /** Where the balls of its feet and its wrists are, left then right, as drawn last: getting on a bike starts from there (world/bikeBoard.ts) */
+  limbs?(): { feet: [THREE.Vector3, THREE.Vector3]; hands: [THREE.Vector3, THREE.Vector3] };
   /** Down: where the body has come to lie, away from its root (net/limp.ts); null: at the root */
   lies?: { x: number; y: number; z: number } | null;
   /** Throwing a grenade (THROW) */
@@ -1718,6 +1725,14 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     afresh() {
       lockAt.x = lockAt.z = NaN;
     },
+    limbs() {
+      const ahead = new THREE.Vector3(0, 0, -1).transformDirection(root.matrixWorld);
+      const ball = (s: number) => {
+        const l = legs.find((o) => o.sign === s)!;
+        return worldPos(l.foot, new THREE.Vector3()).addScaledVector(ahead, l.ball).addScaledVector(UP, -l.rest);
+      };
+      return { feet: [ball(-1), ball(1)], hands: [worldPos(arms.l.wrist, new THREE.Vector3()), worldPos(arms.r.wrist, new THREE.Vector3())] };
+    },
     land(depth, time) {
       landT = 0;
       hardLand = false;
@@ -2516,7 +2531,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         const cycling = riding && p.bike ? p.bike : null;
         const deskLean = benchDesk ? deskW * Math.min(DESK.lean, BENCH.back + 0.05 + Math.max(0, benchDesk[1] + DESK.on - DESK.arm) * 1.9) : 0;
         const benchLean = benchW ? BENCH.bend * Math.sin(Math.PI * benchK) - BENCH.back * benchK + BENCH.fore.lean * benchWay[0] + BENCH.out.lean * benchWay[1] + deskLean : 0;
-        let lean = CROUCH_LEAN * crouchW * ownCrouch * live - (benchW ? -benchLean : swingW ? SWING.back + SWING.more * swingKick : SIT.back) * sitW - FALL.back * fallW + ROLL.bend * rollW * live + flyW * 0.35 * Math.max(0, Math.min(1, p.forward / 3)) + (cycling ? 0.3 + barLean : 0) + dip * 1.5; // on a bike, over the bars; landing, over the knees
+        let lean = CROUCH_LEAN * crouchW * ownCrouch * live - (benchW ? -benchLean : swingW ? SWING.back + SWING.more * swingKick : SIT.back) * sitW - FALL.back * fallW + ROLL.bend * rollW * live + flyW * 0.35 * Math.max(0, Math.min(1, p.forward / 3)) + (cycling ? (cycling.lean ?? 0.3) + barLean : 0) + dip * 1.5; // on a bike, over the bars; landing, over the knees
         if (rollW > 0.01) rotateWorld(neck, right, -ROLL.chin * rollW * live);
         if (swingW && sitW > 0.01) {
           // SWING: the head stays nearer upright than the back and the ropes.
@@ -2544,8 +2559,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         }
         if (cycling) {
           // Over a bike's bars too: eyes on the road, not on the wheel.
-          rotateWorld(neck, seatRight, (0.3 + barLean) * 0.35);
-          rotateWorld(head, seatRight, (0.3 + barLean) * 0.5);
+          const nod = (cycling.lean ?? 0.3) + barLean;
+          rotateWorld(neck, seatRight, nod * 0.35);
+          rotateWorld(head, seatRight, nod * 0.5);
           if (cycling.stands) {
             // Standing on one foot: the back upright again over the leaning bike.
             for (const b of spine) rotateWorld(b, seatFwd, BIKE.back * cycling.stands);
@@ -2892,6 +2908,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           // The knees forward and out (in the stirrups wide; on a bike forward and up, over the pedals; in a car as wide as the seat says).
           if (saddle) worldPos(l.upper, pole).addScaledVector(fwd, 0.7).addScaledVector(right, l.sign * (0.04 + 0.2 * rideW)).addScaledVector(UP, -0.25); // along the saddle's flap
           else worldPos(hips, pole).addScaledVector(seatFwd, 0.8).addScaledVector(seatRight, l.sign * (sitting ? sitting.knees : 0.12 + ride * (cycling ? 0.04 : 0.3))).addScaledVector(seatUp, cycling || sitting ? 0.4 : -0.3);
+          const wide = cycling?.out?.[l.sign < 0 ? 0 : 1] ?? 0;
+          if (wide > 0) pole.lerp(worldPos(l.upper, swimT).addScaledVector(seatRight, l.sign * 0.8).addScaledVector(seatUp, 0.7).addScaledVector(seatFwd, -0.1), wide); // the leg over the bike: its knee out and up
           if (swimW > 0.005 && !riding) {
             // SWIM: the knees to the body's front, out wide in the kick.
             swimT.copy(worldPos(l.upper, v)).addScaledVector(bodyFr, 0.6).addScaledVector(right, l.sign * (0.15 + 0.3 * swimGo)).addScaledVector(bodyAx, -0.3);
