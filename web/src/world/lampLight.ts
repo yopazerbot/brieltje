@@ -37,8 +37,10 @@ const REACH = 32;
 /** Metres: a lamp fades out over this much as a nearer one takes its slot. */
 const FADE = 10;
 
+/** How long the lamps' array is in the shaders: the slots, then the floodlights' two. */
+const LONG = SLOTS + 2;
 /** Four numbers a slot: the lamp's head (x, y, z, in the world) and its strength (0: none); then the floodlights' eight. Shared by every lit material. */
-const spots = new Float32Array((SLOTS + 2) * 4);
+const spots = new Float32Array(LONG * 4);
 
 /** A lamp's light on level ground reaches this many times its head's height, fading softly all the way. */
 export const POOL_REACH = 2.6;
@@ -54,7 +56,7 @@ float lampFall( float q ) {
 `;
 
 const PARS = /* glsl */ `
-uniform vec4 lampSpots[ ${SLOTS + 2} ];
+uniform vec4 lampSpots[ ${LONG} ];
 #ifndef LAMP_FALL
 #define LAMP_FALL
 ${LAMP_FALL}
@@ -66,7 +68,7 @@ ${LAMP_FALL}
  * the materials light already, 0 to 1. `lampOn`: the strength all lamps have now, that the slots were filled with.
  */
 export const LAMP_SHARE = /* glsl */ `
-uniform vec4 lampSpots[ ${SLOTS + 2} ];
+uniform vec4 lampSpots[ ${LONG} ];
 uniform float lampOn;
 float lampShare( vec3 lamp ) {
   if ( lampOn <= 0.0 || lamp.z <= 0.0 ) return 0.0;
@@ -78,6 +80,11 @@ float lampShare( vec3 lamp ) {
   return 0.0;
 }
 `;
+/**
+ * GLSL: an array under `name` with no lamp in it, as long as the lamps' own, for a surface whose own light holds them already
+ * (world/houseLight.ts). Made here, so that it grows along: two short, and none of those surfaces was drawn.
+ */
+export const noLamps = (name: string): string => `const vec4 ${name}[ ${LONG} ] = vec4[ ${LONG} ]( ${Array(LONG).fill('vec4( 0.0 )').join(', ')} );`;
 /** The slots as a uniform, for LAMP_SHARE */
 export const lampSpots = { value: spots };
 

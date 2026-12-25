@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SLOTS } from './lampLight';
+import { noLamps } from './lampLight';
 
 /**
  * A hand-made house's own light in the evening, and the daylight under its canopy, worked out beforehand
@@ -17,7 +17,7 @@ const MOST = 6;
 
 const PARS = /* glsl */ `
 varying vec2 vHlAt; uniform sampler2D hlPage; uniform float hlNight;
-const vec4 hlNoLamps[ ${SLOTS} ] = vec4[ ${SLOTS} ]( ${Array(SLOTS).fill('vec4( 0.0 )').join(', ')} );
+${noLamps('hlNoLamps')}
 `;
 
 /**

@@ -27,6 +27,17 @@ test('the floodlights stand after the lamps, and stay when those change', async 
   assert.equal(lampSpots.value[SLOTS * 4 + 3], 0);
 });
 
+test('no place in the lamps\' array is read past the end of the empty one a house with its own light takes instead', async () => {
+  const { noLamps } = await import('./lampLight.ts');
+  const chunk = THREE.ShaderChunk.lights_fragment_begin;
+  const [, long, again, all] = /^const vec4 none\[ (\d+) \] = vec4\[ (\d+) \]\( (.*) \);$/.exec(noLamps('none'));
+  assert.equal(long, again);
+  assert.equal(all.split('vec4').length - 1, +long);
+  const read = [...chunk.matchAll(/lampSpots\[ (\d+) \]/g)].map((m) => +m[1]);
+  assert.ok(read.length > 2 && Math.max(...read) < +long, `reads ${Math.max(...read)} of ${long}`);
+  assert.equal(+long * 4, THREE.ShaderLib.standard.uniforms.lampSpots.value.length);
+});
+
 test('a lamp that is out takes no slot from one that is on', async () => {
   const { lampSpots } = await import('./lampLight.ts');
   const out = Array.from({ length: SLOTS + 1 }, (_, i) => ({ x: i, y: 6, z: 0, strength: 0 }));
