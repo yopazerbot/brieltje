@@ -3422,11 +3422,16 @@ function mountHorse(i: number): void {
   if (games.zombies) return chat.system(() => t('srv.zNoHorse'));
   if (down()) return; // reconnecting: no saddle without the server's word
   if (!net.connected) {
-    horses.mount(i, me?.username ?? 'you');
+    ontoHorse(i);
     return;
   }
   net.send({ t: 'horse', op: 'on', i });
   horseAsk.ask(i, performance.now());
+}
+/** On horse i; filmed from behind, your figure gets on from where you stand (world/horseBoard.ts). */
+function ontoHorse(i: number): void {
+  horseCam.from = footCam.behind > 0.5 ? stoodAt() : null;
+  horses.mount(i, me?.username ?? 'you');
 }
 /** Off the horse, beside its shoulder, facing where you looked. `tell`: let the server know. */
 function getOffHorse(tell = true): void {
@@ -4036,7 +4041,7 @@ net.onMessage = (m: ServerMsg) => {
         ours: waiting || horses.mounted === h.i || horseCall.behind === h.i, driving: horses.mounted === h.i, riding: horseCall.behind === h.i, waiting, no: m.no === 1 });
       if (step === 'drive') {
         horseAsk.end();
-        horses.mount(h.i, me!.username);
+        ontoHorse(h.i);
       } else if (step === 'ride') {
         horseAsk.end();
         horseCall.sit(h.i);
@@ -5782,12 +5787,14 @@ renderer.setAnimationLoop((now: number) => {
   ]);
   horses.update(dt, camera.position);
   // Your figure in the saddle while filmed from behind (world/horseCam.ts), where the horse is drawn this frame.
-  horseCam.pose(dt, horses.mySeat(), { yaw: camera.rotation.y, pitch: horses.look.pitch, armed: weapon.enabled && !games.peaceful, aim: false, weapon: weapon.current, eye: camera.position });
+  horseCam.pose(dt, horses.mySeat(), { yaw: camera.rotation.y, pitch: horses.look.pitch, armed: weapon.enabled && !games.peaceful, aim: false, weapon: weapon.current, eye: camera.position },
+    combat.alive && footCam.third ? stoodAt() : null);
   // Your figure on foot while filmed from behind (world/footCam.ts).
   const landing = dropView.outside && player.chute === null;
-  footCam.waits = combat.alive && (bikes.leaving || leftCar !== null || landing);
-  if (footCam.waits) footCam.standIn = landing ? ownFigure?.root ?? null : bikes.leaving ? bikes.rider : carPeople.mine; // another figure of you, until yours takes over
-  footCam.pose(dt, camera, driving || riding || helis.aboard || horses.mounted >= 0 || horseCall.behind >= 0 || bikes.mounted || watching ? null : footNow(weapon.aimAmount > 0.5 || (frame.aimHeld && !menu.open)), dropView.outside || leftCar !== null || (bikes.leaving && combat.alive));
+  const offHorse = horses.mounted < 0 && horseCam.leaving;
+  footCam.waits = combat.alive && (bikes.leaving || offHorse || leftCar !== null || landing);
+  if (footCam.waits) footCam.standIn = landing ? ownFigure?.root ?? null : bikes.leaving ? bikes.rider : offHorse ? horseCam.rider : carPeople.mine; // another figure of you, until yours takes over
+  footCam.pose(dt, camera, driving || riding || helis.aboard || horses.mounted >= 0 || horseCall.behind >= 0 || bikes.mounted || watching ? null : footNow(weapon.aimAmount > 0.5 || (frame.aimHeld && !menu.open)), dropView.outside || leftCar !== null || ((bikes.leaving || offHorse) && combat.alive));
   // The weight of the camera behind you, and what knocks the view (camWeight.ts). Behind the menu it waits.
   if (!menu.open) {
     camWeight.strength = player.motion.strength;

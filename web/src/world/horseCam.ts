@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { typing } from '../keys';
-import { SEAT_HIP, type Body } from '../net/swat';
+import type { Body } from '../net/swat';
+import type { Stood } from './bikeBoard';
+import { Mounting, type Mounted } from './horseBoard';
 import type { WeaponId } from '../weapon';
 import type { World } from './collision';
 import type { RiderFeel } from './horses';
@@ -81,6 +83,9 @@ export class HorseCam {
   /** 0 in the saddle, 1 behind (eased) */
   private mix = 0;
   private riding = false;
+  /** Where you stood as you got on, filmed from behind (main.ts); null out of your own eyes: in the saddle at once */
+  from: Stood | null = null;
+  private ride: Mounting | null = null;
   private heading = 0;
   private dist = WALK.dist;
   private lift = WALK.lift;
@@ -138,7 +143,7 @@ export class HorseCam {
   follow(dt: number, camera: THREE.PerspectiveCamera, h: Ridden, look: { yaw: number; pitch: number }, aiming: boolean, looked: boolean): void {
     if (!this.riding) {
       this.riding = true;
-      this.mix = 0;
+      this.mix = this.from && this.mode === 'third' ? 1 : 0; // filmed from behind on foot already: it stays so
       this.heading = h.yaw;
       this.jumpY = h.jump;
       this.idle = 0;
@@ -189,23 +194,41 @@ export class HorseCam {
 
   /**
    * After the horses are drawn this frame: your figure in the saddle, as the others see you (net/avatars.ts), or, off
-   * the horse (`seat` null), the camera's state let go and the figure with it.
+   * the horse (`seat` null), the camera's state let go, and the figure once it stands where you do (`stood`; null: at once).
    */
-  pose(dt: number, seat: OwnSeat | null, p: { yaw: number; pitch: number; armed: boolean; aim: boolean; weapon: WeaponId; eye: THREE.Vector3 }): void {
+  pose(dt: number, seat: OwnSeat | null, p: { yaw: number; pitch: number; armed: boolean; aim: boolean; weapon: WeaponId; eye: THREE.Vector3 }, stood: Stood | null = null): void {
     if (!seat) {
-      this.release();
+      const m = stood && this.leaving ? this.ride!.off(dt, stood) : null;
+      this.letGo();
+      if (m) this.draw(dt, m, p);
+      else this.release();
       return;
     }
     if (!this.body) this.build();
-    const body = this.body!;
+    this.ride ??= new Mounting(seat, this.from ?? { x: seat.x, y: seat.y, z: seat.z, yaw: p.yaw }, !this.from);
+    const m = this.ride.on(dt, seat);
     this.root.visible = this.outside;
-    if (!this.root.visible) return;
-    this.root.position.set(seat.x, seat.y - SEAT_HIP, seat.z);
+    if (this.root.visible) this.draw(dt, m, p);
+  }
+
+  /** Your figure on its way off the horse, or as it still sits there in the frame you got off. */
+  get leaving(): boolean {
+    return this.root.visible && !!this.body && !!this.ride && this.ride.slow && !this.ride.ends;
+  }
+
+  /** Your figure on the horse. */
+  get rider(): THREE.Object3D | null {
+    return this.body?.root ?? null;
+  }
+
+  private draw(dt: number, m: Mounted, p: { yaw: number; pitch: number; armed: boolean; aim: boolean; weapon: WeaponId; eye: THREE.Vector3 }): void {
+    const { seat } = m;
+    this.root.position.copy(m.at);
     this.root.rotation.set(0, p.yaw, 0, 'YXZ');
-    body.animate(dt, {
+    this.body!.animate(dt, {
       speed: Math.abs(seat.horse.speed), forward: 0, side: 0, armed: p.armed, aim: p.aim, alive: true, crouch: false, flying: false,
       pitch: p.pitch, weapon: p.weapon, yaw: p.yaw, air: 0, vy: 0, seat: seat.yaw + Math.PI, far: p.eye.distanceTo(this.root.position),
-      horse: seat.horse, ride: 1,
+      horse: seat.horse, ride: m.w,
     });
   }
 
@@ -229,12 +252,17 @@ export class HorseCam {
     this.body = body;
   }
 
-  private release(): void {
+  private letGo(): void {
     this.riding = false;
     this.mix = 0;
     this.fovScale = 1;
     this.shotNear = 0;
     this.keyV = false;
+    this.from = null;
+  }
+
+  private release(): void {
+    this.ride = null;
     this.root.visible = false;
     if (!this.body) return;
     this.body.root.removeFromParent();

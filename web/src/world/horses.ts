@@ -56,6 +56,10 @@ export interface RiderFeel {
   pitch: number;
   roll: number;
   jump: number;
+  /** Getting on or off (world/horseBoard.ts): each knee out to its side over the croup (0..1), and the hands on the saddle's front (0..1, where) */
+  over?: [number, number];
+  holds?: number;
+  pommel?: THREE.Vector3;
 }
 
 export interface RideInput {

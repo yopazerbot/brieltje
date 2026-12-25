@@ -1,4 +1,5 @@
 import { SADDLE_NEAR, Saddling, type BikeSeat } from '../world/bikeBoard';
+import { Mounting, type HorseSeat, type Mounted } from '../world/horseBoard';
 import { BOARD_NEAR, BOARD_S, boarded, copySeat, seatCopy, type CarSeat } from '../world/carBoard';
 import { FIRST, HAIRS, lookCode, parseLook, SKINS, SUITS, type Look } from '../../shared/look.mjs';
 import { inEveryday as everydayLook } from '../myLook';
@@ -412,14 +413,7 @@ export interface Seat {
 const _tagQ = new THREE.Quaternion();
 const _foot = new THREE.Vector3();
 const _stood = new THREE.Vector3();
-const _saddle = new THREE.Vector3();
 const noticeMe = new THREE.Vector3(); // NOTICE: your eyes, for a figure close by to look at
-/** s to get on or off a horse: the figure goes between the ground beside it and the saddle, no pop */
-const MOUNT_S = 0.4;
-const smoothstep = (a: number, b: number, x: number) => {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
 
 let glintMap: THREE.CanvasTexture | null = null;
 let glintMat: THREE.SpriteMaterial | null = null;
@@ -497,7 +491,7 @@ interface Avatar {
    * Getting on or off a horse: how far into the saddle (0 on the ground .. 1 seated), where they stood before getting on,
    * and the last saddle (its place, way and stirrups) for the way down.
    */
-  ride?: { w: number; ground: THREE.Vector3; seat: Seat & { horse: RiderFeel } };
+  ride?: Mounting;
   /** Getting into a car's seat or out of it (world/carBoard.ts): how far in, the seat as last drawn, where they stood, the seat to draw */
   board?: { w: number; seat: CarSeat; from: THREE.Vector3; out: CarSeat };
   /** Getting on a bike or off it (world/bikeBoard.ts), and while they ride */
@@ -985,7 +979,7 @@ export class Avatars {
       // On a horse: in its saddle as it is drawn (it bounces and rocks), facing its way.
       const theirs = alive && this.seatOf ? this.seatOf(name) : null;
       const seat = this.boardBike(a, theirs, alive, dt, jumped, yaw, _stood.set(x + a.push.x, y, z + a.push.y)) ?? this.boardCar(a, theirs, alive, dt, jumped, _stood); // on a bike or in a car's seat, or on the way there or back
-      const saddle = this.mounting(a, seat, alive, dt, jumped, _foot.set(x + a.push.x, y, z + a.push.y)); // on or off a horse
+      const saddle = this.mounting(a, seat, alive, dt, jumped, yaw, _foot.set(x + a.push.x, y, z + a.push.y)); // on or off a horse
       if (seat?.root) a.root.position.set(seat.root.x, seat.root.y, seat.root.z); // on a bike: leaning with it
       else if (saddle) a.root.position.copy(saddle.at);
       else if (seat) a.root.position.set(seat.x, seat.y - SEAT_HIP, seat.z);
@@ -1143,43 +1137,21 @@ export class Avatars {
   }
 
   /**
-   * Getting on or off a horse (`seat` with `horse`): over MOUNT_S the figure rises from where it stood beside the horse
-   * and swings over into the saddle, and back down beside its shoulder (where world/horses.ts dismount puts the rider);
-   * its seat (net/swat.ts) blends in with it. Seen already riding (just joined, a teleport), it is in the saddle at once;
-   * dead, off at once. Returns where the figure's root goes, the saddle and how far in, or null on the ground.
+   * Getting on or off a horse (`seat` with `horse`) from where they stood beside it, and back to where they then stand
+   * (world/horseBoard.ts). Seen already riding (just joined, a teleport), in the saddle at once; dead, off at once. Returns
+   * where the figure's root goes, its seat and how far in, or null on the ground.
    */
-  private mounting(a: Avatar, seat: Seat | null, alive: boolean, dt: number, jumped: boolean, foot: THREE.Vector3): { at: THREE.Vector3; seat: Seat & { horse: RiderFeel }; w: number } | null {
-    const on = alive && seat?.horse ? seat : null;
-    if (!a.ride) {
-      if (!on) return null;
-      a.ride = { w: 0, ground: foot.clone(), seat: { x: 0, y: 0, z: 0, yaw: 0, horse: { ...on.horse!, stirrups: [new THREE.Vector3(), new THREE.Vector3()] } } };
-    }
-    const r = a.ride;
+  private mounting(a: Avatar, seat: Seat | null, alive: boolean, dt: number, jumped: boolean, yaw: number, foot: THREE.Vector3): Mounted | null {
+    const on = alive && seat?.horse ? (seat as HorseSeat) : null;
     if (on) {
-      const s = r.seat;
-      const f = on.horse!;
-      Object.assign(s, { x: on.x, y: on.y, z: on.z, yaw: on.yaw });
-      Object.assign(s.horse, { gait: f.gait, trot: f.trot, gallop: f.gallop, speed: f.speed, bounce: f.bounce, pitch: f.pitch, roll: f.roll, jump: f.jump });
-      s.horse.stirrups[0].copy(f.stirrups[0]);
-      s.horse.stirrups[1].copy(f.stirrups[1]);
-      r.w = jumped && r.w === 0 ? 1 : Math.min(1, r.w + dt / MOUNT_S);
-    } else {
-      // Down: from the saddle as it was left, beside the horse's shoulder, standing still.
-      r.w = alive ? Math.max(0, r.w - dt / MOUNT_S) : 0;
-      Object.assign(r.seat.horse, { trot: 0, gallop: 0, speed: 0, bounce: 0, jump: 0 });
-      r.ground.set(r.seat.x + Math.cos(r.seat.yaw) * 0.9, foot.y, r.seat.z - Math.sin(r.seat.yaw) * 0.9);
-      if (r.w === 0) {
-        r.ground.copy(foot);
-        return null;
-      }
+      const s = a.stood;
+      a.ride ??= new Mounting(on, s ? { x: s.x, y: s.y, z: s.z, yaw: a.stoodYaw ?? yaw, ...a.body.limbs?.() } : { x: on.x, y: on.y, z: on.z, yaw }, jumped || !s);
+      return a.ride.on(dt, on);
     }
-    // Up first, then over: the feet clear the horse's side.
-    const w = r.w;
-    const up = smoothstep(0, 0.6, w);
-    const over = smoothstep(0.25, 1, w);
-    _saddle.set(r.seat.x, r.seat.y - SEAT_HIP, r.seat.z);
-    const at = foot.set(r.ground.x + (_saddle.x - r.ground.x) * over, r.ground.y + (_saddle.y - r.ground.y) * up, r.ground.z + (_saddle.z - r.ground.z) * over);
-    return { at, seat: r.seat, w: w * w * (3 - 2 * w) };
+    if (!a.ride) return null;
+    const off = alive && !seat && !a.ride.ends && a.ride.slow ? a.ride.off(dt, { x: foot.x, y: foot.y, z: foot.z, yaw }) : null;
+    if (!off) a.ride = undefined;
+    return off;
   }
 
   /**

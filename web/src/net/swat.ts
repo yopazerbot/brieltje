@@ -1692,9 +1692,11 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     return w * (L.halt + h.trot * L.trot + post * L.post + h.gallop * L.gallop + seatAir * L.jump);
   };
   /** A hand on the reins: low in front of the saddle's pommel, further up the neck at the gallop and over a jump (`s`: -1 left, 1 right). */
+  let onto: RiderFeel | null = null; // the horse under them, this frame
   const toReins = (arm: (typeof armList)[number], s: number, w: number) => {
     worldPos(arm.wrist, v);
     worldPos(root, target).addScaledVector(UP, SEAT_HIP + 0.17 - 0.03 * seatGallop).addScaledVector(fwd, 0.25 + 0.08 * seatGallop + 0.12 * seatAir).addScaledVector(right, s * 0.08);
+    if (onto?.pommel && onto.holds) target.lerp(_c.copy(onto.pommel).addScaledVector(right, s * 0.07), onto.holds); // getting on or off: on the saddle
     target.lerp(v, 1 - w);
     worldPos(arm.upper, pole).addScaledVector(UP, -0.5).addScaledVector(right, s * 0.25).addScaledVector(fwd, -0.2);
     reach(arm.upper, arm.lower, arm.wrist, target, pole);
@@ -2546,6 +2548,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           rotateWorld(neck, right, nod * 0.5);
           rotateWorld(head, right, nod * 0.5);
         }
+        onto = saddle;
         const seatLean = saddle ? seatOnHorse(saddle, rideW) : 0; // on a horse, as its gait asks
         lean += seatLean;
         rotateWorld(spine[0], seatRight, -lean);
@@ -2909,6 +2912,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           // The knees forward and out (in the stirrups wide; on a bike forward and up, over the pedals; in a car as wide as the seat says).
           if (saddle) worldPos(l.upper, pole).addScaledVector(fwd, 0.7).addScaledVector(right, l.sign * (0.04 + 0.2 * rideW)).addScaledVector(UP, -0.25); // along the saddle's flap
           else worldPos(hips, pole).addScaledVector(seatFwd, 0.8).addScaledVector(seatRight, l.sign * (sitting ? sitting.knees : 0.12 + ride * (cycling ? 0.04 : 0.3))).addScaledVector(seatUp, cycling || sitting ? 0.4 : -0.3);
+          const across = saddle?.over?.[l.sign < 0 ? 0 : 1] ?? 0;
+          if (across > 0) pole.lerp(worldPos(l.upper, swimT).addScaledVector(right, l.sign * 0.5).addScaledVector(UP, 0.9).addScaledVector(fwd, 0.15), across); // the leg over the horse
           const wide = cycling?.out?.[l.sign < 0 ? 0 : 1] ?? 0;
           if (wide > 0) pole.lerp(worldPos(l.upper, swimT).addScaledVector(seatRight, l.sign * 0.8).addScaledVector(seatUp, 0.7).addScaledVector(seatFwd, -0.1), wide); // the leg over the bike: its knee out and up
           if (swimW > 0.005 && !riding) {
