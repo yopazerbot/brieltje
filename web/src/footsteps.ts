@@ -67,13 +67,14 @@ function drip(ctx: AudioContext, dest: AudioNode, t: number, peak: number): void
   o.stop(t + 0.06);
 }
 
-/** One step on `surface` at `volume` (0..1); `at` places it in the world. */
-export function footstep(surface: Surface, volume: number, at?: { x: number; y: number; z: number }): void {
+/** One step on `surface` at `volume` (0..1); `at` places it in the world; `late`: s from now. */
+export function footstep(surface: Surface, volume: number, at?: { x: number; y: number; z: number }, late = 0): void {
   const ctx = sound.context();
   if (!ctx) return;
   const dest = at ? sound.at(at.x, at.y, at.z, 1.5, true, 'walls') : sound.out();
   if (!dest) return;
-  const recorded = recordedStep(ctx, dest, ctx.currentTime, surface, volume);
+  const t = ctx.currentTime + late;
+  const recorded = recordedStep(ctx, dest, t, surface, volume);
   if (recorded && surface !== 'wood') return; // on boards the thump under it too
   if (!noise || noise.sampleRate !== ctx.sampleRate) {
     noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
@@ -81,7 +82,6 @@ export function footstep(surface: Surface, volume: number, at?: { x: number; y: 
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   }
   const v = VOICES[surface];
-  const t = ctx.currentTime;
   const vary = 0.85 + Math.random() * 0.3;
   const len = v.len * vary;
   const peak = Math.max(0.0002, v.gain * volume);

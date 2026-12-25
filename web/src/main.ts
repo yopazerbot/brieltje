@@ -116,7 +116,9 @@ import { linkMode } from './net/linkMode';
 import { PROTO, readBike, readBrute, readCar, readHeli, readHorse, readPlayer, readZombie, type Tick } from '../shared/wire.mjs';
 import { sound } from './sound';
 import { music } from './music';
+import { act, readyBody, saddled, setOff, takeOff, touchDown } from './bodySound';
 import { footstep, handhold, surfaceOf } from './footsteps';
+import { prepare } from './handlingSound';
 import { PlayTower, TOWER } from './world/playground';
 import { creak, SlideSound } from './world/playgroundSound';
 import { DropSound } from './world/dropSound';
@@ -1272,6 +1274,8 @@ const sharedClock = () => performance.now() / 1000 + clockOffset; // and a home'
 let countryside: import('./world/countryside').Countryside | null = null;
 const horseFeel = new HorseFeel((at, n) => effects.hoofDust(at, n)); // dust, the wind and a whinny at a gallop (world/horseFeel.ts)
 horses.onDust = (at) => horseFeel.dust(at);
+horses.onSaddle = (at, up, mine) => saddle('horse', at, up, mine);
+horses.onBalk = (at) => horseFeel.balk(at);
 horses.onSpur = (at) => horseFeel.spur(at);
 // On horseback filmed from behind, V to the saddle's view (world/horseCam.ts); your figure is the one the others see.
 const horseCam = new HorseCam(() => avatars.figure(me?.username ?? '', myColour()), scene, world);
@@ -1347,6 +1351,7 @@ let wantUntil = 0; // until when (performance.now(), src/carSeat.ts SEAT_WAIT_MS
 const sunk = new Sunk(); // how long the car you ride in has been well under the ground (src/carSeat.ts)
 // The bikes (world/bike.ts): against the main house, at the bungalow, in racks by the village's portals.
 const bikes = new Bikes(world, trunks, () => avatars.figure(me?.username ?? '', myColour()));
+bikes.onSaddle = (at, up, mine) => saddle('bike', at, up, mine);
 scene.add(bikes.group);
 const carPeople = new CarPeople((c) => avatars.figure(me?.username ?? '', c)); // who sits in the Teslas (world/carPeople.ts)
 scene.add(carPeople.group);
@@ -1790,7 +1795,7 @@ player.onStep = (speed) => {
   if (player.water) effects.splashes.step(player.x, player.z, player.water, speed, player.velocity.x, player.velocity.z); // world/splashes.ts
 };
 player.onLand = (speed) => {
-  footstep(surfaceOf(player.ground.mat), Math.min(1, speed / 6));
+  touchDown(surfaceOf(player.ground.mat), speed);
   const level = waterLevel(player.x, player.z); // a jump into the water (the ground under you is its floor)
   if (level !== null && (player.ground.mat === 'water' || player.ground.mat === 'swim')) effects.splashes.plunge(player.x, player.z, level, speed);
   weapon.land(speed);
@@ -1799,6 +1804,19 @@ player.onLand = (speed) => {
   if (speed > 4) rumble(Math.min(1, (speed - 4) / 8), Math.min(0.6, speed / 15), Math.min(220, 60 + speed * 12));
 };
 player.onClimb = (mat) => handhold(surfaceOf(mat)); // onto a ledge or over a fence: your hands on it
+player.onJump = () => takeOff(surfaceOf(player.ground.mat));
+/** Your body on foot, heard (bodySound.ts): down on a knee and up again, and the push as you set off. */
+const heardBody = { low: false, going: false, still: 0 };
+function hearBody(dt: number, going: boolean): void {
+  const b = heardBody, free = combat.alive && !player.ride && !toys?.mine && !player.flying && player.chute === null;
+  if (player.crouching !== b.low && free) act(player.crouching ? 'crouch' : 'rise');
+  b.low = player.crouching;
+  if (going && !b.going && b.still > 0.4 && free && !player.crouching && !player.water) setOff(surfaceOf(player.ground.mat));
+  b.still = Math.hypot(player.velocity.x, player.velocity.z) < 0.3 ? b.still + dt : 0;
+  b.going = going;
+}
+let belt: (() => void) | null = null; // the belt, clicked in once the door is shut
+readyBody();
 menu.onSpeed = (v) => (player.walkSpeed = me ? REAL_WALK : v);
 // Paintball is Action with paint guns: the same weapon and fight, shown the friendly way (src/paintball.ts).
 weapon.setEnabled(menu.playing !== 'explore');
@@ -1843,6 +1861,17 @@ avatars.setCasual(menu.playing === 'explore'); // no fight: everyday clothes, fo
 officerShaders.compile = precompile;
 limpWorld(world);
 scene.add(avatars.group);
+avatars.onAir = (at, speed) => {
+  const ground = world.groundAt(at.x, at.z, at.y + 0.3, 0.6);
+  if (ground.mat === 'trampoline') return; // its springs are heard (toys/toys.ts)
+  if (speed) touchDown(surfaceOf(ground.mat), speed, at);
+  else takeOff(surfaceOf(ground.mat), at);
+};
+/** A saddle, yours or one within 16 m of you. */
+function saddle(what: 'horse' | 'bike', at: { x: number; y: number; z: number }, up: boolean, mine: boolean): void {
+  if (mine) saddled(what, up);
+  else if (Math.hypot(at.x - camera.position.x, at.z - camera.position.z) < 16) saddled(what, up, { x: at.x, y: at.y + 1, z: at.z });
+}
 avatars.onHands = (at, what, w) => weapon.remoteHands(at.clone().setY(at.y + 1.2), what, w); // another's reload, close by
 avatars.onStep = (_name, at, speed) => {
   const ground = world.groundAt(at.x, at.z, at.y + 0.3, 0.6);
@@ -3148,6 +3177,7 @@ function startDriving(): void {
   warmStreet(spareStreet); // the village's cars you may run into (world/carCrashes.ts) are put together before you do
   car.enter();
   if (!jacks.mine(car)) car.openDoor(true, 0.5);
+  belt = act('belt', 0.8, undefined, 1.1);
 }
 /** In the passenger seat: the car (someone else drives) carries you, the camera behind it. */
 function startRiding(): void {
@@ -3156,6 +3186,7 @@ function startRiding(): void {
   wantCar = false;
   sunk.reset();
   car.enter();
+  belt = act('belt', 0.8, undefined, 1.1);
 }
 /** The camera in a car: behind it, or from your seat (V, the square button: world/carCockpit.ts), once you sit in it. */
 function carView(frame: typeof NO_INPUT, viewKey: boolean, dt: number, turn: number, tilt: number): void {
@@ -3170,6 +3201,8 @@ function carView(frame: typeof NO_INPUT, viewKey: boolean, dt: number, turn: num
 function getOut(tell = true): void {
   if (!driving && !riding) return;
   const wasRiding = riding;
+  belt?.();
+  belt = null;
   jacks.end(car.id); // still pulling its driver out: left at that
   const rolling = Math.abs(car.speed) > 2.5; // out of a moving car: on the ground at once (and tumbling)
   if (driving) car.leave();
@@ -5009,6 +5042,7 @@ renderer.setAnimationLoop((now: number) => {
         if (frame.viewPressed) frame.scopePressed = false;
       }
       footCam.third = settings.value.thirdPerson;
+      hearBody(dt, !dead && !games.blindfolded && Math.hypot(frame.moveX, frame.moveY) > 0.5);
       footCam.wish = Math.hypot(frame.moveX, frame.moveY) > 0.15 ? player.yaw + Math.atan2(-frame.moveX, frame.moveY) : null;
       footCam.film = toys?.play.film ?? null; // the darts' own camera
       footCam.follow(dt, camera, toys ? toys.calm(footNow(frame.aimHeld), dt) : footNow(frame.aimHeld));
@@ -5459,6 +5493,7 @@ renderer.setAnimationLoop((now: number) => {
   if (!driving && !riding) cockpit?.leave();
   else if (cockpit?.on && boardIn.t >= BOARD_S && !jacks.mine(car)) cockpit.place(camera, dt, riding, camWeight.shake); // your eyes in the cabin, as it is drawn now
   const cabin = !!cockpit?.on && boardIn.t >= BOARD_S;
+  prepare(); // what your hands and body sound like, one of them a frame (handlingSound.ts)
   viewGlide.step(camera, dt, !combat.alive || watching || seat || watch || player.chute !== null || dropView.outside ? '' : driving || riding ? (cabin ? '' : 'car')
     : helis.aboard ? 'heli' : horses.mounted >= 0 || horseCall.behind >= 0 ? 'horse' : bikes.mounted ? 'bike' : 'foot', sway.by > 0, (a, b) => world.clearance(a, b, '*') >= 1); // walls only: no car, bike or machine is in its way
   carPeople.update(dt, cars, mySeat, myColour(), camera); // seated as the cars are drawn, or on the way in or out

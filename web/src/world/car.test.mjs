@@ -47,7 +47,7 @@ function vehicle(spec = specs.cars.tesla, groundAt = () => ({ y: 0, name: 'stree
     touch: [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, slip: 0, mat: undefined })),
     camBack: 0, camSide: 0, fovScale: 1, camHeading: 0, camYaw: 0, camPitch: 0.22, lookIdle: 0,
     tread: 'asphalt', beat: 0, joints: new road.Joints(), close: false, beats: [],
-    noise: { update() {}, thump(...a) { this.owner.thumps.push(a); }, joint(v, rear) { this.owner.beats.push(rear ? 'rear' : 'front'); }, dispose() {} },
+    noise: { update() {}, latch() { this.owner.latched = (this.owner.latched ?? 0) + 1; }, thump(...a) { this.owner.thumps.push(a); }, joint(v, rear) { this.owner.beats.push(rear ? 'rear' : 'front'); }, dispose() {} },
   });
 }
 /** A car at the wheel for `seconds` of 60 fps frames: driven, then drawn, as main.ts does. */

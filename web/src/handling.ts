@@ -1,5 +1,5 @@
 /**
- * What a gun's parts sound like in your hands, worked out sample by sample (25 Dec 2026). A reload was two to four short
+ * What your hands and your body do, heard: a gun's parts in your hands, worked out sample by sample (25 Dec 2026). A reload was two to four short
  * beeps, the pump and the bolt two more, and changing guns or bringing one up made no sound at all. Now every part that is
  * let go, slid or pushed home is struck: a burst of a millisecond or two into the tones of what it is made of, a little
  * bounce after it, and the weight of it under it. The hands and the clothes are heard as well.
@@ -18,6 +18,8 @@ const STUFF = {
   hard: [[410, 0.009, 1], [870, 0.008, 0.85], [1580, 0.006, 0.55], [2840, 0.004, 0.35]],
   /** A tube: hollow */
   tube: [[205, 0.05, 1], [436, 0.04, 0.8], [905, 0.026, 0.5], [1790, 0.014, 0.3]],
+  /** A body coming down: dull and short */
+  soft: [[94, 0.03, 1], [167, 0.022, 0.6], [318, 0.012, 0.3]],
   /** A shell's brass and plastic */
   shell: [[1240, 0.008, 0.8], [2390, 0.011, 0.7], [3870, 0.009, 0.5], [5940, 0.006, 0.3]],
 } as const satisfies Record<string, readonly (readonly [number, number, number])[]>;
@@ -72,6 +74,20 @@ export const PARTS = {
   /** Up to the eye, and down again */
   up: { home: 0.09, made: [{ at: 0, cloth: 0.15, loud: 0.26 }, { at: 0.085, hit: 'hard', loud: 0.12 }] },
   down: { home: 0.08, made: [{ at: 0, cloth: 0.14, loud: 0.17 }] },
+  // Your body (bodySound.ts): down on a knee and up, off the ground and down on it.
+  crouch: { home: 0.1, made: [{ at: 0, cloth: 0.24, loud: 0.5 }, { at: 0.12, cloth: 0.2, loud: 0.3 }] },
+  rise: { home: 0.1, made: [{ at: 0, cloth: 0.26, loud: 0.42 }] },
+  leap: { home: 0.06, made: [{ at: 0, cloth: 0.2, loud: 0.6 }] },
+  landing: { home: 0, made: [{ at: 0, hit: 'soft', loud: 1, low: 64 }, { at: 0.015, cloth: 0.2, loud: 0.5 }] },
+  /** Into a horse's saddle: the leather takes your weight; and off it */
+  saddleUp: { home: 0.34, made: [{ at: 0, cloth: 0.3, loud: 0.5 }, { at: 0.1, slide: 0.22, from: 420, to: 640, loud: 0.5, rough: 1 }, { at: 0.34, hit: 'soft', loud: 0.5, low: 90 }, { at: 0.37, slide: 0.16, from: 700, to: 480, loud: 0.36, rough: 1 }, { at: 0.47, hit: 'steel', loud: 0.1 }] },
+  saddleOff: { home: 0.1, made: [{ at: 0, slide: 0.2, from: 600, to: 430, loud: 0.45, rough: 1 }, { at: 0.08, cloth: 0.3, loud: 0.5 }, { at: 0.3, hit: 'steel', loud: 0.08 }] },
+  /** A bike's stand kicked up, and the saddle's springs; and down again */
+  stand: { home: 0.11, made: [{ at: 0, cloth: 0.2, loud: 0.4 }, { at: 0.05, hit: 'steel', loud: 0.4 }, { at: 0.11, hit: 'heavy', loud: 0.5, low: 300 }, { at: 0.2, slide: 0.1, from: 900, to: 700, loud: 0.24, rough: 1 }] },
+  standDown: { home: 0.07, made: [{ at: 0, hit: 'steel', loud: 0.34 }, { at: 0.07, hit: 'heavy', loud: 0.6, low: 240 }, { at: 0.09, cloth: 0.2, loud: 0.3 }] },
+  /** A car door's handle, its latch, and the rubber letting go; the belt pulled over and clicked in */
+  handle: { home: 0.045, made: [{ at: 0, hit: 'hard', loud: 0.5, low: 210 }, { at: 0.045, hit: 'heavy', loud: 0.34 }, { at: 0.07, slide: 0.12, from: 380, to: 700, loud: 0.26 }] },
+  belt: { home: 0.35, made: [{ at: 0, slide: 0.3, from: 2200, to: 3000, loud: 0.14, rough: 0.2 }, { at: 0.34, hit: 'hard', loud: 0.5 }, { at: 0.352, hit: 'steel', loud: 0.36 }] },
 } as const satisfies Record<string, { home: number; made: readonly Made[] }>;
 export type Part = keyof typeof PARTS;
 

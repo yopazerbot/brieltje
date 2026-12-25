@@ -23,6 +23,7 @@ export class HorseFeel {
   low = false;
   private wind: { gain: GainNode; filter: BiquadFilterNode } | null = null;
   private lastCall = -Infinity;
+  private lastBalk = -Infinity;
 
   /** `puffs` throws n puffs of dust at a point (world/effects.ts hoofDust). */
   constructor(private puffs: (at: THREE.Vector3, n: number) => void) {}
@@ -40,6 +41,14 @@ export class HorseFeel {
     this.lastCall = now;
     if (Math.random() < 0.35) whinny(at);
     else snort(at);
+  }
+
+  /** Asked to jump from a stand or a walk (world/horses.ts onBalk): it snorts, and stays down. */
+  balk(at: THREE.Vector3): void {
+    const now = performance.now() / 1000;
+    if (now - this.lastBalk < 0.8) return;
+    this.lastBalk = now;
+    snort(at);
   }
 
   /** Every frame: the wind in your ears follows your horse's speed (m/s; null off the horse). */

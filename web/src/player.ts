@@ -114,6 +114,8 @@ export class Player {
   /** A footstep (speed in m/s) and landing after a fall (impact speed) */
   onStep: (speed: number) => void = () => {};
   onLand: (speed: number) => void = () => {};
+  /** You jump: your feet leave the ground this frame */
+  onJump: () => void = () => {};
   /** Your hands on an edge of this material, to climb onto it or over it */
   onClimb: (mat?: string) => void = () => {};
   ground: Ground = { y: 0 };
@@ -868,6 +870,7 @@ export class Player {
         this.vy = Math.sqrt(2 * GRAVITY * JUMP_HEIGHT * (this.water ? Math.max(0.3, 1 - this.water.depth / FLOAT) : 1));
         this.jumpFrom = this.ground.drawn ? { x: this.x, z: this.z } : null;
         this.motion.jumped(); // the knees give a little as you go (only the drawing)
+        this.onJump();
       }
       if (input.jumpPressed) this.lastJumpPress = this.clock;
     }

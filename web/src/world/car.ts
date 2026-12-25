@@ -759,6 +759,7 @@ export class Car {
 
   /** The driver's door open or shut; with `s`, open and shut again after so many seconds. */
   openDoor(open: boolean, s = 0): void {
+    if (open && !this.doorTo) this.noise.latch(this.x, this.y, this.z);
     this.doorTo = open ? 1 : 0;
     this.doorShut = open ? s : 0;
   }

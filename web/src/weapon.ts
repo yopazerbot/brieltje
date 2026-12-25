@@ -18,7 +18,7 @@ import { Climb } from './camWeight';
 import { strideSide, strideUp } from './viewMotion';
 import { loudness, PRECISE_M, reachOf, Voices } from './shotVoices';
 import { reloading, taken, type Work, worked } from './handling';
-import { hands, prepare, ready } from './handlingSound';
+import { hands, ready } from './handlingSound';
 
 /**
  * "Action" mode: first-person hands holding a pistol, rifle, shotgun or
@@ -1907,7 +1907,6 @@ export class Weapon {
     if (!this.enabled) return;
     const spec = this.spec;
     this.clock += dt;
-    prepare();
     if (aiming !== this.aimed && this.reloading <= 0) {
       this.aimed = aiming; // the gun up to your eye, or down again: your sleeve and the strap
       hands(aiming ? RAISED : LOWERED, HANDS);

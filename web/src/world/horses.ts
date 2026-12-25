@@ -198,6 +198,10 @@ export class Horses {
   look = { yaw: 0, pitch: 0 };
   /** The horse you ride ran into the edge of the game this frame (main.ts says so) */
   atEdge = false;
+  /** Asked to jump too slow for it: it snorts (you hear that the key was heard) */
+  onBalk: (at: THREE.Vector3) => void = () => {};
+  /** Someone gets on or off a horse (`mine`: you do) */
+  onSaddle: (at: THREE.Vector3, up: boolean, mine: boolean) => void = () => {};
   /** A hoof landed at a gallop on soft ground: a little dust there. */
   onDust: (at: THREE.Vector3) => void = () => {};
   /** You spurred the horse you ride into a gallop (world/horseFeel.ts: a snort or a whinny). */
@@ -269,7 +273,10 @@ export class Horses {
       const was = h.state;
       h.state = { ...s, i: index };
       if (!was.parked && !was.rider && (s.parked || s.rider)) Object.assign(h, { x: s.x, z: s.z, yaw: s.yaw }); // from its walk: no slide
-      if (s.rider !== was.rider) h.track.clear();
+      if (s.rider !== was.rider) {
+        h.track.clear();
+        this.onSaddle(h.group.position, !!s.rider, false);
+      }
     }
   }
 
@@ -324,6 +331,7 @@ export class Horses {
     h.speed = 0;
     this.look = { yaw: 0, pitch: 0 };
     this.jumpT = -1;
+    this.onSaddle(h.group.position, true, true);
   }
 
   /** You get off: it stays where it is. Returns where you stand (beside its left shoulder). */
@@ -334,6 +342,7 @@ export class Horses {
     h.jump = 0;
     h.state = { ...h.state, rider: null, parked: true, x: h.x, z: h.z, yaw: h.yaw, speed: 0, jump: 0 };
     h.speed = 0;
+    this.onSaddle(h.group.position, false, true);
     const sx = Math.cos(h.yaw);
     const sz = -Math.sin(h.yaw);
     return { x: h.x + sx * 0.9, z: h.z + sz * 0.9, y: h.y };
@@ -410,7 +419,12 @@ export class Horses {
     h.yaw -= turn * dt;
     h.lean += (Math.max(-0.14, Math.min(0.14, turn * h.speed * 0.02)) - h.lean) * (1 - Math.exp(-dt * 5));
     // A jump: up and over in `time` seconds, from a trot or faster.
-    if (input.jump && this.jumpT < 0 && h.speed >= HORSES.jump.minSpeed) this.jumpT = 0;
+    if (input.jump && this.jumpT < 0) {
+      if (h.speed >= HORSES.jump.minSpeed) {
+        this.jumpT = 0;
+        hoof(h.group.position, false, 1); // it pushes off with both hind legs
+      } else this.onBalk(h.group.position);
+    }
     if (this.jumpT >= 0) {
       this.jumpT += dt;
       const f = this.jumpT / HORSES.jump.time;

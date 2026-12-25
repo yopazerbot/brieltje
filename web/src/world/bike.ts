@@ -439,12 +439,20 @@ export class Bikes {
     return best ? { id: best.id, rider: best.rider } : null;
   }
 
+  /** Someone gets on or off a bike (`mine`: you do) */
+  onSaddle: (at: { x: number; y: number; z: number }, up: boolean, mine: boolean) => void = () => {};
+  private riddenBy(k: Bike, name: string | null): void {
+    if (k.rider !== name && k.shown) this.onSaddle(k, !!name, false);
+    k.rider = name;
+  }
+
   /** You are on bike `id` (alone right away; together once the server says so): the stand up, the camera behind. */
   mount(id: string, me: string): void {
     const k = this.byId.get(id);
     if (!k) return;
     this.mounted = id;
     k.rider = me;
+    this.onSaddle(k, true, true);
     k.speed = 0;
     k.track.clear();
     this.standUp(k); // a lying one stands up as you get on
@@ -471,6 +479,7 @@ export class Bikes {
     }
     if (!k) return null;
     k.rider = null;
+    this.onSaddle(k, false, true);
     k.speed = 0;
     k.track.clear(); // the server's next states start from here
     // Its right is (-fz, fx) on the plan: a negative `side` is its left.
@@ -493,7 +502,7 @@ export class Bikes {
       const k = typeof s?.id === 'string' ? this.byId.get(s.id) : undefined;
       if (!k || ![s.x, s.y, s.z, s.yaw].every(Number.isFinite)) continue;
       if (k.id === this.mounted && s.rider === me) continue; // yours: you move it
-      k.rider = typeof s.rider === 'string' ? s.rider : null;
+      this.riddenBy(k, typeof s.rider === 'string' ? s.rider : null);
       const lie = s.lie === 1 || s.lie === -1 ? s.lie : 0;
       if (k.rider) this.standUp(k);
       else if (knock && lie) {
@@ -525,7 +534,7 @@ export class Bikes {
         k.away = false;
         this.put(k, s.x, s.y, s.z, s.yaw, s.lie); // back at the door: from there, no slide from where it was last seen
       }
-      k.rider = s.rider;
+      this.riddenBy(k, s.rider);
       if (s.rider) this.standUp(k);
       else if (k.guess) {
         k.told = { x: s.x, y: s.y, z: s.z, yaw: s.yaw, lie: s.lie }; // kept for a guess the server doesn't take up

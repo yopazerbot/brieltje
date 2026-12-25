@@ -1,3 +1,4 @@
+import { act } from '../bodySound';
 import { sound } from '../sound';
 import { rolling, type Tread } from './roadFeel';
 
@@ -330,6 +331,11 @@ export class CarSound {
   /** One of its axles goes over a joint in the slabs at `v` m/s (world/roadFeel.ts Joints). */
   joint(v: number, rear: boolean): void {
     if (this.loop && sound.context()) beat(this.loop.shell, v, rear);
+  }
+
+  /** Someone takes its door by the handle (bodySound.ts). */
+  latch(x: number, y: number, z: number): void {
+    act('handle', 1.5, { x, y: y + 0.9, z });
   }
 
   /** A thump from (x, y, z): `strength` about the speed of the knock (m/s), 1 a kerb, 10 a crash. */
