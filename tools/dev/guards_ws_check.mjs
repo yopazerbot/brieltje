@@ -1,8 +1,9 @@
 // Steal the flag's guards (server/flagGuards.mjs) against a throwaway game server (a build of this branch on this
 // computer): the admin and two guests, one a side. A guest's page can't set guards, the admin's forged values are
 // refused; on each field the admin sets three guards a team, every page sees them join in their team's colour; the admin
-// walks to each base in turn and brings the other team's guest there: the guest shoots a guard down through the hit
-// path, the guard is back 5 s later, and the guards' fire takes the guest's health; the guards go when the game stops.
+// goes to a guard of each team in turn (they walk round their flag) and brings the other team's guest there: the guest
+// aims and shoots that guard down through the hit path, the guard is back some 5 s later, and the guards' fire takes the
+// guest's health; the guards go when the game stops.
 //
 //   ADMIN_PASSWORD=... node tools/dev/guards_ws_check.mjs --api http://localhost:8473
 import WebSocket from '../../web/node_modules/ws/wrapper.mjs';
@@ -31,9 +32,10 @@ const act = async (b) => call('POST', '/api/host', b, adminCookie);
 const connect = async (name, cookie) => {
   const log = [];
   const ws = new WebSocket(`ws://${host}/ws?v=2`, { headers: { Cookie: cookie, Origin: o.api } });
-  const c = { name, ws, log, at: null, send: (m) => ws.readyState === 1 && ws.send(JSON.stringify(m)), of: (t) => log.filter((m) => m.t === t) };
+  const c = { name, ws, log, at: null, seen: new Map(), send: (m) => ws.readyState === 1 && ws.send(JSON.stringify(m)), of: (t) => log.filter((m) => m.t === t) };
   ws.on('message', (d) => {
     const m = JSON.parse(String(d));
+    if (m.t === 's') for (const e of m.p ?? []) c.seen.set(e[0], { x: e[2], y: e[3], z: e[4] }); // where the server has everyone
     log.push(m);
     if (m.t === 'ping') ws.send(JSON.stringify({ t: 'pong', n: m.n }));
     if (m.t === 'respawn' && m.name === name && typeof m.x === 'number') c.at = { x: m.x, y: typeof m.y === 'number' ? m.y : c.at?.y ?? 0, z: m.z };
@@ -50,9 +52,18 @@ const guest = async (name) => {
   guestCookie ||= cookieOf(r);
   return connect(name, cookieOf(r));
 };
-const state = (c, p, w = 'rifle', flying = false) => {
+const state = (c, p, w = 'rifle', flying = false, yaw = 0, pitch = 0) => {
   c.at = { ...p };
-  c.send({ t: 'state', x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), yaw: 0, pitch: 0, armed: true, w, flying });
+  c.send({ t: 'state', x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), yaw, pitch, armed: true, w, flying });
+};
+/** `c` aims at `at` and shoots: the server refuses a hit nobody aimed (server/hitCheck.mjs). */
+const shoot = async (c, target, at) => {
+  const [dx, dy, dz] = [at.x - c.at.x, at.y - c.at.y, at.z - c.at.z];
+  for (let i = 0; i < 2; i++) {
+    state(c, c.at, 'rifle', false, Math.atan2(-dx, -dz), Math.atan2(dy, Math.hypot(dx, dz)));
+    await sleep(60);
+  }
+  c.send({ t: 'hit', target, w: 'rifle', body: 1, head: 0 });
 };
 /** The admin (allowed to move very fast, and to fly over the hills on the way) goes to (x, y, z) in steps of 20 m, ten a second. */
 const fly = async (c, x, y, z) => {
@@ -128,21 +139,24 @@ for (const field of ['compact', 'village']) {
       ok(`${field}: a guest on the team against ${base}`, false, JSON.stringify(teams));
       continue;
     }
-    const b = FIELDS[field].bases[base];
-    const [sx, sz, sy] = b.spawns[0];
-    await fly(admin, sx, sy, sz);
-    await sleep(300);
+    const [fx, fz] = FIELDS[field].bases[base].stand;
     const guard = `${base === 'blue' ? 'Blue' : 'Red'} guard 1`;
     const k0 = visitor.log.length;
-    await act({ op: 'bring', name: visitor.name });
-    await until(() => visitor.log.slice(k0).some((m) => m.t === 'respawn' && m.name === visitor.name), 3000);
-    state(visitor, visitor.at);
-    // Shoot guard 1 down: four rifle hits, the rifle's clock between them.
-    for (let i = 0; i < 4; i++) {
-      visitor.send({ t: 'hit', target: guard, w: 'rifle', body: 1, head: 0 });
-      await sleep(160);
+    const isDown = () => visitor.log.slice(k0).some((m) => m.t === 'kill' && m.victim === guard && m.killer === visitor.name);
+    // The host goes to 5 m from the guard (on another side each time: a wall may stand there) and brings the visitor, who
+    // aims and shoots: four rifle hits bring a guard down, the rifle's clock between them.
+    for (let k = 0; k < 6 && !isDown(); k++) {
+      const g = admin.seen.get(guard) ?? { x: fx, y: 0, z: fz };
+      const a = Math.atan2(fx - g.x, fz - g.z) + (k * Math.PI) / 3;
+      await fly(admin, g.x + 5 * Math.sin(a), g.y, g.z + 5 * Math.cos(a));
+      await sleep(300);
+      const k1 = visitor.log.length;
+      await act({ op: 'bring', name: visitor.name });
+      await until(() => visitor.log.slice(k1).some((m) => m.t === 'respawn' && m.name === visitor.name), 3000);
+      for (let i = 0; i < 8 && !isDown(); i++) await shoot(visitor, guard, admin.seen.get(guard) ?? g);
+      await sleep(300);
     }
-    const down = await until(() => visitor.log.slice(k0).some((m) => m.t === 'kill' && m.victim === guard && m.killer === visitor.name), 2000);
+    const down = await until(isDown, 2000);
     ok(`${field} at ${base}'s base: ${visitor.name} shoots ${guard} down`, down);
     const tk = Date.now();
     const back = await until(() => visitor.log.slice(k0).some((m) => m.t === 'respawn' && m.name === guard), 8000);
@@ -150,7 +164,7 @@ for (const field of ['compact', 'village']) {
     // The guards' fire (standing still, armed, in their sight): health lost, by a guard.
     const hurt = await until(() => visitor.log.slice(k0).some((m) => (m.t === 'hurt' && / guard /.test(m.by)) || (m.t === 'kill' && m.victim === visitor.name && / guard /.test(m.killer))), 10_000);
     const by = visitor.log.slice(k0).find((m) => m.t === 'hurt' && / guard /.test(m.by))?.by;
-    ok(`${field} at ${base}'s base: the guards' fire takes ${visitor.name}'s health`, hurt, by ? `first hit by ${by}` : `at ${Math.round(Math.hypot(visitor.at.x - b.stand[0], visitor.at.z - b.stand[1]))} m from the stand`);
+    ok(`${field} at ${base}'s base: the guards' fire takes ${visitor.name}'s health`, hurt, by ? `first hit by ${by}` : `at ${Math.round(Math.hypot(visitor.at.x - fx, visitor.at.z - fz))} m from the stand`);
     ok(`${field} at ${base}'s base: everyone hears the guards' shots`, admin.log.slice(-400).some((m) => m.t === 'shot' && / guard /.test(m.name) && m.w === 'rifle'));
     await sleep(6000); // back at its own base
   }
