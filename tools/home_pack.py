@@ -649,8 +649,9 @@ def pack(work, path):
             rows = evened(eased(rows, F), pts, N, F)
             thing = head_["pieces"][p["piece"]]
             if thing.get("slim"):
-                # A piece put in its place looks to -z in its own axes; a room's own bunch was built in the house's.
-                turned, whole = data["things_N"][at - n:at], thing["name"].endswith(f":{p['room']}")
+                # A piece put in its place looks to -z in its own axes; a room's own bunch ("frames:hall", and "frames:stairs in
+                # landing ..." where it was cut at another room's edge) was built in the house's.
+                turned, whole = data["things_N"][at - n:at], thing["name"].split(" in ")[0].rpartition(":")[2] in {r["key"] for r in head_["rooms"]}
                 rows = slim_light(rows, pts, turned, front_by_plan(pts, turned, head_["rooms"][room]["area"]) if whole else N[:, 2] < -0.9)
             if "door" in p:
                 rows = leaf_light(rows, P, N, [s is None for s in sides])
