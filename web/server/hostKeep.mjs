@@ -12,12 +12,14 @@
 // newest: a bound against abuse, far above any real evening.
 //
 // What is kept: the scoreboard (the names of those who finished a game or fought in a won round of free play, their
-// points, wins and games played, the games' winners and awards), the teams (outside a hosted evening only of those playing
+// points, wins and games played, the games' winners and awards), what they did in the team games (their tags, assists and
+// time in them: evenTeams.mjs), the teams (outside a hosted evening only of those playing
 // now: host.mjs left; during one, everyone dealt until "Start a new evening"), the mutes, the door lock and its own list,
 // the programme. Not who merely joined. No address, no session, nothing a page sent but its name. A freeze and a countdown are not kept: after a
 // restart nobody stands frozen and nothing starts by itself.
 
 import { EVENING_TEAMS } from './host.mjs';
+import { Form } from './evenTeams.mjs';
 
 export const EVENING_KEY = 'host_evening';
 export const SAVE_MS = 3000;
@@ -34,7 +36,7 @@ export function eveningOf(h) {
   return {
     locked: h.locked, admitted: [...h.admitted], lockGuests: [...h.lockGuests], lockAt: Object.fromEntries(h.lockAt), lockAny: [...h.lockAny], muted: [...h.muted], chatOff: h.chatOff,
     teamCount: h.teamCount, teams: { ...h.teams }, programme: h.programme, nextIndex: h.nextIndex,
-    scores: { ...h.scores }, teamPoints: h.teamPoints, history: h.history, awards: h.awards,
+    scores: { ...h.scores }, teamPoints: h.teamPoints, history: h.history, awards: h.awards, form: { ...h.form.rows }, evenDue: h.evenDue,
     starts: h.starts, marks: h.marks, markN: h.markN, hosted: h.hosted, hostedAt: h.hostedAt,
   };
 }
@@ -72,6 +74,9 @@ export function restore(h, e, stale = false, at = 0) {
   for (const [n, i] of Object.entries(e.teams ?? {}).slice(-NAMES)) if (Number.isInteger(i) && i >= 0 && i < EVENING_TEAMS.length) h.teams[n] = i;
   h.scores = table();
   for (const [n, s] of Object.entries(e.scores ?? {}).slice(-NAMES)) if (s && typeof s === 'object') h.scores[n] = { points: count(s.points), wins: count(s.wins), played: count(s.played) };
+  h.form = new Form();
+  for (const [n, r] of Object.entries(e.form ?? {}).slice(-NAMES)) if (r && typeof r === 'object') h.form.rows[n] = { tags: count(r.tags), assists: count(r.assists), ms: count(r.ms) };
+  h.evenDue = e.evenDue === true;
   h.teamPoints = Array.isArray(e.teamPoints) && e.teamPoints.length === 4 ? e.teamPoints.map(count) : [0, 0, 0, 0];
   h.history = Array.isArray(e.history) ? e.history.filter((x) => x && typeof x.kind === 'string').slice(-50).map((x) => ({ kind: x.kind, at: count(x.at), winners: names(x.winners) })) : [];
   h.awards = Array.isArray(e.awards) ? e.awards.filter((a) => a && Array.isArray(a.list)).slice(-30) : [];

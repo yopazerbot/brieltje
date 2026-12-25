@@ -109,11 +109,11 @@ export class Match {
     const [b, a] = cfg.mix;
     const kinds = cfg.kinds ?? Array.from({ length: n }, (_, i) => (i < Math.round(n * b) ? 'beginner' : i < Math.round(n * (b + a)) ? 'average' : 'good'));
     // Dealt evenly: each kind in turn to one side and the other, the odd ones by the dice.
-    const sides = [[], []];
+    const sides = cfg.sides ?? [[], []]; // --mode swap has dealt them itself (match_swap.mjs)
     let turn = this.rng() < 0.5 ? 0 : 1;
     const want = cfg.split ?? [Math.ceil(n / 2), Math.floor(n / 2)];
     if (!cfg.split && this.rng() < 0.5) want.reverse();
-    for (const k of kinds) {
+    for (const k of cfg.sides ? [] : kinds) {
       if (sides[turn].length >= want[turn]) turn = 1 - turn;
       sides[turn].push(k);
       turn = 1 - turn;
@@ -129,10 +129,11 @@ export class Match {
     }
     this.sides = sides;
     const names = [];
-    sides.forEach((list, s) => list.forEach((k, i) => names.push([`${s ? 'R' : 'B'}${i + 1}${k[0]}`, k, s ? 'red' : 'blue'])));
-    names.forEach(([name, kind, side], i) => {
+    sides.forEach((list, s) => list.forEach((k, i) => names.push([`${s ? 'R' : 'B'}${i + 1}${k[0]}`, k, s ? 'red' : 'blue', cfg.steady?.[s][i]])));
+    names.forEach(([name, kind, side, steady], i) => {
       const bot = new (this.mode.Player ?? Bot)(this, name, kind, this.seed * 1000 + i * 17 + 5);
       bot.side = side;
+      if (steady) bot.steady = steady; // the same person in the next game
       this.bots.push(bot);
       this.byName.set(name, bot);
       bot.connect();

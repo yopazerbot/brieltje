@@ -7,8 +7,9 @@
 // - At most ROOM_FULL in a room as long as four rooms carry everyone (32 people); past that a room gets a ninth rather
 //   than somebody being left out. Never more than ROOM_SIDES.length rooms: the players' own rooms close first
 //   (server/host.mjs gather, busy), so the server never runs more than its four (server/rooms.mjs MAX_ROOMS).
-// - Evenly mixed: dealt out from the most points of the evening to the fewest, up and down the row of rooms; level or
-//   without points at random. Which room gets the first card is random too.
+// - Evenly mixed: dealt out from the most points of the evening to the fewest, up and down the row of rooms. Level: by what
+//   they did in tonight's team games (server/evenTeams.mjs rate; everyone of a winning team has the same points), else at
+//   random. Which room gets the first card is random too.
 // - A room that is caught whole goes on at once, BACK_WAVES waves back, with a rifle and the coins those waves give. Its
 //   best wave counts. So nobody waits for the others' game to end, and a room that was caught can still pass its mark.
 
@@ -39,7 +40,7 @@ export function roomsFor(n, asked = null) {
 export const sizesOf = (n, rooms) => Array.from({ length: rooms }, (_, i) => Math.floor(n / rooms) + (i < n % rooms ? 1 : 0));
 
 /**
- * Everyone in `people` ([{ name, points }]) dealt over the rooms `sides` (ids): name -> id. Most points first, up and down
+ * Everyone in `people` ([{ name, points, rate }]) dealt over the rooms `sides` (ids): name -> id. Most points first, up and down
  * the row (1 2 3 4, 4 3 2 1, ...), so the rooms' sums stay close and their sizes within one of each other.
  */
 export function dealRooms(people, sides, rand = Math.random) {
@@ -54,7 +55,7 @@ export function dealRooms(people, sides, rand = Math.random) {
   const row = shuffle(sides);
   const out = new Map();
   // Shuffled first: whoever is level lands anywhere (the sort keeps the order of equals).
-  shuffle(people).sort((a, b) => b.points - a.points).forEach((p, i) => {
+  shuffle(people).sort((a, b) => b.points - a.points || (b.rate ?? 0) - (a.rate ?? 0)).forEach((p, i) => {
     const k = i % row.length;
     out.set(p.name, row[Math.floor(i / row.length) % 2 ? row.length - 1 - k : k]);
   });

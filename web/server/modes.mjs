@@ -770,6 +770,7 @@ export class Modes {
       s.z.tick(now, dt);
       return;
     }
+    if ((s.kind === 'teams' || s.kind === 'flag') && s.phase === 'playing') this.game.host?.form?.time(s, this.game.players, now); // how long each plays it (server/evenTeams.mjs)
     if (s.kind === 'flag' && s.phase === 'playing') return this.flagTick(now);
     if (now < s.until) return;
     if (s.phase === 'done') {

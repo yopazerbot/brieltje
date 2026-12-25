@@ -33,6 +33,7 @@ import { ASSAULT_TITLE, KINDS, LOOKS, shuffled, TEAMS_TITLE } from './modes.mjs'
 import { ARENAS } from '../shared/arenas.mjs';
 import { DUEL_KINDS, FINAL_FROM } from './duel.mjs';
 import { ROOM_SIDES, roomsFor, sizesOf } from './nightRooms.mjs';
+import { Form } from './evenTeams.mjs';
 import { FIELDS } from '../shared/flagFields.mjs';
 import { DEFAULT_STARTS, FAR_M, NEAR_M, START_PLACES, nearestPlace } from './teamStarts.mjs';
 import { GOAL_MAX, GOAL_MIN, teamGoal } from './teamGoal.mjs';
@@ -117,6 +118,8 @@ export class Host {
     this.teamPoints = [0, 0, 0, 0];
     this.history = []; // { kind, at, winners }
     this.awards = []; // tonight's awards, a game at a time (gameOver): { game, n, list: [{ id, name, team, color, n }] }
+    this.form = new Form(); // what everyone did in tonight's team games (server/evenTeams.mjs), and whether a team game ended
+    this.evenDue = false; // since the host last answered what it says of the teams (even)
     this.actions = []; // when the host's last actions came (a flood guard)
     this.bringing = new Map(); // name -> { by, until }: brought out of a room, put by the host when they come in (fetch)
     this.starts = { ...DEFAULT_STARTS }; // the teams game's starts tonight: blue's and red's, each a place's id or a spot's
@@ -393,6 +396,11 @@ export class Host {
     if (['hide', 'tag', 'treasure', 'teams', 'flag'].includes(state.kind) && beaten) this.game.partyWon?.(state.kind, winners);
     this.history.push({ kind: state.kind, at: Date.now(), winners });
     if (this.history.length > 50) this.history.shift();
+    // Two teams played: what everyone did, for the swap the host page names before the next game (even).
+    if (state.kind === 'teams' || state.kind === 'flag') {
+      this.form.over(state, f ? f.statsList() : [...(state.acts ?? [])].map(([name, a]) => ({ name, ...a })));
+      this.evenDue = true;
+    }
     // A team game's awards (server/awards.mjs, chosen by the server from its own counts): kept for tonight's board.
     const list = state.results?.awards ?? [];
     if (list.length) {
@@ -400,6 +408,18 @@ export class Host {
       this.awards.push({ game, n: this.history.length, list: list.map((a) => ({ id: a.id, name: a.name, team: a.team, color: a.color, n: a.n })) });
       if (this.awards.length > 30) this.awards.shift();
     }
+  }
+
+  /**
+   * After a team game, what the host page says of tonight's two teams and the one swap that evens them (server/evenTeams.mjs
+   * advice), worked out afresh for the teams as they are and who plays now. Null: no team game ended since the host last
+   * answered it (act: `even`), there are not two teams, or a game is on.
+   */
+  even() {
+    const g = this.game;
+    if (!this.evenDue || this.teamCount !== 2 || g.hub?.duel?.on || (g.modes.active && g.modes.state.phase !== 'done')) return null;
+    const here = [...new Set((g.hub?.games() ?? [g]).flatMap((x) => [...x.players].filter(([, p]) => !p.guard).map(([n]) => n)))];
+    return this.form.advice(...[0, 1].map((i) => here.filter((n) => this.teams[n] === i)));
   }
 
   /** A round of free play was won (first to the kill limit): a game too. Those who fought in it took part. */
@@ -475,6 +495,7 @@ export class Host {
       mode: this.game.modes.view(now), board: this.board(), kinds: KINDS, places: [...PLACES],
       duel: this.game.hub?.duel?.view(now) ?? null, // the Zombies duel, or Zombies in rooms (server/duel.mjs)
       deal: this.roomsPlan(), // Zombies in rooms: how many it would deal now, and how many in each room
+      even: this.even(), // after a team game: how the two teams compare, and the one swap that evens them. For the host alone
       inDuel: this.inDuel(), // who plays in its rooms: the hall screen follows them there (admin/watch)
       rooms: [...(this.game.hub?.rooms?.values() ?? [])].filter((r) => r.game.players.size).length, // players' rooms with someone in them: Stop brings them back
       guards: this.game.flagGuards?.view() ?? null, // Steal the flag's guards, per team (server/flagGuards.mjs)
@@ -619,6 +640,16 @@ export class Host {
         this.teamsMoved([name]);
         return { ok: true };
       }
+      case 'even': { // the swap the server named after a team game (even): done as it stands on the host's page, or left
+        if (typeof b.go !== 'boolean') return { error: 'Out of range', code: 'badValue' };
+        const [p, q] = this.even()?.swap ?? [];
+        if (b.go && (!p || b.a !== p || b.b !== q)) return { error: 'The teams changed. Look at the swap again.', code: 'evenOld' };
+        this.evenDue = false;
+        if (!b.go) return { ok: true };
+        [this.teams[p], this.teams[q]] = [this.teams[q], this.teams[p]];
+        this.teamsMoved([p, q]);
+        return { ok: true };
+      }
       case 'room': // Zombies in rooms: someone to another room, one of those open now (server/duel.mjs put checks both)
         return g.hub?.duel?.put(name, b.side) ?? { error: 'No rooms here', code: 'roomsOff' };
       case 'programme': {
@@ -675,6 +706,8 @@ export class Host {
         this.teamPoints = [0, 0, 0, 0];
         this.history = [];
         this.awards = [];
+        this.form = new Form();
+        this.evenDue = false;
         this.hosted = false; // a new evening: calm again once the host starts a game (or while the programme has one to come)
         this.hostedAt = 0;
         // And everything tonight's names were kept for (Yoshi, 12 Dec 2026: "new evening" clears it all): who was let in,

@@ -9,7 +9,8 @@
 //
 // --mode: compact, village (Steal the flag), assault (Attack and defend), teams (the team deathmatch), zombies (one
 //   group at --place, from --wave; --final: nobody comes back, as in the duel's final), rooms (Zombies in rooms: the
-//   players dealt over --rooms rooms, a seed is an evening: match_rooms.mjs).
+//   players dealt over --rooms rooms, a seed is an evening: match_rooms.mjs), swap (two team games, and the one swap the
+//   host page names between them, done and not done: match_swap.mjs).
 // --set: a what-if: rules changed in this process only (the list is in match_whatif.mjs).
 // --mix: the share of beginners, average and good players, dealt evenly over the two teams. --split: a team's size each
 //   (else as the game deals them). --better: one player of that team is a good one more (its opposite number average).
@@ -71,6 +72,13 @@ async function main() {
     if (opt('heat', null)) writeFileSync(opt('heat'), JSON.stringify(heatOf(results)));
     return;
   }
+  if (cfg.mode === 'swap') {
+    const { printSwap, swapSummary } = await import('./match_swap.mjs');
+    const w = { ...swapSummary(results), took: Math.round((performance.now() - t0) / 1000) };
+    printSwap(w);
+    if (opt('json', null)) writeFileSync(opt('json'), JSON.stringify({ cfg, summary: w, evenings: results }, null, 1));
+    return;
+  }
   const s = summary(results, cfg);
   s.took = Math.round((performance.now() - t0) / 1000);
   if (flag('brief')) brief(s, cfg);
@@ -93,6 +101,10 @@ async function child() {
           const m = new Match({ clock, world, cfg: { ...cfg, kinds, players: kinds.length, evening: seed }, seed: seed * 10 + i });
           process.send({ match: { ...(await m.play()), evening: seed, room: i + 1 } });
         }
+        continue;
+      }
+      if (cfg.mode === 'swap') {
+        process.send({ match: await (await import('./match_swap.mjs')).evening(Match, { clock, world, cfg, seed }) });
         continue;
       }
       const m = new Match({ clock, world, cfg, seed });

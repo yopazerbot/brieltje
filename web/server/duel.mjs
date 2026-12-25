@@ -262,7 +262,7 @@ export class Duel {
     let order = SIDES;
     let members = new Map();
     if (inRooms) {
-      const people = this.everyone(e.host !== false).map((name) => ({ name, points: this.host?.scores[name]?.points ?? 0 }));
+      const people = this.everyone(e.host !== false).map((name) => ({ name, points: this.host?.scores[name]?.points ?? 0, rate: this.host?.form?.rate(name) ?? 0 }));
       order = ROOM_SIDES.slice(0, roomsFor(people.length, e.rooms ?? null));
       members = dealRooms(people, order);
     } else for (const [n, i] of Object.entries(this.host.teams)) if (i === 0 || i === 1) members.set(n, SIDES[i]);
