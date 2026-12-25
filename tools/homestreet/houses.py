@@ -18,9 +18,9 @@ What the photos don't show (the back of each house, the inner yards) is made up 
 houses are named by where they stand, never by their numbers; no people, no names, no images kept.
 Yoshi's own photos of the neighbourhood (August to October 2026) are newer than Street View and win over it:
 the house beyond the hedge is done up in grey render with a timber back gable; the new house beside the main house
-on the field side (field_side), missing from the open data, is built here; and the fields behind the meadow are a
-young orchard of posts and wires and a row of dark conifers (orchard), with the meadow's wire fence. Used by eye only,
-nothing of them is shipped.
+on the field side, missing from the open data, is a model of its own (tools/field_house.py; its blocks are here:
+field_side); and the fields behind the meadow are a young orchard of posts and wires and a row of dark conifers
+(orchard), with the meadow's wire fence. Used by eye only, nothing of them is shipped.
 
 Frame: every cluster is a root node in the game's own axes (x, y up, z) with its origin on the ground at
 ORIGIN (y = 0 is the relief there); everything stands on the relief where it is (web/shared/terrain.json,
@@ -1209,67 +1209,38 @@ def portal_garden():
     block("stone", [(lx - 0.5, lz - 1.3), (lx + 0.55, lz - 1.3), (lx + 0.55, lz + 1.3), (lx - 0.5, lz + 1.3)], base - 0.1, base + 1.35)
 
 
-def box_house(ring, top, coping="#2e3033"):
-    """A flat-roofed block over an axis-aligned outline [(x, z)], its walls drawn by the caller; the roof and
-    its dark aluminium coping here, and a block for walking into."""
-    flat_roof(ring, top, coping=coping, w=0.12, h=0.12)
-    block("plaster", ring, min(gy(x, z) for x, z in ring) - 0.3, top)
-
-
 def field_side():
-    """The new house beside the main house on the field side, finished in 2026 and so newer than the laser scan, the
-    GRB and Street View: Yoshi's photos (August to October 2026) show its back, its front
-    and its upper floor. Pale greige render under flat roofs with thin dark copings: a two-storey block with a dark
-    band at the first floor and big dark-framed glazing on the ground floor at the front and the back; along the
-    main house's side a one-storey wing clad in black vertical boards; behind that wing a low annex in the same
-    render. The outline is where the 2025 orthophoto shows its foundations, measured by eye; the rest of what
-    the photos don't show (the far side, the windows upstairs) is made up in the same style."""
-    PALE = "#cfc8bb"
-    DARK = "#2b2d30"
-    BLACK = "#2a2a2b"   # the black boards
-    # The two-storey block: x -16.2 to -7.2, z -3.1 to 11.9, its roof at 6.5.
-    B = [(-16.2, -3.1), (-7.2, -3.1), (-7.2, 11.9), (-16.2, 11.9)]
-    cb = (-11.7, 4.4)
-    bb = gy(*cb)
-    TOP_B, TOP_E, TOP_A = 6.5, 3.4, 3.6
-    front = Frame((-7.2, 11.9), (-16.2, 11.9), cb, bb)   # to the lane (+z)
-    rear = Frame((-16.2, -3.1), (-7.2, -3.1), cb, bb)    # to the garden (-z)
-    west = Frame((-16.2, 11.9), (-16.2, -3.1), cb, bb)   # to the meadow (-x)
-    east = Frame((-7.2, -3.1), (-7.2, 11.9), cb, bb)     # above the wing, towards the main house
-    tb = TOP_B - bb
-    facade(front, tb, [Hole(1.0, 5.2, 0.0, 2.5, kind="glazed", frame=DARK, cols=3, depth=0.18),
-                       Hole(6.4, 7.5, 0.0, 2.3, kind="door", frame=DARK, leaf="#3a3c3f"),
-                       W(3.1, 2.6, 3.9, 5.6, frame=DARK, sill=False), W(7.4, 0.8, 3.9, 5.6, frame=DARK, sill=False)], "hs_render", PALE)
-    facade(rear, tb, [Hole(3.2, 6.6, 0.0, 2.45, kind="glazed", frame=DARK, cols=2, depth=0.18),
-                      Hole(6.75, 7.75, 0.0, 2.45, kind="door", frame=DARK, leaf="#232527"),
-                      W(1.6, 0.9, 3.9, 5.6, frame=DARK, sill=False)], "hs_render", PALE)
-    facade(west, tb, [W(3.2, 1.6, 0.9, 2.3, frame=DARK, sill=False), Hole(8.4, 11.2, 0.0, 2.45, kind="glazed", frame=DARK, cols=2, depth=0.18),
-                      W(4.5, 1.6, 3.9, 5.4, frame=DARK, sill=False), W(11.0, 1.2, 3.9, 5.4, frame=DARK, sill=False)], "hs_render", PALE)
-    facade(east, tb, [W(9.0, 1.2, 4.0, 5.4, frame=DARK, sill=False)], "hs_render", PALE, from_y=TOP_E - 0.05 - bb)
-    for f in (front, rear, west):  # the dark band at the first floor
-        f.box("hs_trim", -0.05, f.L + 0.05, 3.25, 3.37, -0.02, 0.05, DARK)
-    box_house(B, TOP_B)
-    # The wing along the main house's side: x -7.2 to -4.6, black vertical boards, a narrow window and the side door.
-    E_ = [(-7.2, -3.1), (-4.6, -3.1), (-4.6, 11.9), (-7.2, 11.9)]
-    ce = (-5.9, 4.4)
-    be = gy(*ce)
-    te = TOP_E - be
-    facade(Frame((-4.6, -3.1), (-4.6, 11.9), ce, be), te, [W(6.2, 0.7, 0.5, 2.5, frame=DARK, sill=False)], "hs_wood", BLACK)
-    facade(Frame((-4.6, 11.9), (-7.2, 11.9), ce, be), te, [Hole(0.7, 1.7, 0.0, 2.3, kind="door", frame=DARK, leaf="#1f2022")], "hs_wood", BLACK)
-    box_house(E_, TOP_E)
-    # The annex behind the wing: x -7.6 to -3.5, z -14.4 to -3.1, render, a door and a window to its own garden.
-    A = [(-7.6, -14.4), (-3.5, -14.4), (-3.5, -3.1), (-7.6, -3.1)]
-    ca = (-5.55, -8.75)
-    ba = gy(*ca)
-    ta = TOP_A - ba
-    facade(Frame((-7.6, -14.4), (-3.5, -14.4), ca, ba), ta, [], "hs_render", PALE)
-    facade(Frame((-3.5, -14.4), (-3.5, -3.1), ca, ba), ta, [], "hs_render", PALE)
-    facade(Frame((-3.5, -3.1), (-7.6, -3.1), ca, ba), ta, [], "hs_render", PALE)
-    facade(Frame((-7.6, -3.1), (-7.6, -14.4), ca, ba), ta, [Hole(2.0, 3.0, 0.0, 2.25, kind="door", frame=DARK, leaf="#2f3134"),
-                                                            W(7.5, 1.4, 0.9, 2.2, frame=DARK, sill=False)], "hs_render", PALE)
-    box_house(A, TOP_A, coping="#b9b8b3")  # a light aluminium coping on the annex
-    # The heat pump's outdoor unit against the block's back wall, as on the photos.
-    ring_prism("hs_trim", rect(-8.3, -3.45, 1.0, 0.4, 0.0), gy(-8.3, -3.45), gy(-8.3, -3.45) + 0.75, "#e4e4e0")
+    """The house beside the main house on the field side: a model of its own (tools/field_house.py, world/fieldHouse.ts).
+    What one walks against stays here, with the ring's other blocks, where the server reads it too: the ground floor's
+    walls and glass, the canopy overhead (open underneath: the terrace lies there), the upper floor, the slatted box and
+    the long garden wall beside it, the picnic table, the heat pump, the hedge; and the terrace's slab to stand on. The
+    outlines and sizes are that tool's own (data/field_house.json: run it first)."""
+    with open(os.path.join(ROOT, "data", "field_house.json"), encoding="utf-8") as f:
+        d = json.load(f)
+    (ax, az), (tx, tz), (nx, nz) = (d["frame"][k] for k in "ATN")
+    ring = lambda points: [(ax + tx * u + nx * v, az + tz * u + nz * v) for u, v in points]
+    box = lambda u0, u1, v0, v1: ring([(u0, v0), (u1, v0), (u1, v1), (u0, v1)])
+    floor, foot = d["floor"]["game"], -0.4
+    heights, site = d["storeys"], d["site"]
+    soffit, deck, roof = (floor + heights[k] for k in ("soffit", "deck", "roof"))
+    block("plaster", ring(d["footprint"]), foot, soffit)
+    block("plaster", ring(d["canopy"]), soffit, deck)
+    block("plaster", ring(d["upper"]), deck, roof)
+    u0, u1, v0, v1, top = site["wall"]
+    block("plaster", box(u0, u1, v0, v1), foot, floor + top)
+    block("cladding", box(*site["screen"]), foot, soffit)
+    u0, v0, v1, u2 = site["terrace"]
+    block("paving", box(u0, 4.0, v0, v1), foot, floor)
+    block("paving", box(u2, u0, v0 - 1.25, v0), foot, floor)
+    block("paving", box(u0, 0.0, v0 - 1.25, v0), foot, floor)
+    block("gravel", ring(site["drive"]), foot, floor - 0.015)
+    block("paving", ring(site["strip"]), foot, floor - 0.012)
+    (tu, tv), (long, broad, high), bench = site["table"]["at"], site["table"]["size"], site["table"]["bench"]
+    block("old_wood", box(tu - long / 2, tu + long / 2, tv - 0.4, tv + 0.4), foot, floor + high)
+    for s in (-1, 1):
+        block("old_wood", box(tu - long / 2, tu + long / 2, *sorted((tv + s * 0.47, tv + s * broad / 2))), foot, floor + bench)
+    block("steel", box(*site["pump"][:4]), foot, floor + site["pump"][4])
+    block("nb_hedge", box(*site["hedge"][:4]), foot, floor + site["hedge"][4])
 
 
 # The fields behind the meadow, as Yoshi's photo (October 2026) shows them: beyond the

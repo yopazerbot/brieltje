@@ -219,6 +219,7 @@ import { LOOT_LABELS, Tactics } from './ui/tactics';
 import { ZombieWaveControl } from './ui/zombieWave';
 import { chooseSoloWave, soloRecord } from './ui/soloWave';
 import { HomeStreet, withoutModelled } from './world/homeStreet';
+import { aroundLawn, FIELD_GARDEN, fieldHouse } from './world/fieldHouse';
 import { buildRoadDetail, buildRoadDetailSoon, roadPaint, withRoadDetail } from './world/roadDetail';
 import { weatherModelStreet, weatherStreets } from './world/streetSurface';
 import { villagePlots } from './world/villagePlots';
@@ -834,7 +835,10 @@ const layRuts = (ruts: typeof ringRuts, all = ruts) => {
 };
 layRuts(ringRuts);
 scene.add(farTrees.mesh);
-groundShade.addGrass(house.surroundings?.grass, ringPlots?.lawns); // the gardens' stripes and the meadows
+groundShade.addGrass(aroundLawn(house.surroundings?.grass), ringPlots?.lawns); // the gardens' stripes and the meadows
+groundShade.addGrass({ lawns: FIELD_GARDEN.lawns, meadows: [] });
+/** The house on the field side of the main house, a model of its own (world/fieldHouse.ts): in before the ground round home is shaded. */
+const fieldHouseReady = fieldHouse(loadModel, tiles, groundShade, house.ground).then(async (m) => (m && (await precompile(m)), m), () => null);
 // The garden's own paths, drive and planted borders too (not the terraces: one is on the roof).
 // The hard ones (all but the fields' soil and the borders' earth) take earth and green where they meet the grass; not the
 // main house's own drive and paths, which are new: green blotches lay on them from edge to edge.
@@ -860,7 +864,7 @@ scene.add(bankPlants.group);
 // Rush, tussocks, dead dock and molehills on the meadows (world/pasture.ts): only fetched on Medium and up.
 let pasture: import('./world/pasture').Pasture | null = null;
 let pastureJob: Promise<void> | null = null;
-const meadowGround: import('./world/pasture').MeadowGround[] = phone ? [] : [{ ...house.surroundings, dips: house.dips }, { prisms: house.prisms, grass: { lawns: house.garden ? [{ p: [house.garden] }] : [] } }];
+const meadowGround: import('./world/pasture').MeadowGround[] = phone ? [] : [{ ...house.surroundings, dips: house.dips }, { prisms: house.prisms, grass: { lawns: house.garden ? [{ p: [house.garden] }] : [] } }, { grass: { lawns: FIELD_GARDEN.lawns } }];
 function showPasture(q: string): void {
   if (q !== 'low' && !phone) {
     pastureJob ??= import('./world/pasture').then((m) => {
@@ -895,7 +899,7 @@ patchFields(blockMaterial('field_soil', renderer).material as THREE.MeshStandard
 /** The light that knows what stands round it (Medium and up): before the first bake, which it reads. */
 const skyGridReady = phone ? null : import('./world/skyLight').then((m) => useSkyGrid(m.skyLight)).catch(() => undefined); // the light that knows what stands round it (Medium and up)
 /** The shading round the house: its shaders first, beside the page's work (the village is built meanwhile), then the bake. */
-const homeShaded = Promise.all([environmentReady, homeStreet.ready, skyGridReady]).then(async () => {
+const homeShaded = Promise.all([environmentReady, homeStreet.ready, skyGridReady, fieldHouseReady]).then(async () => {
   const casters = [built.group, hedgeLeaves, doors.group, tiles.group];
   tiles.showAll();
   groundShade.warm(renderer, scene, sun, casters, house.ground);
@@ -1150,13 +1154,14 @@ hidden.add(house.surroundings?.prisms ?? [], (p) => ringModelled.has(p));
 world.addPrisms(homeStreet.blocks);
 // Their roofs as drawn, once they are in (world/modelRoofs.ts); not over the main house or the bungalow.
 void homeStreet.ready.then(() => addModelRoofs(world, [homeStreet.group], house.ground, privateHomes(house.prisms, house.surroundings?.roofs ?? [])));
+void fieldHouseReady.then((m) => m && addModelRoofs(world, [m], house.ground));
 world.addPrisms(ringRoads.blocks); // the pavements, a few centimetres up
 world.addPrisms(ringPlots?.solid ?? []); // the gardens' hedges, walls and fences
 const playTower = new PlayTower(TOWER, house.ground); // the school's play tower: its platform, ladder and slide (world/playground.ts)
 world.addPrisms(playTower.prisms());
 // A block for every drawn tree's trunk (world/trunkBlocks.ts): the ring's now, the village's and the street models' conifers when they come.
 const trunkBlocks = new TrunkBlocks(world);
-trunkBlocks.add([...(house.surroundings?.trees ?? []), ...(ringPlots?.trees ?? [])]);
+trunkBlocks.add([...(house.surroundings?.trees ?? []), ...(ringPlots?.trees ?? []), FIELD_GARDEN.trunk]);
 const slideSound = new SlideSound();
 const dropSound = new DropSound(); // the wind and the canopy in your own drop
 world.setDips(house.dips ?? []);
@@ -1386,6 +1391,7 @@ scene.add(carLights.group); // the cars' headlights and tail lights at night (wo
 const uplights = new Uplights();
 scene.add(uplights.group); // home 4's trees lit from below, and its door's lantern, at night (world/uplights.ts)
 const fineParts: FineParts[] = []; // the fine pieces round the friends' house, fetched near by on Medium and up (world/houseFine.ts)
+void fieldHouseReady.then((m) => m && !phone && fineParts.push(new FineParts(m, [-11, 4.4], '/models/field_house_fine.glb', (o, shadow) => (shadow ? precompileShadows(o) : precompile(o)), (own) => weather.lamps.addOwn(own)))); // and of the house on the field side, its rooms behind the glass with them
 const churchLights = new ChurchLights();
 scene.add(churchLights.group); // the church floodlit at night, once the village is in (world/churchLights.ts)
 let car = cars[0];
@@ -6134,6 +6140,7 @@ async function buildVillage(): Promise<void> {
       sheds.push(...ringPlots.sheds);
       plants.push(...ringPlots.plants);
     }
+    plants.push(...FIELD_GARDEN.plants);
     for (const m of models) plants.push(...((m.userData.plants as typeof plants | undefined) ?? []));
     frontMod?.frontPlants.build([...plants, ...ownPlants(house.plants)], (x, z) => house.ground + terrain.height(x, z), blockMaterial('bed_soil', renderer).material, built.group.getObjectByName('shrub')); // and in the main house's own borders
     if (!phone) gardenProps.build([...list, ...TOY_PLACES], (x, z) => house.ground + terrain.height(x, z), !toysMod);

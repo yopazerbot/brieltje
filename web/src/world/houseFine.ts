@@ -18,6 +18,9 @@ import { SHADOW_LAYER } from './tiles';
  * One mesh for all that is solid: each corner names a row of a palette (colour, kind, roughness, metalness), and the kind says
  * what the shader draws on it from metres along and across the grain (wood, cloth, cord, stone, rust, bark, cut logs, solar
  * cells). So a chair of thirty cords and the wall behind it cost one draw, and no picture is fetched.
+ *
+ * A house whose glass one looks through has its rooms in the file too (`hf_rooms`, `hf_inside`: the house on the field side,
+ * tools/field_house_fine.py): the same look, no snow, and sun only as far as a shadow map says where it comes in.
  */
 
 /** Drawn within this many metres of the house's middle. */
@@ -26,6 +29,8 @@ const NEAR = 85;
 const SPAN = 32;
 /** The kinds, in the file's own order (its extras). */
 type Row = [colour: string, kind: number, rough: number, metal: number];
+/** The glass, where the file says so: how much it mirrors straight on, how much of what is behind it it swallows, its tint. */
+type Pane = [mirror: number, tint: number, colour: string];
 
 const VERT_PARS = (rows: number) => /* glsl */ `
 attribute float made;
@@ -150,6 +155,17 @@ vec3 hfGlow = vec3( 0.0 );
 }
 `;
 
+/** In a room, past the far shadow map's edge: no sun, or it shone through the roof on everything (world/sunShadow.ts has that map's band). */
+const INDOORS = /* glsl */ `
+#if NUM_DIR_LIGHT_SHADOWS > 1
+{
+  vec3 hfFar = abs( vDirectionalShadowCoord[ 1 ].xyz - 0.5 ) * 2.0;
+  float hfSun = 1.0 - smoothstep( 0.8, 0.9, max( max( hfFar.x, hfFar.y ), hfFar.z ) );
+  reflectedLight.directDiffuse *= hfSun;
+  reflectedLight.directSpecular *= hfSun;
+}
+#endif`;
+
 /**
  * The house's own big shapes, drawn into the sun's live map as well. Its drive and terrace are pieces of its own: the
  * ground's bake, which holds the houses' shadows, doesn't reach them, so the sun shone through the house on its drive.
@@ -208,10 +224,10 @@ export class HouseFine {
   async load(): Promise<void> {
     const { scene } = await new GLTFLoader().loadAsync(this.url);
     scene.updateMatrixWorld(true);
-    let extras: { palette?: Row[]; kinds?: string[] } = {};
+    let extras: { palette?: Row[]; kinds?: string[]; pane?: Pane; skyRoot?: boolean } = {};
     scene.traverse((o) => { if (o.userData.palette) extras = o.userData; });
-    const { palette = [], kinds = [] } = extras;
-    const look = this.looks(palette, kinds);
+    const { palette = [], kinds = [], pane = [0.05, 0.05, '#dfe9e8'], skyRoot } = extras;
+    const look = this.looks(palette, kinds, pane);
     const meshes: THREE.Mesh[] = [];
     scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
     for (const mesh of meshes) {
@@ -224,7 +240,7 @@ export class HouseFine {
       }
       const glass = mesh.name === 'hf_glass';
       const cut = mesh.name.endsWith('_cut');
-      mesh.material = glass ? look.glass : cut ? look.cut : look.solid;
+      mesh.material = glass ? look.glass : cut ? look.cut : /^hf_(rooms|inside)$/.test(mesh.name) ? look.indoors() : look.solid;
       mesh.castShadow = !glass && !mesh.name.startsWith('hf_xmas');
       mesh.receiveShadow = !glass;
       if (cut) mesh.customDepthMaterial = look.depth;
@@ -240,7 +256,7 @@ export class HouseFine {
     if (this.shut) this.group.add(this.shut);
     this.model.add(this.group); // unseen until all of its shaders are made: shown sooner, the next picture waited for each
     this.group.updateMatrixWorld(true);
-    await houseLight(this.model, this.url.replace('_fine.glb', '_light.webp'), this.night, this.prepare).then(
+    await houseLight(this.model, this.url.replace('_fine.glb', '_light.webp'), this.night, this.prepare, skyRoot).then(
       () => this.lamps(((this.model.userData.ownLamps as number[][] | undefined) ?? []).map(([x, y, z, strength]) => ({ x, y, z, strength }))),
       () => undefined, // without it the house has the street lamps' light, as before
     );
@@ -255,15 +271,15 @@ export class HouseFine {
     for (const m of this.festive) m.visible = on;
   }
 
-  private looks(palette: Row[], kinds: string[]) {
+  private looks(palette: Row[], kinds: string[], [mirror, tint, colour]: Pane) {
     const tone = palette.map(([hex, kind]) => {
       const c = new THREE.Color(hex);
       return new THREE.Vector4(c.r, c.g, c.b, kind);
     });
     const made = palette.map(([, , rough, metal]) => new THREE.Vector2(rough, metal));
-    const make = (cut: boolean) => {
+    const make = (cut: boolean, indoors = false) => {
       const m = new THREE.MeshStandardMaterial({ side: cut ? THREE.DoubleSide : THREE.FrontSide, alphaTest: cut ? 0.5 : 0 });
-      m.name = cut ? 'hf_cut' : 'hf_solid';
+      m.name = cut ? 'hf_cut' : indoors ? 'hf_indoors' : 'hf_solid';
       if (cut) m.defines = { ...m.defines, HF_CUT: '' };
       m.onBeforeCompile = (s) => {
         Object.assign(s.uniforms, { hfTone: { value: tone }, hfMade: { value: made }, hfNoise: { value: groundNoise() }, hfNight: this.night, hfTime: this.time });
@@ -276,13 +292,14 @@ export class HouseFine {
           .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = hfTilt( normal, hfLean );')
           .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += hfGlow;')
           .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularF90 = hfEdge;');
+        if (indoors) s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${INDOORS}`);
       };
-      m.customProgramCacheKey = () => `houseFine${cut ? 'Cut' : ''}${palette.length}|${kinds.join()}`;
+      m.customProgramCacheKey = () => `houseFine${cut ? 'Cut' : indoors ? 'Indoors' : ''}${palette.length}|${kinds.join()}`;
       return m;
     };
     const solid = snowy(make(false), { amount: 0.95 });
     const cut = snowy(softCut(make(true)), { amount: 0.8, steep: true });
-    const glass = clearGlass(new THREE.MeshStandardMaterial({ color: '#dfe9e8', roughness: 0.03, metalness: 0, transparent: true, opacity: 0.05, depthWrite: false }), 0.05);
+    const glass = clearGlass(new THREE.MeshStandardMaterial({ color: colour, roughness: 0.03, metalness: 0, transparent: true, opacity: tint, depthWrite: false }), mirror);
     const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide, alphaTest: cut.alphaTest }); // three gives it the leaves' own as it draws them: the same ahead
     depth.onBeforeCompile = (s) => {
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vHfG;').replace('#include <begin_vertex>', `#include <begin_vertex>\nvHfG = uv * ${SPAN.toFixed(1)};`);
@@ -291,7 +308,8 @@ export class HouseFine {
         .replace('#include <map_fragment>', '#include <map_fragment>\n{ float s = clamp( vHfG.x * 10.0, 0.0, 1.0 ); if ( pow( max( sin( 3.14159 * pow( s, 0.62 ) ), 0.0 ), 0.75 ) < abs( vHfG.y - 1.0 ) * 20.0 ) discard; }');
     };
     depth.customProgramCacheKey = () => 'houseFineDepth';
-    return { solid, cut, glass, depth };
+    let within: THREE.Material | undefined;
+    return { solid, cut, glass, depth, indoors: () => (within ??= make(false, true)) };
   }
 
   /** Each frame: `on` where the preset draws them (Medium and up); `night` 0 (day) to 1. */
