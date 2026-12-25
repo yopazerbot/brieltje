@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import { type GLTF, GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { addLife, waysOf, type Ways } from '../net/faceLife';
 import { FINE, FINE_LEAN } from '../net/figureFine';
 import { HAIR_FRAG, HAIR_SKY, HAIR_VERT_PARS, HAIR_WAY, hairColour, hairLights, hairVert } from '../net/hairLook';
 import { type Locks, stripsOf } from '../net/hairLocks';
 import { hazed } from '../net/seeThrough';
 import { addLimbs, FOLD_FRAG_PARS, FOLD_NORMAL, FOLD_SKY, FOLD_VERT_PARS, foldVert, limbWays, loadFolds } from './clothFolds';
 import { weaveFrag } from './clothWeave';
+import { Faces, headOf, headUniforms, LIFE_CROWD, LIFE_CROWD_PARS } from './crowdLife';
 import { figureTone } from './figureTone';
 import { STALL_LIGHT, stands } from './marketStands';
 import { softCut } from './softCut';
@@ -46,16 +48,18 @@ export interface Look {
 }
 
 const VERT = /* glsl */ `
-attribute vec2 cAt;
+#define cAt uv // three.js declares that one anyway, and with it there are sixteen, all a graphics chip takes
 attribute vec2 cWhat;
 varying vec2 vAt;
 flat varying float vLayer;
 centroid varying float vSky;
 varying float vLampBack; // vLamp for a side seen from behind: the inside of a scarf or a collar
 ${HAIR_VERT_PARS}
-${FOLD_VERT_PARS}`;
+${FOLD_VERT_PARS}
+${LIFE_CROWD_PARS}`;
 const SKIN = /* glsl */ `
 mat4 vSkin = vSkinAt(aAnim.x) * (1.0 - aAnim.z) + vSkinAt(aAnim.y) * aAnim.z;
+${LIFE_CROWD}
 objectNormal = normalize(mat3(vSkin) * objectNormal);
 // 31 is a colour of its own, in no group (tools/crowd_layout.py FIXED)
 float vGroup = cWhat.x > 30.5 && cWhat.x < 31.5 ? 0.0 : floor(cWhat.x / 16.0);
@@ -124,6 +128,7 @@ if (vLayer > -0.5) {
     if (cSlot == 4 && (vLayer > 7.5 || vAt.y > 0.5) && cBase.g > 0.3) cBase = vec3(0.25, 0.125, 0.052); // no white leather ones: tan
   }
   if (cOf >= 0 && cSlot != 31) cPic.rgb = vec3(dot(cPic.rgb, vec3(0.3, 0.6, 0.1))); // cloth to be dyed is grey; the picture's compression gave it a tinge here and there
+  if (cSlot == 0 && vLayer > 9.5 && vAt.x < 0.55 && vFold.z > 0.0) cPic.rgb = mix(cPic.rgb, textureLod(uColour, vec3(0.342, vAt.y > 0.5 ? 0.558 : 0.442, vLayer), 4.5).rgb * vec3(0.95, 0.87, 0.86), vFold.z); // a lid that comes down: what its fold held is a few dark points of the picture, so it is as the skin under the eye
   if (cSlot == 0 && vLayer > 9.5 && !cHand) { // so it did a face, lilac here and green there: only what is really red stays, lips and ears
     float cGrey = dot(cPic.rgb, vec3(0.3, 0.6, 0.1));
     vec3 cTint = cPic.rgb - cGrey;
@@ -160,7 +165,7 @@ if (vLayer > -0.5) {
   }
   // The eyes' picture has blue-green irises: brown ones for a dark skin and for half of the others, grey-blue for the rest.
   if (cSlot == 31 && vLayer > 9.5) {
-    cLid = clamp((cPic.a - 0.6) * 2.5, 0.0, 1.0); // what the lids and the lashes let through to it
+    cLid = clamp((texture(uColour, vec3(vAt + vFold.xy, vLayer)).a - 0.6) * 2.5, 0.0, 1.0); // what the lids and the lashes let through to it, turned or not (net/faceLife.ts; 1 is once round the picture)
     float cLum = dot(cBase, vec3(0.3, 0.6, 0.1));
     float cIris = smoothstep(0.1, 0.4, (cBase.g - cBase.r) / max(cLum, 0.004)); // by its hue, the dark ring round the pupil too
     float cTan = texelFetch(uPal, ivec2(0, int(vRow + 0.5)), 0).g;
@@ -169,6 +174,7 @@ if (vLayer > -0.5) {
   }
 }
 if (cOf >= 0) cBase = woven(cOf, cLay, vAt, cBase);
+if (cSlot == 14) cBase = vAt.y > 0.75 ? vec3(0.5, 0.44, 0.36) : cBase * 0.12; // the edge of the teeth, and the lips' colour deep in the mouth (tools/face_life.py)
 if (cSlot == 1) cBase.gb = max(cBase.gb, cBase.r * vec2(0.38, 0.22)); // red hair is copper, never pure red (a warm lamp made it so)
 if (cHairy > 0.0) cBase = mix(cBase, texelFetch(uPal, ivec2(1, int(vRow + 0.5)), 0).rgb * 0.7, cHairy * 0.9);
 figOil *= 1.0 - 0.8 * cHairy; // the roots of hair don't mirror the sky as skin does
@@ -239,7 +245,7 @@ ${FOLD_NORMAL}`;
 export const CROWD_SKY = /* glsl */ `
 float cAlong = 1.0 - saturate(dot(normal, normalize(vViewPosition)));
 cAlong *= cAlong;
-float cMirror = 1.0 - cDull * cAlong * cAlong;
+float cMirror = cSlot == 10 && vLayer > 9.5 ? 0.1 : 1.0 - cDull * cAlong * cAlong; // hardly any in lashes: on a shut lid they were a line of light
 reflectedLight.indirectDiffuse *= (0.34 + 0.66 * vSky) * cLid;
 reflectedLight.indirectSpecular *= vSky * vSky * cLid * cLid * cMirror;
 reflectedLight.directDiffuse *= (0.55 + 0.45 * vSky) * cLid;
@@ -257,16 +263,16 @@ if (cSlot == 0 || cCloth) {
 }
 `;
 
-function crowdMaterial(base: CrowdBase, colour: THREE.Texture, normal: THREE.Texture, joints?: number[][]): THREE.MeshStandardMaterial {
+function crowdMaterial(base: CrowdBase, colour: THREE.Texture, normal: THREE.Texture, heads: ReturnType<typeof headUniforms>, joints?: number[][]): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
       uStall: stands.lamps, uBones: { value: base.bones }, uWrap: { value: base.wrap }, uRowW: { value: base.rowW }, uPal: { value: base.palette }, uColour: { value: colour }, uNormal: { value: normal }, uLimb: { value: limbWays(joints) },
-    }, figureTone);
+    }, heads, figureTone);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${base.vertPars}\n${VERT}`)
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${SKIN}`)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed = vHidden ? vec3(0.0) : (vSkin * vec4(vHat && vGroup > 9.5 ? transformed - normal * 0.006 * (vGroup - 9.0) : transformed, 1.0)).xyz;');
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed = lifeMoved(transformed, fract(aLook.w) / 0.9);\ntransformed = vHidden ? vec3(0.0) : (vSkin * vec4(vHat && vGroup > 9.5 ? transformed - normal * 0.006 * (vGroup - 9.0) : transformed, 1.0)).xyz;');
     shader.fragmentShader = hazed(shader.fragmentShader, 'vFade')
       .replace('#include <common>', `#include <common>\nvarying float vLamp;\nvarying float vLampBack;\n${CROWD_FRAG}\n${HAIR_FRAG}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${hairColour(CROWD_COLOUR)}`)
@@ -308,13 +314,16 @@ function longer(a: Attr, more: THREE.TypedArray, size = a.itemSize): Attr {
   return size === a.itemSize ? new THREE.BufferAttribute(all, size, a.normalized) : new THREE.InterleavedBufferAttribute(new THREE.InterleavedBuffer(all, size), a.itemSize, 0, a.normalized);
 }
 
-/** The file with its people's hair on: their locks are only lines in it (net/hairLocks.ts). */
+/** The file with its people's hair on: their locks are only lines in it (net/hairLocks.ts); and with what their faces can do (`life`, net/faceLife.ts). */
 export async function withHair(gltf: GLTF): Promise<GLTF> {
   const all: THREE.Mesh[] = [];
-  gltf.scene.traverse((o) => void (o.userData.locks && all.push(o as THREE.Mesh)));
+  gltf.scene.traverse((o) => void ((o.userData.locks || o.userData.life) && all.push(o as THREE.Mesh)));
+  const read = (of: { view: number }) => gltf.parser.getDependency('bufferView', of.view) as Promise<ArrayBuffer>;
   for (const mesh of all) {
+    if (mesh.userData.life) mesh.userData.life = waysOf(await read(mesh.userData.life), mesh.userData.life.n);
     const locks = mesh.userData.locks as Locks & { view: number };
-    const s = stripsOf(await (gltf.parser.getDependency('bufferView', locks.view) as Promise<ArrayBuffer>), locks);
+    if (!locks) continue;
+    const s = stripsOf(await read(locks), locks);
     const g = mesh.geometry, at = g.attributes as Record<string, Attr>, n = at.position.count;
     const joints = at.skinIndex ? 'skinIndex' : 'joints_0';
     const old = g.index!.array, index = new (n + s.position.length / 3 < 65536 ? Uint16Array : Uint32Array)(old.length + s.index.length);
@@ -350,7 +359,11 @@ export function crowdGeometry(src: THREE.Mesh, bone: (name: string) => number): 
   geo.setAttribute('skinIndex', new THREE.BufferAttribute(ids, 4));
   geo.setAttribute('skinWeight', from.skinWeight);
   geo.setIndex(src.geometry.index);
-  if (src.userData.joints && !src.name.endsWith('_mid')) addLimbs(geo, src.userData.joints as number[][], bone);
+  if (src.userData.joints && !src.name.endsWith('_mid')) {
+    const { joints, bones, life } = src.userData as { joints: number[][]; bones: string[]; life?: Ways };
+    addLimbs(geo, joints, bone);
+    addLife(geo, life, joints, bones, bone);
+  }
   return geo;
 }
 
@@ -367,7 +380,8 @@ export async function loadCrowd(base: CrowdBase, renderer: THREE.WebGLRenderer, 
     if ((o as THREE.Mesh).isMesh) nodes.push(o as THREE.Mesh);
   });
   // All kinds stand the same way in the file, within a degree or two: one's limbs do for all.
-  const material = crowdMaterial(base, pictures.colour, pictures.normal, nodes[0]?.userData.joints as number[][] | undefined);
+  const heads = headUniforms();
+  const material = crowdMaterial(base, pictures.colour, pictures.normal, heads, nodes[0]?.userData.joints as number[][] | undefined);
   for (const src of nodes) {
     const kind = src.userData.kind as string;
     const of = base.kinds.get(kind);
@@ -377,6 +391,10 @@ export async function loadCrowd(base: CrowdBase, renderer: THREE.WebGLRenderer, 
     const look = new THREE.InstancedBufferAttribute(new Float32Array(of.room * 4), 4).setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('aAnim', anim);
     geo.setAttribute('aLook', look);
+    const nr = [...base.kinds.keys()].indexOf(kind), life = new Faces(of.room, nr, look, of.clips);
+    headOf(heads, nr, src.userData.turns as number[][] | undefined, of.bones.indexOf(`${kind}_Neck`), of.bones.indexOf(`${kind}_Head`));
+    geo.setAttribute('aLife', life.at);
+    geo.setAttribute('uv', geo.attributes.cAt).deleteAttribute('cAt'); // VERT
     geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.8, 0), kind === 'cyclist' ? 1.5 : 1.3);
     const mesh = new THREE.InstancedMesh(geo, material, of.room);
     mesh.count = 0;
@@ -388,7 +406,7 @@ export async function loadCrowd(base: CrowdBase, renderer: THREE.WebGLRenderer, 
     mesh.raycast = () => {};
     mesh.name = `crowd-${src.name}`;
     group.add(mesh);
-    made.set(src.name, { mesh, clips: of.clips, anim, look, ways: [] });
+    made.set(src.name, { mesh, clips: of.clips, anim, look, life: src.userData.turns ? life : undefined, ways: [] });
   }
   for (const src of nodes) {
     const near = made.get(src.name);

@@ -243,6 +243,31 @@ class Moves:
                 R[i, j] = M @ np.array(Quaternion(clip.Q[i, k].tolist()).to_matrix()) @ STAND[BONES[k]].T @ M @ STAND[b]
         return Clip(P, quats(R), clip.way)
 
+    def shifting(self, clip, a, b, ease=1.6):
+        """A stand that goes over to its other leg `a` of the way through the round and comes back at `b`, each in `ease` s. On that
+        leg it is its own mirror image, the hips and the shoulders tilted the other way; the feet stay where they are."""
+        other, feet = self.mirrored(clip), [IX[f"{q} {p}"] for q in "LR" for p in ("Foot", "Toe0")]
+        about = np.array([2 * clip.P[:, feet, 0].mean(), 0, 0])
+        P, Q = clip.P.copy(), clip.Q.copy()
+        rest = [i for i in range(len(BONES)) if i not in feet]
+
+        def bend(p, hip, knee, foot):
+            """How far down a leg its knee is, and which way and how far that is out of it."""
+            way = p[foot] - p[hip]
+            down = float((p[knee] - p[hip]) @ way / (way @ way))
+            return down, p[knee] - p[hip] - way * down
+
+        for i in range(clip.N):
+            k = np.clip((i / clip.N - np.array([a, b])) * clip.seconds / ease, 0, 1)
+            w = float(np.dot(k * k * (3 - 2 * k), [1, -1]))
+            P[i, rest] = clip.P[i, rest] * (1 - w) + (other.P[i, rest] + about) * w
+            Q[i, rest] = between(clip.Q[i], other.Q[i], w)[rest]
+            for q in "LR":  # a knee bends as each of the two stands has it: beside a foot that stayed it would point anywhere
+                hip, knee, foot = leg = [IX[f"{q} {part}"] for part in ("Thigh", "Calf", "Foot")]
+                (d0, v0), (d1, v1) = bend(clip.P[i], *leg), bend(other.P[i], *leg)
+                P[i, knee] = P[i, hip] + (P[i, foot] - P[i, hip]) * (d0 * (1 - w) + d1 * w) + v0 * (1 - w) + v1 * w
+        return Clip(P, Q)
+
     def fit(self, B, clip, g, Pose, stoop=0.0, arms=None, seat=None, out=0.0):
         """pose(u) for a share `u` of the round on the villager `B`, and the metres a round covers. `stoop`: the back bent
         so many degrees more, the head held up; `arms(pose, u)`: the arms made otherwise; `seat`: the hip joints' height,

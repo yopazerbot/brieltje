@@ -138,10 +138,12 @@ def main():
         print(f"  {look}: MPFB's arm {math.degrees(math.atan2(-arm.z, arm.x)):.0f} degrees down")
         print(f'  hand: {(T["Middle1L"] - T["HandL"]).length:.3f} m here, {(S["middle_01_l"] - S["hand_l"]).length:.3f} there')
         size = crowd.fit(got, S, tips, T, "player", hands(S, tips, T))
+        alive = crowd.face_of(look, got, pack, size, "player")
         made = []
         for fine in (2, 0):  # near the eye; and for its lighter copy, whose shoes are simple from the start
             F = crowd.dress(look, copy.deepcopy(got), pack, T, fine, socks=fine == 2)
             if fine:
+                alive.mouth_in(F)
                 cloth_form.finish(F, T, crowd.sees(F), MORE[look])
                 crowd.stays_under(F, T["Neck"].z)
             F.w = [named(w) for w in F.w]
@@ -149,7 +151,8 @@ def main():
         near, mid = made[0], crowd.lighter(made[1], look + "_mid", MID_TRIS)
         extras = dict(kind="player", bones=bones, armsDown=ARMS_DOWN, joints=crowd.limbs(T))
         where = dict(marks=crowd.marks(got["body"]), joints=[(T[b].x, T[b].z, -T[b].y) for b in ("Neck", "Head")])
-        meshes = [(n, extras, *haired(LOOKS[look][5], crowd.arrays(o, crowd.shade(o, set()), bones), bones, where, share)) for o, n, share in ((near, look, 1.0), (mid, look + "_mid", 0.28))]
+        meshes = [(n, dict(extras, face=alive) if o is near else extras, *haired(LOOKS[look][5], crowd.arrays(o, crowd.shade(o, set()), bones), bones, where, share))
+                  for o, n, share in ((near, look, 1.0), (mid, look + "_mid", 0.28))]
         path = os.path.join(a.out, f"everyday_{look}.glb")
         crowd.write(path, meshes)
         print(f"LOOK {look}: near {crowd.tris(near)}, mid {crowd.tris(mid)}, points {len(meshes[0][2][0])}, size {size:.3f}, tall {max(p.z for p in F.co):.3f}")

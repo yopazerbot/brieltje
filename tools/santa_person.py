@@ -133,7 +133,7 @@ def main():
         print("mpfb:", e)
     T = joints()
     got, S, tips = crowd.person("santa", pack)
-    crowd.fit(got, S, tips, T, "santa")
+    size = crowd.fit(got, S, tips, T, "santa")
 
     # ---- The face: where it is, and a kinder look.
     body = got["body"]
@@ -165,6 +165,7 @@ def main():
                 if part in ("body", "brows"):
                     p.z += 0.004 * k * near(0.012, ez + 0.022 * k, 0.012)
     nose = nose.copy()
+    alive = crowd.face_of("santa", got, pack, size, "santa")  # he blinks, and looks at who comes to him (the beard is over his mouth)
 
     # ---- A round belly under the coat.
     cl = got["cloth"]
@@ -616,7 +617,7 @@ def main():
             elif sl == SKIN and sum(x for b, x in F.w[i].items() if "Hand" in b or "Finger" in b or "Thumb" in b) > 0.5:
                 ao[i] = 0.5 + 0.5 * ao[i]  # the fingers move: no shade of the fist they rest in
     extras = dict(bones=crowd.BONES, joints=crowd.limbs(T), cheek=[0.04 * k, ez - 0.036 * k], nose=[nose.x, nose.z, -nose.y], scale=k)
-    meshes.append(("santa", extras, crowd.arrays(o, ao, crowd.BONES)))
+    meshes.append(("santa", dict(extras, face=alive), crowd.arrays(o, ao, crowd.BONES)))
     # Further off: without the single hairs, the locks fewer and wider, the boots simpler.
     F2 = Mesh()
     F2.co, F2.w = list(F.co), list(F.w)

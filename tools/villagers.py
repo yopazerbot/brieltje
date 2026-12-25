@@ -1975,6 +1975,7 @@ MOVES = {
                   sits=["f_sit_chair_breathe_01", "f_sit_chair_idle_look_around"]),
 }
 TALK_S = 12.0  # one talks this long, then the other
+SHIFTS = (0.2, 0.62), (0.34, 0.74)  # Idle and Idle2, the long quiet ones: when the weight goes over to the other leg, and back
 _moves = None
 
 
@@ -2125,7 +2126,8 @@ def clips_for(B):
     stick = dict(arms=right_arm(still_cane)) if elder else {}
     way = M.mirrored if W.get("mirror") else lambda clip: clip
     for i, src in enumerate(W["idles"]):
-        add("Idle" + (str(i + 1) if i else ""), way(M.whole(src)), **stick)
+        clip = way(M.whole(src))
+        add("Idle" + (str(i + 1) if i else ""), M.shifting(clip, *SHIFTS[i]) if i < len(SHIFTS) else clip, **stick)
     for i, (say, hear) in enumerate(W["talks"]):
         add("Talk" + (str(i + 1) if i else ""), way(M.join((*say, TALK_S), (*hear, TALK_S))), **stick)
     wave = M.whole(*W["wave"])

@@ -7,6 +7,7 @@ import { nextFrame } from '../pause';
 import { sound } from '../sound';
 import { figureShadowMesh } from './figureShadows';
 import type { CrowdBase, Look } from './crowd';
+import type { Faces } from './crowdLife';
 import { SCREEN, solid, view } from '../net/seeThrough';
 import { hear, held, lot, STRAY_M, type Fright, type Hearer } from './fright';
 import { Leads } from './leads';
@@ -205,6 +206,8 @@ export interface Kind {
   clips: Map<string, Clip>;
   anim: THREE.InstancedBufferAttribute;
   look: THREE.InstancedBufferAttribute;
+  /** What their heads and faces do (world/crowdLife.ts): the people near by on Medium and up have it */
+  life?: Faces;
   /** Its recorded walks and strolls, by clip name (walkOf) */
   ways: string[];
   /** Drawn this many times over, its fur (world/dogCoat.ts); once when left out */
@@ -1488,7 +1491,7 @@ export class Villagers {
       if (!this.active.has(v.id)) gone = true;
     }
     if (gone) this.order = this.order.filter((v) => this.active.has(v.id));
-    this.draw(eye);
+    this.draw(eye, me);
   }
 
   private dress(v: V, set?: Record<number, string>, flags?: number): void {
@@ -1739,6 +1742,7 @@ export class Villagers {
         // Standing: it looks at the player when close (friends keep to each other unless you come right up).
         // At the market the head does that (world/marketPeople.ts): the body stays to the counter or the table.
         if (meNear < (p.talk ? 3.5 : 7) && me && d.what !== 'market') want = Math.atan2(me.x - v.x, me.z - v.z);
+        if (!this.cheap() && this.crowd?.[v.kind][0]?.near.life) want -= THREE.MathUtils.clamp(wrapAngle(want - p.yaw), -0.9, 0.9); // its head turns (world/crowdLife.ts): the body does what that leaves
       }
       v.yaw += wrapAngle(want - v.yaw) * Math.min(1, dt * 5);
     }
@@ -1987,8 +1991,9 @@ export class Villagers {
   }
 
   /** Into the instanced meshes, the patches and the leads. */
-  private draw(eye: THREE.Vector3): void {
+  private draw(eye: THREE.Vector3, me: Me | null): void {
     this.umbrellas();
+    const now = { clock: this.clock, me, order: this.order };
     const counts = this.kinds.map(() => 0);
     const cheap = this.cheap();
     const farFrom = FAR_M[cheap ? 1 : 0];
@@ -2060,6 +2065,7 @@ export class Villagers {
       k.anim.setXYZW(i, rA, rB, mix, v.pal);
       const d = Math.hypot(v.x - eye.x, v.z - eye.z);
       k.look.setXYZW(i, d < 6 && v.kind !== DOG ? Math.min(fade, solid(eye, view.you, v)) : fade, v.flags, lampAt(v.x, v.z), 0);
+      k.life?.put(i, v, now, v.def.what === 'market');
       if (d < 140 && patches < 96 && !down) {
         const r = (v.kind === DOG ? 0.55 : v.kind === BIKE ? 0.9 : v.kind === CHILD ? 0.6 : 0.75) * v.scale * Math.min(1, fade * 1.4);
         const ground = v.sit ? v.ground : v.y;
@@ -2087,6 +2093,7 @@ export class Villagers {
       k.anim.setXYZW(i, rA, rB, mix, e.pal);
       const fade = Math.min(e.fade, this.shown);
       k.look.setXYZW(i, Math.min(fade, solid(eye, view.you, e)), e.flags, lampAt(e.x, e.z), 0);
+      if (!e.quat) k.life?.put(i, e, now);
       if (patches < 96 && Math.hypot(e.x - eye.x, e.z - eye.z) < 140 && e.clip !== 'Sit') {
         const r = (e.kind === CHILD ? 0.6 : 0.75) * e.scale * Math.min(1, fade * 1.4);
         _m.compose(_v.set(e.x, e.y + 0.03, e.z), _q.setFromAxisAngle(UP, e.yaw), _s.set(r, (e.kind === CHILD ? 1.2 : 1.75) * e.scale, r));
@@ -2100,6 +2107,7 @@ export class Villagers {
       k.mesh.instanceMatrix.needsUpdate = true;
       k.anim.needsUpdate = true;
       k.look.needsUpdate = true;
+      if (k.life) k.life.at.needsUpdate = true;
       k.mesh.computeBoundingSphere();
     }
     this.patches.count = patches;

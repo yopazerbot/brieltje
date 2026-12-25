@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { LIFE_SKINNED, LIFE_SKINNED_PARS, live } from '../net/faceLife';
 import { figureLights } from '../net/figureLook';
-import { CROWD_COLOUR, CROWD_FRAG, CROWD_NORMAL, CROWD_ROUGH, CROWD_SKY, crowdGeometry, crowdPictures } from './crowd';
+import { CROWD_COLOUR, CROWD_FRAG, CROWD_NORMAL, CROWD_ROUGH, CROWD_SKY, crowdGeometry, crowdPictures, withHair } from './crowd';
 import { FOLD_SKINNED, FOLD_VERT_PARS, limbWays } from './clothFolds';
 import { trousersOf } from './clothWeave';
 import { figureTone } from './figureTone';
@@ -54,7 +55,8 @@ flat varying float vSlot;
 flat varying float vRow;
 centroid varying float vSky;
 varying float vFade;
-${FOLD_VERT_PARS}`;
+${FOLD_VERT_PARS}
+${LIFE_SKINNED_PARS}`;
 const FRAG = /* glsl */ `
 varying vec3 vRest;
 uniform vec3 uCheek; // how far from the middle, how high, and the face's size
@@ -104,7 +106,7 @@ export interface SantaPerson {
 
 /** The person on the skeleton of `figure` (the plain one, beside which he is put, unseen until shown); null where the pictures can't be used. */
 export async function loadSantaPerson(figure: THREE.SkinnedMesh, renderer: THREE.WebGLRenderer): Promise<SantaPerson | null> {
-  const [gltf, pictures] = await Promise.all([new GLTFLoader().loadAsync(URL_GLB), crowdPictures(renderer)]);
+  const [gltf, pictures] = await Promise.all([new GLTFLoader().loadAsync(URL_GLB).then(withHair), crowdPictures(renderer)]);
   if (!pictures) return null;
   const from = (name: string) => gltf.scene.getObjectByName(name) as THREE.Mesh | undefined;
   const src = from('santa');
@@ -120,13 +122,16 @@ export async function loadSantaPerson(figure: THREE.SkinnedMesh, renderer: THREE
   };
   // The shade was baked as he stands straight: under the beard the coat (2) and its fur (6) are black. He turns his head
   // and lifts his arms, so there it only ever halves the light.
+  const life = live(material);
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms, figureTone);
+    Object.assign(shader.uniforms, uniforms, life, figureTone);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${VERT}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 vAt = cAt; vLayer = cWhat.y; vSlot = cWhat.x; vRow = ${ROW}.0; vSky = vSlot == 2.0 || vSlot == 6.0 ? mix(.5, 1., cLock.x) : cLock.x; vFade = 1.0; vRest = position;
-${FOLD_SKINNED}`);
+${FOLD_SKINNED}
+transformed = lifeMoved(transformed, uGaze.w);`)
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${LIFE_SKINNED}`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${CROWD_FRAG}\n${FRAG}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${CROWD_COLOUR}\n${COLOUR}`)

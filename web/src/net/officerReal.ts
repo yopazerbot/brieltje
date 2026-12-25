@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { CROWD_COLOUR, CROWD_FRAG, CROWD_NORMAL, CROWD_ROUGH, CROWD_SKY, crowdGeometry, crowdPictures } from '../world/crowd';
+import { CROWD_COLOUR, CROWD_FRAG, CROWD_NORMAL, CROWD_ROUGH, CROWD_SKY, crowdGeometry, crowdPictures, withHair } from '../world/crowd';
 import { trousersOf } from '../world/clothWeave';
 import { FOLD_SKINNED, FOLD_VERT_PARS, limbWays } from '../world/clothFolds';
 import { figureLights } from './figureLook';
 import { figureTone } from '../world/figureTone';
+import { LIFE_SKINNED, LIFE_SKINNED_PARS, live } from './faceLife';
 import { FIGURE_GLOW } from './swat';
 
 /**
@@ -48,8 +49,9 @@ function officerCloth(row: number, pal: THREE.Texture, colour: THREE.Texture, no
   const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
   m.defines = { ...m.defines, ...trousersOf('wool') };
   m.emissive = FIGURE_GLOW; // shared: the night's strength (net/swat.ts setTeamGlow)
+  const life = live(m);
   m.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { uPal: { value: pal }, uColour: { value: colour }, uNormal: { value: normal }, uRow: { value: row }, uLimb: { value: limbs } }, figureTone);
+    Object.assign(shader.uniforms, { uPal: { value: pal }, uColour: { value: colour }, uNormal: { value: normal }, uRow: { value: row }, uLimb: { value: limbs } }, life, figureTone);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
 attribute vec2 cAt;
@@ -63,7 +65,9 @@ varying vec3 vRest;
 flat varying float vSlot;
 flat varying float vRow;
 flat varying float vLayer;
-${FOLD_VERT_PARS}`)
+${FOLD_VERT_PARS}
+${LIFE_SKINNED_PARS}`)
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${LIFE_SKINNED}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 vAt = cAt;
 vSky = cLock.x;
@@ -72,7 +76,8 @@ vRest = position;
 vRow = uRow;
 vSlot = cWhat.x > 30.5 && cWhat.x < 31.5 ? 31.0 : mod(cWhat.x, 16.0);
 vLayer = cWhat.y;
-${FOLD_SKINNED}`);
+${FOLD_SKINNED}
+transformed = lifeMoved(transformed, uGaze.w);`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${CROWD_FRAG}\nvarying vec3 vRest;`)
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -96,7 +101,7 @@ roughnessFactor = cSlot == 5 ? 0.72 : cSlot == 6 ? 0.42 : cSlot == 8 || cSlot ==
 
 /** The officers' shapes on a skeleton with these `bones` (their names), or null where the pictures can't be used. */
 export async function loadRealOfficers(renderer: THREE.WebGLRenderer, bones: string[]): Promise<RealOfficers | null> {
-  const [gltf, pictures] = await Promise.all([new GLTFLoader().loadAsync(URL_GLB), crowdPictures(renderer)]);
+  const [gltf, pictures] = await Promise.all([new GLTFLoader().loadAsync(URL_GLB).then(withHair), crowdPictures(renderer)]);
   if (!pictures) return null;
   const shapes = LOOKS.map((look) => [look, `${look}_mid`].map((n) => {
     const src = gltf.scene.getObjectByName(n) as THREE.Mesh | undefined;

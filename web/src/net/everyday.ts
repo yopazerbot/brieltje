@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FOLD_SKINNED, FOLD_VERT_PARS, limbWays } from '../world/clothFolds';
 import { figureTone } from '../world/figureTone';
 import { CROWD_COLOUR, CROWD_FRAG, CROWD_NORMAL, CROWD_ROUGH, CROWD_SKY, crowdGeometry, crowdPictures, ownPictures, withHair } from '../world/crowd';
+import { LIFE_SKINNED, LIFE_SKINNED_PARS, live } from './faceLife';
 import { HAIR_FRAG, HAIR_SKY, HAIR_VERT_PARS, HAIR_WAY, hairColour, hairLights, hairVert } from './hairLook';
 import { softCut } from '../world/softCut';
 
@@ -61,8 +62,9 @@ function palette(skin: string, hair: string, top: string, shoes: string): THREE.
 export function everydayCloth(of: Everyday, skin: string, hair: string, top: string): THREE.MeshStandardMaterial {
   const pal = palette(skin, hair, top, of.shoes);
   const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
+  const life = live(m);
   m.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { uPal: { value: pal }, uColour: { value: of.colour }, uNormal: { value: of.normal }, uLimb: { value: of.limbs } }, figureTone);
+    Object.assign(shader.uniforms, { uPal: { value: pal }, uColour: { value: of.colour }, uNormal: { value: of.normal }, uLimb: { value: of.limbs } }, life, figureTone);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
 attribute vec2 cAt;
@@ -74,7 +76,9 @@ flat varying float vSlot;
 flat varying float vRow;
 flat varying float vLayer;
 ${HAIR_VERT_PARS}
-${FOLD_VERT_PARS}`)
+${FOLD_VERT_PARS}
+${LIFE_SKINNED_PARS}`)
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${LIFE_SKINNED}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 vAt = cAt;
 vFade = 1.0;
@@ -82,7 +86,8 @@ vRow = 0.0;
 vSlot = cWhat.x > 30.5 && cWhat.x < 31.5 ? 31.0 : mod(cWhat.x, 16.0);
 vLayer = cWhat.y;
 ${hairVert('(skinMatrix * vec4(s, 0.0)).xyz')}
-${FOLD_SKINNED}`);
+${FOLD_SKINNED}
+transformed = lifeMoved(transformed, uGaze.w);`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${CROWD_FRAG}\n${HAIR_FRAG}`)
       .replace('#include <color_fragment>', `${hairColour(CROWD_COLOUR, true)}\n#include <color_fragment>`) // before it: the paint look's splats come right after (world/paintOn.ts)

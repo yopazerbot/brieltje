@@ -45,6 +45,7 @@ import bike_helmet  # noqa: E402
 import cloth_draped  # noqa: E402
 import cloth_form  # noqa: E402
 import cloth_net  # noqa: E402
+import face_life  # noqa: E402
 import hair_cuts  # noqa: E402
 import hand_form  # noqa: E402
 import shod  # noqa: E402
@@ -452,6 +453,11 @@ def fit(got, S, tips, T, kind, more=None):
             if p.z < ankle:
                 p.z = ankle * (p.z - low) / (ankle - low)
     return size
+
+
+def face_of(look, got, pack, size, kind):
+    """What the face of a person can do (tools/face_life.py), once it is laid on its joints by `fit`, which gave `size`."""
+    return face_life.Face(got, EVERY[look][2], pack, BROW, size * HEAD.get(kind, 1.03), look)
 
 
 # ---- Its things.
@@ -1460,7 +1466,8 @@ def in_turn(mesh, keeps=32):
 
 def write(path, meshes):
     """A GLB with a mesh a look: positions as floats, the rest packed small (KHR_mesh_quantization); its hair's locks beside
-    it, if it has them (`Head.packed` of tools/hair_cards.py)."""
+    it, if it has them (`Head.packed` of tools/hair_cards.py), and what its face can do (`face` in what the file says of it:
+    tools/face_life.py)."""
     buf = bytearray()
     j = dict(asset=dict(version="2.0", generator="tools/crowd.py"), extensionsUsed=["KHR_mesh_quantization"], extensionsRequired=["KHR_mesh_quantization"], scene=0,
              scenes=[dict(nodes=[])], nodes=[], meshes=[], accessors=[], bufferViews=[], buffers=[{}])
@@ -1482,8 +1489,17 @@ def write(path, meshes):
         j["accessors"].append(acc)
         return len(j["accessors"]) - 1
 
+    def beside(raw):
+        while len(buf) % 4:
+            buf.append(0)
+        j["bufferViews"].append(dict(buffer=0, byteOffset=len(buf), byteLength=len(raw)))
+        buf.extend(raw)
+        return len(j["bufferViews"]) - 1
+
     for name, extras, mesh, *locks in meshes:
         pos, nor, tex, kind, jo, we, col, idx = in_turn(mesh)
+        extras = dict(extras)
+        face = extras.pop("face", None)
         n8 = np.zeros((len(nor), 4), np.int8)
         n8[:, :3] = np.clip(np.round(nor * 127), -127, 127)
         k8 = np.zeros((len(kind), 4), np.int16)
@@ -1494,11 +1510,10 @@ def write(path, meshes):
         ind = put(idx.astype(np.uint16 if small else np.uint32).reshape(-1, 1), 5123 if small else 5125, "SCALAR", 34963)
         j["meshes"].append(dict(name=name, primitives=[dict(attributes=at, indices=ind)]))
         for k in locks:
-            while len(buf) % 4:
-                buf.append(0)
-            j["bufferViews"].append(dict(buffer=0, byteOffset=len(buf), byteLength=len(k["raw"])))
-            buf.extend(k["raw"])
-            extras = dict(extras, locks=dict(view=len(j["bufferViews"]) - 1, n=k["n"], r=k["r"], binds=k["binds"]))
+            extras["locks"] = dict(view=beside(k["raw"]), n=k["n"], r=k["r"], binds=k["binds"])
+        if face:
+            which, ways = face.of(pos, tex, kind)
+            extras["life"] = dict(view=beside(which.tobytes() + ways.tobytes()), n=len(which))
         j["nodes"].append(dict(name=name, mesh=len(j["meshes"]) - 1, extras=extras))
         j["scenes"][0]["nodes"].append(len(j["nodes"]) - 1)
     while len(buf) % 4:
@@ -1541,10 +1556,13 @@ def figures(look, looks, kinds, pack):
     T = base["joints"]
     got, S, tips = person(look, pack)
     size = fit(got, S, tips, T, kind)
+    alive = face_of(look, got, pack, size, kind) if looks is not HORDE else None
     made = []
     for fine in (1, 0):  # near the eye; and for its lighter copy, whose shoes are simple from the start
         mine = copy.deepcopy(got)
         F = dress(look, mine, pack, T, fine)
+        if fine and alive:
+            alive.mouth_in(F)
         if looks is HORDE:  # without toes; the names as in its own file
             for w in F.w:
                 for s in "LR":
@@ -1569,7 +1587,8 @@ def figures(look, looks, kinds, pack):
     out = []
     for ob, name in ((near, look), (lighter(made[1], look + "_mid", want_mid), look + "_mid")):
         hidden = {p.index for p in ob.data.polygons if ob.data.uv_layers["uv1"].data[p.loop_indices[0]].uv[0] >= 16 and int(ob.data.uv_layers["uv1"].data[p.loop_indices[0]].uv[0]) not in (FIXED, HAIR + 16 * UNDER_HAT)}
-        out.append((name, dict(kind=kind, bones=bones, shoes=looks[look][4], joints=limbs(T)), arrays(ob, shade(ob, hidden), bones)))
+        extras = dict(kind=kind, bones=bones, shoes=looks[look][4], joints=limbs(T), turns=[[round(T[b].z, 4), round(-T[b].y, 4)] for b in ("Neck", "Head")])
+        out.append((name, dict(extras, face=alive) if alive and ob is near else extras, arrays(ob, shade(ob, hidden), bones)))
     top = max(p.z for p in got["body"]["co"])
     print(f"LOOK {look}: {full} triangles, near {tris(near)}, mid {len(out[1][2][7]) // 3}, points {len(out[0][2][0])}, size {size:.3f}, tall {top:.3f}")
     where = dict(marks=marks(got["body"]), woman=looks[look][1]["gender"] < 0.5, joints=[(T[b].x, T[b].z, -T[b].y) for b in ("Neck", "Head")])
