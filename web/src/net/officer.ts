@@ -6,6 +6,7 @@ import { muzzleFlash } from '../world/effects';
 import { Jolt, limping, type Blow } from './limp';
 import type { RealOfficers } from './officerReal';
 import { FIGURE_GLOW, figureRenderer, figuresPlain, rotateWorld, type Body, type Pose } from './swat';
+import { evenAt, evenSteps, type Even, type Feet } from '../world/villagerSteps';
 
 /**
  * The village police's officer (server/police.mjs, world/police.ts): a patrol officer built in Blender by tools/police.py
@@ -46,8 +47,37 @@ interface Template {
   scene: THREE.Group;
   clips: Map<string, THREE.AnimationClip>;
   dist: Record<string, number>;
+  /** Each gait spread over the ground its planted foot covers, so that foot stands still (world/villagerSteps.ts) */
+  even: Record<string, Even | null>;
 }
 let template: Template | null = null;
+
+function evened(scene: THREE.Group, clips: Map<string, THREE.AnimationClip>, dist: Record<string, number>): Record<string, Even | null> {
+  const out: Record<string, Even | null> = {};
+  const joints = ['FootL', 'ToeL', 'FootR', 'ToeR'].map((n) => scene.getObjectByName(`police_${n}`));
+  const mixer = new THREE.AnimationMixer(scene);
+  const at = new THREE.Vector3();
+  for (const g of GAITS) {
+    const c = clips.get(g);
+    if (!c || !dist[g] || joints.some((j) => !j)) continue;
+    const frames = Math.round(c.duration * 30);
+    const feet: Feet = { up: new Float32Array(frames * 4), ahead: new Float32Array(frames * 4) };
+    const a = mixer.clipAction(c).play();
+    for (let f = 0; f < frames; f++) {
+      mixer.setTime((f / frames) * c.duration);
+      scene.updateMatrixWorld(true);
+      joints.forEach((j, p) => {
+        at.setFromMatrixPosition(j!.matrixWorld);
+        feet.up[f * 4 + p] = at.y;
+        feet.ahead[f * 4 + p] = at.z;
+      });
+    }
+    a.stop(); // and the figure as it was
+    out[g] = evenSteps(feet, frames, dist[g]);
+  }
+  mixer.uncacheRoot(scene);
+  return out;
+}
 
 /** Starts loading the model (once); resolves false if it can't be loaded (the placeholder figure stays then). */
 export const officerReady: Promise<boolean> = new GLTFLoader().loadAsync(URL_GLB).then(
@@ -71,7 +101,7 @@ export const officerReady: Promise<boolean> = new GLTFLoader().loadAsync(URL_GLB
         g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 1.3); // any pose
       }
     });
-    template = { scene: gltf.scene, clips, dist };
+    template = { scene: gltf.scene, clips, dist, even: evened(gltf.scene, clips, dist) };
     return true;
   },
   (e) => {
@@ -361,12 +391,12 @@ export function buildOfficer(name: string, hitMaterial: THREE.Material, headBox:
       // One phase for every gait, as fast as the ground goes by: the planted foot stays put.
       for (const g of GAITS) {
         const w = W[g] + W[`${g}Legs`];
-        stride += w * (t.dist[g] ?? 1.6);
+        stride += w * (t.even[g]?.dist ?? t.dist[g] ?? 1.6);
         going += w;
       }
       const before = phase;
       if (going > 0.01) phase = (phase + (Math.max(0.2, p.speed) * dt * going) / stride) % 1;
-      for (const g of GAITS) for (const a of [A[g], A[`${g}Legs`]]) if (a) a.time = phase * a.getClip().duration;
+      for (const g of GAITS) for (const a of [A[g], A[`${g}Legs`]]) if (a) a.time = evenAt(t.even[g], phase) * a.getClip().duration;
       if (moving > 0.3 && (Math.floor(before * 2) !== Math.floor(phase * 2) || phase < before)) body.footfall = true;
       mixer.update(dt);
 

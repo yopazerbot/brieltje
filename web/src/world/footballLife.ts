@@ -31,7 +31,7 @@ const ROOM = { kid: 0.75, adult: 0.9, ahead: 0.25, out: 16, back: 1.5, stay: 0.4
 const BALL_R = 0.11;
 const GROUND = 0.012; // the pitch's paint over the lawn
 
-type Clip = 'Idle' | 'Talk' | 'Jog' | 'Walk' | 'Sit' | 'Wave' | 'Cheer' | 'WalkUmb';
+type Clip = 'Idle' | 'Talk' | 'Jog' | 'Walk' | 'Sit' | 'Wave' | 'Cheer' | 'StandUmb';
 
 interface Actor extends Extra {
   role: 'kid' | 'keeper' | 'coach' | 'helper' | 'fan' | 'sitter';
@@ -573,7 +573,7 @@ export class FootballLife {
       a.once = '';
       if (stepping) clip = 'Walk';
       else if (a.moving) clip = a.kind === K.child || a.kind === K.teen ? (a.speed > 2 ? 'Jog' : 'Walk') : a.speed > 2.5 ? 'Jog' : 'Walk';
-      else if (a.flags & VILLAGER_UMBRELLA && a.rest !== 'Sit') clip = 'WalkUmb';
+      else if (a.flags & VILLAGER_UMBRELLA && a.rest !== 'Sit') clip = 'StandUmb';
       else if (a.rest !== 'Idle' && a.rest !== 'Sit') clip = a.rest;
       else if (a.clip.startsWith(a.rest) && a.time < (this.villagers.clipOf(a.kind, a.clip)?.duration ?? 0)) clip = a.clip;
       else {

@@ -15,6 +15,7 @@ import { marketNow } from './season';
 import { STALL_LIGHT, stands } from './marketStands';
 import type { MarketPeople } from './marketPeople';
 import { phone } from '../device';
+import { evenSteps, PASSING, toPassing, type Feet } from './villagerSteps';
 import { behindMarket, inMarket } from '../../shared/christmasMarket.mjs';
 import { MARKET_PEOPLE } from '../../shared/marketPeople.mjs';
 import { noShoot } from '../../shared/zones.mjs';
@@ -102,6 +103,63 @@ const ROOM = 0.68;
 const ASIDE = 0.5;
 const BLEND = 0.25; // s to change from one clip to the next
 export const EXTRA_BLEND = BLEND;
+/** What they run with: the recorded jog and run, and the gait between the two (made of both as they load) */
+const RUNS = ['Jog', 'Trot', 'Run'];
+/** m/s an old one goes at most, off from a shot or after its place on its round: 140 steps a minute (at 1.9 and 2.2 it was 200) */
+const HURRY = 1.3;
+const ease = (t: number) => t * t * (3 - 2 * t);
+
+/** A foot's joint in the bone picture: which bone, and where it is at rest. */
+interface Joint {
+  bone: number;
+  at: THREE.Vector3;
+}
+/** Where joint `j` is in the frame `line` of the bone picture (axis 0..2). */
+const jointAt = (line: Float32Array, j: Joint, axis: number) => {
+  const o = j.bone * 12 + axis * 4;
+  return line[o] * j.at.x + line[o + 1] * j.at.y + line[o + 2] * j.at.z + line[o + 3];
+};
+/** The frames of a walk or run spread over the ground its planted foot covers (world/villagerSteps.ts), so that foot stands still. */
+function standStill(rows: Float32Array[], clip: Clip, joints: Joint[]): void {
+  const lines = rows.slice(clip.row, clip.row + clip.frames);
+  const feet: Feet = { up: new Float32Array(clip.frames * 4), ahead: new Float32Array(clip.frames * 4) };
+  lines.forEach((line, f) => joints.forEach((j, p) => {
+    feet.up[f * 4 + p] = jointAt(line, j, 1);
+    feet.ahead[f * 4 + p] = jointAt(line, j, 2);
+  }));
+  const even = evenSteps(feet, clip.frames, clip.dist);
+  if (!even) return;
+  clip.dist = even.dist;
+  even.at.forEach((t, f) => {
+    const i = Math.min(clip.frames - 1, Math.floor(t));
+    const a = lines[i];
+    const b = lines[(i + 1) % clip.frames];
+    rows[clip.row + f] = a.map((v, n) => v + (b[n] - v) * (t - i));
+  });
+}
+/**
+ * Standing under an umbrella: four moments of standing (its slow sway runs through them), the arm that holds it as in the
+ * walk with one, moved with the shoulder. That walk stopped wherever it was did it before, a foot in the air.
+ */
+function underUmbrella(rows: Float32Array[], clips: Map<string, Clip>, bones: THREE.Bone[], inverses: THREE.Matrix4[], name: string): void {
+  const stand = clips.get('Idle');
+  const walk = clips.get('WalkUmb');
+  if (!stand || !walk) return;
+  const arm = ['UpperArmR', 'LowerArmR', 'HandR'].map((n) => bones.findIndex((b) => b.name === `${name}_${n}`));
+  if (arm.some((i) => i < 0)) return;
+  const shoulder: Joint = { bone: arm[0], at: new THREE.Vector3().applyMatrix4(_m.copy(inverses[arm[0]]).invert()) };
+  const held = rows[walk.row];
+  clips.set('StandUmb', { row: rows.length, frames: 4, duration: stand.duration, dist: 0 });
+  for (let f = 0; f < 4; f++) {
+    const line = rows[stand.row + Math.floor((f * stand.frames) / 4)].slice();
+    const off = [0, 1, 2].map((axis) => jointAt(line, shoulder, axis) - jointAt(held, shoulder, axis));
+    for (const b of arm) {
+      line.set(held.subarray(b * 12, b * 12 + 12), b * 12);
+      for (let axis = 0; axis < 3; axis++) line[b * 12 + axis * 4 + 3] += off[axis];
+    }
+    rows.push(line);
+  }
+}
 /** A villager appears somewhere in the first seconds of its clip, so two side by side don't move as one. */
 const START_S = 8;
 /** Clips with quick hands, sampled more often than the other long ones. */
@@ -183,6 +241,8 @@ interface V {
   time: number;
   from: string;
   fromTime: number;
+  /** Stopping: how much further its walk goes meanwhile (s of the clip), until its feet are side by side */
+  fromGo: number;
   blend: number;
   /** A clip it plays once (a wave), and when that ends */
   once: string;
@@ -678,19 +738,16 @@ export class Villagers {
       const bones = sk.skeleton.bones;
       width = Math.max(width, bones.length * 3);
       const clips = new Map<string, Clip>();
-      for (const c of gltf.animations) {
-        if (!c.name.startsWith(`${name}_`)) continue;
-        const clipName = c.name.slice(name.length + 1);
-        if (this.cheap() && /P[cj]$/.test(clipName)) continue; // for the photoreal figures' own pockets (pocketsOf)
+      const joints = name === 'cyclist' ? [] : ['FootL', 'ToeL', 'FootR', 'ToeR'].map((n) => bones.findIndex((b) => b.name === `${name}_${n}`));
+      const feet = joints.length && joints.every((i) => i >= 0) ? joints.map((i) => ({ bone: i, at: new THREE.Vector3().applyMatrix4(_m.copy(sk.skeleton.boneInverses[i]).invert()) })) : null;
+      const sample = (clipName: string, duration: number, dist: number, to: (part: number) => void) => {
         // Steps 30 times a second, talking and waving 15, the slow standing ones 10.
-        const fps = c.duration <= 2 ? 30 : BUSY.test(clipName) ? 15 : 10;
-        const frames = Math.max(2, Math.round(c.duration * fps));
-        clips.set(clipName, { row: rows.length, frames, duration: c.duration, dist: dist[clipName] ?? 0 });
-        toRest();
-        const action = mixer.clipAction(c);
-        action.reset().play();
+        const fps = duration <= 2 ? 30 : BUSY.test(clipName) ? 15 : 10;
+        const frames = Math.max(2, Math.round(duration * fps));
+        const clip: Clip = { row: rows.length, frames, duration, dist };
+        clips.set(clipName, clip);
         for (let f = 0; f < frames; f++) {
-          mixer.setTime((f * c.duration) / frames);
+          to(f / frames);
           root!.updateMatrixWorld(true);
           const line = new Float32Array(bones.length * 12);
           bones.forEach((b, i) => {
@@ -700,8 +757,29 @@ export class Villagers {
           });
           rows.push(line);
         }
+        if (dist && feet) standStill(rows, clip, feet);
+      };
+      const own = new Map(gltf.animations.filter((c) => c.name.startsWith(`${name}_`)).map((c) => [c.name.slice(name.length + 1), c]));
+      for (const [clipName, c] of own) {
+        if (this.cheap() && /P[cj]$/.test(clipName)) continue; // for the photoreal figures' own pockets (pocketsOf)
+        toRest();
+        const action = mixer.clipAction(c);
+        action.reset().play();
+        sample(clipName, c.duration, dist[clipName] ?? 0, (part) => mixer.setTime(part * c.duration));
         action.stop();
       }
+      // At 3 to 4 m/s (off from a shot with a child or a dog) neither fits: the jog pattered, the run floated. Half of each.
+      const [jog, run] = [own.get('Jog'), own.get('Run')];
+      if (jog && run) {
+        toRest();
+        const both = [jog, run].map((c) => mixer.clipAction(c).reset().play().setEffectiveWeight(0.5));
+        sample('Trot', (jog.duration + run.duration) / 2, ((dist.Jog ?? 0) + (dist.Run ?? 0)) / 2, (part) => {
+          both.forEach((a) => (a.time = part * a.getClip().duration));
+          mixer.update(0);
+        });
+        both.forEach((a) => a.stop().setEffectiveWeight(1));
+      }
+      underUmbrella(rows, clips, bones, sk.skeleton.boneInverses, name);
       found.push({ mesh: sk, far, clips });
     }
     // Several frames to a line of the picture when there are many (the walks, the standing loops): WebGL 2 only
@@ -1082,7 +1160,7 @@ export class Villagers {
       _h.x = v.x;
       _h.z = v.z;
       _h.can = sellsAt(d) >= 0 ? 'duck' : alone || d.what === 'cafe' || noShoot(v.x, v.z) ? 'look' : with3 || v.sit || v.kind === ELDER ? 'run' : 'all';
-      _h.pace = v.kind === ELDER ? 1.9 : with3 ? 3.2 : 4.2 + lot(_h.id, 7);
+      _h.pace = v.kind === ELDER ? HURRY : with3 ? 3.2 : 4.2 + lot(_h.id, 7);
       const was = v.fright;
       v.fright = hear(_h, was, what, x, z, this.clock);
       if (!v.fright || v.fright === was || v.fright.way === 'look') continue;
@@ -1225,7 +1303,7 @@ export class Villagers {
     const v: V = {
       id: def.id, def, kind, x: p.x, y: 0, z: p.z, yaw: p.yaw, scale: kind === DOG ? 0.72 + r() * 0.36 : kind === CHILD ? 0.9 + r() * 0.18 : 0.95 + r() * 0.1, ground: 0, gx: p.x, gz: p.z,
       speed: p.speed, sit: p.sit, talk: p.talk, road: p.road, placed: false, still: 0, groundAt: this.clock + (def.id % 20) * 0.1,
-      clip: kind === BIKE ? 'Ride' : p.sit ? 'Sit' : 'Idle', time: r() * START_S, from: '', fromTime: 0, blend: 1, once: '', onceEnd: 0, fade: 0, pal, flags: 0, waved: -1e9,
+      clip: kind === BIKE ? 'Ride' : p.sit ? 'Sit' : 'Idle', time: r() * START_S, from: '', fromTime: 0, fromGo: 0, blend: 1, once: '', onceEnd: 0, fade: 0, pal, flags: 0, waved: -1e9,
       holdUntil: 0, avoid: 0, roomX: 0, roomZ: 0, dodgeUntil: 0, dodgeX: 0, dodgeZ: 0, downAt: -1, fallX: 0, fallZ: 1, limp: null, rowA: 0, rowB: 0, rowMix: 0, away: false, fright: null, backAt: -1, cried: -1e9, hopAt: -1e9, topWas: null, stop: 0, since: 0, drawn: false, dist: 0, pk: false,
     };
     const stall = sellsAt(def);
@@ -1629,6 +1707,8 @@ export class Villagers {
     const gx = tx - v.x;
     const gz = tz - v.z;
     const gap = Math.hypot(gx, gz);
+    const sx = v.x;
+    const sz = v.z;
     let moved = 0;
     if (!v.placed || gap > (back ? 60 : 14)) {
       // Too far to walk there (the page slept, it came back): put there, faded in again.
@@ -1642,7 +1722,7 @@ export class Villagers {
       v.y = v.ground;
     } else {
       // It walks after where the clock has it: at that pace when it is there, quicker to catch up.
-      const max = dodging ? 2.7 : v.kind === BIKE ? d.pace * 1.5 : Math.max(2.2, d.pace * 1.7);
+      const max = dodging ? (v.kind === ELDER ? 1.8 : 2.7) : v.kind === BIKE ? d.pace * 1.5 : v.kind === ELDER ? HURRY : Math.max(1.8, d.pace * 1.5);
       const sp = hold ? 0 : Math.min(max, p.speed + gap * 1.5);
       moved = Math.min(gap, sp * real);
       if (moved > 1e-5) this.move(v, (gx / gap) * moved, (gz / gap) * moved, near);
@@ -1659,7 +1739,7 @@ export class Villagers {
     const moving = v.speed > 0.15;
     v.still = moving ? 0 : v.still + dt;
     this.lookAndWave(v, me, moving);
-    this.animate(v, real, v.speed, moving);
+    this.animate(v, real, v.speed, moving, moved > 0 ? Math.hypot(v.x - sx, v.z - sz) : 0);
     this.ground1(v, dt);
   }
 
@@ -1689,6 +1769,8 @@ export class Villagers {
     v.placed = true;
     const strayed = Math.hypot(v.x - p.x, v.z - p.z);
     const further = (v.x - p.x) * f.dx + (v.z - p.z) * f.dz > 0;
+    const sx = v.x;
+    const sz = v.z;
     const runs = f.way === 'run' && !(strayed > (v.kind === ELDER ? STRAY_M / 2 : STRAY_M) && further);
     let want = Math.atan2(f.x - v.x, f.z - v.z);
     const pace = runs ? f.pace : 0;
@@ -1711,7 +1793,7 @@ export class Villagers {
     v.yaw += wrapAngle(want - v.yaw) * Math.min(1, dt * (runs ? 9 : 5));
     v.still = runs ? 0 : v.still + dt;
     if (f.way === 'duck') v.once = 'Duck';
-    this.animate(v, real, v.speed, v.speed > 0.4 && f.way !== 'duck');
+    this.animate(v, real, v.speed, v.speed > 0.4 && f.way !== 'duck', Math.hypot(v.x - sx, v.z - sz));
     v.once = '';
     this.ground1(v, dt);
   }
@@ -1764,8 +1846,8 @@ export class Villagers {
     if (moving && v.def.role !== 'follow') v.holdUntil = this.clock + L;
   }
 
-  /** Which clip it plays and how far along, blending a change over BLEND. */
-  private animate(v: V, dt: number, speed: number, moving: boolean): void {
+  /** Which clip it plays and how far along, blending a change over BLEND. `way`: the ground it covered since the last time (m). */
+  private animate(v: V, dt: number, speed: number, moving: boolean, way = 0): void {
     const k = this.kinds[v.kind];
     if (!k) return;
     if (v.once && v.once !== 'Duck' && this.clock > v.onceEnd) v.once = '';
@@ -1774,23 +1856,27 @@ export class Villagers {
     else if (v.once && !moving) want = v.once;
     else if (v.sit) want = this.goOn(v, k, 'Sit');
     else if (moving) {
-      if (v.kind === DOG || v.kind === CHILD || v.kind === ELDER) want = v.kind === CHILD && speed > 2 ? (speed > 2.8 ? 'Run' : 'Jog') : this.walkOf(v, k, '');
-      else if (speed > 3) want = 'Run';
-      else if (v.def.jog || speed > 2.3) want = 'Jog';
+      if (v.kind === DOG || v.kind === CHILD || v.kind === ELDER) want = v.kind === CHILD && speed > 2 ? this.runOf(v, k, speed) : this.walkOf(v, k, '', speed);
+      else if (v.def.jog || speed > 2.3) want = this.runOf(v, k, speed);
       else if (v.flags & UMB) want = 'WalkUmb';
       else if (v.def.lead) want = 'WalkLead';
-      else want = this.walkOf(v, k, v.pk ? this.pocketsOf(v, k) : '');
-    } else if (v.flags & UMB) want = 'WalkUmb';
+      else want = this.walkOf(v, k, v.pk ? this.pocketsOf(v, k) : '', speed);
+    } else if (v.flags & UMB) want = 'StandUmb';
     else if (v.kind === DOG && v.still > 4) want = this.goOn(v, k, 'Sit');
     else if (v.talk && v.kind !== CHILD) want = v.id & 1 && k.clips.has('Talk2') ? 'Talk2' : 'Talk';
     else want = this.goOn(v, k, 'Idle');
     if (!k.clips.has(want)) want = k.clips.has('Idle') ? 'Idle' : 'Ride';
     if (want !== v.clip) {
+      const was = k.clips.get(v.clip);
+      const next = k.clips.get(want);
       v.from = v.clip;
       v.fromTime = v.time;
+      v.fromGo = was?.dist && !next?.dist && v.kind !== DOG ? toPassing(v.time / was.duration) * was.duration : 0;
       v.blend = 0;
       v.clip = want;
-      if (want === 'Wave' || /^(Idle|Sit)/.test(want)) v.time = 0;
+      // From a walk into another or a run: on the same foot. Setting off: from feet side by side, on either foot.
+      if (next?.dist) v.time = (was?.dist ? v.time / was.duration : PASSING + (v.id & 1) / 2) * next.duration;
+      else if (want === 'Wave' || /^(Idle|Sit|StandUmb)/.test(want)) v.time = 0;
     }
     const c = k.clips.get(v.clip);
     if (c && v.clip.startsWith('Talk')) {
@@ -1799,9 +1885,33 @@ export class Villagers {
       v.time = this.now + (v.def.role === 'follow' || (v.def.what === 'market' && v.def.market! & 1) ? c!.duration / 2 : 0);
     } else if (c?.dist) {
       // Walking and riding go at the pace of the ground covered, so the feet (and wheels) don't slide; standing still it holds.
-      v.time += (speed * dt / (c.dist * v.scale)) * c.duration;
+      v.time += (way / (c.dist * v.scale)) * c.duration;
     } else v.time += dt * (0.92 + (v.id % 9) * 0.02); // nobody breathes and shifts at quite the same pace
+    const old = v.blend < 1 ? k.clips.get(v.from) : undefined;
+    const before = v.blend;
     v.blend = Math.min(1, v.blend + dt / BLEND);
+    // The walk it changes from goes along: in step with the new one, or on to where its feet are side by side.
+    if (old?.dist) v.fromTime = c?.dist ? (v.time / c.duration) * old.duration : v.fromTime + v.fromGo * (ease(v.blend) - ease(before));
+  }
+
+  /**
+   * Running: its jog, its run or the one between, whichever has its own pace nearest to `speed` (m/s). Rather one played a
+   * little slowly than one hurried, as people lengthen their steps more than they quicken them; a while longer the one it has.
+   */
+  private runOf(v: V, k: Kind, speed: number): string {
+    let best = 'Run';
+    let err = Infinity;
+    for (const name of RUNS) {
+      const c = k.clips.get(name);
+      if (!c?.dist) continue;
+      const own = Math.log((c.dist * v.scale) / c.duration / speed);
+      const e = (own > 0 ? own * 0.5 : -own) - (v.clip === name ? 0.05 : 0);
+      if (e < err) {
+        err = e;
+        best = name;
+      }
+    }
+    return best;
   }
 
   /** Standing or sitting on: the same clip until it is over, then what comes next. */
@@ -1816,8 +1926,8 @@ export class Villagers {
    * This villager's own way of walking: one of the recorded walks or of the slower strolls, the one whose own pace is
    * nearest its own, so its feet keep to the ground without long slow strides; `style` for hands in the pockets (pocketsOf).
    */
-  private walkOf(v: V, k: Kind, style: string): string {
-    const pace = v.def.pace || 1.3;
+  private walkOf(v: V, k: Kind, style: string, speed: number): string {
+    const pace = Math.max(v.def.pace || 1.3, speed); // behind its place it walks on faster, at that walk
     let best = 'Walk';
     let err = Infinity;
     for (const base of ['Walk', 'Stroll']) {
@@ -1825,7 +1935,7 @@ export class Villagers {
       const name = own.length ? own[(v.id >> 1) % own.length] : base;
       const c = k.clips.get(name);
       if (!c?.dist) continue;
-      const e = Math.abs(Math.log((c.dist * v.scale) / c.duration / pace));
+      const e = Math.abs(Math.log((c.dist * v.scale) / c.duration / pace)) - (v.clip === name ? 0.05 : 0);
       if (e < err) {
         err = e;
         best = name;
