@@ -43,11 +43,23 @@ test('a leaning mirror is one; a shaving mirror, one that lies flat and what is 
   assert.equal(mirrorsIn(bunch(upright(0, 1, 0, 0.2, 0.2), flat, upright(0, 1, 5, 2, 2, [0, 0, 1], 3)), 0, isMirror).length, 0);
 });
 
-test('the part of the view a mirror takes up: kept inside the view, all of it when it reaches behind the eye, null when out of it', () => {
-  assert.deepEqual(shownPart([{ x: -1, y: -0.5, w: 2 }, { x: 4, y: 1, w: 2 }]), [-0.5, -0.25, 1, 0.5]);
-  assert.deepEqual(shownPart([{ x: 0, y: 0, w: 1 }, { x: 0, y: 0, w: -1 }]), [-1, -1, 1, 1]);
-  assert.equal(shownPart([{ x: 3, y: 0, w: 1 }, { x: 5, y: 1, w: 1 }]), null);
-  assert.equal(shownPart([{ x: 0, y: 0, w: -1 }, { x: 1, y: 1, w: -2 }]), null);
+test('the part of the view a mirror takes up: kept inside the view and inside the frame its room shows in, null when out of it', () => {
+  const sheet = (x0, y0, x1, y1, w = 1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => ({ x, y, w }));
+  const round = (part) => part?.map((v) => +v.toFixed(6));
+  assert.deepEqual(round(shownPart([sheet(-1, -0.5, 4, 1, 2)])), [-0.5, -0.25, 1, 0.5]);
+  assert.deepEqual(round(shownPart([sheet(-0.5, -0.5, 0, 0), sheet(0.2, 0, 0.4, 0.8)])), [-0.5, -0.5, 0.4, 0.8]);
+  assert.equal(shownPart([sheet(3, 0, 5, 1)]), null);
+  assert.equal(shownPart([sheet(0, 0, 1, 1, -1)]), null);
+  assert.deepEqual(round(shownPart([sheet(-0.5, -0.5, 0.5, 0.5)], [0, -1, 1, 1])), [0, -0.5, 0.5, 0.5]);
+  assert.equal(shownPart([sheet(-0.5, -0.5, 0.5, 0.5)], [0.7, -1, 1, 1]), null, 'behind the wall beside the door');
+});
+
+test('a mirror on the wall beside you, half behind the eye, takes up only what is in the view of it', () => {
+  // On a wall 0.6 m to the left of an eye looking straight ahead: from half a metre behind it to `far` before it.
+  const wall = (far) => [[-0.5, -0.4], [far, -0.4], [far, 0.8], [-0.5, 0.8]].map(([w, y]) => ({ x: -0.6, y, w }));
+  assert.equal(shownPart([wall(0.55)]), null);
+  const part = shownPart([wall(1.2)]);
+  assert.deepEqual(part.map((v) => +v.toFixed(3)), [-1, -0.667, -0.5, 1]);
 });
 
 test('how large a mirror shows: the side of a square as large, in the pixels of the view', () => {

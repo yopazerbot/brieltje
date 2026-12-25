@@ -61,12 +61,36 @@ function near(b: Bunch, corners: number[], p: THREE.Vector3): boolean {
   return false;
 }
 
-/** The part of the picture (left, foot, right, head; -1 to 1) that points (their places in the view: x, y, w) take up; null: none of it. A point behind the eye: all of it. */
-export function shownPart(points: { x: number; y: number; w: number }[]): [number, number, number, number] | null {
-  if (points.every((p) => p.w <= 0.02)) return null;
-  if (points.some((p) => p.w <= 0.02)) return [-1, -1, 1, 1];
-  const xs = points.map((p) => p.x / p.w), ys = points.map((p) => p.y / p.w);
-  const part: [number, number, number, number] = [Math.max(-1, Math.min(...xs)), Math.max(-1, Math.min(...ys)), Math.min(1, Math.max(...xs)), Math.min(1, Math.max(...ys))];
+/** A place in a view before the division by its depth */
+export interface Place {
+  x: number;
+  y: number;
+  w: number;
+}
+/** What lies nearer the eye's own plane than this, or behind it, is out of the view */
+const BEFORE = 0.02;
+
+/** A flat shape (its corners in order round) as far as `side` is positive. */
+const cut = (shape: Place[], side: (p: Place) => number): Place[] =>
+  shape.flatMap((a, i) => {
+    const b = shape[(i + 1) % shape.length], p = side(a), q = side(b), out = p >= 0 ? [a] : [];
+    if (p >= 0 !== q >= 0) {
+      const t = p / (p - q);
+      out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, w: a.w + (b.w - a.w) * t });
+    }
+    return out;
+  });
+
+/**
+ * The part of the picture (left, foot, right, head; -1 to 1) that flat shapes take up, no more than `within` it; null: none of
+ * it. Each shape is cut to the view first: a mirror beside the eye, half behind it, took up the whole picture before.
+ */
+export function shownPart(shapes: readonly Place[][], [left, foot, right, head]: readonly number[] = [-1, -1, 1, 1]): [number, number, number, number] | null {
+  const sides: ((p: Place) => number)[] = [(p) => p.w - BEFORE, (p) => p.x - left * p.w, (p) => right * p.w - p.x, (p) => p.y - foot * p.w, (p) => head * p.w - p.y];
+  const seen = shapes.flatMap((s) => sides.reduce(cut, s));
+  if (!seen.length) return null;
+  const xs = seen.map((p) => p.x / p.w), ys = seen.map((p) => p.y / p.w);
+  const part: [number, number, number, number] = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
   return part[2] - part[0] > 0.004 && part[3] - part[1] > 0.004 ? part : null;
 }
 

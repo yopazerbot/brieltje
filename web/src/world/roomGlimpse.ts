@@ -62,6 +62,7 @@ export function framesSeen(openings: readonly Opening[], middles: readonly (read
       const o = openings[i], r = on[i];
       if (!r || i === came || (o[0] !== room && o[1] !== room) || (!o[9] && !open(o[8]))) continue;
       const to = o[0] === room ? o[1] : o[0];
+      if (to < 0 && o[10]) continue; // satin glass shows its light, never what is out of doors
       if (room < 0 && !near[i] && !faces(o, middles[to], u, d)) continue;
       const x0 = Math.max(seen[0], r[0]), y0 = Math.max(seen[1], r[1]), x1 = Math.min(seen[2], r[2]), y1 = Math.min(seen[3], r[3]);
       if (x0 >= x1 || y0 >= y1) continue;
@@ -92,7 +93,7 @@ export class Glimpses {
   private from = -1;
   private u = 0;
   private d = 0;
-  /** Which picture `frames` is of */
+  /** Which picture `frames` is of: -1 none yet since the eye stood here, -2 the one about to be taken */
   private of = -1;
   /** A mirror's picture this frame: where its camera stands behind the glass, and the rooms as they show in it */
   private readonly glass = new THREE.Vector3(Number.NaN, 0, 0);
@@ -115,6 +116,19 @@ export class Glimpses {
     this.glass.x = Number.NaN;
   }
 
+  /** Where `room` shows in the picture `camera` is about to take from where the eye stands; null: nowhere. */
+  frame(room: number, camera: THREE.Camera): Frame | null {
+    if (this.of === -1) this.look(camera, -2);
+    return this.frames[room] ?? null;
+  }
+
+  /** The rooms as they show to the eye's own camera, for picture `n`. */
+  private look(camera: THREE.Camera, n: number): void {
+    this.of = n;
+    this.clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(this.place);
+    framesSeen(this.openings, this.middles, this.from, this.u, this.d, this.open, this.clip.elements, this.frames);
+  }
+
   /** `camera` stands behind a mirror on the wall of `room`, its picture no wider than the glass: the next picture it takes is of what shows in there. Back comes whether anything out of doors does. */
   mirror(room: number, camera: THREE.Camera): boolean {
     const at = this.glass.setFromMatrixPosition(camera.matrixWorld).clone().applyMatrix4(this.crop.copy(this.place).invert());
@@ -129,11 +143,7 @@ export class Glimpses {
     const off = (p: THREE.Vector3) => Math.hypot(m[12] - p.x, m[13] - p.y, m[14] - p.z);
     const mirrored = off(this.glass) < 1e-3;
     if (!mirrored && off(this.eye) > SAME) return camera;
-    if (!mirrored && this.of !== n) {
-      this.of = n;
-      this.clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(this.place);
-      framesSeen(this.openings, this.middles, this.from, this.u, this.d, this.open, this.clip.elements, this.frames);
-    }
+    if (!mirrored && this.of !== n) this.look(camera, n);
     const [x0, y0, x1, y1] = (mirrored ? this.inGlass : this.frames)[room] ?? [8, 8, 9, 9]; // nowhere in the picture
     const [w, h] = [2 / (x1 - x0), 2 / (y1 - y0)];
     this.crop.set(w, 0, 0, (-w * (x0 + x1)) / 2, 0, h, 0, (-h * (y0 + y1)) / 2, 0, 0, 1, 0, 0, 0, 0, 1);

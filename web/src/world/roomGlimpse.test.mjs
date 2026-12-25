@@ -104,6 +104,9 @@ test('a mirror shows out of doors only through an opening that is really seen in
   assert.equal(home(ajar).mirror(0, behind(1)), false, 'the back window lies in line, a wall before it');
   assert.equal(home(ajar).mirror(0, behind(6.45)), true, 'through the open door');
   assert.equal(home(shut).mirror(0, behind(6.45)), false, 'the door is shut');
+  const satin = OPENINGS.map((o, i) => (i === 2 ? [...o, 0.2] : o));
+  const behindSatin = new Glimpses(satin, MIDDLES.map(([u, d]) => [u, 1.5, d]), new THREE.Vector3(10, 0, 20), [1, 0], [0, 1], ajar);
+  assert.equal(behindSatin.mirror(0, behind(6.45)), false, 'the back window is of satin glass');
   // Its picture has the rooms as they show in the glass, until the next frame stands the eye anew.
   const g = home(ajar), cam = behind(6.45);
   g.stand(new THREE.Vector3(16.45, 1.6, 22), 6.45, 2, 0);
@@ -112,4 +115,24 @@ test('a mirror shows out of doors only through an opening that is really seen in
   assert.ok(g.through(1, cam, 1).projectionMatrix.elements[0] > cam.projectionMatrix.elements[0], 'the room behind the door: narrowed to it');
   g.stand(new THREE.Vector3(16.45, 1.6, 22), 6.45, 2, 0);
   assert.equal(g.through(1, cam, 2), cam);
+});
+
+test('a room behind a wall shows nowhere, nor does a mirror on its walls; through its open door it does', () => {
+  const eye = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 300);
+  eye.position.set(12, 1.6, 21); // in the first room, looking at its back wall
+  eye.rotation.y = Math.PI;
+  eye.updateMatrixWorld();
+  const home = (open) => {
+    const g = new Glimpses(OPENINGS, MIDDLES.map(([u, d]) => [u, 1.5, d]), new THREE.Vector3(10, 0, 20), [1, 0], [0, 1], open);
+    g.stand(eye.position, 2, 1, 0);
+    return g;
+  };
+  assert.equal(home(shut).frame(1, eye), null);
+  assert.deepEqual(home(shut).frame(0, eye), [-1, -1, 1, 1]);
+  const door = home(ajar).frame(1, eye);
+  assert.ok(door === null || door[2] - door[0] < 1, 'no wider than the door');
+  eye.rotation.y = Math.PI + 0.9; // towards the door
+  eye.updateMatrixWorld();
+  const [left, , right] = home(ajar).frame(1, eye);
+  assert.ok(right - left > 0.05 && right - left < 1.2);
 });

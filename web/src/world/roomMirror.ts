@@ -39,6 +39,8 @@ export interface HomeMirrors {
   axes: THREE.Matrix4;
   /** Whether the eye is in that home, and what stands in that room is drawn now */
   seen: (room: number) => boolean;
+  /** Where on the eye's screen that room shows, through what it is seen through (left, foot, right, head; -1 to 1); null: nowhere */
+  frame: (room: number, camera: THREE.PerspectiveCamera) => readonly number[] | null;
   /** The camera stands behind a mirror of that room, about to take its picture: whether it sees out of doors, through a window or an open door */
   seesOut: (room: number, camera: THREE.PerspectiveCamera) => boolean;
 }
@@ -125,8 +127,9 @@ export class RoomMirror extends Pass {
       for (const f of home.list) {
         const far = eye.distanceTo(f.middle);
         if (far > FAR || eye.dot(f.normal) - f.middle.dot(f.normal) < 0.03 || !home.seen(f.room)) continue;
-        const part = shownPart(this.corners(f, this.deps.camera));
-        if (!part) continue;
+        const { camera } = this.deps, frame = home.frame(f.room, camera);
+        const part = frame && shownPart([this.corners(f, camera)], frame);
+        if (!part) continue; // beside you, or behind a wall
         const large = across(part, this.size.x, this.size.y);
         if (large <= most) continue;
         most = large;
@@ -163,7 +166,7 @@ export class RoomMirror extends Pass {
     m.clearViewOffset(); // and its projection anew
     m.updateMatrixWorld();
     // Only the part of the view the mirrors take up, a little over.
-    const part = shownPart(got.all.flatMap((o) => this.corners(o, m)));
+    const part = shownPart(got.all.map((o) => this.corners(o, m)));
     if (!part) return this.off();
     const { scale, samples } = fineness();
     const [W, H] = [Math.max(16, this.size.x * scale), Math.max(16, this.size.y * scale)];
