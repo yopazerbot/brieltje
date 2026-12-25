@@ -36,8 +36,8 @@ export interface HomeMirrors {
   axes: THREE.Matrix4;
   /** Whether the eye is in that home, and what stands in that room is drawn now */
   seen: (room: number) => boolean;
-  /** Whether that camera may see out of doors, through a window or a door of a room that is drawn now */
-  seesOut: (camera: THREE.PerspectiveCamera) => boolean;
+  /** The camera stands behind a mirror of that room, about to take its picture: whether it sees out of doors, through a window or an open door */
+  seesOut: (room: number, camera: THREE.PerspectiveCamera) => boolean;
 }
 
 export interface RoomMirrorDeps {
@@ -167,7 +167,7 @@ export class RoomMirror extends Pass {
     const y0 = Math.max(0, Math.floor(((1 - part[3]) / 2) * H) - 2), y1 = Math.min(H, Math.ceil(((1 - part[1]) / 2) * H) + 2);
     const [w, h] = [Math.max(1, Math.round(x1 - x0)), Math.max(1, Math.round(y1 - y0))];
     m.setViewOffset(W, H, x0, y0, w, h);
-    const out = home.seesOut(m);
+    const out = home.seesOut(f.room, m);
     // Its picture's own memory grows by steps, so a step closer makes no new one each time.
     const step = (v: number) => Math.ceil(v / 192) * 192;
     if (!this.target || this.target.samples !== samples || this.target.width < w || this.target.height < h || this.target.width > step(w) + 384 || this.target.height > step(h) + 384) {

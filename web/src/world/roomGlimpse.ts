@@ -45,7 +45,7 @@ function onScreen(o: Opening, clip: ArrayLike<number>): Frame | null {
 
 /**
  * For each room the rectangle it shows in, or null: seen from (u, d) in room `from` (-1: outside). `middles`, `open` as in
- * roomsSeen (world/cafeRoomsSight.ts), `clip` as above. Goes into `out`.
+ * roomsSeen (world/cafeRoomsSight.ts), `clip` as above. Goes into `out`; its last, after the rooms', is out of doors.
  */
 export function framesSeen(openings: readonly Opening[], middles: readonly (readonly number[])[], from: number, u: number, d: number, open: (door: string) => boolean, clip: ArrayLike<number>, out: (Frame | null)[]): (Frame | null)[] {
   out.length = middles.length;
@@ -73,6 +73,7 @@ export function framesSeen(openings: readonly Opening[], middles: readonly (read
       if (depth < DEEP) queue.push([to, all, i, depth + 1]);
     }
   }
+  out[middles.length] = outside;
   return out;
 }
 
@@ -93,6 +94,9 @@ export class Glimpses {
   private d = 0;
   /** Which picture `frames` is of */
   private of = -1;
+  /** A mirror's picture this frame: where its camera stands behind the glass, and the rooms as they show in it */
+  private readonly glass = new THREE.Vector3(Number.NaN, 0, 0);
+  private readonly inGlass: (Frame | null)[] = [];
 
   constructor(openings: readonly Opening[], seen: readonly (readonly number[])[], corner: THREE.Vector3, u: readonly number[], d: readonly number[], open: (door: string) => boolean) {
     this.openings = openings;
@@ -108,18 +112,29 @@ export class Glimpses {
     this.d = d;
     this.from = from;
     this.of = -1;
+    this.glass.x = Number.NaN;
+  }
+
+  /** `camera` stands behind a mirror on the wall of `room`, its picture no wider than the glass: the next picture it takes is of what shows in there. Back comes whether anything out of doors does. */
+  mirror(room: number, camera: THREE.Camera): boolean {
+    const at = this.glass.setFromMatrixPosition(camera.matrixWorld).clone().applyMatrix4(this.crop.copy(this.place).invert());
+    this.clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(this.place);
+    framesSeen(this.openings, this.middles, room, at.x, at.z, this.open, this.clip.elements, this.inGlass);
+    return !!this.inGlass[this.middles.length];
   }
 
   /** The camera to look up the cells of what stands in `room` with, in picture `n` (renderer.info.render.frame) that `camera` takes. */
   through(room: number, camera: THREE.Camera, n: number): THREE.Camera {
     const m = camera.matrixWorld.elements;
-    if (Math.hypot(m[12] - this.eye.x, m[13] - this.eye.y, m[14] - this.eye.z) > SAME) return camera;
-    if (this.of !== n) {
+    const off = (p: THREE.Vector3) => Math.hypot(m[12] - p.x, m[13] - p.y, m[14] - p.z);
+    const mirrored = off(this.glass) < 1e-3;
+    if (!mirrored && off(this.eye) > SAME) return camera;
+    if (!mirrored && this.of !== n) {
       this.of = n;
       this.clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(this.place);
       framesSeen(this.openings, this.middles, this.from, this.u, this.d, this.open, this.clip.elements, this.frames);
     }
-    const [x0, y0, x1, y1] = this.frames[room] ?? [8, 8, 9, 9]; // nowhere in the picture
+    const [x0, y0, x1, y1] = (mirrored ? this.inGlass : this.frames)[room] ?? [8, 8, 9, 9]; // nowhere in the picture
     const [w, h] = [2 / (x1 - x0), 2 / (y1 - y0)];
     this.crop.set(w, 0, 0, (-w * (x0 + x1)) / 2, 0, h, 0, (-h * (y0 + y1)) / 2, 0, 0, 1, 0, 0, 0, 0, 1);
     this.narrow.projectionMatrix.multiplyMatrices(this.crop, camera.projectionMatrix);

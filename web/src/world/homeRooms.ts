@@ -4,7 +4,7 @@ import { seatHeaders } from '../seat';
 import { bunchGeometry, CafeRoomsLook, shellGeometry } from './cafeRoomsLook';
 import type { Bunch } from './cafeRoomsPack';
 import { roomsSeen } from './cafeRoomsSight';
-import { mirrorsIn, shownPart } from './flatMirrors';
+import { mirrorsIn } from './flatMirrors';
 import { hitBoxMaterial } from './hitBox';
 import { HomeAir } from './homeAir';
 import { homeLook, homeSurfaces } from './homeLook';
@@ -246,20 +246,6 @@ export class HomeRooms {
     return this.at.set(a * head.u[0] + b * head.u[1], y - this.corner.y, a * head.d[0] + b * head.d[1]);
   }
 
-  /** Whether a window or an open door of a room that is drawn now lies in that camera's picture. */
-  private seesOut(camera: THREE.PerspectiveCamera, head: HomeHead): boolean {
-    const m = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(this.axes(head));
-    const v = new THREE.Vector4();
-    return head.through.some((o) => {
-      const room = o[0] < 0 ? o[1] : o[1] < 0 ? o[0] : -1;
-      if (room < 0 || !this.sights[room]?.seen || (!o[9] && !this.spec.ajar(o[8]))) return false;
-      return !!shownPart([[2, 3, 6], [4, 5, 6], [4, 5, 7], [2, 3, 7]].map(([u, d, y]) => {
-        const { x, y: up, w } = v.set(o[u] as number, o[y] as number, o[d] as number, 1).applyMatrix4(m);
-        return { x, y: up, w };
-      }));
-    });
-  }
-
   /** From those axes to the world. */
   private axes(head: HomeHead): THREE.Matrix4 {
     const { u, d } = head;
@@ -293,7 +279,7 @@ export class HomeRooms {
     const home = new THREE.Vector3(head.origin[0], head.ground, head.origin[1]);
     this.corner.set(home.x + head.corner[0], home.y, home.z + head.corner[1]);
     const [lamps, day, way, seen] = (['lamps', 'day', 'way', 'seen'] as const).map((k) => pictureOf(pictures[k]));
-    const mirrors: HomeMirrors = { list: [], uniforms: mirrorUniforms(), axes: this.axes(head), seen: (room) => !!this.room && !!this.sights[room]?.seen, seesOut: (camera) => this.seesOut(camera, head) };
+    const mirrors: HomeMirrors = { list: [], uniforms: mirrorUniforms(), axes: this.axes(head), seen: (room) => !!this.room && !!this.sights[room]?.seen, seesOut: (room, camera) => glimpses.mirror(room, camera) };
     const look = new CafeRoomsLook(head, { lamps, day, seen, way, art: null }, this.corner, homeLook(id, surfaces, head.kinds, renderer, mirrors.uniforms));
     const air = new HomeAir(head, volume, this.corner, look.strengths, id);
     const group = new THREE.Group();

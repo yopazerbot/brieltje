@@ -4,7 +4,7 @@ import test from 'node:test';
 import * as THREE from 'three';
 
 registerHooks({ resolve: (name, from, next) => next(/^\.\/\w+$/.test(name) ? `${name}.ts` : name, from) });
-const { framesSeen } = await import('./roomGlimpse.ts');
+const { framesSeen, Glimpses } = await import('./roomGlimpse.ts');
 
 // Two storeys, along u and into d: below a room (0) with a wide window in front and a door at the back to a second (1), above
 // a room (2) with a window. Each row: the rooms, its ends (u, d), its foot and its head, the door in it, seen through when shut.
@@ -89,4 +89,27 @@ test('nothing through the house from behind: a window that turns its back to you
   assert.equal(frames[2], null);
   assert.ok(frames[1]);
   assert.equal(frames[0], null, 'the door between is shut');
+});
+
+test('a mirror shows out of doors only through an opening that is really seen in it', () => {
+  // The home stands at (10, 20). A camera behind a small mirror on the front wall of the first room, looking in: it takes in no more than the glass.
+  const behind = (u) => {
+    const cam = new THREE.PerspectiveCamera(17, 1, 0.1, 300);
+    cam.position.set(10 + u, 1.6, 20 - 2);
+    cam.rotation.y = Math.PI;
+    cam.updateMatrixWorld();
+    return cam;
+  };
+  const home = (open) => new Glimpses(OPENINGS, MIDDLES.map(([u, d]) => [u, 1.5, d]), new THREE.Vector3(10, 0, 20), [1, 0], [0, 1], open);
+  assert.equal(home(ajar).mirror(0, behind(1)), false, 'the back window lies in line, a wall before it');
+  assert.equal(home(ajar).mirror(0, behind(6.45)), true, 'through the open door');
+  assert.equal(home(shut).mirror(0, behind(6.45)), false, 'the door is shut');
+  // Its picture has the rooms as they show in the glass, until the next frame stands the eye anew.
+  const g = home(ajar), cam = behind(6.45);
+  g.stand(new THREE.Vector3(16.45, 1.6, 22), 6.45, 2, 0);
+  g.mirror(0, cam);
+  assert.notEqual(g.through(1, cam, 1), cam);
+  assert.ok(g.through(1, cam, 1).projectionMatrix.elements[0] > cam.projectionMatrix.elements[0], 'the room behind the door: narrowed to it');
+  g.stand(new THREE.Vector3(16.45, 1.6, 22), 6.45, 2, 0);
+  assert.equal(g.through(1, cam, 2), cam);
 });

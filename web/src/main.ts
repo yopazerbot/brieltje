@@ -1536,7 +1536,8 @@ const insides = new Insides({
       outdoorsAside: (all, draw) => {
         // Where the mirror sees no window: nothing but the home, and who may be in it.
         const inside: THREE.Object3D[] = [home, footCam.root, avatars.group, cats.group, zombies.group, pickups.group, grenades.group];
-        const aside = (all ? scene.children.filter((o) => !inside.includes(o) && !o.userData.indoors && !(o as THREE.Light).isLight) : [farTrees.mesh, undergrowth.group, bikes.group, horses.group, villagers.group]).filter((o) => o.visible);
+        const elsewhere = [...avatars.group.children, ...cats.group.children].filter(({ position: { x, y, z } }) => !insides.sightAt(x, y + 0.2, z)?.seen); // a cat three rooms on
+        const aside = (all ? [...scene.children.filter((o) => !inside.includes(o) && !o.userData.indoors && !(o as THREE.Light).isLight), ...elsewhere] : [farTrees.mesh, undergrowth.group, bikes.group, horses.group, villagers.group]).filter((o) => o.visible);
         for (const o of aside) o.visible = false;
         tiles.withoutCopies(draw);
         for (const o of aside) o.visible = true;
