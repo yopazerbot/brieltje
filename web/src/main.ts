@@ -1868,6 +1868,7 @@ player.onStep = (speed) => {
   footstep(surfaceOf(player.ground.mat), Math.min(1, 0.25 + speed / 7));
   if (player.water) effects.splashes.step(player.x, player.z, player.water, speed, player.velocity.x, player.velocity.z); // world/splashes.ts
 };
+player.drawnStep = () => footCam.stepped;
 player.onLand = (speed) => {
   touchDown(surfaceOf(player.ground.mat), speed);
   const level = waterLevel(player.x, player.z); // a jump into the water (the ground under you is its floor)

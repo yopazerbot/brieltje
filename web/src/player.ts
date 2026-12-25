@@ -113,6 +113,8 @@ export class Player {
   lookScale = 1;
   /** A footstep (speed in m/s) and landing after a fall (impact speed) */
   onStep: (speed: number) => void = () => {};
+  /** Seen from outside: did a foot of your figure come down just now (null: you don't see it, the stride's clock tells). */
+  drawnStep: () => boolean | null = () => null;
   onLand: (speed: number) => void = () => {};
   /** You jump: your feet leave the ground this frame */
   onJump: () => void = () => {};
@@ -425,7 +427,7 @@ export class Player {
     if (onFoot && moving > 0.3 && this.vy >= 0) {
       const was = Math.floor(this.stride);
       this.stride += (moving * dt) / (0.65 + 0.15 * moving);
-      if (Math.floor(this.stride) > was) this.onStep(moving);
+      if (this.drawnStep() ?? Math.floor(this.stride) > was) this.onStep(moving);
     }
     // The view's movement on foot (viewMotion.ts): not swimming, flying or in a drop. Only the drawing moves.
     if (!swim && !this.flying && this.chute === null) {

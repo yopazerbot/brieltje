@@ -510,6 +510,11 @@ export class FootCam {
     if (s.slide?.swing) this.root.rotation.x = s.slide.swing.a; // posed as at rest, then turned with the ropes
   }
 
+  /** Whether a foot of your figure came down in the last picture, filmed from outside: your footsteps sound with it. */
+  get stepped(): boolean | null {
+    return this.outside && this.root.visible ? (this.body?.footfall ?? null) : null;
+  }
+
   /** Your figure's muzzle flash, when filmed from outside: where the muzzle is (for the smoke), else null. */
   flash(): THREE.Vector3 | null {
     return this.outside && this.body ? this.body.flash() : null;
