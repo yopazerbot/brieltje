@@ -113,10 +113,11 @@ onPaintball((on) => flashMats.forEach((m) => (m.visible = !on)));
 
 /**
  * A muzzle flash: a ball of burning gas facing down the barrel, two crossed flames along it and a soft glow round it,
- * `size` metres long. Hidden until `fire()`, which gives each shot its own turn and size.
+ * `size` metres long. Hidden until `fire()`, which gives each shot its own turn and size. `fire(false)`, for quick shots:
+ * a smaller flame without the glow, which fills half the picture seen from behind the gun (world/shotLight.ts).
  * The barrel points along -z.
  */
-export function muzzleFlash(size: number): THREE.Group & { fire(): void } {
+export function muzzleFlash(size: number): THREE.Group & { fire(glows?: boolean): void } {
   flashTexture ??= flashSheet();
   if (!flashMats.length) {
     // Brighter than white: the flash lights up past the tone curve, like a real one.
@@ -128,7 +129,7 @@ export function muzzleFlash(size: number): THREE.Group & { fire(): void } {
     }
   }
   if (flashMats.length < 3) flashMats.push(new THREE.MeshBasicMaterial({ map: glowDot(), color: new THREE.Color(0.75, 0.36, 0.13), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false }));
-  const group = new THREE.Group() as THREE.Group & { fire(): void };
+  const group = new THREE.Group() as THREE.Group & { fire(glows?: boolean): void };
   let planes = flashPlanes.get(size);
   if (!planes) {
     planes = { star: new THREE.PlaneGeometry(size * 0.75, size * 0.75), side: new THREE.PlaneGeometry(size, size * 0.5).translate(size / 2, 0, 0).rotateY(Math.PI / 2) }; // the flames from the muzzle forwards
@@ -154,9 +155,10 @@ export function muzzleFlash(size: number): THREE.Group & { fire(): void } {
     o.castShadow = false;
   });
   group.visible = false;
-  group.fire = () => {
+  group.fire = (glows = true) => {
+    glow.visible = glows;
     turn.rotation.z = Math.random() * Math.PI * 2;
-    const s = 0.75 + Math.random() * 0.5;
+    const s = (0.75 + Math.random() * 0.5) * (glows ? 1 : 0.75);
     turn.scale.set(s, s, 0.8 + Math.random() * 0.5);
     star.rotation.z = Math.random() * Math.PI * 2;
   };

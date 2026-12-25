@@ -12,6 +12,7 @@ import { t } from './i18n';
 import { drawn } from './world/rayShown';
 import { mood } from './world/mood';
 import { gunSurface, handFlash, noNearCut, setGunWear } from './world/gunSurface';
+import { ShotLight } from './world/shotLight';
 import { WIND_PUSH, windAt } from './world/wind';
 import type { Pass } from './blows';
 import { Climb } from './camWeight';
@@ -1050,6 +1051,8 @@ export class Weapon {
   private cooldown = 0;
   private reloading = 0;
   private flashTime = 0;
+  /** What your shots do to the light round you */
+  readonly light = new ShotLight();
   private sway = 0;
   private aim = 0;
   private bloom = Object.fromEntries(WEAPON_IDS.map((w) => [w, 0])) as Record<WeaponId, number>;
@@ -1551,7 +1554,7 @@ export class Weapon {
     this.cooldown = spec.delay + (spec.auto ? this.cooldown : 0);
     this.cycleTime = spec.delay;
     this.flashTime = spec.beam ? 0 : 0.05; // a laser has no flame
-    this.models[this.current].flash.fire();
+    this.models[this.current].flash.fire(!!spec.beam || paintball.on || this.light.shot());
     this.sinceShot = 0;
     // Recoil: a push back, the barrel up and a little roll; less when aimed. The laser rifle's almost none: a small
     // push and a shiver as the coil lets go.
@@ -1951,7 +1954,8 @@ export class Weapon {
     // It closes again once you let go. (It used to close faster than held fire could open it, so it never showed.)
     if (this.sinceShot > 0.15) for (const w of WEAPON_IDS) this.bloom[w] = Math.max(0, this.bloom[w] - dt * 0.06);
     this.flashTime = Math.max(0, this.flashTime - dt);
-    handFlash.value = this.hiddenFlag ? 0 : this.flame * (0.3 + 0.7 * mood.night); // the flash on your hands (world/gunSurface.ts)
+    this.light.update(dt, this.flame);
+    handFlash.value = this.hiddenFlag ? 0 : Math.max(this.light.flame, 0.2 * this.light.warmth) * (0.3 + 0.7 * mood.night); // the flash on your hands (world/gunSurface.ts)
     // Switching: the gun in your hands drops away (a tenth of a second), then the next comes up.
     if (this.shown !== this.current) {
       this.raise -= dt * 10;

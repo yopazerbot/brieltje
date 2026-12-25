@@ -5399,7 +5399,7 @@ renderer.setAnimationLoop((now: number) => {
     player.yaw += climb.yaw;
     player.carry = weapon.carrySpeed; // a heavy gun slows your walk, aiming more
     // The torch: from dusk on, with a gun in your hands and on your feet.
-    torch?.update(footCam.sight(camera, 12), weapon.enabled && !dead && !inCar ? Math.max(0, Math.min(1, (mood.night - 0.35) / 0.35)) : 0, dt, weapon.flame, weapon.flame > 0 ? weapon.muzzlePoint() : undefined, mood.night);
+    torch?.update(footCam.sight(camera, 12), weapon.enabled && !dead && !inCar ? Math.max(0, Math.min(1, (mood.night - 0.35) / 0.35)) : 0, dt, weapon.light.flame, weapon.light.flame > 0 ? weapon.muzzlePoint() : undefined, mood.night, weapon.light.warmth);
     touch.setState(action, inCar, player.chute === null ? null : player.canopy === null ? 'fall' : 'canopy', onBike, driving, helis.aboard, onHorse);
     let prompt = hand?.line() ?? '';
     hud.setRing(helping ? (helping.start ? (now - helping.start) / helping.ms : 0) : null);

@@ -16,7 +16,8 @@ import * as THREE from 'three';
  *
  * For the twentieth of a second a shot's flame lasts the same light is the flame's: warm, wide, at the muzzle, so a
  * shot lights the walls and the street round you, at night most of all, at no cost to any other frame (its angle,
- * colour and strength are plain numbers to the shaders).
+ * colour and strength are plain numbers to the shaders). Not every shot does: world/shotLight.ts. Quick ones leave the
+ * beam on and make it warmer.
  */
 
 /**
@@ -35,6 +36,8 @@ const BEAM = 0.4;
 const FLAME = [4.5, 9];
 const FLAME_DECAY = 1;
 const FLAME_WIDE = 1.35;
+/** How much stronger quick shots make the beam, and how far its colour goes to the flame's. */
+const WARMED = [0.2, 0.45];
 
 export class Torch {
   readonly light = new THREE.SpotLight('#fff1d6', 0, REACH, BEAM, 0.6, DECAY);
@@ -50,13 +53,14 @@ export class Torch {
 
   /**
    * `on` 0..1: how dark it is, with a gun in your hands (0: by day, or unarmed). Follows the eye. `flame` 0..1: a
-   * shot's flame now, at `muzzle`, `night` 0..1.
+   * shot's flame now, at `muzzle`, `night` 0..1. `warmth` 0..1: how warm quick shots have made the beam.
    */
-  update(camera: THREE.Camera, on: number, dt: number, flame = 0, muzzle?: THREE.Vector3, night = 0): void {
+  update(camera: THREE.Camera, on: number, dt: number, flame = 0, muzzle?: THREE.Vector3, night = 0, warmth = 0): void {
     this.level += (on - this.level) * (1 - Math.exp(-dt * 3));
     const lit = flame > 0 && muzzle;
-    this.light.intensity = lit ? (FLAME[0] + (FLAME[1] - FLAME[0]) * night) * flame : this.level < 0.01 ? 0 : POWER * this.level;
-    this.light.color.copy(lit ? this.warm : this.white);
+    this.light.intensity = lit ? (FLAME[0] + (FLAME[1] - FLAME[0]) * night) * flame : this.level < 0.01 ? 0 : POWER * this.level * (1 + WARMED[0] * warmth);
+    if (lit) this.light.color.copy(this.warm);
+    else this.light.color.copy(this.white).lerp(this.warm, WARMED[1] * warmth);
     this.light.angle = lit ? FLAME_WIDE : BEAM;
     this.light.decay = lit ? FLAME_DECAY : DECAY;
     if (this.light.intensity === 0) return;
