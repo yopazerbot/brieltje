@@ -225,7 +225,7 @@ function zombieSummary(ms) {
   const per = {};
   for (const n of [...new Set(waves.map((w) => w.wave))].sort((a, b) => a - b)) {
     const w = waves.filter((q) => q.wave === n && q.s !== null);
-    if (w.length) per[n] = { n: w.length, sort: w[0].sort, count: Math.round(mean(w.map((q) => q.count))), s: mean(w.map((q) => q.s)), tail: mean(w.map((q) => q.tailS ?? 0)), idle: share(w, (q) => q.idle, (q) => q.person), up: mean(w.map((q) => q.up)), downs: mean(w.map((q) => q.downs)), helped: mean(w.map((q) => q.helped)), hurt: mean(w.map((q) => q.hurt)), saw: median(w.flatMap((q) => q.saw)), saw90: part(w.flatMap((q) => q.saw), 0.9) };
+    if (w.length) per[n] = { n: w.length, sort: w[0].sort, count: Math.round(mean(w.map((q) => q.count))), s: mean(w.map((q) => q.s)), tail: mean(w.map((q) => q.tailS ?? 0)), idle: share(w, (q) => q.idle, (q) => q.person), up: mean(w.map((q) => q.up)), downs: mean(w.map((q) => q.downs)), helped: mean(w.map((q) => q.helped)), hurt: mean(w.map((q) => q.hurt)), stones: sum(w.map((q) => q.stones)), saw: median(w.flatMap((q) => q.saw)), saw90: part(w.flatMap((q) => q.saw), 0.9) };
   }
   const kind = (k) => {
     const p = people.filter((q) => !k || q.kind === k);
@@ -241,7 +241,7 @@ function zombieSummary(ms) {
     games: zs.length, minutes: mean(zs.map((z) => z.s)) / 60, caught: zs.filter((z) => z.caught).length, caughtAt: zs.filter((z) => z.caught).map((z) => [z.wave, Math.round(z.s)]), waves: { 10: mean(zs.map((z) => at(z, 10))), 15: mean(zs.map((z) => at(z, 15))), 20: mean(zs.map((z) => at(z, 20))) },
     idle: share(waves, (w) => w.idle, (w) => w.person), breakShare: share(people, (p) => p.break, (p) => p.break + p.up + p.downS), tailShare: share(waves, (w) => w.tailS ?? 0, (w) => w.s ?? 0), tailIdle: share(people, (p) => p.tailIdle, (p) => p.tail),
     outAt: [0.1, 0.5, 0.9].map((q) => part(people.map((p) => p.firstDown).filter((v) => v !== null), q)), watch: [0.1, 0.5, 0.9].map((q) => part(people.filter((p) => p.firstDown !== null).map((p) => p.downS), q)),
-    per, everyone: kind(null), kinds: Object.fromEntries(['beginner', 'average', 'good'].map((k) => [k, kind(k)])), buys: sum(people.map((p) => p.buys)), helped: mean(zs.map((z) => z.helped)), claims: refused, messages: messages(ms),
+    per, everyone: kind(null), kinds: Object.fromEntries(['beginner', 'average', 'good'].map((k) => [k, kind(k)])), buys: sum(people.map((p) => p.buys)), helped: mean(zs.map((z) => z.helped)), stones: { ...sum(waves.map((w) => w.stones)), all: waves.reduce((q, w) => q + w.downs, 0), waves: waves.filter((w) => w.stones.thrown).length }, claims: refused, messages: messages(ms),
   };
 }
 /** A match of the team games in one line, to put what-ifs under each other. */
@@ -261,7 +261,7 @@ function briefZombies(s, cfg) {
   const m = (k) => w.reduce((q, r) => q + (Number.isFinite(r[k]) ? r[k] : 0) * r.n, 0) / all;
   const from = (n) => Object.entries(s.per).filter(([k]) => Number(k) >= n).map(([, r]) => r);
   const downs = (rows) => rows.reduce((q, r) => q + r.downs * r.n, 0) / Math.max(1, rows.reduce((q, r) => q + r.n, 0));
-  console.log(`${`${cfg.place} ${cfg.players} ${cfg.set ?? 'as it is'}`.padEnd(58)} no sight ${p(s.idle)}% (w${Object.keys(s.per)[0] ?? 1} ${p(Object.values(s.per)[0]?.idle ?? 0)}, b ${p(s.kinds.beginner.idle)}, a ${p(s.kinds.average.idle)}, g ${p(s.kinds.good.idle)}) first ${m('saw').toFixed(0).padStart(2)}/${m('saw90').toFixed(0).padStart(2)} s, wave ${m('s').toFixed(0).padStart(3)} s, last 3 ${p(s.tailShare)}%, up ${m('up').toFixed(0)}, at 10 min ${s.waves[10].toFixed(1)}, 20 ${s.waves[20].toFixed(1)}; downs ${downs(from(1)).toFixed(2)} a wave, from 5 ${downs(from(5)).toFixed(2)}; caught ${s.caught}/${s.games}; beaten b ${s.kinds.beginner.beaten.toFixed(1)} (none ${p(s.kinds.beginner.none)}%) a ${s.kinds.average.beaten.toFixed(0)} g ${s.kinds.good.beaten.toFixed(0)}`);
+  console.log(`${`${cfg.place} ${cfg.players} ${cfg.set ?? 'as it is'}`.padEnd(58)} no sight ${p(s.idle)}% (w${Object.keys(s.per)[0] ?? 1} ${p(Object.values(s.per)[0]?.idle ?? 0)}, b ${p(s.kinds.beginner.idle)}, a ${p(s.kinds.average.idle)}, g ${p(s.kinds.good.idle)}) first ${m('saw').toFixed(0).padStart(2)}/${m('saw90').toFixed(0).padStart(2)} s, wave ${m('s').toFixed(0).padStart(3)} s, last 3 ${p(s.tailShare)}%, up ${m('up').toFixed(0)}, at 10 min ${s.waves[10].toFixed(1)}, 20 ${s.waves[20].toFixed(1)}; downs ${downs(from(1)).toFixed(2)} a wave, from 5 ${downs(from(5)).toFixed(2)}; caught ${s.caught}/${s.games}; downs by a stone ${p(s.stones.downs / Math.max(1, s.stones.all))}%; beaten b ${s.kinds.beginner.beaten.toFixed(1)} (none ${p(s.kinds.beginner.none)}%) a ${s.kinds.average.beaten.toFixed(0)} g ${s.kinds.good.beaten.toFixed(0)}`);
 }
 function printZombies(s, cfg) {
   const p = (v) => (Number.isFinite(v) ? `${Math.round(v * 100)}%` : '-');
@@ -275,6 +275,8 @@ function printZombies(s, cfg) {
   console.log(`  ${''.padEnd(10)}${cols.map(([c]) => c.padStart(8)).join('')}`);
   for (const [k, r] of [['everyone', s.everyone], ...Object.entries(s.kinds)]) console.log(`  ${k.padEnd(10)}${cols.map(([c, d]) => (d === '%' ? p(r[c]) : n(r[c], d)).padStart(8)).join('')}`);
   if (cfg.final) console.log(`  out for good after ${s.outAt.map((v) => Math.round(v / 60)).join(', ')} min (1 in 10, the middle one, 9 in 10); they watch ${s.watch.map((v) => n(v / 60)).join(', ')} min`);
+  const o = s.stones;
+  console.log(`  cobblestones ${o.thrown} in ${o.waves} waves: ${p(o.hit / o.thrown)} hit, ${p(o.shot / o.thrown)} shot in the air; ${o.downs} of ${o.all} downs by one (${p(o.downs / o.all)})`);
   console.log(`  bought ${JSON.stringify(s.buys)}; claims ${JSON.stringify(s.claims)}`);
   console.log(`  a page hears (messages a second, bytes a second): ${Object.entries(s.messages).slice(0, 8).map(([k, [a, b]]) => `${k} ${a}/${b}`).join(', ')}`);
 }

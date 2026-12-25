@@ -26,6 +26,9 @@ const HOW = {
   good: { group: 16, roam: 60, bored: 2.5, flee: 0.95, near: 3.2, loot: 0.85, help: 0.92, shop: 0.95, lay: 0.95, heads: 0.7, wish: ['gun', 'medkit', 'armor', 'laser', 'turret', 'claymore'] },
 };
 
+/** A cobblestone thrown at them: the chance that they see it coming and step aside, s after it left the hand, and the chance that they shoot it first (guesses of ours). */
+const STONES = { beginner: [0.35, 0.75, 0.02], average: [0.6, 0.6, 0.06], good: [0.85, 0.45, 0.15] };
+
 /** A zombie as a player aims at it. */
 class Target {
   constructor(id) {
@@ -132,9 +135,11 @@ export class Survivor extends Bot {
       if (dd < cd) [close, cd] = [e, dd];
     }
     let vx = 0, vz = 0;
+    const aside = this.dodge && now >= this.dodge.at && now < this.dodge.until ? this.dodge : null;
     const scared = close && cd < this.how.near && (this.fleeing ?? (this.fleeing = this.rng() < this.how.flee));
     if (!close || cd > this.how.near + 1.5) this.fleeing = undefined;
-    if (scared) {
+    if (aside) [vx, vz] = [aside.x * PACE.jog, aside.z * PACE.jog];
+    else if (scared) {
       const n = Math.hypot(px, pz) || 1;
       let [ux, uz] = [px / n, pz / n];
       // Into a wall: along it.
@@ -191,6 +196,8 @@ export class ZombieMode {
     this.waves = [];
     this.w = null;
     this.reasons = { helped: 0, wave: 0 };
+    this.cause = new Map(); // name -> what hurt them last: 'swipe' or 'stoneHit'
+    this.pops = []; // shots at a stone, each at its time
     this.asked = new Map();
   }
   length() {
@@ -232,6 +239,13 @@ export class ZombieMode {
     this.z.downed = (name) => {
       downed(name);
       if (this.w) this.w.downs++;
+      if (this.w && this.cause.get(name) === 'stoneHit') this.w.stones.downs++;
+    };
+    const pop = this.z.horde.pop.bind(this.z.horde);
+    this.z.horde.pop = (...a) => {
+      const s = pop(...a);
+      if (s && this.w) this.w.stones.shot++;
+      return s;
     };
   }
   sideOf() {
@@ -255,14 +269,35 @@ export class ZombieMode {
   event(e, now) {
     const t = (now - this.m.start) / 1000;
     if (e.type === 'wave') {
-      this.w = { firstSeen: null, wave: e.wave, count: e.count, sort: e.sort, at: t, idle: 0, person: 0, downs: 0, helped: 0, up: [], tail: null, s: null, hurt: 0, kinds: { beginner: [0, 0], average: [0, 0], good: [0, 0] } };
+      this.w = { firstSeen: null, wave: e.wave, count: e.count, sort: e.sort, at: t, idle: 0, person: 0, downs: 0, helped: 0, up: [], tail: null, s: null, hurt: 0, stones: { thrown: 0, hit: 0, shot: 0, downs: 0 }, kinds: { beginner: [0, 0], average: [0, 0], good: [0, 0] } };
       this.waves.push(this.w);
     } else if (e.type === 'cleared' && this.w) {
       this.w.s = t - this.w.at;
       this.w.tailS = this.w.tail === null ? 0 : t - this.w.tail;
       this.w = null;
-    } else if (e.type === 'swipe' && this.w) this.w.hurt++;
+    } else if (e.type === 'swipe' || e.type === 'stoneHit') {
+      this.cause.set(e.name, e.type);
+      if (this.w && e.type === 'swipe') this.w.hurt++;
+      else if (this.w) this.w.stones.hit++;
+    } else if (e.type === 'stone') {
+      if (this.w) this.w.stones.thrown++;
+      this.coming(this.m.byName.get(e.name), e, now);
+    }
     else if (e.type === 'over' && this.w) this.w.s = t - this.w.at;
+  }
+  /** Stone `s` is on its way to `bot`: aside, a shot at it, or not seen in time (less often from behind). */
+  coming(bot, s, now) {
+    if (!bot) return;
+    const [aside, after, shoot] = STONES[bot.kind];
+    const dx = bot.pos.x - s.x, dz = bot.pos.z - s.z, d = Math.hypot(dx, dz) || 1;
+    const seen = Math.abs(wrap(yawTo(-dx, -dz) - bot.yaw)) < bot.k.fov ? 1 : 0.4;
+    const r = bot.rng();
+    if (r < shoot * seen) this.pops.push({ at: now + 550, bot, n: s.n });
+    else if (r < (shoot + aside) * seen) {
+      const side = [1, -1].find((k) => this.m.ground.passable(bot.pos.x - (dz / d) * k * 1.2, bot.pos.z + (dx / d) * k * 1.2)) ?? 0;
+      const at = now + after * 1000 * (0.8 + 0.5 * bot.rng());
+      bot.dodge = { at, until: at + 450, x: (-dz / d) * side, z: (dx / d) * side };
+    }
   }
   /** After the server's tick, before the players': the zombies where they are drawn. */
   early() {
@@ -422,6 +457,11 @@ export class ZombieMode {
   }
 
   tick(t) {
+    for (const s of this.pops.filter((q) => t >= q.at)) {
+      this.pops.splice(this.pops.indexOf(s), 1);
+      s.bot.state(t);
+      if (s.bot.p?.alive) s.bot.send({ t: 'zpop', n: s.n, w: s.bot.w });
+    }
     if (t % 1000 >= 50) return;
     const { z, m } = this;
     const wave = z.horde.phase === 'wave';

@@ -8,6 +8,7 @@
 //   pace=1.3     walkers this much quicker in a group past ZOMBIE.crowd (in steps up to 30 players)
 //   quiet=1      a group's first comes out round the player who had no zombie near (quietNear m, 20) the longest
 //   open=25      a zombie may come out in sight from this many m on (it would have to climb out of the ground)
+//   stones=0     the share of a wave that throws cobblestones (shared/stones.mjs STONE.share, 0.12): 0 is nobody
 // The team games:
 //   back=10      s until a beaten player is back (Steal the flag 5, the deathmatch 3 and the drop)
 //   backDef=12   the same for the defenders of Attack and defend only
@@ -25,7 +26,7 @@
 //                start places where they are (0, 30, 40, 50, 60 or 70; its own are 70 m on)
 //   carrier=0.5  share of a hit's damage the flag's carrier takes
 
-export const KNOBS = ['last', 'lastPace', 'pace', 'quiet', 'quietNear', 'open', 'back', 'backDef', 'defFar', 'truckGoal', 'truckMin', 'togetherAtt', 'guards', 'together', 'parachute', 'dropHeight', 'half', 'nearer', 'flagsIn', 'carrier'];
+export const KNOBS = ['stones', 'last', 'lastPace', 'pace', 'quiet', 'quietNear', 'open', 'back', 'backDef', 'defFar', 'truckGoal', 'truckMin', 'togetherAtt', 'guards', 'together', 'parachute', 'dropHeight', 'half', 'nearer', 'flagsIn', 'carrier'];
 const web = new URL('../../web/', import.meta.url);
 
 /** Places on the street between the compact field's two stands, by the metres of way from each: [x, z, y]. */
@@ -70,6 +71,7 @@ export async function once(world, set) {
     else if (k in ZOMBIE) ZOMBIE[k] = Array.isArray(ZOMBIE[k]) ? v.split('/').map(Number) : Number(v);
     else throw new Error(`--set ${k}: no such number`);
   }
+  if (knob.stones !== undefined) Object.assign((await world.from('shared/stones.mjs')).STONE, knob.stones > 0 ? { share: knob.stones } : { from: Infinity });
   zombies(Horde, ZOMBIE, knob);
   if (knob.dropHeight) {
     const { dropSize, fly } = await world.from('shared/parachute.mjs');
