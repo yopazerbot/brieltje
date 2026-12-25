@@ -145,10 +145,10 @@ export class FallWatch {
       if (w >= 0.75 * hit.v) this.hit = null; // it went on: one slow picture
       else if (w < -THROWN) this.drop(); // a trampoline
       else if (hit.n < 2) hit.w = w;
-      // The same way twice: standing still, running on over a slope, or jumping off again, slower and slower up.
-      else if (w - hit.w > -0.5 && w - hit.w < 0.12 * hit.v) return this.landed(w);
-      else if (w > hit.w) this.drop();
-      else hit.w = w; // still turning round (a jump that began in between): the next one tells
+      // The same way twice: standing still, running on over a slope, or jumping off again, slower and slower up. (Or never the
+      // same for ten positions, on a stair: they are down.)
+      else if (hit.n >= 10 || (w - hit.w > -0.5 && w - hit.w < 0.12 * hit.v)) return this.landed(w);
+      else hit.w = w; // still turning round (a jump that began in between), or off down a slope after a moment on the spot: the next one tells
       return null;
     }
     const i = s.length - 2;

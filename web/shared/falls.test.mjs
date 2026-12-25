@@ -184,6 +184,20 @@ test('landing on a slope and running on, and jumping again as you land, count as
   }
 });
 
+test('a moment on the spot, then on down a slope or a stair: the fall before it counts', () => {
+  for (const fps of [30, 60, 144]) for (const rest of [50, 90, 200]) for (const down of [1.5, 2.5, 3.5]) for (const stair of [false, true]) {
+    let since = -1; // s since they landed
+    const way = (dt, s) => {
+      if (since < 0 && !drops(dt, s, 8)) return;
+      since = Math.max(0, since) + dt;
+      const on = Math.max(0, since - rest / 1000) * down;
+      s.y = Math.max(0, 8 - (stair ? Math.floor(on / 0.18) * 0.18 : on));
+    };
+    const got = seen(page(way, { fps, y: 14, seconds: 6 }));
+    assert.ok(got.length === 1 && Math.abs(got[0] - 6) < 0.4, `${fps}, ${rest} ms, ${down} m/s, ${stair}: ${got}`);
+  }
+});
+
 test('a silence never counts: neither a walk behind it nor what a fall hid in it', () => {
   // Down 5 m of stairs while nothing came for a second and a half.
   const w = new FallWatch();
