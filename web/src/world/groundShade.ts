@@ -1019,6 +1019,8 @@ if (grassDetail > 0.0) {
     vec2 gsSlow = texture2D(lawnClumps, mat2(0.006828, -0.012316, 0.012316, 0.006828) * vGroundXZ + vec2(0.19, 0.83)).rg * 0.55
       + texture2D(lawnClumps, mat2(0.008126, 0.003617, -0.003617, 0.008126) * vGroundXZ + vec2(0.71, 0.27)).rg * 0.45;
     gsLawn.xy = mix(gsLawn.xy, vec2(0.56, 0.42) + (gsLawn.xy - vec2(0.56, 0.42)) * 0.3 + (gsSlow - vec2(0.53, 0.43)) * vec2(0.4, 0.9), gsFar);
+    // Rough grass's tussocks run together sooner: from the air a paddock was a camouflage of light and dark blots a stride wide.
+    gsLawn = mix(gsLawn, vec4(0.53, 0.42, 0.0, 0.0), 0.9 * smoothstep(0.1, 0.4, gsWild) * smoothstep(6.0, 34.0, length(vViewPosition)));
   }`}
   // Patches a little yellower or greener, with the slow variation.
   diffuseColor.rgb *= mix(vec3(1.06, 1.0, 0.78), vec3(0.95, 1.02, 1.1), ${slowTone('gs')});

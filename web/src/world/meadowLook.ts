@@ -42,7 +42,8 @@ export function patchMeadowLook(material: THREE.MeshStandardMaterial): void {
           float mlDry = smoothstep(0.05, 0.85, mlAt); // straw-coloured stretches
           float mlDamp = smoothstep(0.1, 0.9, -mlAt); // a deeper green in the hollows
           float mlOpen = (1.0 - smoothstep(0.52, 0.58, gs.a)) * meadowLook; // not the striped gardens
-          vec3 mlTint = mix(vec3(1.0), vec3(1.36, 1.17, 0.58), mlDry) * mix(vec3(1.0), vec3(0.7, 0.84, 0.76), mlDamp);
+          // Dry: paler and less green, its blue kept. (Without it, 0.58 of it, the grass round a yard was a bright mustard from the air.)
+          vec3 mlTint = mix(vec3(1.0), vec3(1.26, 1.14, 1.0), mlDry) * mix(vec3(1.0), vec3(0.7, 0.84, 0.76), mlDamp);
           // A little more of it on the rough grass, which dries out first (the shading's fourth channel under 0.5).
           diffuseColor.rgb *= mix(vec3(1.0), mlTint, mlOpen * (0.85 + 0.3 * clamp(1.0 - gs.a * 2.0, 0.0, 1.0)));
         }`,
