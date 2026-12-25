@@ -7,17 +7,19 @@
 // shader inside that first draw, some 100 ms in which nothing at all is drawn. Drawn once ahead (src/world/drawAhead.ts) or
 // given as floats, it costs nothing in play.
 //
-//   node tools/dev/late_shaders.mjs [--url http://localhost:5200/] [--port 9447] [--preset high] [--parts home,ride,guns,hits,places,toys,sky,zombies]
+//   node tools/dev/late_shaders.mjs [--url http://localhost:5200/] [--port 9447] [--preset high] [--parts home,ride,guns,hits,places,toys,market,sky,zombies]
 //
 // Needs a page with window.briel (the dev server, or a build made with NODE_ENV=development), about 5 minutes for all of it.
 // Exits 1 when anything was built or made in play, 2 when the start's time ran out before all was ready (a very busy PC:
 // src/main.ts START_WAIT): then play began without it, and the walk says nothing. "nearest": the program most like it that was there, and where their keys differ
 // (three's own order; the last numbers but a few are sets of bits: normals, copies, shadow maps, both sides, ...).
 import { readFileSync } from 'node:fs';
+import { CHALETS, TABLES } from '../../web/shared/christmasMarket.mjs';
+import { atStall, BEFORE } from '../../web/shared/marketPeople.mjs';
 import { BOARDS, DRUMS, KEYBOARDS, KICKERS, POOLS, SWITCHES, throwSpot } from '../../web/shared/toyPlaces.mjs';
 import { launch, options, startGame } from './cdp.mjs';
 
-const o = options({ url: 'http://localhost:5200/', port: '9447', preset: 'high', parts: 'home,ride,guns,hits,places,toys,sky,zombies' });
+const o = options({ url: 'http://localhost:5200/', port: '9447', preset: 'high', parts: 'home,ride,guns,hits,places,toys,market,sky,zombies' });
 const parts = o.parts.split(',');
 
 /** In the page, as soon as the renderer is there: __late, what was drawn with a program linked in that very draw. */
@@ -182,6 +184,22 @@ try {
       else await step(`a go at ${name}`, 'briel.hold({ fireHeld: true }); setTimeout(() => briel.hold({}), 700);', 3000);
       await step(`away from ${name}`, `briel.teleport(${x}, ${z}, ${b.floor}, ${yaw + Math.PI}, 0);`, 1500);
     }
+  }
+  if (parts.includes('market')) {
+    // The Christmas market, in its days: along its counters, something asked for at each, tasted, and put down on a table.
+    if (await js('return !!briel.three.scene.getObjectByName("christmas-market")')) {
+      const go = (x, z, yaw, pitch = -0.2) => `briel.teleport(${x}, ${z}, briel.world.groundAt(${x}, ${z}, briel.world.baseAt(${x}, ${z}) + 0.4, 0).y, ${yaw}, ${pitch});`;
+      await step('the church square', `briel.travel('church');`, 9000);
+      for (const [i, c] of CHALETS.entries()) {
+        await step(`at counter ${i}`, go(...atStall(c, 0.2, BEFORE), c.face), 4000);
+        if (!(await js('return briel.toys()?.treats.near?.how === "take"'))) continue;
+        await step(`something from counter ${i}`, use, 5500);
+        await step('a taste of it', 'briel.toys().treats.sip();', 2800);
+        const t = TABLES[0];
+        await step('to a table with it', `const p = briel.player; p.x = ${t.x + 0.75}; p.z = ${t.z + 0.55}; p.yaw = ${Math.atan2(0.75, 0.55)};`, 1500);
+        await step('put down', use, 2500);
+      }
+    } else console.log('     (no Christmas market now: world/season.ts)');
   }
   if (parts.includes('sky')) {
     await step('the street again', 'at(640, 165, 0.15);', 4000);
