@@ -5487,7 +5487,9 @@ renderer.setAnimationLoop((now: number) => {
     // lies on, and with none near the fields. High over it (a drop, flying) it has no name.
     const bare = player.ground.name === 'Garden' && !GARDENS.some(([x, z]) => Math.hypot(player.x - x, player.z - z) < 32);
     const aloft = player.chute !== null || player.feet - player.ground.y > 6;
-    const surface = bare ? streetAt(player.x, player.z) ?? 'Fields' : player.ground.name;
+    // A stage, a table or a bed has no name of its own: up there you are in the room whose floor lies under it.
+    const under = player.ground.name || player.ground.drawn ? null : world.groundAt(player.x, player.z, player.ground.y - 0.02, 0);
+    const surface = bare ? streetAt(player.x, player.z) ?? 'Fields' : under && player.ground.y - under.y < 1.3 && indoorName(under.name, roomNames) ? under.name : player.ground.name;
     // Not in a drop: the floor you jumped from keeps its name until you land (it lit the parachute as a room).
     const indoors = player.chute === null && indoorName(surface, roomNames); // shared/parking.mjs: rooms, floors, stairs; never roofs, terraces, the outside stair
     inside = indoors;
