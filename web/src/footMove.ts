@@ -88,9 +88,10 @@ export function footStep(v: { x: number; z: number }, tx: number, tz: number, dt
  * 0.23 s, went over at 2.2 m/s and stopped again; the feet were 0.55 m up in one frame and 0.22 m down in another).
  * The feet go up to `under` m below its top, the legs drawn up over it (net/swat.ts OVER_TUCK), in `up` s plus `per` s
  * a metre, and come down past it at `pull` m/s2 (twice a fall: the body comes down and the legs reach for the ground).
- * Close to it you wait for the feet: at most `step` m below the top as the body gets to it, or it is still a wall
- * (player.ts STEP_UP). `pace`: at least this fast over it (m/s), `keep` of a run's, never over `most` (the server's
- * limit on foot is 4.55: game.mjs RUN_SPEED). Your eyes stay `duck` m lower at the top of it.
+ * While the body (`body` m round) is over it they stay at most `step` m below the top, or it is still a wall and pushes
+ * you out (player.ts STEP_UP): close to it you wait for the feet, and with little room beyond it you slow down past it.
+ * `pace`: at least this fast over it (m/s), `keep` of a run's, never over `most` (the server's limit on foot is 4.55:
+ * game.mjs RUN_SPEED). Your eyes stay `duck` m lower at the top of it.
  */
 export const OVER = { under: 0.2, up: 0.22, per: 0.14, step: 0.43, pull: 19.6, pace: 2.2, keep: 0.95, most: 4.1, duck: 0.2, body: 0.25 };
 
@@ -126,17 +127,24 @@ export function overWay(f: { near: number; far: number; rise: number; speed: num
   const up = Math.max(least, Math.min(there / Math.max(0.2, need), (f.near + f.far) / 2 / pace));
   const down = Math.min(high - 0.05, f.down ?? 0);
   const fall = Math.sqrt((2 * (high - down)) / OVER.pull);
-  const top = Math.max(up, there + ((f.near + f.far) / 2 - touch) / pace); // over a thick wall: down no sooner than halfway across
+  // Down no sooner than halfway across, and so late that the feet are only `step` under the top as the body is past it.
+  const past = f.far + OVER.body;
+  const stay = fall * Math.min(1, Math.sqrt((OVER.step - OVER.under) / (high - down)));
+  const top = Math.max(up, there + Math.max(((f.near + f.far) / 2 - touch) / pace, (past + 0.02 - touch) / pace - stay));
   const time = top + fall;
-  const land = Math.max(f.land ?? touch + pace * (time - there), f.far + OVER.body + 0.1);
-  const on = (land - touch) / (time - there);
+  const land = Math.max(f.land ?? touch + pace * (time - there), past + 0.1);
+  // At one pace until then; with less room beyond it than that pace takes, slower and slower from there to where you land.
+  const free = top + stay;
+  const on = Math.min(pace, (land - (stay < fall ? 0.06 : 0) - touch) / (free - there));
+  const mark = touch + on * (free - there);
+  const settle = Math.max(1, (on * (time - free)) / (land - mark));
   const slow = 2 - Math.min(1, f.speed / 2); // from standing the body leans into it, at a run it goes on
   return {
-    land, time, pace: on, drop: Math.sqrt(9.81 * 2 * (high - down)),
+    land, time, pace: on / settle, drop: Math.sqrt(9.81 * 2 * (high - down)),
     at(t) {
       const s = Math.min(time, Math.max(0, t));
       return {
-        along: s < there ? touch * (s / there) ** slow : touch + on * (s - there),
+        along: s < there ? touch * (s / there) ** slow : s < free ? touch + on * (s - there) : s >= time ? land : mark + (land - mark) * (1 - (1 - (s - free) / (time - free)) ** settle),
         up: s < up ? high * smooth(s / up) : high - (high - down) * (Math.max(0, s - top) / fall) ** 2,
       };
     },

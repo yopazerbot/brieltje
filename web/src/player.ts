@@ -705,24 +705,47 @@ export class Player {
     for (let l = d + 0.05; l <= d + VAULT.thick + 0.001; l += 0.05) if (along(l) < top - 0.3) { far = l; break; }
     if (far < 0) return false;
     if (this.world.ceilingAbove(this.x, this.z, RADIUS, this.feet + HEIGHT, top + HEIGHT + 0.1) !== null) return false;
-    // As far on as your pace takes you, else where there is room: down to just past it.
-    const fence = { near: d, far, rise: top - this.feet, speed: sp };
-    const full = overWay(fence);
-    for (const share of [1, 0.66, 0.33, 0]) {
-      const land = Math.max(far + RADIUS + 0.1, far + (full.land - far) * share);
-      const y1 = this.beyond(land, dx, dz, top);
-      if (y1 === null) continue;
-      const way = overWay({ ...fence, land, down: y1 - this.feet });
-      this.mantle = {
-        x0: this.x, z0: this.z, y0: this.feet, x1: this.x + dx * land, z1: this.z + dz * land, y1, t: 0, len: way.time, hx: this.x + dx * (d + 0.02), hz: this.z + dz * (d + 0.02), dx, dz, top,
-        over: { ...way, keep: sp > 0.5 ? Math.min(way.pace, overPace(sp)) : way.pace * 0.4, on: 0, v: sp },
-      };
-      this.vx = this.vz = this.vy = 0;
-      this.jumpFrom = null;
-      this.onClimb(edge.mat);
-      return true;
+    // Room to land just past it, or no vault. Your pace takes you further on only as far as you could have walked from there,
+    // and you go for it from further off only where nothing is in your way to it: no fence opens that stopped you before.
+    const least = far + RADIUS + 0.1;
+    const down = this.beyond(least, dx, dz, top);
+    if (down === null) return false;
+    const upTo = d - RADIUS - 0.1;
+    if (d > RADIUS + 0.31 && this.walkable(0, () => upTo, dx, dz, this.feet).l < upTo - 0.001) return false;
+    let near = d; // where it begins, to a centimetre
+    while (near > d - 0.05 && along(near - 0.01) > top - 0.1) near -= 0.01;
+    const fence = { near, far, rise: top - this.feet, speed: sp };
+    const { l: land, y: y1 } = this.walkable(least, (y) => overWay({ ...fence, down: y - this.feet }).land, dx, dz, down, top);
+    const way = overWay({ ...fence, land, down: y1 - this.feet });
+    this.mantle = {
+      x0: this.x, z0: this.z, y0: this.feet, x1: this.x + dx * land, z1: this.z + dz * land, y1, t: 0, len: way.time, hx: this.x + dx * (d + 0.02), hz: this.z + dz * (d + 0.02), dx, dz, top,
+      over: { ...way, keep: sp > 0.5 ? Math.min(way.pace, overPace(sp)) : way.pace * 0.4, on: 0, v: sp },
+    };
+    this.vx = this.vz = this.vy = 0;
+    this.jumpFrom = null;
+    this.onClimb(edge.mat);
+    return true;
+  }
+
+  /**
+   * How far you could walk along (`dx`, `dz`) from `l` m ahead with your feet at `y`: the last place with room, and its
+   * height. No further than `to` says for the height there. `top`: you come down to it from over there.
+   */
+  private walkable(l: number, to: (y: number) => number, dx: number, dz: number, y: number, top?: number): { l: number; y: number } {
+    const p = { x: 0, z: 0 };
+    while (l < to(y) - 0.001) {
+      const on = Math.min(to(y), l + 0.1);
+      const x = (p.x = this.x + dx * on), z = (p.z = this.z + dz * on);
+      const ground = this.world.groundAt(x, z, y, STEP_UP).y;
+      if (ground < this.feet - VAULT.drop || ground > this.feet + VAULT.rise || to(ground) < on - 0.001) break;
+      this.world.resolve(p, ground, RADIUS, STEP_UP, HEIGHT);
+      if (Math.hypot(p.x - x, p.z - z) > 0.01) break;
+      if (this.world.roofBlocks(x, z, ground, STEP_UP, HEIGHT) || this.world.keepIn({ x, z }, RADIUS)) break;
+      if (top !== undefined && this.world.ceilingAbove(x, z, RADIUS, ground + HEIGHT, top + HEIGHT + 0.1) !== null) break;
+      l = on;
+      y = ground;
     }
-    return false;
+    return { l, y };
   }
 
   /** The ground `land` m on (`dx`, `dz`), over a fence with its top at `top`, if there is a free way over to it and room to stand there; else null. */

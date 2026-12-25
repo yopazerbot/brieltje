@@ -153,6 +153,46 @@ test('with little room beyond it a run comes down short', () => {
   assert.ok(p.z > 12.55 + 0.24 && p.z < 13.25 && Math.abs(p.feet - g) < 0.2, `z ${p.z}`);
 });
 
+/** A run at the fence of `fence`, pressed `off` m before it: over it or not, and where you are after it. */
+function runAt(more, off = 0.6, high = 1.0) {
+  const { p, g } = fence(high, 'wood', more);
+  p.z = 18;
+  const RUN = { ...NONE, moveY: 1, sprint: true };
+  while (p.z > 13.6 + off) p.update(DT, RUN, camera);
+  p.update(DT, { ...RUN, jumpPressed: true, jumpHeld: true }, camera);
+  const over = p.climbing;
+  let most = 0;
+  while (p.climbing) {
+    const was = p.z;
+    p.update(DT, RUN, camera);
+    most = Math.max(most, (was - p.z) / DT);
+  }
+  return { over, z: p.z, feet: p.feet - g, most };
+}
+
+test('a run takes you over no fence that stops you standing: a bench or a hedge right behind it', () => {
+  for (const [deep, high] of [[0.5, 0.45], [0.35, 0.9], [0.6, 0.77]]) {
+    const more = (g) => [box(-3, 13.45 - deep, 3, 13.45, g - 1, g + high)];
+    const still = fence(1.0, 'wood', more).p;
+    still.update(DT, PRESS, camera);
+    assert.ok(!still.climbing, `standing: ${high} m high behind it`);
+    const r = runAt(more);
+    assert.ok(!r.over && r.z > 13.6, `running: ${high} m high, ${deep} m deep behind it: z ${r.z.toFixed(2)}`);
+  }
+});
+
+test('a run comes down no further than you could walk from just past the fence, and nothing pushes you there', () => {
+  const free = runAt(() => []);
+  assert.ok(free.over && free.z < 12.6, `free ground: z ${free.z.toFixed(2)}`);
+  for (const [gap, high] of [[0.7, 0.6], [0.7, 1.1], [0.9, 0.55]]) { // a second thing `gap` m behind it
+    const r = runAt((g) => [box(-3, 13.5 - gap - 0.1, 3, 13.5 - gap, g - 1, g + high)]);
+    assert.ok(r.over && r.z > 13.5 - gap + 0.24, `${high} m high ${gap} m behind it: z ${r.z.toFixed(2)}`);
+    assert.ok(r.most < 4.55, `${r.most.toFixed(1)} m/s along at most`);
+  }
+  const step = runAt((g) => [box(-3, 11, 3, 13.2, g - 1, g + 0.25)]); // a low terrace: down onto it
+  assert.ok(step.over && Math.abs(step.feet - 0.25) < 0.02 && step.most < 4.55, `${step.feet.toFixed(2)} m up, ${step.most.toFixed(1)} m/s along`);
+});
+
 test('no vault where you could not land: something standing just past the fence', () => {
   const { p } = fence(1.0, 'wood', (g) => [box(-3, 12.8, 3, 13.35, g - 1, g + 2.5)]);
   p.update(DT, PRESS, camera);

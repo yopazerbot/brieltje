@@ -132,8 +132,10 @@ test('the rates follow the walking speed and the admin\'s turbo: the same times 
 test('over a fence: up over its top before the body is at it, down past it, within the server\'s pace, at any height and speed', () => {
   for (const speed of [0, 1.4, 2.5, 3.5, 4.4]) for (const rise of [0.6, 0.8, 1, 1.3]) for (const thick of [0.05, 0.3, 0.5]) for (const near of [0.3, 0.6, 0.9, 1.1]) {
     if (near > 0.61 && speed < 3) continue; // from close by, unless you run at it (player.ts VAULT)
-    const way = overWay({ near, far: near + thick, rise, speed });
-    const what = `${speed} m/s at ${rise} m high, ${thick} m thick, ${near} m off`;
+    for (const room of [9, 0.6, 0.3, 0.1]) { // how much there is beyond it for the body
+    const most = overWay({ near, far: near + thick, rise, speed }).land;
+    const way = overWay({ near, far: near + thick, rise, speed, land: Math.min(most, near + thick + OVER.body + room) });
+    const what = `${speed} m/s at ${rise} m high, ${thick} m thick, ${near} m off, ${room} m of room`;
     assert.ok(way.land >= near + thick + OVER.body + 0.1 - 1e-9, `${what}: clear of it`);
     assert.ok(way.time < 1.05, `${what}: ${way.time.toFixed(2)} s`);
     let was = way.at(0);
@@ -143,10 +145,11 @@ test('over a fence: up over its top before the body is at it, down past it, with
       const on = (now.along - was.along) * 60;
       assert.ok(on >= -1e-9 && on < 4.55, `${what}: ${on.toFixed(2)} m/s along`);
       assert.ok(Math.abs(now.up - was.up) * 60 < 6.5, `${what}: ${((now.up - was.up) * 60).toFixed(2)} m/s up`);
-      if (now.along > near - OVER.body + 0.02 && now.along < near + thick) assert.ok(now.up > rise - 0.5, `${what}: ${(rise - now.up).toFixed(2)} m under the top over it`);
+      if (now.along > near - OVER.body + 0.001 && now.along < near + thick + OVER.body) assert.ok(now.up > rise - 0.5, `${what}: ${(rise - now.up).toFixed(2)} m under the top over it`);
       was = now;
     }
     const end = way.at(way.time + 1);
     assert.ok(Math.abs(end.along - way.land) < 1e-9 && Math.abs(end.up) < 1e-9);
+    }
   }
 });
