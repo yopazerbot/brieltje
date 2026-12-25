@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { mirrorsIn, shownPart } from './flatMirrors.ts';
+import { across, mirrorsIn, shownPart } from './flatMirrors.ts';
 
 /** A bunch of a room's things (world/cafeRoomsPack.ts) from flat pieces: [corners, triangles, way it faces, number in the palette]. */
 function bunch(...pieces) {
@@ -48,4 +48,9 @@ test('the part of the view a mirror takes up: kept inside the view, all of it wh
   assert.deepEqual(shownPart([{ x: 0, y: 0, w: 1 }, { x: 0, y: 0, w: -1 }]), [-1, -1, 1, 1]);
   assert.equal(shownPart([{ x: 3, y: 0, w: 1 }, { x: 5, y: 1, w: 1 }]), null);
   assert.equal(shownPart([{ x: 0, y: 0, w: -1 }, { x: 1, y: 1, w: -2 }]), null);
+});
+
+test('how large a mirror shows: the side of a square as large, in the pixels of the view', () => {
+  assert.equal(across([-1, -1, 1, 1], 1600, 900), 1200);
+  assert.equal(Math.round(across([0, 0, 0.1, 0.3], 1400, 788)), 91); // 70 by 118: a strip at the edge of the view
 });

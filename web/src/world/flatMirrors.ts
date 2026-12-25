@@ -69,3 +69,6 @@ export function shownPart(points: { x: number; y: number; w: number }[]): [numbe
   const part: [number, number, number, number] = [Math.max(-1, Math.min(...xs)), Math.max(-1, Math.min(...ys)), Math.min(1, Math.max(...xs)), Math.min(1, Math.max(...ys))];
   return part[2] - part[0] > 0.004 && part[3] - part[1] > 0.004 ? part : null;
 }
+
+/** How large such a part shows in a view that many pixels wide and high: the side of a square as large. */
+export const across = (part: [number, number, number, number], width: number, height: number): number => Math.sqrt(((part[2] - part[0]) / 2) * width * ((part[3] - part[1]) / 2) * height);

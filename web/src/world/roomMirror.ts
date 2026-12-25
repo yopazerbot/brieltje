@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import { Pass } from 'three/addons/postprocessing/Pass.js';
-import { SAME, shownPart, type FlatMirror } from './flatMirrors';
+import { across, SAME, shownPart, type FlatMirror } from './flatMirrors';
 import { reflectionLayers, withoutDetail } from './reflections';
 
 /**
  * The flat mirrors in the homes' rooms (world/homeRooms.ts) that show the room as it is, and you in it: the scene drawn once
  * more from behind the glass, no wider than the mirror is on the screen. For the one mirror that shows largest in view and is
- * within reach (those that hang in line with it on the same wall come with it); the others, and all of them from further off,
- * mirror their room's picture taken beforehand (world/cafeRoomsLook.ts spMirror), as everything that shines in there does.
+ * within reach (those that hang in line with it on the same wall come with it); the others, and all of them from further off
+ * or aslant, mirror their room's picture taken beforehand (world/cafeRoomsLook.ts spMirror), as everything that shines in there does.
  *
  * Medium and up: this module comes with the rooms.
  */
@@ -24,6 +24,9 @@ export interface MirrorUniforms {
 /** Metres from the eye: from here on the picture gives way to the room's own, and is gone */
 const NEAR = 5.5;
 const FAR = 7;
+/** Pixels across on the screen: up to here its room's own picture will do, however near it is, and from here on it is all this one. One that sees the garden drew half a million triangles for a strip of 70 by 110. */
+const SMALL = 90;
+const LARGE = 140;
 const dummy = new THREE.DataTexture(new Uint8Array(4), 1, 1);
 dummy.needsUpdate = true;
 export const mirrorUniforms = (): MirrorUniforms => ({ tmPic: { value: dummy }, tmAt: { value: new THREE.Matrix4() }, tmPlane: { value: new THREE.Vector4(0, 0, 0, -1e6) }, tmOn: { value: 0 } });
@@ -98,6 +101,7 @@ export class RoomMirror extends Pass {
   /** No picture: the mirrors have their room's own. */
   private off(): void {
     this.deps.you.mirrored = false;
+    this.cost = [0, 0];
     if (!this.showing) return;
     this.showing.uniforms.tmOn.value = 0;
     this.showing.uniforms.tmPic.value = dummy;
@@ -114,19 +118,19 @@ export class RoomMirror extends Pass {
   }
 
   /** The mirror that shows largest from here, how far it is, and those in line with it. */
-  private best(eye: THREE.Vector3): { home: HomeMirrors; f: FlatMirror; far: number; all: FlatMirror[] } | null {
-    let got: { home: HomeMirrors; f: FlatMirror; far: number; all: FlatMirror[] } | null = null;
-    let most = 0;
+  private best(eye: THREE.Vector3): { home: HomeMirrors; f: FlatMirror; far: number; large: number; all: FlatMirror[] } | null {
+    let got: { home: HomeMirrors; f: FlatMirror; far: number; large: number; all: FlatMirror[] } | null = null;
+    let most = SMALL;
     for (const home of this.homes) {
       for (const f of home.list) {
         const far = eye.distanceTo(f.middle);
         if (far > FAR || eye.dot(f.normal) - f.middle.dot(f.normal) < 0.03 || !home.seen(f.room)) continue;
         const part = shownPart(this.corners(f, this.deps.camera));
         if (!part) continue;
-        const large = (part[2] - part[0]) * (part[3] - part[1]);
+        const large = across(part, this.size.x, this.size.y);
         if (large <= most) continue;
         most = large;
-        got = { home, f, far, all: [] };
+        got = { home, f, far, large, all: [] };
       }
     }
     if (got) {
@@ -212,7 +216,7 @@ export class RoomMirror extends Pass {
     const back = this.m.copy(home.axes).invert();
     const facing = this.at.copy(n).transformDirection(back);
     u.tmPlane.value.set(facing.x, facing.y, facing.z, facing.dot(this.look.copy(on).applyMatrix4(back)));
-    u.tmOn.value = 1 - THREE.MathUtils.smoothstep(got.far, NEAR, FAR);
+    u.tmOn.value = (1 - THREE.MathUtils.smoothstep(got.far, NEAR, FAR)) * THREE.MathUtils.smoothstep(got.large, SMALL, LARGE);
     this.showing = home;
   }
 
