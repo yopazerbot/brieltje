@@ -196,7 +196,9 @@ function chalet(spot: ChaletSpot, rand: () => number): Parts {
   // The front: corner posts, boards under the counter, the counter, the fascia above the opening.
   for (const s of [-1, 1]) p.outside.push(box(0.1, EAVE - FLOOR, 0.1, s * (hw - 0.05), FLOOR + (EAVE - FLOOR) / 2, -0.05, 0, col('#2e2017')));
   boards(p.outside, -hw + 0.1, -0.014, hw - 0.1, -0.014, FLOOR, () => COUNTER - FLOOR - 0.03, rand, stain);
-  p.outside.push(box(W + 0.12, 0.05, 0.5, 0, COUNTER, -0.03, 0, col('#5c4230')));
+  // Behind those boards a dark one, or the lit inside shines through between them; the counter is lit as the inside is.
+  p.outside.push(box(W - 0.2, COUNTER - FLOOR - 0.03, 0.01, 0, (COUNTER + FLOOR - 0.03) / 2, -0.034, 0, col('#1c140e')));
+  p.inside.push(box(W + 0.12, 0.05, 0.5, 0, COUNTER, -0.03, 0, col('#5c4230')));
   p.outside.push(box(W, EAVE - OPEN_TOP, 0.04, 0, (EAVE + OPEN_TOP) / 2, -0.02, 0, col('#33241a')));
   // The sign stands on the front of the roof, over the garland, in a dark frame.
   const roofTop = signFoot();
