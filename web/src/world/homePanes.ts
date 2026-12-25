@@ -158,7 +158,7 @@ export function paneMirrors(
   const lit = lamps.length ? `#define PM_LAMPS\nuniform vec4 pmLamps[ ${lamps.length} ]; uniform vec2 pmOf[ SP_ROOMS ];\n` : '';
   const glassy = (flat: number, strong: { value: number }, rough = 0) => {
     const m = new THREE.ShaderMaterial({
-      name: 'home panes', vertexShader: VERT, fragmentShader: `${mirror.pars}${lit}${FRAG}`,
+      name: 'home panes', vertexShader: VERT, fragmentShader: `#define SP_SMOOTH\n${mirror.pars}${lit}${FRAG}`,
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, forceSinglePass: true,
     });
     m.uniforms = { ...mirror.uniforms, spDaySeen: sky, pmStrong: strong, pmFlat: { value: flat }, pmRough: { value: rough }, pmLamps: { value: lamps }, pmOf: { value: of } } as typeof m.uniforms; // the rooms' own values: they follow the lamps and the day

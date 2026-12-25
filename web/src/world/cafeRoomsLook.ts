@@ -125,8 +125,20 @@ bool spLetIn( vec3 s ) {
 vec3 spTap( float slot, float level, vec2 p ) {
   float side = exp2( 8.0 - level );
   vec2 o = level < 0.5 ? vec2( 0.0 ) : level < 1.5 ? vec2( 256.0, 0.0 ) : vec2( 384.0 - 2.0 * side, 128.0 );
-  vec2 at = vec2( mod( slot, 3.0 ) * 384.0, floor( slot / 3.0 ) * 256.0 ) + o + 2.0 + p * ( side - 4.0 );
-  vec3 v = textureLod( spSeen, at / vec2( textureSize( spSeen, 0 ) ), 0.0 ).rgb;
+  vec2 at = vec2( mod( slot, 3.0 ) * 384.0, floor( slot / 3.0 ) * 256.0 ) + o + 2.0 + p * ( side - 4.0 ), size = vec2( textureSize( spSeen, 0 ) );
+  #ifdef SP_SMOOTH
+  // In a clear sheet of glass the picture's dots are a finger wide, and a window's edge had teeth: they run together along a smooth curve.
+  if ( level < 0.5 ) {
+    vec2 i = floor( at - 0.5 ) + 0.5, f = at - i, g = 1.0 - f;
+    vec2 w0 = g * g * g / 6.0, w1 = 2.0 / 3.0 - 0.5 * f * f * ( 2.0 - f ), w3 = f * f * f / 6.0, a = w0 + w1, b = 1.0 - a;
+    vec2 lo = ( i - 1.0 + w1 / a ) / size, hi = ( i + 1.0 + w3 / b ) / size;
+    vec3 e = a.y * ( a.x * textureLod( spSeen, lo, 0.0 ).rgb + b.x * textureLod( spSeen, vec2( hi.x, lo.y ), 0.0 ).rgb )
+      + b.y * ( a.x * textureLod( spSeen, vec2( lo.x, hi.y ), 0.0 ).rgb + b.x * textureLod( spSeen, hi, 0.0 ).rgb );
+    e *= e;
+    return e * e * SP_BRIGHT;
+  }
+  #endif
+  vec3 v = textureLod( spSeen, at / size, 0.0 ).rgb;
   v *= v;
   return v * v * SP_BRIGHT;
 }
@@ -445,7 +457,12 @@ const LIGHT = /* glsl */ `
   light *= 1.0 + spSheen * pow( 1.0 - facing, 3.0 );
   iblIrradiance = vec3( 0.0 );
   irradiance = light;
-  vec3 r = reflect( look, world_ );
+  // A rough face blurs what it mirrors far more than its small bumps turn it: they broke the edge of a window's image up into dots.
+  vec3 even = ( vec4( nonPerturbedNormal, 0.0 ) * viewMatrix ).xyz;
+  vec3 r = reflect( look, normalize( mix( world_, even, smoothstep( 0.4, 0.75, material.roughness ) ) ) );
+  // Seen along a face, its own bumps throw what it mirrors into the face itself, which left dark islands with hard edges on it: it
+  // is thrown out again.
+  r -= 2.0 * min( dot( r, even ), 0.0 ) * even;
   r = normalize( mix( r, world_, pow2( pow2( material.roughness ) ) ) );
   r = vec3( dot( r.xz, spAxes.xy ), r.y, dot( r.xz, spAxes.zw ) );
   // Little is mirrored where little light comes: under a table, behind a radiator.
