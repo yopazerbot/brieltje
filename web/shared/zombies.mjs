@@ -2107,9 +2107,13 @@ export class Horde {
   reachOf(p) {
     const nav = this.nav;
     if (this.spotVersion !== nav.version) {
-      // The regions where zombies come out (worked out again when a pane broke or was mended).
+      // The ground zombies come out on (worked out again when a pane broke or was mended). Not a closed-off garden with a place
+      // or two in it: with the other players elsewhere nobody ever comes out there, and it would count as within reach.
       this.spotVersion = nav.version;
-      this.spotRegions = new Set(this.spots.map((s) => nav.region(s.node)));
+      const count = new Map();
+      for (const s of this.spots) count.set(nav.region(s.node), (count.get(nav.region(s.node)) ?? 0) + 1);
+      const most = Math.max(...count.values());
+      this.spotRegions = new Set([...count.keys()].filter((r) => count.get(r) * 20 > most));
     }
     const joined = (k) => this.spotRegions.has(nav.region(k));
     const fits = (k, x, z, gap) => joined(k) && (!gap || (gap <= ZOMBIE.attackFrom - 0.05 && nav.reach(x, nav.y(k, x, z) + 1.3, z, p.x, p.y + 1, p.z)));

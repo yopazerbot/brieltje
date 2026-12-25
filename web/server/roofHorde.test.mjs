@@ -205,6 +205,29 @@ test('a flat roof or a pile of crates in the houses\' own grid is found over a c
   assert.ok(hit < 25000, `the first swipe after ${hit / 1000} s`);
 });
 
+test('a closed garden is no base: they come over the roof beside it, or the rule for a place out of reach goes off', () => {
+  for (const id of PLACES) {
+    const { nav, spots } = grid(id), count = new Map(), closed = new Map();
+    for (const s of spots) count.set(nav.region(s.node), (count.get(nav.region(s.node)) ?? 0) + 1);
+    const main = [...count].sort((a, b) => b[1] - a[1])[0][0], h = hordeAt(id);
+    // Also with a place to come out in it: with the others elsewhere nobody ever comes out there.
+    for (let k = 0; k < nav.outdoor; k++) if (nav.open(k) && nav.region(k) !== main) closed.set(nav.region(k), [...(closed.get(nav.region(k)) ?? []), k]);
+    for (const l of closed.values()) {
+      const k = l[l.length >> 1], p = player(nav.px(k), nav.y(k), nav.pz(k));
+      if (l.length < 40 || nav.seed(p.x, p.y, p.z, (q) => nav.region(q) === main)) continue; // (a swipe reaches into a narrow one)
+      assert.equal(h.reachOf(p).ok, false, `${id}: ${l.length / 4} m2 at ${p.x}, ${p.z}`);
+      const far = spots.find((s) => nav.region(s.node) === main), q = player(far.x, nav.y(far.node), far.z, 'q');
+      assert.ok(run(hordeAt(id), [p, q], 4).some((e) => e.type === 'perch' && e.name === 'p'), `${id}: a warning at ${p.x}, ${p.z}`);
+    }
+  }
+  // The two behind the houses at the church: over a roof and down its gutter.
+  const { nav, spots } = grid('church');
+  for (const [x, z] of [[579.75, -739.75], [502.25, -757.25]]) {
+    const k = nav.seed(x, nav.ground(x, z), z).node;
+    assert.ok(nav.aloft(k) && nav.joined(k, spots.find((s) => !nav.aloft(s.node)).node), `a way into the garden at ${x}, ${z}`);
+  }
+});
+
 test('nobody stays standing against the edge of a deck or a chimney on its way to a climb', (t) => {
   const { nav } = grid('church'), slow = [];
   let tried = 0;

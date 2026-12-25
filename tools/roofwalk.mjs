@@ -9,7 +9,8 @@
 //   3. in the page: where such a patch ends over something lower, the edge itself to 2 cm, which way it faces, what is under
 //      it and whether a wall stands there;
 //   4. here: the players' own ladders and rope bridges (shared/roofways.json) are ways already; each patch gets climbs over
-//      its edges until there are two ways up to it that share no part of the way, and more on a large one.
+//      its edges until there are two ways up to it that share no part of the way, and more on a large one; and a closed garden
+//      a player gets into gets ways down from the roof beside it.
 //
 //   node tools/roofwalk.mjs --url http://localhost:5527/ [--arenas church,house,...] [--port 15242] [--keep <folder>] [--dry]
 //        [--off] [--why] [--at x,z]
@@ -389,11 +390,14 @@ async function place(id) {
     return k >= 0 && Math.abs(nav1.y(k, f.x, f.z) - f.y) < 0.35 ? k : -1;
   };
   // With them the floors the grid has and the horde never came to (a balcony, a platform), where a player does.
+  // And the pile a way of the players' own starts from, however low: they have to get onto the crates to go on up from there.
   const loft = new Set(wanted.flat());
+  const piles = new Set(nav1m.ways.map((w) => reg(w.a)));
   got.forEach((g, k) => {
-    if (!g || !has[k] || ok0[k] || F[k].y - F[k].base < 1) return;
+    if (!g || !has[k]) return;
     const q = nodeOf(F[k]);
-    if (q >= 0 && reg(q) !== street) loft.add(k);
+    if (q < 0 || reg(q) === street) return;
+    if (piles.has(reg(q)) || (!ok0[k] && F[k].y - F[k].base >= 1)) loft.add(k);
   });
   const cand = [];
   for (const k of loft) {
@@ -610,6 +614,25 @@ async function place(id) {
       const free = able.filter((c) => up(c) && chosen.every((o) => Math.hypot(mid(o)[0] - c.e[0], mid(o)[2] - c.e[2]) > 6)), low = free.filter((c) => c.rg === street);
       if (!add(low.length ? low : free)) break;
     }
+  }
+
+  // A closed garden a player gets into and no zombie walks into: over the roof beside it and down there, by two ways if it can be.
+  const yards = new Map();
+  got.forEach((g, k) => {
+    const q = g && has[k] ? nodeOf(F[k]) : -1;
+    if (q < 0 || reg(q) === street || size.has(reg(q))) return;
+    if (!yards.has(reg(q))) yards.set(reg(q), []);
+    yards.get(reg(q)).push(k);
+  });
+  for (const [r, l] of yards) {
+    if (l.length < 8) continue; // a gap behind a hedge
+    let n = 0;
+    for (; n < 2; n++) {
+      const all = links(), on = new Set(regions.filter((q) => ways(q, street, all, 1)));
+      if (!add(able.filter((c) => c.rg === r && on.has(c.ru) && chosen.every((o) => off(o, c) > APART)))) break;
+    }
+    const f = F[l[l.length >> 1]];
+    say(`  a closed garden of ${l.length / 4} m2 at ${f.x}, ${f.z}: ${n} ways down into it`);
   }
 
   if (args.includes('--at')) {
