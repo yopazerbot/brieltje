@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { COLUMN_HEIGHT, columnConifer } from './cardTrees';
 import { Plant, type FrontPlant } from './frontGardens';
+import { behind } from './behindWalls';
 import { sprigMaterial } from './hedgeCards';
+import { InSight, viewOf } from './inSight';
 import { cardsShown, leafCardMaterial, watchCards } from './leafCards';
 import { growing, Look, LOOKS, plantShapes } from './plantShapes';
 import { reflectionSkips } from './reflections';
@@ -10,8 +12,8 @@ import { sway } from './wind';
 
 /**
  * The plants of the front gardens' beds (world/frontGardens.ts says which and where): an instanced mesh or two a look
- * (world/plantShapes.ts: how each kind grows and what the time of year leaves of it), holding the plants within REACH metres
- * of the eye and filled again as you move, in sprigs the game has painted already (world/leafCards.ts), so nothing more to
+ * (world/plantShapes.ts: how each kind grows and what the time of year leaves of it), for the plants within REACH metres
+ * of the eye, found again as you move, and of those only the ones in sight (world/inSight.ts), in sprigs the game has painted already (world/leafCards.ts), so nothing more to
  * fetch. On Medium and up: Low and phones never draw them.
  */
 
@@ -148,9 +150,10 @@ function thinned(m: THREE.MeshStandardMaterial): void {
 class FrontPlants {
   readonly group = new THREE.Group();
   private cells = new Map<number, { p: FrontPlant; y: number; look: Look }[]>();
-  /** By look: its leaves, and its wood or dense middle. */
-  private meshes: (THREE.InstancedMesh | null)[] = [];
-  private insides: (THREE.InstancedMesh | null)[] = [];
+  /** By look: its leaves, and its wood or dense middle, for the plants round the eye. */
+  private beds: InSight[] = [];
+  /** Those of wood only: bare shrubs in the winter. */
+  private bare: boolean[] = [];
   private last = new THREE.Vector3(Infinity, 0, 0);
   private cards = false;
   private bark: THREE.Material | null = null;
@@ -165,7 +168,7 @@ class FrontPlants {
    * main house's borders while the plants don't (Low).
    */
   build(plants: FrontPlant[], groundAt: (x: number, z: number) => number, bark: THREE.Material, standIns?: THREE.Object3D): void {
-    if (!plants.length || this.meshes.length) return;
+    if (!plants.length || this.beds.length) return;
     for (const p of plants) {
       const k = this.cell(p.x, p.z);
       const list = this.cells.get(k);
@@ -184,7 +187,7 @@ class FrontPlants {
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.setColorAt(0, new THREE.Color(1, 1, 1));
       mesh.count = 0;
-      mesh.frustumCulled = false; // the copies spread round the eye; the reach keeps them few
+      mesh.frustumCulled = false; // copy by copy (look)
       mesh.receiveShadow = true;
       mesh.userData.ignoreRay = true;
       mesh.raycast = () => {};
@@ -200,8 +203,9 @@ class FrontPlants {
     };
     for (let k = 0 as Look; k < LOOKS; k++) {
       const s = shapes[k], [g, m] = own[k] ?? [s?.leaves ?? null, s?.sprigs ? sprigMaterial() : grass];
-      this.meshes.push(add(g, m, CAPACITY[k], `front plants ${k}`));
-      this.insides.push(add(s?.inside ?? null, wood, CAPACITY[k], `front plants ${k}, inside`));
+      const parts = [add(g, m, CAPACITY[k], `front plants ${k}`), add(s?.inside ?? null, wood, CAPACITY[k], `front plants ${k}, inside`)];
+      this.beds.push(new InSight(parts.filter((part) => part !== null)));
+      this.bare.push(!parts[0]);
     }
     this.group.visible = false;
     this.bark = bark;
@@ -213,7 +217,7 @@ class FrontPlants {
 
   /** The plants round the eye; none on Low (`low`) and until the leaves are painted. */
   update(eye: THREE.Vector3, low: boolean): void {
-    if (!this.meshes.length) return;
+    if (!this.beds.length) return;
     if (this.bark) this.bark.visible = !low; // a bare bed is no garden: on Low the lawn under it shows
     const show = !low && this.cards;
     if (show !== this.group.visible) {
@@ -223,15 +227,14 @@ class FrontPlants {
     }
     if (!show || Math.hypot(eye.x - this.last.x, eye.z - this.last.z) < MOVE) return;
     this.last.copy(eye);
-    const n = new Array<number>(LOOKS).fill(0);
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), at = new THREE.Vector3(), size = new THREE.Vector3(), c = new THREE.Color();
+    for (const bed of this.beds) bed.clear();
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), at = new THREE.Vector3(), size = new THREE.Vector3(), c = new THREE.Color(), dark = new THREE.Color();
     for (let cx = Math.floor((eye.x - REACH) / CELL); cx <= Math.floor((eye.x + REACH) / CELL); cx++) {
       for (let cz = Math.floor((eye.z - REACH) / CELL); cz <= Math.floor((eye.z + REACH) / CELL); cz++) {
         for (const { p, y, look } of this.cells.get((cx + 4096) * 8192 + cz + 4096) ?? []) {
           const d = Math.hypot(p.x - eye.x, p.z - eye.z, y - eye.y);
-          const i = n[look];
-          if (d > REACH || i >= CAPACITY[look]) continue;
-          n[look]++;
+          const bed = this.beds[look];
+          if (d > REACH || bed.count >= CAPACITY[look]) continue;
           const grow = Math.min(1, (REACH - d) / FADE + 0.05);
           const lot = Math.abs(Math.sin(p.turn * 91.7 + p.tone * 47.3)); // each its own size and tone
           c.copy(TONES[look][0]).lerp(TONES[look][1], p.tone).multiplyScalar(0.84 + 0.3 * lot);
@@ -240,21 +243,19 @@ class FrontPlants {
             const [w, h] = look === Look.Column ? [p.w / 2, p.h / COLUMN_HEIGHT] : [p.w * (0.9 + 0.2 * lot), p.h];
             m.compose(at.set(p.x, y - 0.05, p.z), q.setFromAxisAngle(up, p.turn), size.set(w * grow, h * grow, w * grow));
           }
-          this.meshes[look]?.setMatrixAt(i, m);
-          this.meshes[look]?.setColorAt(i, c);
-          this.insides[look]?.setMatrixAt(i, m);
-          this.insides[look]?.setColorAt(i, c.setScalar(0.85 + 0.3 * lot));
+          dark.setScalar(0.85 + 0.3 * lot);
+          bed.add(m, this.bare[look] ? dark : c, dark);
         }
       }
     }
-    for (const list of [this.meshes, this.insides]) list.forEach((mesh, k) => mesh && this.fill(mesh, n[k]));
+    for (const bed of this.beds) bed.done();
   }
 
-  private fill(mesh: THREE.InstancedMesh, n: number): void {
-    mesh.count = n;
-    mesh.visible = n > 0;
-    mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  /** Before the scene is drawn through `camera` (main.ts): of the plants round you those in its view and not behind walls. */
+  look(camera: THREE.Camera): void {
+    if (!this.group.visible || !camera.layers.test(this.group.layers)) return;
+    const view = viewOf(camera);
+    for (const bed of this.beds) bed.look(view, behind.walls);
   }
 }
 

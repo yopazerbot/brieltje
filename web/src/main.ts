@@ -356,7 +356,7 @@ scene.onAfterRender = () => {
   sceneRenders = Math.max(0, sceneRenders - 1);
   drawing.pop();
   hidden?.done();
-  if (drawing.length) pickCopies(drawing[drawing.length - 1]);
+  if (drawing.length) for (const pick of [pickCopies, ...pickers]) pick(drawing[drawing.length - 1]);
   else tiles.lookAll();
 };
 startDiag(renderer, scene, () => quality); // only with ?diag in the address
@@ -878,6 +878,7 @@ function showPasture(q: string): void {
 const grassTufts = new GrassTufts(groundShade.uniforms, grassMat, () => [built.group, hedgeLeaves, doors.group, tiles.group, helis.pads], sunShadow.uniforms);
 scene.add(grassTufts.group);
 pickers.push((through) => grassTufts.look(through)); // no blades behind you (world/scatterCells.ts)
+pickers.push((through) => frontPlants?.look(through)); // nor plants (world/inSight.ts)
 
 /**
  * The trees and the grass by the date (world/season.ts leafYear): how far the crowns have turned and browned and how
@@ -1577,8 +1578,8 @@ const insides = new Insides({
   },
 });
 homeLocks.onOpen = (id, pack) => void insides.open(id, pack);
-glassProbe.outside = () => insides.beforeSatin(camera.position); // indoors the street is drawn for the satin glass alone
 hidden.indoors = (x, y, z) => insides.outlook(x, y, z); // from a home's rooms only what shows through its windows is drawn
+glassProbe.outside = () => insides.beforeSatin(camera.position); // indoors the street is drawn for the satin glass alone
 bigMap.setEdge(edges.map.ring);
 minimap.setGround((g, k) => bigMap.paintGroundGame(g, k), () => bigMap.groundVersion); // the ground under the minimap, everywhere
 // Garden gnomes to find and timed routes, kept in this browser (world/goals.ts).
@@ -5637,8 +5638,8 @@ renderer.setAnimationLoop((now: number) => {
   insides.update(camera.position, mood.night, !phone && quality !== 'low', indoorLight, camera.getWorldDirection(villagerLook)); // the homes' rooms with their light (world/homeRooms.ts)
   ao.soften(cafes.some((c) => c.inside) || church?.inside ? 0.45 : insides.inRooms ? 0.12 : 1, dt); // a home's own light has its corners in it: on top of that this drew steps along the ceilings
   ao.spare(insides.lookedInto); // nor any in the lit rooms you look into from outside
-  setWindowNight(mood.night); // lights in about half of the village's rooms at night (world/windows.ts)
   sunShadow.inside(insides.inRooms, player.x, player.z);
+  setWindowNight(mood.night); // lights in about half of the village's rooms at night (world/windows.ts)
   curtainNight.value = mood.night; // and behind the curtains of the homes that are locked here (world/curtains.ts)
   setTeamGlow(mood.night); // a team game's marks on the figures catch light at night (net/swat.ts)
   uplights.update(mood.night, camera.position); // home 4's trees lit from below at night (world/uplights.ts)
