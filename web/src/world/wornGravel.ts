@@ -1,0 +1,107 @@
+import * as THREE from 'three';
+import { groundNoise } from './groundNoise';
+import { STONES_GLSL } from './stones';
+
+/**
+ * A drive of crushed stone as it lies after some winters (tools/molenhoek_home.py): blue-grey chips of two or three
+ * centimetres, pale ones and dark ones side by side, each with its own flat faces; two tracks where the car's wheels run, the
+ * chips pressed in one by one, dark and damp; moss where nobody walks, dirt and small leaves along the bed. The gravel's
+ * picture, a warm pea gravel, made it an even sandy sheet.
+ *
+ * In the shader only: every chip is worked out where it lies (world/stones.ts), twice a pixel, until it is smaller than one;
+ * from there on it is their mean. The places come with the material, in the house's own metres (u along its front, v into it).
+ * Not on a phone, which keeps the picture with a tint.
+ */
+export interface Worn {
+  /** The picture's size in metres as it lies here (web/public/textures/sizes.json, times how much coarser it is drawn) */
+  size: number;
+  /** The wheels' tracks: from (u, v) to (u, v), half its width, how far worn (0 to 1) */
+  tracks: [u0: number, v0: number, u1: number, v1: number, half: number, worn: number][];
+  /** Moss: round places, (u, v) and how far it reaches */
+  moss: [u: number, v: number, r: number][];
+  /** Fresh, dry chippings along a line: (u, v) to (u, v), how far from it, how much lighter */
+  pale?: [u0: number, v0: number, u1: number, v1: number, far: number, gain: number][];
+  /** Dirt and leaves along a line: (u, v) to (u, v), how far from it */
+  dirt: [u0: number, v0: number, u1: number, v1: number, far: number][];
+}
+
+const n = (v: number) => v.toFixed(3);
+
+export function wornGravel(m: THREE.MeshStandardMaterial, w: Worn): void {
+  const noise = { value: groundNoise() };
+  const before = m.onBeforeCompile;
+  const line = ([a, b, c, d]: number[]) => `wgLine(wgM, vec2(${n(a)}, ${n(b)}), vec2(${n(c)}, ${n(d)}))`;
+  const text = JSON.stringify(w);
+  m.onBeforeCompile = (shader, renderer) => {
+    before.call(m, shader, renderer);
+    shader.uniforms.wgNoise = noise;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', /* glsl */ `uniform sampler2D wgNoise;
+        ${STONES_GLSL}
+        const float WG_CHIP = 0.027; // m
+        // How far p lies from the line a to b.
+        float wgLine(vec2 p, vec2 a, vec2 b) {
+          vec2 q = b - a;
+          return length(p - a - q * clamp(dot(p - a, q) / dot(q, q), 0.0, 1.0));
+        }
+        // The chip at m: its colour, its lean; how much of it wheels, moss and dirt have taken here. Chip by chip: each goes under at a share of its own.
+        vec3 wgChipAt(vec2 m, float track, float moss, float dirt, float slow, out vec2 lean) {
+          vec4 s = stoneAt(m / WG_CHIP);
+          float a = s.z, b = fract(a * 57.31), c = fract(a * 113.7);
+          vec3 chip = a < 0.24 ? vec3(0.078, 0.082, 0.090) : a < 0.66 ? vec3(0.225, 0.235, 0.252) : a < 0.9 ? vec3(0.46, 0.47, 0.485) : vec3(0.76, 0.76, 0.74);
+          chip *= (0.70 + 0.60 * b) * (c > 0.88 ? vec3(1.12, 0.98, 0.80) : vec3(1.0));
+          float gone = smoothstep(b - 0.06, b + 0.06, track);
+          chip = mix(chip, vec3(0.060, 0.058, 0.057) * (0.5 + 1.2 * c), gone);
+          float under = smoothstep(c - 0.10, c + 0.10, dirt);
+          chip = mix(chip, vec3(0.085, 0.061, 0.042) * (0.4 + 1.3 * b), under * 0.92);
+          float green = smoothstep(b - 0.10, b + 0.10, moss);
+          chip = mix(chip, mix(vec3(0.082, 0.066, 0.030), vec3(0.128, 0.140, 0.032), slow) * (0.5 + 1.0 * c), green * 0.9);
+          float soft = max(gone * 0.5, max(under * 0.6, green * 0.8)); // no deep gaps left there
+          chip *= mix(mix(0.20, 1.0, smoothstep(0.02, 0.30, s.w)), 1.0, soft);
+          lean = ((vec2(b, c) - 0.5) * 1.5 + s.xy * 1.6 * smoothstep(0.45, 0.05, s.w)) * (1.0 - 0.7 * soft);
+          return chip;
+        }
+        void main() {
+          float wgWet = 0.0;
+          vec2 wgLean = vec2(0.0);`)
+      .replace('#include <map_fragment>', /* glsl */ `
+        #ifdef USE_MAP
+        {
+          vec2 wgM = vMapUv * ${n(w.size)}; // metres in the house's frame
+          float wgA = texture2D(wgNoise, wgM / 6.1).r;
+          float wgB = texture2D(wgNoise, wgM / 1.7 + 0.37).r;
+          float wgC = texture2D(wgNoise, wgM / 17.0 + 0.71).r;
+          float wgD = texture2D(wgNoise, wgM / 0.53 + 0.19).r;
+          vec2 wgX = dFdx(wgM), wgY = dFdy(wgM);
+          vec2 wgWay = dot(wgX, wgX) > dot(wgY, wgY) ? wgX : wgY; // the way a pixel reaches furthest
+          float wgFar = smoothstep(0.012, 0.036, length(wgWay));
+          // The wheels' tracks; their edges wander.
+          float wgTrack = 0.0;
+          ${w.tracks.map((t) => `{ float d = ${line(t)} + (wgA - 0.5) * 1.2 + (wgB - 0.5) * 0.7 + (wgD - 0.5) * 0.35; wgTrack = max(wgTrack, ${n(t[5])} * (1.0 - smoothstep(${n(t[4] - 0.42)}, ${n(t[4] + 0.42)}, d))); }`).join('\n          ')}
+          float wgMoss = 0.0;
+          ${w.moss.map((t) => `{ float d = distance(wgM, vec2(${n(t[0])}, ${n(t[1])})) / ${n(t[2])}; wgMoss = max(wgMoss, smoothstep(1.0, 0.35, d + (wgA - 0.5) * 1.3 + (wgB - 0.5) * 1.3 + (wgD - 0.5) * 0.9)); }`).join('\n          ')}
+          float wgDirt = 0.0;
+          ${w.dirt.map((t) => `wgDirt = max(wgDirt, smoothstep(${n(t[4])}, 0.0, ${line(t)} + (wgA - 0.45) * ${n(t[4] * 1.4)} + (wgB - 0.5) * ${n(t[4] * 0.5)}));`).join('\n          ')}
+          // Their mean, for where a chip is smaller than a pixel.
+          vec3 wgChip = mix(vec3(0.232, 0.239, 0.250), vec3(0.060, 0.058, 0.057), wgTrack);
+          wgChip = mix(wgChip, vec3(0.085, 0.063, 0.044), wgDirt * 0.92);
+          wgChip = mix(wgChip, mix(vec3(0.082, 0.066, 0.030), vec3(0.128, 0.140, 0.032), wgD), wgMoss * 0.9);
+          if (wgFar < 1.0) {
+            vec2 wgOne, wgTwo;
+            vec3 wgNear = 0.5 * (wgChipAt(wgM - wgWay * 0.25, wgTrack, wgMoss, wgDirt, wgD, wgOne) + wgChipAt(wgM + wgWay * 0.25, wgTrack, wgMoss, wgDirt, wgD, wgTwo));
+            wgChip = mix(wgNear, wgChip, wgFar);
+            wgLean = 0.5 * (wgOne + wgTwo) * (1.0 - wgFar);
+          }
+          wgChip *= 0.80 + 0.36 * wgC;
+          ${(w.pale ?? []).map((t) => `wgChip *= mix(1.0, ${n(t[5])}, smoothstep(${n(t[4])}, ${n(t[4] * 0.45)}, ${line(t)} + (wgB - 0.5) * 0.4));`).join('\n          ')}
+          diffuseColor.rgb *= min(wgChip, vec3(0.9));
+          wgWet = wgTrack * (0.4 + 0.6 * wgB);
+        }
+        #endif`)
+      .replace('#include <normal_fragment_maps>', '// Each chip leans its own way (u and v run near enough along the world\'s x, turned round, and z).\n        normal = normalize(normal + (viewMatrix * vec4(-wgLean.x, 0.0, wgLean.y, 0.0)).xyz * 0.42);')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n        roughnessFactor = mix(0.86, 0.66, wgWet * 0.6);');
+  };
+  const key = m.customProgramCacheKey.bind(m);
+  m.customProgramCacheKey = () => `${key()}|wornGravel${text}`;
+  m.needsUpdate = true;
+}

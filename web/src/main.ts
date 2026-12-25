@@ -6515,7 +6515,7 @@ function gameTextures(root: THREE.Object3D): void {
   root.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh) return;
-    const u = (mesh.material as THREE.Material).userData as { texture?: string; tint?: string; normalScale?: number; streaks?: boolean; shades?: boolean; matte?: boolean; tiles?: [wide: number, long: number]; laid?: boolean; phone?: [texture: string, tint: string] };
+    const u = (mesh.material as THREE.Material).userData as { texture?: string; tint?: string; normalScale?: number; streaks?: boolean; shades?: boolean; matte?: boolean; tiles?: [wide: number, long: number]; laid?: boolean; worn?: string; phone?: [texture: string, tint: string] };
     if (phone && u.phone) [u.texture, u.tint] = u.phone; // one that is loaded anyway, on a phone
     if (u.streaks) return useStreaks(mesh); // the rain's streaks under the sills (world/rainStreaks.ts)
     if (u.texture) {
@@ -6530,6 +6530,7 @@ function gameTextures(root: THREE.Object3D): void {
       if (u.texture === 'moulded_brick') void import('./world/mouldedBrick').then((b) => b.mouldedBrick(m), () => {}); // each brick laid by hand
       if (u.tiles && !phone) void import('./world/pantiles').then((p) => p.pantiles(m, u.tiles!), () => {}); // pantiles that stand out of the roof
       if (u.laid && !phone) void import('./world/laidSlabs').then((s) => s.laidSlabs(m), () => {}); // a terrace slab by slab
+      if (u.worn && !phone) void import('./world/wornGravel').then((g) => g.wornGravel(m, JSON.parse(u.worn!)), () => {}); // a drive with its wheels' tracks
       if (u.texture === 'nb_brick' && name !== 'church_brick') brickSurface(m); // grey mortar, a shade per brick (world/brickSurface.ts); the church has its own
       mesh.material = m;
     } else if ((mesh.material as THREE.Material).name === 'vh_stone') {

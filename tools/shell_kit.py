@@ -156,7 +156,7 @@ def offset(ring, d):
 
 class Home:
     """The outside of a house as lists of faces, a mesh a material. meshes: name to {texture, tint, normalScale, phone, shades,
-    matte, tiles, laid, rough, metal, alpha, turn, shut}; feet: (u, v) points at its walls (they go into the ground there); joint: the
+    matte, tiles, laid, worn, rough, metal, alpha, turn, shut}; feet: (u, v) points at its walls (they go into the ground there); joint: the
     height a course of brick starts at; bond: its brick's (web/src/data/moulded_bond.json), where some stand on end. A house's
     own tool says in `opening` how its windows and doors look."""
 
@@ -391,6 +391,8 @@ class Home:
                 for key in ("normalScale", "phone", "shades", "matte", "tiles", "laid"):
                     if key in spec:
                         mat[key] = spec[key]
+                if "worn" in spec:  # places and lines, as text (world/wornGravel.ts)
+                    mat["worn"] = json.dumps(spec["worn"], separators=(",", ":"))
             mesh = bpy.data.meshes.new(part)
             verts, idx = [], []
             for pts, *_ in polygons:
