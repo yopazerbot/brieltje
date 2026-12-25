@@ -16,6 +16,7 @@ import { Pivot, PIVOT } from './pivot';
 import { Recoil } from './recoil';
 import { evenArms } from './armSwing';
 import { Hang, Heft, KILOS, Pulls } from './armWeight';
+import { CarryOver } from './carryOver';
 import { Inertia } from './inertia';
 import { bendOf, bent, ELBOW, elbowMore, HANDS, HEEL, heelMore, offThigh, THIGH, thumbAt, UPRIGHT, wrapped, type Finger } from './runPose';
 import { kickAt, type Kick } from './kickPose';
@@ -394,8 +395,20 @@ const WADE = { from: 0.7, full: 1.05, over: 0.1 };
  * Changing guns (Yoshi, 18 Dec 2026; filmed, one gun model swapped for the next from one frame to the other): the gun
  * in their hands goes down `drop` m and out `out` m to the right, the muzzle `tip` rad down, in `time` s it is the
  * other gun at the bottom and comes back up; the left hand lets go on the way down and takes the new one on the way up.
+ * The new one starts where the hand and the old one were and goes over into its own place in the last `over` of the time, the
+ * chest turns over between `turns` of it, and the hand stays within the arm's reach (25 Dec 2026; measured, both hands leapt
+ * 9 to 15 m/s in the frame of the change, the right one up to 13 cm off its grip).
  */
-const SWAP = { time: 0.45, drop: 0.28, out: 0.1, tip: 0.9 };
+const SWAP = { time: 0.45, drop: 0.28, out: 0.1, tip: 0.9, over: 0.45, turns: [0.15, 0.85] };
+/**
+ * Fired from low (CARRY) the gun is up in this time (s): in one frame both hands leapt at 44 m/s. Its flame waits until it
+ * points where it shoots, the smoke comes where the muzzle is then, and the legs take LOW_LEGS s to stand to it.
+ */
+const SHOT_UP = 0.08;
+const LOW_LEGS = 0.22;
+/** The chest's turn behind each gun (ASIDE), and whether it is a long one. */
+const asideOf = (w: WeaponId): number => (w === 'pistol' ? 0 : w === 'shotgun' ? ASIDE.shotgun : ASIDE.gun);
+const longOf = (w: WeaponId): number => (w === 'pistol' ? 0 : 1);
 /**
  * Falling from a height (Yoshi, 18 Dec 2026; filmed, a 4,5 m drop held the jump's tuck all the way down, the arms at
  * the sides): dropping faster than `from` m/s, fully at `full`, the legs reach down for the ground a little apart, one
@@ -590,11 +603,12 @@ const RELOAD = { pitch: -0.3, in: 0.15, roll: 0.35, well: [0.12, 0.07], pouch: [
  * passed by the shoulder, the arm folded shut and the elbow flipped across (measured, the forearm turned 150° a frame
  * for three frames). The hand goes through the points in one curve (`along`), not stopping at each, and the elbow
  * with it: down and back as the hand comes out to the side, up and out wound up, so it never points where the hand
- * is (there the arm has no side to bend to: measured, the elbow dropped 15 cm for a frame).
+ * is (there the arm has no side to bend to: measured, the elbow dropped 15 cm for a frame). It starts from where the hand is,
+ * on the gun or hanging, and takes `eases` s to be the arm's own (25 Dec 2026: 23 m/s in the first two frames).
  */
-const THROW = { time: 0.6, twist: [0.3, -0.25] };
+const THROW = { time: 0.66, twist: [0.3, -0.25], eases: [0.12, 0.16] };
 // [s, 0 on the gun, 4 out to the side, 1 wound up, 2 thrown, 3 through] (THROW).
-const THROW_WAY: [number, number][] = [[0, 0], [0.05, 4], [0.12, 1], [0.23, 2], [0.4, 3], [0.6, 0]];
+const THROW_WAY: [number, number][] = [[0, 0], [0.09, 4], [0.17, 1], [0.27, 2], [0.43, 3], [0.66, 0]];
 /** THROW: when the arm is wound up and when it has thrown (s), for the chest's turn */
 const THROW_AT = [1, 2].map((i) => THROW_WAY.find((k) => k[1] === i)![0]);
 const MAG_WAY: [number, number][] = [[0, 0], [0.15, 1], [0.38, 2], [0.6, 1], [0.66, 3], [0.72, 1], [0.9, 0], [1, 0]];
@@ -1505,6 +1519,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let sinceShot = 9; // s since this figure last fired
   let held: WeaponId | null = null; // SWAP: the gun in their hands (p.weapon once changed over)
   let swapT = 1; // SWAP: how far through changing guns (1: done)
+  let asideWas = 0, longWas = 0; // SWAP: the chest's turn, and a long gun in the hands, as it began
+  const handOver = new CarryOver(); // SWAP, SHOT_UP: the gun and the right hand go over from where they were
+  let lowWas = 0, freeWas = 0, freeNow = 0, legLow = 0, aimPitch = 0; // SHOT_UP: how low it was, and the left hand off it, as it began; how low the legs stand; the pitch they aim at
   let shownGun: THREE.Group | null = null;
   // LETGO: the bones the fall takes over and their pose the last frame alive
   const letBones = [...spine, neck, head, arms.l.upper, arms.l.lower, arms.l.wrist, arms.r.upper, arms.r.lower, arms.r.wrist, ...legs.flatMap((l) => [l.upper, l.lower, l.foot])].filter((b) => !!b);
@@ -1752,13 +1769,19 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     crouched: 0,
     flash() {
       sinceShot = 0;
-      lowW = lowS.w = lowS.v = 0; // up at once to fire
+      const low = lowW > 0.05;
+      if (low) handOver.start(SHOT_UP), (lowWas = lowW), (freeWas = freeNow);
+      lowW = lowS.w = lowS.v = 0; // up at once to fire (SHOT_UP)
       flashTime = 0.06;
       if (!shownGun) return null;
       for (const [w, g] of guns) if (g === shownGun) recoil.shot(w, 1 - 0.4 * crouchW); // braced on a knee, the body gives less
       const f = shownGun.userData.flash as ReturnType<typeof muzzleFlash>;
       f.fire();
-      return f.getWorldPosition(new THREE.Vector3());
+      const at = f.getWorldPosition(new THREE.Vector3());
+      if (!low) return at;
+      // SHOT_UP: up in a moment, and there the smoke belongs.
+      const out = shownGun === guns.get('bazooka') ? 0.27 : shownGun === guns.get('pistol') ? 0.5 : (shownGun.userData.bounds as THREE.Box3).max.z + BUTT;
+      return worldPos(arms.r.upper, at).add(new THREE.Vector3(0, 0, -out - f.position.length()).applyAxisAngle(swimX, aimPitch).applyQuaternion(root.getWorldQuaternion(new THREE.Quaternion())));
     },
     muzzle: () => (shownGun ? (shownGun.userData.flash as THREE.Object3D).getWorldPosition(new THREE.Vector3()) : null),
     gun: () => shownGun,
@@ -2173,7 +2196,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         hipsUp += l.w * go * lockW * (rise * (bob - 1) + (running ? BOB.run : BOB.walk) * l.stride * l.stride * (1 - longer * longer));
       }
       const still = (1 - go) * (1 - deathW);
-      const relaxed = armedW * Math.max((held ?? p.weapon) === 'pistol' ? lowW : 0, swapT < 1 ? Math.sin(Math.PI * swapT) ** 2 : 0); // ONE_HAND, SWAP: the free arm hangs
+      legLow = Math.max(lowW, legLow - dt / LOW_LEGS);
+      const relaxed = armedW * Math.max((held ?? p.weapon) === 'pistol' ? smooth(0, 1, legLow) : 0, swapT < 1 ? Math.sin(Math.PI * swapT) ** 2 : 0); // ONE_HAND, SWAP: the free arm hangs
       weigh(idleArmed, still * (armedW - relaxed) * (1 - duck));
       weigh(idleFree, still * (1 - armedW + relaxed) * (1 - duck));
       if (idleCrouch) weigh(idleCrouch, still * duck); // down on one knee
@@ -3159,7 +3183,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         rotateWorld(neck, UP, sitting.head * 0.4);
         rotateWorld(head, UP, sitting.head * 0.6);
       }
-      const pitch = Math.max(-1.2, Math.min(1.2, p.pitch + lookPitch)) * (1 - deathW);
+      const pitch = (aimPitch = Math.max(-1.2, Math.min(1.2, p.pitch + lookPitch)) * (1 - deathW));
       if (Math.abs(pitch) > 0.005 || aimW > 0.01) {
         side.set(0, 0, -1).applyQuaternion(rootQ).setY(0).normalize().cross(UP).normalize();
         // A nod is the head's own first; the neck bends for what is over 20 degrees.
@@ -3205,7 +3229,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         rotateWorld(head, right, ladLean * LADDER.head * 0.5);
       }
       // SQUARE: with a long gun in both hands the shoulders go with it; the head stays as it is.
-      const both = shownGun && (held ?? p.weapon) !== 'pistol' && alive && !riding && p.far < FAR_ARMS ? armedW : 0;
+      const both = shownGun && alive && !riding && p.far < FAR_ARMS ? armedW * (swapT < 1 ? longWas + (longOf(p.weapon) - longWas) * smooth(SWAP.turns[0], SWAP.turns[1], swapT) : longOf(held ?? p.weapon)) : 0;
       if (both > 0.01) {
         chest.updateWorldMatrix(true, true);
         v.copy(worldPos(arms.r.upper, swimA)).sub(worldPos(arms.l.upper, swimB));
@@ -3290,10 +3314,10 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       // SWAP: another gun asked for while one is in their hands: down, changed over at the bottom, back up. Drawn from
       // nothing, it is just there.
       if (!armedNow || held === null) (held = p.weapon), (swapT = 1);
-      else if (held !== p.weapon && swapT >= 1) swapT = 0;
+      else if (held !== p.weapon && swapT >= 1) (swapT = 0), (asideWas = asideOf(held)), (longWas = longOf(held));
       if (swapT < 1) {
         swapT = Math.min(1, swapT + dt / SWAP.time);
-        if (swapT >= 0.5) held = p.weapon;
+        if (swapT >= 0.5 && held !== p.weapon) (held = p.weapon), handOver.start(SWAP.time * SWAP.over), (lowWas = freeWas = 0);
       }
       const swapW = swapT < 1 ? Math.sin(Math.PI * swapT) ** 2 : 0;
       // DROP: dying with a gun in their hands, it falls from them.
@@ -3349,8 +3373,10 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         dropGun.quaternion.copy(dropQ).premultiply(root.getWorldQuaternion(dropTurn).invert());
         dropGun.updateMatrixWorld(true);
       }
-      flashTime -= dt;
-      for (const g of guns.values()) (g.userData.flash as THREE.Object3D).visible = g === shownGun && flashTime > 0 && g !== guns.get('laser'); // a laser has no flame: its beam's glow (effects.ts)
+      handOver.step(dt);
+      const rises = handOver.secs === SHOT_UP && handOver.t < SHOT_UP * 0.7; // not up yet: its flame waits
+      if (!rises) flashTime -= dt;
+      for (const g of guns.values()) (g.userData.flash as THREE.Object3D).visible = g === shownGun && flashTime > 0 && !rises && g !== guns.get('laser'); // a laser has no flame: its beam's glow (effects.ts)
       const grips = riding && !shownGun ? p.bike?.grips ?? sitting?.hands : undefined;
       // The hands close once they are there: getting in, the seat has no `bars` until they reach the wheel (world/carBoard.ts).
       const bars = grips ? p.bike?.bars ?? sitting?.bars : undefined;
@@ -3619,9 +3645,10 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       sinceShot += dt;
       // THROW: under way, the left hand off the gun for it.
       throwT = Math.min(THROW.time, throwT + dt);
-      const throwW = alive && !riding && throwT < THROW.time ? smooth(0, 0.05, throwT) * (1 - smooth(THROW.time - 0.1, THROW.time, throwT)) : 0;
+      const throwW = alive && !riding && throwT < THROW.time ? smooth(0, THROW.eases[0], throwT) * (1 - smooth(THROW.time - THROW.eases[1], THROW.time, throwT)) : 0;
       const lowWant = alive && (!riding || saddle) && aimW < 0.1 && sinceShot > CARRY.quiet && wadeW < 0.5 && reloadW < 0.05 ? 1 : 0; // wading deep: up, over the water (WADE); reloading, up (RELOAD)
       lowW = settle(lowS, lowWant, lowWant ? CARRY.down : CARRY.up, dt);
+      const offW = handOver.left; // SWAP, SHOT_UP: how much of where it was is left
       const long = shownGun !== guns.get('pistol');
       const one = !long ? lowW * (1 - rideW) : 0; // ONE_HAND
       const rests = saddle ? lowW * (1 - reloadW) * rideW : 0; // MOUNT_GUN
@@ -3631,7 +3658,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       else heft.afresh();
       portW = settle(portS, long && alive && !riding && shownGun !== guns.get('bazooka') ? Math.min(1, jogs * PORT.jog + runs) : 0, PORT.ease, dt);
       const across = portW * heavy;
-      const free = Math.max(one, swapW, long ? rests : rideW) * (1 - throwW); // the left hand off the gun: ONE_HAND, on the reins, or changing guns (SWAP); throwing, it throws (THROW)
+      const apart = Math.max(one, swapW, long ? rests : rideW, freeWas * offW);
+      const free = (freeNow = apart * (1 - throwW)); // the left hand off the gun: ONE_HAND, on the reins, or changing guns (SWAP); throwing, it throws (THROW)
       const aimNow = Math.max(-1.4, pitch + recoil.up + (-(long ? CARRY.long - (CARRY.long + PORT.up) * portW : CARRY.pistol + (ONE_HAND.down - CARRY.pistol) * one) - pitch) * lowW - SWAP.tip * swapW + heft.tip * heavy);
       const aim = aimNow + (RELOAD.pitch - aimNow) * reloadW + ((long ? MOUNT_GUN.up : -MOUNT_GUN.low) - aimNow) * rests; // RELOAD: in front of the chest
       // Aiming frame: barrel where they look, `side` to their right, `upAxis` the top of the gun.
@@ -3656,8 +3684,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
 
       // Upper body: lean with the aim, and for a long gun turn the chest so the left shoulder comes forward.
       q.setFromAxisAngle(flatSide, (pitch + recoil.up) * (1 - lowW) * 0.25 + recoil.lean);
-      const aside = long ? ((held ?? p.weapon) === 'shotgun' ? ASIDE.shotgun : ASIDE.gun) * (1 + (PORT.twist - 1) * across) * (1 - rests) : 0; // ASIDE
-      if (long) q.multiply(_p.setFromAxisAngle(UP, -aside));
+      const aside = (swapT < 1 ? asideWas + (asideOf(p.weapon) - asideWas) * smooth(SWAP.turns[0], SWAP.turns[1], swapT) : asideOf(held ?? p.weapon)) * (1 + (PORT.twist - 1) * Math.max(across, portW * lowWas * offW)) * (1 - rests); // ASIDE
+      if (aside > 1e-4) q.multiply(_p.setFromAxisAngle(UP, -aside));
       if (heavy > 0.001) q.premultiply(_p.setFromAxisAngle(UP, heft.round * heavy * 0.6)); // the chest stays behind with it
       if (recoil.turn > 1e-4) q.multiply(_p.setFromAxisAngle(UP, -recoil.turn)); // the butt pushes the right shoulder back (net/recoil.ts)
       if (throwW > 0) {
@@ -3693,6 +3721,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       gunAt.addScaledVector(UP, -SWAP.drop * swapW).addScaledVector(side, SWAP.out * swapW); // SWAP: down and out
       basis.makeBasis(side, upAxis, back);
       gripFrame.setFromRotationMatrix(basis);
+      handOver.turn(gripFrame, rootQ); // SWAP, SHOT_UP
       const anchors = t.grip.guns[held ?? p.weapon];
       gripOffsets[0].copy(anchors.right.at).applyQuaternion(gripFrame);
       gripOffsets[1].copy(anchors.left.at).applyQuaternion(gripFrame);
@@ -3704,6 +3733,14 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       // (FALL), that hand out to the side with it.
       flail(armAt(arms.r), fallW * one);
       if (one > 0.001) gunAt.lerp(worldPos(arms.r.wrist, v2).sub(gripOffsets[0]), one);
+      const handAt = _c.copy(gunAt).add(gripOffsets[0]); // the right hand's place
+      handOver.move(handAt, rootQ, root.getWorldPosition(v2));
+      gunAt.copy(handAt).sub(gripOffsets[0]);
+      if (swapW > 0.001) {
+        const reachR = v2.copy(gunAt).add(gripOffsets[0]).sub(shoulders[0]).length();
+        if (reachR > armLengths[0] * 0.97) gunAt.addScaledVector(v2, (armLengths[0] * 0.97) / reachR - 1); // SWAP: within reach
+      }
+      handOver.keep(gripFrame, _c.copy(gunAt).add(gripOffsets[0]), rootQ, root.getWorldPosition(v2));
       shownGun.quaternion.copy(gripFrame).premultiply(rootQ.clone().invert());
       shownGun.position.copy(root.worldToLocal(gunAt.clone()));
       shownGun.updateMatrixWorld(true);
@@ -3761,6 +3798,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         throwF.set(0, 0, -1).applyQuaternion(rootQ).setY(0).normalize();
         throwL.set(throwF.z, 0, -throwF.x);
         throwPts[0].copy(target);
+        if (apart > 0.001) throwPts[0].lerp(worldPos(arms.l.wrist, v2), apart); // from where the hand is
         throwPts[1].copy(left).addScaledVector(UP, 0.18).addScaledVector(throwF, -0.15).addScaledVector(throwL, 0.05);
         throwPts[2].copy(left).addScaledVector(UP, 0.12).addScaledVector(throwF, 0.5);
         throwPts[3].copy(left).addScaledVector(UP, -0.35).addScaledVector(throwF, 0.35).addScaledVector(throwL, -0.2);
@@ -3770,7 +3808,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         throwPoles[2].copy(left).addScaledVector(throwL, 0.4).addScaledVector(UP, -0.1);
         throwPoles[3].copy(left).addScaledVector(throwL, 0.3).addScaledVector(UP, -0.4);
         throwPoles[4].copy(left).addScaledVector(throwL, 0.3).addScaledVector(UP, -0.35).addScaledVector(throwF, -0.25);
-        target.lerp(along(THROW_WAY, throwPts, throwT, v2), throwW);
+        target.copy(along(THROW_WAY, throwPts, throwT, v2));
         pole.lerp(along(THROW_WAY, throwPoles, throwT, v2), throwW);
       }
       reach(arms.l.upper, arms.l.lower, arms.l.wrist, target, pole, ARM_SOFT);
