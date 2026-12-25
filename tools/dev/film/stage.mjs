@@ -213,12 +213,20 @@ window.film = S;
 addEventListener('error', (e) => S.errors.push(String(e.message)));
 addEventListener('unhandledrejection', (e) => S.errors.push(String(e.reason?.message ?? e.reason)));
 
-const weather = three.weather, pickMood = weather.setSolo.bind(weather);
+const weather = three.weather, pickMood = weather.setSolo.bind(weather), ownCycle = weather.cycleNow.bind(weather);
 weather.setSolo = () => {}; // from here only a shot picks the weather
+/** A shot's evening as the game's own day goes: 0 the golden hour, 1 the blue hour with the lamps on, 2 the night; null: a mood that holds. */
+S.evening = null;
+weather.cycleNow = () => {
+  if (S.evening === null) return ownCycle();
+  const e = track(S.evening, S.t);
+  return { ...ownCycle(), mood: 'dusk', next: 'night', progress: Math.min(1, e), blend: Math.max(0, e - 1), wet: S.shot?.wet ?? 0, snow: S.shot?.snow ?? 0 };
+};
 three.holdQuality(true);
 three.motionBlur.enabled = false; // ours is real
 three.motionBlur.wanted = false;
 B.avatars.showNames = false;
+Object.defineProperty(B.footCam, 'mirrored', { get: () => false, set() {} }); // nobody holds this camera: a mirror shows the room alone
 
 /** The game's camera put where the shot has it, its picture shifted by the moment's place within a pixel and on the lens. */
 function hold() {
@@ -431,22 +439,23 @@ async function dress(asked, how) {
   Object.assign(S, { shot, t: 0, way: cameraWay(shot), keep: shot.keep ?? [], empty: !!shot.empty, exposure: shot.expose ?? 1, stop: how.draft ? 0 : shot.stop ?? 0, k: 0, of: 1, errors: [] });
   if (B.footCam.third) B.footCam.press(false);
   S.fired = new Set();
+  S.evening = shot.evening ?? null;
   if (shot.before) await run(shot.before);
-  await S.mood(shot.mood ?? 'sunny');
-  const rain = /rain/.test(shot.mood ?? '');
-  Object.assign(weather, { ...(rain ? {} : { wet: shot.wet ?? 0 }), lying: shot.snow ?? (shot.mood === 'snow' ? 1 : 0) });
+  const mood = shot.evening === undefined ? shot.mood ?? 'sunny' : 'auto', rain = /rain/.test(mood);
+  await S.mood(mood);
+  Object.assign(weather, { ...(rain ? {} : { wet: shot.wet ?? 0 }), lying: shot.snow ?? (mood === 'snow' ? 1 : 0) });
   // Along the whole way once, for what comes in with it: tiles, models, shaders.
-  for (let t = 0; t <= shot.seconds; t += how.draft ? 0.5 : 0.25) {
-    step(Math.min(t, shot.seconds), 1 / 30);
+  const [from, until] = shot.part ?? [0, shot.seconds];
+  for (let t = from; t <= until; t += how.draft ? 0.5 : 0.25) {
+    step(t, 1 / 30);
     gl.finish();
     await clock.wait(10);
   }
-  await settle(0, 0.5, how.draft ? 12 : 30);
+  await settle(from, 0.5, how.draft ? 12 : 30);
   if (shot.cast) S.people(shot.cast);
   if (shot.js) await run(shot.js);
   if (shot.clock !== undefined) B.villagers.setClock(shot.clock * 1000);
-  await settle(0, shot.settle ?? 2.5, how.draft ? 6 : 20);
-  // The way again without a drawing kept: what the people and the js brought is in as well.
+  await settle(from, shot.settle ?? 2.5, how.draft ? 6 : 20);
   return S.way;
 }
 
@@ -480,9 +489,9 @@ async function send(to, pixels) {
  * With `only` just the pictures at those moments (to look the shot over), the time between them gone through unseen.
  */
 S.roll = async (shot, how) => {
-  const n = Math.round(shot.seconds * how.fps), slow = (t) => track(shot.rate ?? 1, t);
-  const picks = how.only?.map((s) => Math.min(n - 1, Math.max(0, Math.round(s * how.fps))));
-  S.state = { shot: shot.name, done: 0, of: picks?.length ?? n, stage: 'dressing' };
+  const [first, n] = (shot.part ?? [0, shot.seconds]).map((s) => Math.round(s * how.fps)), slow = (t) => track(shot.rate ?? 1, t);
+  const picks = how.only?.map((s) => Math.min(n - 1, Math.max(first, Math.round(s * how.fps))));
+  S.state = { shot: shot.name, done: 0, of: picks?.length ?? n - first, stage: 'dressing' };
   const real = clock.real();
   try {
     await dress(shot, how);
@@ -490,8 +499,8 @@ S.roll = async (shot, how) => {
     S.state.dressed = Math.round(clock.real() - real);
     const begun = clock.real();
     const each = Math.max(1, S.stop ? Math.max(shot.moments ?? 0, how.moments) : shot.moments && !how.draft ? shot.moments : how.moments);
-    let last = -1 / how.fps, sent = Promise.resolve(); // last: the shot's time the game is at
-    for (let i = 0; i < n; i++) {
+    let last = (first - 1) / how.fps, sent = Promise.resolve(); // last: the shot's time the game is at
+    for (let i = first; i < n; i++) {
       const wanted = !picks || picks.includes(i);
       // Between two pictures asked for, the game goes on at 30 steps a second.
       if (!wanted) {

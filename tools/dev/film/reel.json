@@ -1,0 +1,133 @@
+{
+  "size": [1080, 1920], "fps": 30, "unit": 0.5, "safe": [65, 270, 1015, 1248],
+  "all": { "day": "2027-02-20T14:00", "spawn": "church" },
+  "shots": [
+    { "name": "tower", "seconds": 2.6, "evening": [[0, 0.35], [2, 1.75]], "rate": 5, "wet": 0.8, "base": 5.9, "ease": [0, 0], "empty": true,
+      "keys": [
+        { "at": [543.6, 0.55, -774.5], "look": [536.6, 11.5, -738], "lens": 26 },
+        { "at": [542.2, 1.5, -768.5], "look": [536.2, 13.0, -738], "lens": 26 }
+      ] },
+    { "name": "nave", "seconds": 4.6, "mood": "sunny", "room": "church",
+      "calm": { "speed": 9, "gain": 9 }, "near": 0.3, "ease": [0, 0.35], "soft": 0.4,
+      "before": "stage.door('church-front'); stage.door('church-porch');",
+      "keys": [
+        { "at": [-25.5, 1.45, 0.0], "look": [-10, 1.6, 0], "lens": 22, "t": 0 },
+        { "at": [-18.4, 1.35, 0.35], "look": [-6, 1.6, 0.1], "lens": 22, "t": 1.15 },
+        { "at": [-13.7, 1.4, 0.35], "look": [0, 2.0, 0], "lens": 23, "t": 1.85 },
+        { "at": [-7.0, 1.75, 0.0], "look": [10, 3.3, 0], "lens": 24, "t": 4.6 }
+      ] },
+    { "name": "climb", "seconds": 2.6, "mood": "sunny", "room": "church", "expose": 1.25,
+      "calm": { "speed": 6, "gain": 14, "turn": 60, "turnGain": 120 }, "near": 0.12, "soft": 0.35,
+      "cues": [{ "t": 0, "js": "const l = briel.church().deps.life, now = performance.now() / 1000; l.rung[1] = { from: now - 2.14, strokes: [[0.53, 1]], swings: true }; l.rung[0] = { from: now, strokes: [[1, 1], [2, 1]], swings: false };" }],
+      "keys": [
+        { "at": [-16.35, 3.55, -0.1], "yaw": 0.6, "pitch": 1.47, "lens": 18 },
+        { "at": [-16.2, 10.4, 0.0], "yaw": 1.7, "pitch": 1.5, "lens": 18 }
+      ] },
+    { "name": "view", "seconds": 2.6, "evening": 0.08, "base": 0,
+      "calm": { "speed": 5, "gain": 5 },
+      "cast": [["teen", 545.02, -748.21, 1.941, "Walk", 0.4, {}, { "y": 15.75 }]],
+      "keys": [
+        { "at": [561.5, 17.2, -757.0], "look": [531.8, 15.6, -730.2], "lens": 24 },
+        { "at": [563.5, 22.5, -762.0], "look": [535.7, 14.8, -733.2], "lens": 24 }
+      ] },
+    { "name": "cafe", "seconds": 2.6, "mood": "night", "room": "cafe", "clock": 1200,
+      "keys": [
+        { "at": [1.5, 1.6, 1.5], "look": [5.0, 1.4, 5.3], "lens": 22 },
+        { "at": [2.3, 1.5, 2.7], "look": [5.5, 1.35, 6.0], "lens": 24 }
+      ] },
+    { "name": "darts", "seconds": 1.6, "mood": "night", "base": 6.07,
+      "js": "await stage.darts('keet', [{ name: 'Rood', look: 'b0s1o1c1h1' }, { name: 'Blauw', look: 'b1s2o1c2h2' }], [[-2, 21, -12], [-0.15, -7, 3], [0.35, 4, 8]]);",
+      "keys": [
+        { "at": [539.6, 1.55, -719.6], "look": [537.5, 1.73, -718.85], "lens": 32 },
+        { "at": [539.0, 1.65, -719.3], "look": [537.5, 1.73, -718.85], "lens": 35 }
+      ] },
+    { "name": "pool", "seconds": 1.6, "mood": "night", "base": 6.07,
+      "js": "await stage.pool('keet-pool', [{ name: 'Rood', look: 'b0s1o1c1h1', stand: [-1.42, -0.09], to: [539.9, 0.8, -720.45] }, { name: 'Blauw', look: 'b1s2o1c2h2', stand: [0.3, -1.35], to: [539.8, 0.8, -720.4] }], { t: 0.15, x: 1, y: -0.045, v: 7.5 });",
+      "keys": [
+        { "at": [541.4, 1.24, -719.92], "look": [539.5, 0.86, -720.5], "lens": 24 },
+        { "at": [541.18, 1.12, -720.0], "look": [539.5, 0.86, -720.5], "lens": 24 }
+      ] },
+    { "name": "party", "seconds": 2.6, "mood": "night", "room": "sparrenhof", "expose": 1.7, "spawn": "church",
+      "js": "await stage.party(17);",
+      "cast": [["woman", 3.5, 20.7, -1.57, "Cheer", 0.5], ["man", 3.7, 21.8, -1.5, "Cheer", 1.3], ["teen", 3.6, 22.8, -1.8, "Wave", 0.9], ["child", 3.1, 21.3, -1.57, "Cheer", 0.3], ["teen", 4.6, 21.3, -1.4, "Cheer", 0.1], ["woman", 4.7, 22.4, -1.7, "Talk", 1], ["man", 4.5, 20.1, -1.2, "Wave", 0.4], ["woman", 5.6, 21.8, -1.57, "Cheer", 0.8], ["man", 5.7, 20.7, -1.4, "Talk2", 2], ["elder", 5.5, 23.3, -1.8, "Talk", 0.6]],
+      "keys": [
+        { "at": [0.5, 1.5, 19.0], "look": [4.4, 1.9, 21.9], "lens": 22 },
+        { "at": [1.2, 1.7, 19.6], "look": [4.6, 2.1, 22.0], "lens": 22 }
+      ] },
+    { "name": "rain", "seconds": 2.6, "mood": "nightrain", "base": "ground",
+      "keys": [
+        { "at": [752.5, 0.7, -721.4], "look": [738, 2.6, -723.6], "lens": 26 },
+        { "at": [750.9, 0.8, -721.5], "look": [738, 2.7, -723.7], "lens": 26 }
+      ] },
+    { "name": "drop", "seconds": 2.6, "evening": 0.15, "base": 0, "calm": { "speed": 8, "gain": 6 },
+      "js": "stage.players([{ name: 'Rood', look: 'b0s1o1c1h1', chute: true, way: [[484, 49.5, -697], [494, 45.5, -704.5]], yaw: -1.05 }]);",
+      "keys": [
+        { "at": [476.5, 48.6, -691.5], "look": [488, 45.5, -700], "lens": 26 },
+        { "at": [484.0, 46.0, -697.5], "look": [496, 42.0, -707], "lens": 26 }
+      ] },
+    { "name": "heli", "seconds": 2.6, "evening": 0.3, "base": 0, "calm": { "speed": 6, "gain": 6 },
+      "js": "stage.heli([[575, 34, -742], [552, 31, -757], [535, 33, -780]]);",
+      "keys": [
+        { "at": [563, 27.0, -789], "look": [558, 31.5, -757], "lens": 26 },
+        { "at": [561, 28.0, -786], "look": [543, 31.0, -765], "lens": 26 }
+      ] },
+    { "name": "paint", "seconds": 2.6, "mood": "sunny", "play": "paintball", "base": "ground",
+      "js": "stage.players([{ name: 'Blauw', look: 'b0s1o1c1h1', weapon: 'rifle', way: [[-203.6, 398.5], [-201.4, 394.2]], to: [-207, 1.2, 392.5] }, { name: 'Oranje', look: 'b1s2o1c2h2', weapon: 'rifle', at: [-206.52, 392.88], yaw: -2.01 }, { name: 'Groen', look: 'b0s3o2c3h0', weapon: 'rifle', way: [[-209, 401], [-206.5, 397]], yaw: -0.4 }]);",
+      "keys": [
+        { "at": [-197.6, 1.25, 391.6], "look": [-204.2, 1.1, 394.1], "lens": 26 },
+        { "at": [-198.2, 1.2, 392.2], "look": [-204.4, 1.1, 394.3], "lens": 26 }
+      ] },
+    { "name": "zombies", "seconds": 2.6, "mood": "night", "base": 5.9, "empty": true,
+      "js": "stage.mist(0.55); stage.torch(1.4, 0.55, 0.02); await stage.zombies([[0, [[540.6, -764], [540.2, -767.4]]], [3, [[538.6, -763.3], [539.4, -766.5]]], [1, [[537.7, -765.1], [539, -768]]], [4, [[535.0, -762], [536.4, -765]]], [2, [[541.0, -760.4], [540.6, -763.6]]], [0, [[535.6, -760], [537, -763]]], [1, [[538, -758], [538.4, -761.3]]], [3, [[541.3, -755], [541, -758.4]]]]);",
+      "keys": [
+        { "at": [541.0, 1.35, -771.0], "look": [537.0, 2.2, -756], "lens": 26 },
+        { "at": [541.3, 1.4, -772.4], "look": [537.2, 2.2, -757], "lens": 26 }
+      ] },
+    { "name": "end", "seconds": 4.6, "mood": "night", "wet": 0.6, "base": 5.9, "ease": [0, 0],
+      "keys": [
+        { "at": [549.5, 1.6, -777.0], "look": [537.0, 12.0, -742], "lens": 28 },
+        { "at": [548.6, 1.7, -774.4], "look": [537.0, 12.4, -742], "lens": 28 }
+      ] }
+  ],
+  "cuts": [
+    { "shot": "tower", "for": 4 }, { "shot": "nave", "for": 8 }, { "shot": "climb", "for": 4 }, { "shot": "view", "for": 4 },
+    { "shot": "cafe", "for": 4 }, { "shot": "darts", "for": 2 }, { "shot": "pool", "for": 2 }, { "shot": "party", "for": 4 }, { "shot": "rain", "for": 4 },
+    { "shot": "drop", "for": 4 }, { "shot": "heli", "for": 4 }, { "shot": "paint", "for": 4 }, { "shot": "zombies", "for": 4 }, { "shot": "end", "for": 8 }
+  ],
+  "words": [
+    { "kind": "veil", "at": 0, "until": 52, "side": "top", "dark": 0.42, "reach": 40, "in": 0.01 },
+    { "kind": "line", "at": 0.2, "until": 3.9, "y": 300, "text": "Herken je deze toren?" },
+    { "kind": "line", "at": 5.6, "until": 11.6, "y": 300, "text": "Je kunt nu naar binnen." },
+    { "kind": "line", "at": 12.2, "until": 15.9, "y": 300, "text": "Klim tot bij de klokken." },
+    { "kind": "line", "at": 16.2, "until": 19.9, "y": 300, "text": "Smetlede, nagebouwd in 3D." },
+    { "kind": "line", "at": 20.2, "until": 23.9, "y": 300, "text": "Stap een café binnen." },
+    { "kind": "chip", "at": 24.1, "until": 25.95, "y": 330, "text": "Darts" },
+    { "kind": "chip", "at": 26.1, "until": 27.95, "y": 330, "text": "Pool", "turn": 2.5 },
+    { "kind": "line", "at": 28.2, "until": 31.9, "y": 300, "text": "Zet de feestzaal op stelten." },
+    { "kind": "line", "at": 32.4, "until": 35.8, "y": 300, "text": "Of ga gewoon wandelen." },
+    { "kind": "line", "at": 36.2, "until": 39.9, "y": 300, "text": "Spring met je parachute." },
+    { "kind": "line", "at": 40.2, "until": 43.9, "y": 300, "text": "Vlieg over de kerk." },
+    { "kind": "line", "at": 44.2, "until": 47.9, "y": 300, "text": "Speel ploeg tegen ploeg." },
+    { "kind": "line", "at": 48.2, "until": 51.9, "y": 300, "text": "Hou samen de zombies tegen." },
+    { "kind": "veil", "at": 52, "until": 60.1, "side": "all", "dark": 0.5, "in": 0.5, "out": 0.01 },
+    { "kind": "card", "at": 52.2, "until": 60.1, "y": 330, "lines": [["kicker", "BRIELTJE"], ["pill", "GAME NIGHT"], ["date", "{date}"], ["time", "{hour}"], ["place", "{place}"], ["free", "Gratis. Schrijf je in op"], ["web", "brieltje.be/inschrijven"]] }
+  ],
+  "sounds": [
+    { "at": 3.3, "sound": "whoosh", "with": [0.4, true, 0.7] },
+    { "at": 12, "sound": "whoosh", "with": [1.5, true, 0.5], "gain": 0.7, "hall": 0.4 },
+    { "at": 13, "sound": "bell", "with": [62, 0.8, 4], "gain": 0.5, "hall": 0.4 }, { "at": 14, "sound": "bell", "with": [57, 0.8, 4], "gain": 0.45, "pan": 0.3, "hall": 0.4 }, { "at": 15, "sound": "bell", "with": [62, 0.9, 4], "gain": 0.6, "hall": 0.35 },
+    { "at": 16, "sound": "wind", "with": [2.0], "gain": 0.45 },
+    { "at": 24.5, "sound": "dart", "gain": 0.9 }, { "at": 25.25, "sound": "dart", "gain": 0.9, "pan": 0.15 },
+    { "at": 26.5, "sound": "clack", "gain": 1 }, { "at": 26.75, "sound": "clack", "with": [0.6], "gain": 0.7, "pan": 0.3 }, { "at": 27.1, "sound": "clack", "with": [0.4], "gain": 0.6, "pan": -0.3 },
+    { "at": 32, "sound": "rain", "with": [2.0], "gain": 0.5 },
+    { "at": 36, "sound": "wind", "with": [2.0], "gain": 0.8 },
+    { "at": 40, "sound": "chopper", "with": [2.0], "gain": 0.5 },
+    { "at": 44, "sound": "puff", "gain": 0.8 }, { "at": 44.25, "sound": "splat", "gain": 0.8, "pan": 0.3 }, { "at": 44.75, "sound": "puff", "gain": 0.7, "pan": -0.3 }, { "at": 45, "sound": "splat", "gain": 0.7, "pan": -0.4 },
+    { "at": 45.5, "sound": "puff", "gain": 0.8, "pan": 0.2 }, { "at": 45.75, "sound": "splat", "with": [1, 48], "gain": 0.8 }, { "at": 46.5, "sound": "puff", "gain": 0.8 }, { "at": 46.75, "sound": "splat", "gain": 0.8, "pan": 0.35 },
+    { "at": 48.5, "sound": "groan", "with": [1.0, 40], "gain": 0.7, "pan": -0.35, "hall": 0.3 }, { "at": 50, "sound": "groan", "with": [0.95, 36], "gain": 0.75, "pan": 0.35, "hall": 0.3 }
+  ],
+  "cover": { "picture": "cover.png", "at": 0.9, "words": [
+    { "kind": "veil", "at": 0, "until": 9, "side": "all", "dark": 0.28, "in": 0.01 },
+    { "kind": "card", "at": 0, "until": 9, "y": 640, "lines": [["kicker", "BRIELTJE", 0], ["pill", "GAME NIGHT", 0], ["date", "{date}", 0]] }
+  ] }
+}

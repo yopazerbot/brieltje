@@ -40,7 +40,12 @@ async function page() {
   await b.evaluate("Promise.all(['600 90px Fredoka', '500 40px \"Alegreya Sans\"', '800 40px \"Alegreya Sans\"'].map((f) => document.fonts.load(f))).then(() => true)");
   const [l, t, r, d] = film.safe ?? [0, 0, W, H];
   for (const [text, x0, y0, x1, y1] of await b.evaluate('places()', false)) if (x0 < l || y0 < t || x1 > r || y1 > d) console.log(`"${text}" is not all in the safe part: ${x0}, ${y0} to ${x1}, ${y1} (${l}, ${t} to ${r}, ${d})`);
-  const shoot = async (seconds) => ((await b.evaluate(`seek(${seconds})`, false)) ? Buffer.from((await b.send('Page.captureScreenshot', { format: 'png' })).data, 'base64') : null);
+  let was = '', png = null; // most of the time the words only stand there: one picture of them does for all that time
+  const shoot = async (seconds) => {
+    const how = await b.evaluate(`seek(${seconds})`, false);
+    if (how !== was) (was = how), (png = how ? Buffer.from((await b.send('Page.captureScreenshot', { format: 'png' })).data, 'base64') : null);
+    return png;
+  };
   return { b, shoot };
 }
 const IN = 'scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,format=yuva444p';

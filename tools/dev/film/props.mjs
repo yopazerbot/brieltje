@@ -223,7 +223,7 @@ export function props(S, B) {
     clear();
     Z.clipFor = (z) => clips.get(z.id) ?? own.call(Z, z);
     S.back(() => (clear(), (Z.clipFor = own)));
-    list.forEach(([kind, where, yaw = null, clip = null, time = i * 0.37], i) => {
+    list.forEach(([kind, where, yaw = null, clip = null, time], i) => {
       const goes = Array.isArray(where[0]) ? S.route(where) : null, one = goes ? null : here(where);
       const at = () => goes?.(S.t) ?? { x: one[0], z: one[2], vx: 0, vz: 0 };
       const p = at(), id = 1000 + i * 4 + (i % 4), floor = ground(p.x, p.z);
@@ -234,7 +234,7 @@ export function props(S, B) {
         if (yaw === null && Math.hypot(n.vx, n.vz) > 0.05) faces = Math.atan2(n.vx, n.vz);
         return ([q[0], q[1], q[2], q[3]] = [n.x, n.z, faces, floor]), true;
       }, push() {}, clear() {} };
-      Object.assign(z, { fade: 1, time, track, seen: Infinity });
+      Object.assign(z, { fade: 1, time: time ?? i * 0.37, track, seen: Infinity });
       Z.zs.set(id, z);
       if (clip && Z.kinds[kind].rigs[0].clips.has(clip)) clips.set(id, clip);
     });
