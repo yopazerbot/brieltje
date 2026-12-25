@@ -43,7 +43,7 @@ if not bpy:
         "walnut_top": ("#806b5c", "veneer", 0.38, 0), "walnut_foot": ("#b18c78", "veneer", 0.46, 0), "walnut_box": ("#7d5a41", "oak", 0.48, 0), "ash": ("#d3b795", "oak", 0.52, 0), "oak_slat": ("#b0855a", "oak", 0.52, 0),
         "rose_oak": ("#c3a08a", "veneer", 0.5, 0), "acorn": ("#c39763", "oak", 0.5, 0),
         "boucle_cream": ("#efebe2", "melange", 0.98, 0), "boucle_sofa": ("#e6dccb", "boucle", 0.98, 0), "cloth_bark": ("#57493e", "linen", 0.97, 0), "cloth_dove": ("#a9a8a5", "linen", 0.95, 0), "cloth_mist": ("#c9c6bf", "linen", 0.95, 0),
-        "cream_metal": ("#e6dfd2", "metal_paint", 0.42, 0), "olive_brass": ("#77692f", "metal", 0.42, 1), "white_lacquer": ("#efece6", "matt", 0.3, 0), "champagne_": ("#cdb489", "metal", 0.32, 1),
+        "joint_white": ("#a3a09a", "matt", 0.9, 0), "cream_metal": ("#e6dfd2", "metal_paint", 0.42, 0), "olive_brass": ("#77692f", "metal", 0.42, 1), "white_lacquer": ("#efece6", "matt", 0.3, 0), "champagne_": ("#cdb489", "metal", 0.32, 1),
         "rug_arcs": ("#d2c4ae", "rug_arcs", 1.0, 0), "rug_fleck": ("#5b5d63", "rug_fleck", 1.0, 0), "rug_plum": ("#5d4a62", "rug_fleck", 1.0, 0), "jute": ("#c6ae86", "jute", 1.0, 0),
         "stripe": ("#f1eee7", "stripe", 0.95, 0), "quilt": ("#f0eef3", "quilt", 0.95, 0), "opal_bowl": ("#fff4e2", "opal", 0.22, 0), "emperador": ("#54382a", "emperador", 0.14, 0),
         "leaf_palm": ("#3e6b34", "matt", 0.42, 0), "stalk": ("#5f7f3f", "matt", 0.5, 0), "rubber": ("#1c1c1e", "matt", 0.62, 0), "keys": ("#303135", "matt", 0.6, 0), "felt": ("#33343a", "boucle", 1.0, 0),
@@ -343,7 +343,8 @@ def tvunit(k, w, d, h):
     k.box(-w / 2, w / 2, 0.44, 0.46, zf, d / 2, m, r=0.002)
     for s in (-1, 1):
         k.box(s * (w / 2 - 0.009) - 0.009, s * (w / 2 - 0.009) + 0.009, 0.082, 0.44, zf + 0.004, d / 2, m, r=0.001)
-    k.box(-w / 2 + 0.018, w / 2 - 0.018, 0.082, 0.437, zf + 0.022, zf + 0.026, "gap", r=0)
+    k.box(-w / 2 + 0.018, w / 2 - 0.018, 0.42, 0.437, zf + 0.022, zf + 0.026, "gap", r=0)
+    k.box(-w / 2 + 0.018, w / 2 - 0.018, 0.082, 0.42, zf + 0.008, zf + 0.026, "joint_white", r=0)
     for i in range(3):
         a = -w / 2 + 0.0195 + i * (w - 0.039) / 3
         front(k, a + 0.0015, a + (w - 0.039) / 3 - 0.0015, 0.085, 0.421, zf + 0.004, m)
@@ -517,13 +518,15 @@ def wardrobe(k, w, d, h, tall=2.2):
     for s in (-1, 1):
         k.box(s * (w / 2 - 0.009) - 0.009, s * (w / 2 - 0.009) + 0.009, 0.0, h, zf + 0.001, d / 2, m, r=0.0015, grain="y")
     k.box(-w / 2 + 0.018, w / 2 - 0.018, h - 0.018, h, zf + 0.001, d / 2, m, r=0.0015)
-    k.box(-w / 2 + 0.018, w / 2 - 0.018, 0.08, h - 0.018, zf + 0.026, d / 2 - 0.01, "gap", r=0)
+    lo, hi = 0.95, 1.25
+    k.box(-w / 2 + 0.018, w / 2 - 0.018, lo, hi, zf + 0.026, d / 2 - 0.01, "gap", r=0)
+    for a, b in ((0.08, lo), (hi, h - 0.018)):                                                          # between the doors: half in the light, from afar a fine line instead of dashes
+        k.box(-w / 2 + 0.018, w / 2 - 0.018, a, b, zf + 0.004, d / 2 - 0.01, "joint_white", r=0)
     each = (w - 0.036) / n
     for i in range(n):
         a, b = -w / 2 + 0.018 + i * each + 0.0015, -w / 2 + 0.018 + (i + 1) * each - 0.0015
         s = 1 if i % 2 == 0 else -1                                                  # the slot is beside the next door's
         e = b if s > 0 else a
-        lo, hi = 0.95, 1.25
         front(k, a, b, 0.083, lo, zf, m, 0.02, "y")
         front(k, a, b, hi, h - 0.0215, zf, m, 0.02, "y")
         front(k, a if s > 0 else a + 0.03, b - 0.03 if s > 0 else b, lo, hi, zf, m, 0.02, "y")

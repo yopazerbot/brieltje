@@ -864,7 +864,7 @@ def herbs(k, seed=2, mat="terracotta", tone="leaf"):
 
 def paper(k, w, h, z, mat="matt_white", color=None, x=0.0, y=0.0, n=4):
     """A flat sheet round (x, y), z before the wall, with corners enough within its frame: the light there is not the light in it."""
-    k.sheet(lambda a, b: (x + w * (a - 0.5), y + h * (b - 0.5), z), n, n, mat, out=(x, y, z - 1.0), color=color)
+    k.sheet(lambda a, b: (x + w * (a - 0.5), y + h * (b - 0.5), z), n, n, mat, out=(x, y, z + 1.0), color=color)
 
 
 def print_abstract(k, w=0.7, h=0.95, seed=1, frame="oak_light", tones=("#b5795a", "#2f3d46", "#c9b48f", "#7c8a78")):

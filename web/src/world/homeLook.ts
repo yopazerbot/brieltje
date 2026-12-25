@@ -113,7 +113,7 @@ const BOTH = /* glsl */ `
 
 /** Floors, walls and ceilings only. */
 const FACES = /* glsl */ `
-  else if ( spKind == K_OAK_UP ) c = hmWood( c, g.y, g.x, 0.0, 0.85, spRough, spLean.yx );
+  else if ( spKind == K_OAK_UP ) c = hmWood( c, g.y, g.x, 0.0, 0.5, spRough, spLean.yx );
 #ifdef HM_OWN
   else if ( spKind == K_TILE_SLAB ) {
     // Slabs of 60 x 120 cm of pale limestone, no two alike: some nearly white, some a good shade darker, each cut from another
@@ -128,13 +128,13 @@ const FACES = /* glsl */ `
     float cloud = big * 0.44 + mid * 0.34 + rag * 0.22, grit = spN( q * 9.7 ) * 0.5 + spN( n * 13.9 ) * 0.5;
     float vein = 1.0 - smoothstep( 0.0, 0.05, abs( spN( vec2( q.x * 0.7 + mid * 0.12, q.y * 1.1 ) ) - 0.5 ) );
     float pit = smoothstep( 0.42, 0.27, grit ) * smoothstep( 0.5, 0.66, mid );
-    c *= mix( 0.77, 1.13, one ) * ( 1.0 + 0.14 * smoothstep( 0.46, 0.74, cloud ) - 0.12 * smoothstep( 0.47, 0.24, cloud ) + 0.08 * ( rag - 0.5 ) + 0.16 * ( grit - 0.5 ) );
-    c *= ( 1.0 + 0.12 * vein * smoothstep( 0.35, 0.65, big ) ) * ( 1.0 + 0.13 * smoothstep( 0.58, 0.74, grit ) * smoothstep( 0.5, 0.7, rag ) - 0.14 * pit );
+    c *= mix( 0.77, 1.13, one ) * ( 1.0 + 0.14 * smoothstep( 0.46, 0.74, cloud ) - 0.12 * smoothstep( 0.47, 0.24, cloud ) + 0.08 * ( rag - 0.5 ) + 0.1 * ( grit - 0.5 ) );
+    c *= ( 1.0 + 0.12 * vein * smoothstep( 0.35, 0.65, big ) ) * ( 1.0 + 0.05 * smoothstep( 0.58, 0.74, grit ) * smoothstep( 0.5, 0.7, rag ) - 0.14 * pit );
     c *= mix( vec3( 1.0 ), vec3( 1.015, 1.0, 0.975 ), two * 0.8 + cloud * 0.2 );
-    float joint = hmLine( min( f.x, f.y ), 0.0013, px );
-    c = mix( c, vec3( 0.3, 0.285, 0.262 ), joint * 0.9 );
+    float joint = hmLine( min( f.x, f.y ), 0.0015, px );
+    c = mix( c, vec3( 0.2, 0.19, 0.175 ), joint * 0.92 );
     spRough = mix( spRough + 0.12 * ( cloud - 0.5 ) + 0.2 * pit, 0.88, joint );
-    spLean += vec2( one - 0.5, two - 0.5 ) * 0.004 + sign( in_ ) * ( 1.0 - smoothstep( 0.0013, 0.0036, f ) ) * 0.3 * near + spRise( q * 9.7 ) * 0.05 * near;
+    spLean += vec2( one - 0.5, two - 0.5 ) * 0.004 + sign( in_ ) * ( 1.0 - smoothstep( 0.0015, 0.0036, f ) ) * 0.3 * near + spRise( q * 9.7 ) * 0.05 * near;
   }
 #endif
   else if ( spKind == K_PLASTER ) {
