@@ -5,6 +5,7 @@ import { FINE, FINE_LEAN } from '../net/figureFine';
 import { HAIR_FRAG, HAIR_SKY, HAIR_VERT_PARS, HAIR_WAY, hairColour, hairLights, hairVert } from '../net/hairLook';
 import { type Locks, stripsOf } from '../net/hairLocks';
 import { hazed } from '../net/seeThrough';
+import { stickInHand } from './crowdStick';
 import { addLimbs, FOLD_FRAG_PARS, FOLD_NORMAL, FOLD_SKY, FOLD_VERT_PARS, foldVert, limbWays, loadFolds } from './clothFolds';
 import { weaveFrag } from './clothWeave';
 import { Faces, headOf, headUniforms, LIFE_CROWD, LIFE_CROWD_PARS } from './crowdLife';
@@ -341,6 +342,7 @@ export async function withHair(gltf: GLTF): Promise<GLTF> {
 /** A figure's shape from the file (tools/crowd.py): `bone` gives a bone's number in the bone picture for its name in the file. */
 export function crowdGeometry(src: THREE.Mesh, bone: (name: string) => number): THREE.BufferGeometry {
   const from = src.geometry.attributes;
+  if (src.userData.kind === 'elder') stickInHand(from.position, from.normal, from.uv1, src.geometry.index!);
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', from.position);
   geo.setAttribute('normal', from.normal);

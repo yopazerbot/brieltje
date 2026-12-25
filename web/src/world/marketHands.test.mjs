@@ -12,7 +12,7 @@ registerHooks({
   resolve(s, c, n) { try { return n(s, c); } catch (e) { if (s.startsWith('.')) return n(`${s}.ts`, c); throw e; } },
   load(url, c, n) { return url.endsWith('.ts') ? { format: 'module', shortCircuit: true, source: stripTypeScriptTypes(readFileSync(new URL(url), 'utf8'), { mode: 'transform' }) } : n(url, c); },
 });
-const { MarketPeople } = await import('./marketPeople.ts');
+const { MarketPeople } = await import('./marketPeople.ts'), { stickInHand } = await import('./crowdStick.ts');
 
 const KINDS = ['man', 'woman', 'elder', 'teen', 'child'], TALL = [1.79, 1.67, 1.66, 1.71, 1.18], LINES = 16;
 const read = (path) => readFileSync(new URL(path, import.meta.url));
@@ -161,3 +161,24 @@ for (const [who, all] of [['the guests', people.filter((d) => MARKET_PEOPLE[d.ma
     for (const thing of who === 'the guests' ? ['mug', 'waffle', 'cone', 'ball'] : ['mug', 'waffle', 'cone', 'candle', 'ladle', 'skimmer', 'fork', 'shaker']) for (const real of [true, false]) assert.ok(seen.has(`${real} ${thing}`), `no ${thing} seen`);
   });
 }
+
+test('an elder’s stick: its handle in the right hand, its end on the ground where it was', () => {
+  for (const [i, all] of figures.entries()) for (const figure of all) {
+    if (KINDS[i] !== 'elder' || !figure.real) continue;
+    const { index, attributes: { position, normal, uv1 } } = crowd.scene.getObjectByName(figure.name).geometry, foot = () => { let y = 9; for (let k = 0; k < position.count; k++) if (Math.round(uv1.getX(k)) === 13) y = Math.min(y, position.getY(k)); return y; };
+    const was = foot(), before = position.array.slice();
+    stickInHand(position, normal, uv1, index);
+    assert.ok(Math.abs(foot() - was) < 0.002, `${figure.name}: the end on the ground`);
+    const hand = figure.hands[1], moved = [], v = new THREE.Vector3();
+    for (let k = 0; k < position.count; k++) {
+      v.fromBufferAttribute(position, k);
+      assert.ok([v.x, v.y, v.z].every(Number.isFinite));
+      if (Math.hypot(v.x - before[k * 3], v.y - before[k * 3 + 1], v.z - before[k * 3 + 2]) > 1e-4) assert.equal(Math.round(uv1.getX(k)), 13, `${figure.name}: only the stick moves`);
+      if (Math.round(uv1.getX(k)) === 13 && v.y > was + 0.6) moved.push(v.clone());
+    }
+    // The handle reaches past the hand on both sides, across the palm.
+    const from = moved.map((q) => q.sub(hand.mid)), side = from.map((q) => q.dot(new THREE.Vector3(0.57, -0.04, 0.82)));
+    assert.ok(Math.min(...side) < -0.03 && Math.max(...side) > 0.03, `${figure.name}: through the hand, ${side.map((q) => q.toFixed(3))}`);
+    assert.ok(from.every((q) => Math.abs(q.dot(hand.way)) < 0.055), `${figure.name}: at the palm`);
+  }
+});
