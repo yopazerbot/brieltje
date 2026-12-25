@@ -202,6 +202,12 @@ export class Insides {
     return false;
   }
 
+  /** How far the eye opens in a home's lit rooms, beside the game's own `exposure` there (world/roomEyes.ts); 1 anywhere else. */
+  eyes(exposure: number): number {
+    for (const { rooms } of this.lit.values()) if (rooms?.room) return rooms.eyes(exposure);
+    return 1;
+  }
+
   /** The home of `pack` may have rooms with their light: `at` its middle (x, z), `plain` draws its plain inside or not. */
   private addLit(pack: { id: string; lit?: true | string }, at: [number, number], plain: (on: boolean) => void): void {
     const { doors, locks } = this.deps;

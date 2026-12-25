@@ -1,0 +1,165 @@
+import * as THREE from 'three';
+import type { HomeHead } from './homeRoomsFile';
+
+/**
+ * What a home's windows mirror of the room before them (world/homeRooms.ts). By day, with so much more light outside, one
+ * hardly sees it (`evening`); in the evening, with
+ * the dark outside, the lamps, the walls and the furniture stand in the glass. It lies over what is seen through a pane and is
+ * read from the pictures of the rooms seen all round (cafeRoomsLook.ts spMirror), so nothing is drawn a second time.
+ *
+ * From inside only: a pane's outer face mirrors the street (world/glassLook.ts).
+ */
+
+/** Metres from the wall's outer face: behind the frames as one sees them from inside, never in the wall's own plane */
+const IN = 0.03;
+/** How much of it is left by day: the rooms are drawn brighter against the street than an eye would have them */
+const BY_DAY = 0.22;
+
+const VERT = /* glsl */ `
+attribute float room;
+uniform vec3 spAt; uniform vec4 spAxes;
+varying vec3 vRoom; varying vec3 vLook; varying vec3 vFacing; flat varying float vOf;
+vec3 along( vec3 v ) { return vec3( dot( v.xz, spAxes.xy ), v.y, dot( v.xz, spAxes.zw ) ); }
+void main() {
+  vec4 w = modelMatrix * vec4( position, 1.0 );
+  vRoom = along( w.xyz - spAt );
+  vLook = along( w.xyz - cameraPosition );
+  vFacing = along( mat3( modelMatrix ) * normal );
+  vOf = room;
+  gl_Position = projectionMatrix * viewMatrix * w;
+}
+`;
+
+/** Two panes with a coating: about a seventh of what comes straight at them, most of what comes along them. */
+const FRAG = /* glsl */ `
+varying vec3 vLook; varying vec3 vFacing; flat varying float vOf;
+uniform float pmStrong;
+void main() {
+  vec3 look = normalize( vLook ), n = normalize( vFacing );
+  int of = int( abs( vOf ) + 0.5 ) - 1;
+  float c = - dot( look, n );
+  if ( c < 0.0 ) {
+    if ( vOf > 0.0 ) discard; // the outside of a window
+    c = - c; n = - n;         // a door's leaf swings: the room is on either side of it
+  }
+  gl_FragColor = vec4( spMirror( of, vRoom, reflect( look, n ), 0.0 ) * ( pmStrong * ( 0.14 + 0.8 * pow( 1.0 - c, 4.0 ) ) ), 1.0 );
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`;
+
+/** Upright sheets, four corners each, with the number of the room they mirror (from 1; less than 0: from both sides). */
+class Sheets {
+  private readonly p: number[] = [];
+  private readonly n: number[] = [];
+  private readonly r: number[] = [];
+
+  add(corners: THREE.Vector3[], normal: THREE.Vector3, room: number): void {
+    for (const i of [0, 1, 2, 0, 2, 3]) {
+      this.p.push(...corners[i].toArray());
+      this.n.push(...normal.toArray());
+      this.r.push(room);
+    }
+  }
+
+  get geometry(): THREE.BufferGeometry | null {
+    if (!this.p.length) return null;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
+    g.setAttribute('room', new THREE.Float32BufferAttribute(this.r, 1));
+    return g;
+  }
+}
+
+/** The sheet in the middle of a thin block of glass: its corners, and the way it faces. */
+export function middleSheet(box: THREE.Box3): { corners: THREE.Vector3[]; normal: THREE.Vector3 } {
+  const size = box.getSize(new THREE.Vector3()).toArray(), mid = box.getCenter(new THREE.Vector3()).toArray();
+  const thin = size.indexOf(Math.min(...size)), [a, b] = [0, 1, 2].filter((i) => i !== thin);
+  const corner = (i: number, j: number) => {
+    const v = [...mid];
+    v[a] += (i * size[a]) / 2;
+    v[b] += (j * size[b]) / 2;
+    return new THREE.Vector3(...v);
+  };
+  return { corners: [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)], normal: new THREE.Vector3(...[0, 1, 2].map((i) => (i === thin ? 1 : 0))) };
+}
+
+export interface PaneMirrors {
+  /** The windows', in the rooms' own model */
+  windows: THREE.Mesh | null;
+  /** The glass doors', each in its leaf */
+  doors: { mesh: THREE.Mesh; leaf: THREE.Object3D }[];
+  /** 0 by day to 1 in the evening */
+  evening(share: number): void;
+  dispose(): void;
+}
+
+/** `mirror`: the look's (cafeRoomsLook.ts); `leaf`: the door system's leaf of a door, or null. */
+export function paneMirrors(head: HomeHead, mirror: { pars: string; uniforms: Record<string, { value: unknown }> }, leaf: (door: string, panel: number) => THREE.Object3D | null): PaneMirrors {
+  const material = new THREE.ShaderMaterial({
+    name: 'home panes', vertexShader: VERT, fragmentShader: `${mirror.pars}${FRAG}`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, forceSinglePass: true,
+  });
+  const strong = { value: 1 };
+  material.uniforms = { ...mirror.uniforms, pmStrong: strong } as typeof material.uniforms; // the rooms' own values: they follow the lamps and the day
+  const make = (g: THREE.BufferGeometry) => {
+    const m = new THREE.Mesh(g, material);
+    m.userData.ignoreRay = true;
+    m.raycast = () => {};
+    m.visible = false;
+    return m;
+  };
+  const wall = new Sheets();
+  const doors: PaneMirrors['doors'] = [];
+  // From the rooms' own axes to the model's.
+  const at = (u: number, y: number, d: number) => new THREE.Vector3(head.corner[0] + u * head.u[0] + d * head.d[0], y, head.corner[1] + u * head.u[1] + d * head.d[1]);
+  for (const [a, b, u0, d0, u1, d1, y0, y1, door, glass] of head.through) {
+    if (!glass || (a >= 0 && b >= 0)) continue;
+    const room = a >= 0 ? a : b;
+    if (door) {
+      for (let i = 0; ; i++) {
+        const o = leaf(door, i);
+        if (!o) break;
+        const own = new Sheets();
+        o.updateWorldMatrix(true, true);
+        const back = o.matrixWorld.clone().invert();
+        o.traverse((c) => {
+          const m = c as THREE.Mesh;
+          if (!m.isMesh || !(m.material as THREE.Material).transparent) return;
+          m.geometry.computeBoundingBox();
+          const { corners, normal } = middleSheet(m.geometry.boundingBox!);
+          const to = back.clone().multiply(m.matrixWorld);
+          own.add(corners.map((v) => v.applyMatrix4(to)), normal.transformDirection(to), -(room + 1));
+        });
+        const g = own.geometry;
+        if (g) doors.push({ mesh: make(g), leaf: o });
+      }
+      continue;
+    }
+    // Into the room: towards the middle of it.
+    const [eu, , ed] = head.seen[room];
+    const wide = Math.hypot(u1 - u0, d1 - d0);
+    let [nu, nd] = [-(d1 - d0) / wide, (u1 - u0) / wide];
+    if ((eu - u0) * nu + (ed - d0) * nd < 0) [nu, nd] = [-nu, -nd];
+    const [iu, id] = [nu * IN, nd * IN];
+    const normal = new THREE.Vector3(nu * head.u[0] + nd * head.d[0], 0, nu * head.u[1] + nd * head.d[1]);
+    wall.add([at(u0 + iu, y0, d0 + id), at(u1 + iu, y0, d1 + id), at(u1 + iu, y1, d1 + id), at(u0 + iu, y1, d0 + id)], normal, room + 1);
+  }
+  const g = wall.geometry;
+  const windows = g ? make(g) : null;
+  return {
+    windows, doors,
+    evening(share) {
+      strong.value = BY_DAY + (1 - BY_DAY) * share;
+    },
+    dispose() {
+      windows?.geometry.dispose();
+      for (const d of doors) {
+        d.mesh.removeFromParent();
+        d.mesh.geometry.dispose();
+      }
+      material.dispose();
+    },
+  };
+}

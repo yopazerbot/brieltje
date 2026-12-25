@@ -46,6 +46,8 @@ export interface PackHead {
   floor: number;
   /** A home of more than one storey: the height of each room's own floor (the café's are all 0) */
   floors?: number[];
+  /** A home: how far each room's lamps are on by day (0 to 1), hardly where the windows light it (tools/home_pack.py by_day) */
+  byDay?: number[];
 }
 
 /** Triangles with all a corner needs: 28 bytes each. */

@@ -30,6 +30,8 @@ const BOUNCE = 17;
 const SKY = new THREE.Color(0.86, 0.93, 1).multiplyScalar(11);
 /** The panorama's sky was 5 times as strong beside the lamps' as the light's own (tools/sparrenhof_pack.py SKY_SEEN) */
 const SKY_SEEN = 5;
+/** A home's lamps by day (PackHead byDay): beside the daylight the eye takes half of their colour out of them, in the evening none. */
+const DAY_HUE = new THREE.Color(0.92, 1.01, 1.18), WHITE = new THREE.Color(1, 1, 1);
 
 const VERT_PARS = /* glsl */ `
 #ifdef SP_SHELL
@@ -79,6 +81,15 @@ uniform vec4 spScale;
 varying vec3 vRoom; varying vec2 vGrain; flat varying vec3 vTone; flat varying vec4 vMade;
 uniform sampler2D spNoise;
 uniform vec3 spGain; // the lamps', the flames', what the sun throws back
+#ifdef SP_BY_DAY
+uniform float spOn[ SP_ROOMS ]; // how far each room's lamps are on now
+uniform vec3 spHue;             // and what the eye makes of their colour
+#define SP_LAMPS( r ) ( spGain.x * spOn[ r ] )
+#define SP_LAMPS_SEEN( r ) ( spLampsSeen * spOn[ r ] )
+#else
+#define SP_LAMPS( r ) spGain.x
+#define SP_LAMPS_SEEN( r ) spLampsSeen
+#endif
 uniform vec3 spDay;
 uniform float spTime;
 float spHash( vec2 p ) { return fract( sin( dot( p, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ); }
@@ -122,7 +133,7 @@ vec3 spMirror( int room, vec3 at, vec3 r, float rough ) {
   vec2 q = ray.y < 0.0 ? ( 1.0 - abs( ray.zx ) ) * vec2( ray.x < 0.0 ? - 1.0 : 1.0, ray.z < 0.0 ? - 1.0 : 1.0 ) : ray.xz;
   q = q * 0.5 + 0.5;
   float blur = clamp( rough * mix( 0.6, 1.0, clamp( t * 0.5, 0.0, 1.0 ) ), 0.0, 1.0 ) * 4.0, a = min( floor( blur ), 3.0 ), f = blur - a, s = float( room );
-  return spLampsSeen * mix( spTap( s, a, q ), spTap( s, a + 1.0, q ), f ) + spDaySeen * mix( spTap( s + float( SP_ROOMS ), a, q ), spTap( s + float( SP_ROOMS ), a + 1.0, q ), f );
+  return SP_LAMPS_SEEN( room ) * mix( spTap( s, a, q ), spTap( s, a + 1.0, q ), f ) + spDaySeen * mix( spTap( s + float( SP_ROOMS ), a, q ), spTap( s + float( SP_ROOMS ), a + 1.0, q ), f );
 }
 `;
 
@@ -394,7 +405,10 @@ const LIT = /* glsl */ `
   vec3 a = vLit.rgb * vLit.rgb * spScale.x, b = vec3( vLit.a, vMore );
   b *= b * spScale.yzw;
   #endif
-  vec3 light = spGain.x * a + spDay * b.x + spGain.y * vec3( 1.72, 0.94, 0.34 ) * b.y + spGain.z * vec3( 1.1, 1.0, 0.86 ) * b.z;
+  #ifdef SP_BY_DAY
+  a *= spHue;
+  #endif
+  vec3 light = SP_LAMPS( spRoom ) * a + spDay * b.x + spGain.y * vec3( 1.72, 0.94, 0.34 ) * b.y + spGain.z * vec3( 1.1, 1.0, 0.86 ) * b.z;
 `;
 
 const LIGHT = /* glsl */ `
@@ -410,7 +424,7 @@ const LIGHT = /* glsl */ `
   r = vec3( dot( r.xz, spAxes.xy ), r.y, dot( r.xz, spAxes.zw ) );
   // Little is mirrored where little light comes: under a table, behind a radiator.
   vec2 round_ = spMean[ spRoom ];
-  float open = clamp( ( dot( a, vec3( 0.333 ) ) * spGain.x + b.x * spDay.g + 0.01 ) / ( 0.75 * ( round_.x * spGain.x + round_.y * spDay.g ) + 0.01 ), mix( 0.12, 0.6, spMetal ), 1.0 );
+  float open = clamp( ( dot( a, vec3( 0.333 ) ) * SP_LAMPS( spRoom ) + b.x * spDay.g + 0.01 ) / ( 0.75 * ( round_.x * SP_LAMPS( spRoom ) + round_.y * spDay.g ) + 0.01 ), mix( 0.12, 0.6, spMetal ), 1.0 );
   if ( SP_BRUSHED ) {
     // Brushed steel: its fine grooves draw what it mirrors out across them, upright on a front, and even it out.
     vec3 over = abs( world_.y ) < 0.6 ? vec3( 0.0, 1.0, 0.0 ) : vec3( 1.0, 0.0, 0.0 );
@@ -524,6 +538,11 @@ export class CafeRoomsLook {
   /** Cafés with other kinds of things, or more rooms or windows, have shaders of their own */
   private readonly key: string;
   private readonly begin = direct();
+  /** A home's (PackHead byDay): how far each room's lamps are on by day, and now; the evening switches all of them on */
+  private readonly byDay: number[] | null;
+  private readonly on: Float32Array;
+  private readonly evening = { value: 1 };
+  private readonly hue = { value: new THREE.Color(1, 1, 1) };
   private flicker = 1;
 
   constructor(head: PackHead, private readonly pictures: LookPictures, at: THREE.Vector3, private readonly extra: LookExtra | null = null) {
@@ -536,21 +555,22 @@ export class CafeRoomsLook {
     });
     this.palette = new THREE.DataTexture(row, 256, 2);
     this.palette.needsUpdate = true;
+    this.byDay = head.byDay ?? null;
+    this.on = new Float32Array(head.rooms.length).fill(1);
     const out = head.through.filter((t) => t[0] < 0 || t[1] < 0); // the windows and doors the sun comes in by
     const v = (f: (s: PackHead['seen'][number]) => number[]) => head.seen.map((s) => new THREE.Vector3(...f(s)));
     this.uniforms = {
       spPalette: { value: this.palette }, spAt: { value: at }, spAxes: { value: new THREE.Vector4(...head.u, ...head.d) }, spGrain: { value: head.grain }, spTime: { value: 0 },
       spScale: { value: new THREE.Vector4(...head.scale) }, spNoise: { value: groundNoise() },
       spLamps: { value: pictures.lamps }, spDayMap: { value: pictures.day }, spSeen: { value: pictures.seen }, spWay: { value: pictures.way }, spArt: { value: pictures.art },
-      spGain: { value: new THREE.Vector3(LAMPS, FLAMES, 0) }, spDay: { value: new THREE.Color() }, spSun: { value: 0 },
+      spGain: { value: new THREE.Vector3(LAMPS, FLAMES, 0) }, spDay: { value: new THREE.Color() }, spSun: { value: 0 }, spOn: { value: this.on }, spHue: this.hue,
       spLampsSeen: { value: new THREE.Color() }, spDaySeen: { value: new THREE.Color() },
       spEye: { value: v((s) => [s[0], s[1], s[2]]) }, spLo: { value: head.seen.map((s, i) => new THREE.Vector3(s[3], head.floors?.[i] ?? 0, s[5])) }, spHi: { value: v((s) => [s[4], s[7], s[6]]) },
       spMean: { value: head.seen.map((s) => new THREE.Vector2(s[8], s[9])) },
       spOpen: { value: out.map((t) => new THREE.Vector4(t[2], t[3], t[4], t[5])) }, spTall: { value: out.map((t) => new THREE.Vector2(t[6], t[7])) },
       ...extra?.uniforms,
     };
-    this.defines = `${head.kinds.map((k, i) => (k ? `#define K_${k.toUpperCase()} ${i}` : '')).join('\n')}\n#define SP_ROOMS ${head.rooms.length}\n#define SP_OPEN ${out.length}\n#define SP_BRIGHT ${head.bright.toFixed(1)}\n${pictures.seen ? '' : '#define SP_LOW\n'}`;
-    this.key = `${extra?.name ?? 'cafe'} ${head.kinds.map((k) => (k ? 1 : 0)).join('')} ${head.rooms.length} ${out.length}`;
+    this.defines = `${head.kinds.map((k, i) => `#define K_${k.toUpperCase()} ${i}`).join('\n')}\n#define SP_ROOMS ${head.rooms.length}\n#define SP_OPEN ${out.length}\n#define SP_BRIGHT ${head.bright.toFixed(1)}\n${pictures.seen ? '' : '#define SP_LOW\n'}${this.byDay ? '#define SP_BY_DAY\n' : ''}`;
     this.day(0, 0);
   }
 
@@ -585,7 +605,7 @@ export class CafeRoomsLook {
         .replace('#include <common>', `#include <common>\n${this.pars(use)}`)
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp( spRough, 0.04, 1.0 );')
         .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = spMetal;')
-        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += spGlow * spGain.x * RECIPROCAL_PI;');
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += spGlow * SP_LAMPS( spRoom ) * RECIPROCAL_PI;');
       if (use === 'glass') {
         f = f
           .replace('#include <color_fragment>', `#include <color_fragment>\n${START}\nspRough = 0.03 + 0.05 * spN( vGrain * 1.7 );\nfloat spBody = clamp( 1.0 - 1.15 * max( vTone.r, max( vTone.g, vTone.b ) ), 0.05, 0.94 );\ndiffuseColor.rgb = vTone * 0.8;\n${OWN_GLASS}`)
@@ -616,7 +636,7 @@ export class CafeRoomsLook {
       const look = use === 'shell' ? SHELL : use === 'cut' ? CUT : use === 'glass' ? `${START}\nfloat spBody = 0.3;\ndiffuseColor.rgb = vTone * 0.8;\n${OWN_GLASS}\ndiffuseColor.a = spBody;` : THINGS;
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>\n${this.pars(use)}`)
-        .replace('#include <color_fragment>', `#include <color_fragment>\n${look}${lit ? `\n{\n${LIT}\ndiffuseColor.rgb = diffuseColor.rgb * light * RECIPROCAL_PI + spGlow * spGain.x * RECIPROCAL_PI;\n}` : ''}`);
+        .replace('#include <color_fragment>', `#include <color_fragment>\n${look}${lit ? `\n{\n${LIT}\ndiffuseColor.rgb = diffuseColor.rgb * light * RECIPROCAL_PI + spGlow * SP_LAMPS( spRoom ) * RECIPROCAL_PI;\n}` : ''}`);
     };
     m.customProgramCacheKey = () => `${this.key} ${use} plain`;
     return m;
@@ -625,23 +645,31 @@ export class CafeRoomsLook {
   /**
    * The light now: `night` 0 to 1, `sun`: how much of midwinter's clear sun shines (0: cloud or night), `through`: how
    * much of the sun itself is drawn falling in (it fades out far from the eye). `lit`: how far the lamps are on (a home's
-   * are not all on by day). `open`: how far the eye keeps open for the daylight in there (less in a pale house full of glass).
+   * are not all on by day: with `byDay`, those that burn only in the evening). `open`: how far the eye keeps open for the daylight in there (less in a pale house full of glass).
    */
   day(night: number, sun: number, through = 1, lit = 1, open = 1): void {
     const u = this.uniforms;
     const wide = open + (1 - open) * night;
     const day = Math.max(0.015, 1 - night) * wide;
-    const lamps = LAMPS * (0.92 - 0.42 * night) * lit; // the eye opens up at night (world/weather.ts)
+    const lamps = LAMPS * (0.92 - 0.42 * night) * (this.byDay ? 1 : lit); // the eye opens up at night (world/weather.ts)
+    if (this.byDay) this.byDay.forEach((v, i) => (this.on[i] = v + (1 - v) * lit));
+    this.evening.value = this.byDay ? lit : 1;
+    if (this.byDay) this.hue.value.copy(DAY_HUE).lerp(WHITE, lit);
     (u.spGain.value as THREE.Vector3).set(lamps, FLAMES * (0.92 - 0.42 * night) * this.flicker, BOUNCE * sun * wide);
     (u.spDay.value as THREE.Color).copy(SKY).multiplyScalar(day);
-    (u.spLampsSeen.value as THREE.Color).setScalar(lamps / Math.PI);
+    (u.spLampsSeen.value as THREE.Color).copy(this.hue.value).multiplyScalar(lamps / Math.PI);
     (u.spDaySeen.value as THREE.Color).copy(SKY).multiplyScalar(day / Math.PI / SKY_SEEN);
     u.spSun.value = sun > 0.01 ? through * wide : 0;
   }
 
   /** The light's strengths now, for what else stands in the rooms (world/homeAir.ts): the objects the shaders read, never copies. */
-  get strengths(): { gain: { value: THREE.Vector3 }; day: { value: THREE.Color } } {
-    return { gain: this.uniforms.spGain as { value: THREE.Vector3 }, day: this.uniforms.spDay as { value: THREE.Color } };
+  get strengths(): { gain: { value: THREE.Vector3 }; day: { value: THREE.Color }; evening: { value: number }; hue: { value: THREE.Color } } {
+    return { gain: this.uniforms.spGain as { value: THREE.Vector3 }, day: this.uniforms.spDay as { value: THREE.Color }, evening: this.evening, hue: this.hue };
+  }
+
+  /** For what else mirrors these rooms (world/homePanes.ts; not on Low): the GLSL of `spMirror` and the uniforms it reads. */
+  get mirror(): { pars: string; uniforms: Record<string, { value: unknown }> } {
+    return { pars: `${this.defines}${PARS}${MIRROR}`, uniforms: this.uniforms };
   }
 
   /** Each frame the rooms are in sight: `t` seconds, for the flames. */

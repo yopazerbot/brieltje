@@ -5527,7 +5527,7 @@ renderer.setAnimationLoop((now: number) => {
     const homeHere = indoors ? homeAt(player.x, player.z, player.feet + 0.1) : null; // a room's English name is its home's
     hud.setPlace(indoors ? placeName(levelName(player.feet), homeHere) : t('place.outside'), aloft && !indoors ? undefined : street ?? (surface && surface !== 'street' ? placeName(surface, homeHere) : undefined), area);
     // Real-time lighting brightens rooms itself, so the eyes need to adapt only a little.
-    const wanted = (indoors ? 1.05 : 0.9 * (eyes?.factor ?? 1)) * weather.exposure; // white walls since 30 Oct: less brightening; the weather's eyes (world/weather.ts); outside by what you look at (src/eyes.ts)
+    const wanted = (indoors ? 1.05 * insides.eyes(1.05 * weather.exposure) : 0.9 * (eyes?.factor ?? 1)) * weather.exposure; // white walls since 30 Oct: less brightening; the weather's eyes (world/weather.ts); outside by what you look at (src/eyes.ts)
     gradeShade.value = 1 - weather.night; // the dark tones as a camera has them, by day (src/grade.ts)
     if (eyes) (eyes.ground = weather.groundLight), (eyes.usual = weather.usualView), (eyes.night = weather.night);
     exposure += (wanted - exposure) * (1 - Math.exp(-dt * 1.5));

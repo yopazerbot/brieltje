@@ -6,9 +6,12 @@ import { roomsSeen } from './cafeRoomsSight';
 import { hitBoxMaterial } from './hitBox';
 import { HomeAir } from './homeAir';
 import { homeLook, homeSurfaces } from './homeLook';
+import { paneMirrors, type PaneMirrors } from './homePanes';
+import { shadowWalls } from './shadowWalls';
 import { openRooms, PICTURES, type HomeHead, type Picture } from './homeRoomsFile';
 import type { Unrolled } from './homeRoomsWorker';
 import type { IndoorLight } from './indoorLight';
+import { roomEyes } from './roomEyes';
 import { dayNow, seasonOn } from './season';
 
 /**
@@ -64,7 +67,7 @@ const SUN_NEAR = 20;
 /** The clear midwinter sun the light was worked out for (world/winterSun.ts), and where it stood (tools/home_light.py SUN) */
 const WINTER_SUN = 8.6;
 const SUN = new THREE.Vector3(0.56, 0.27, 0.784).normalize();
-/** How far the lamps are on by day; at dusk they all come on */
+/** How far the lamps are on by day in a file that doesn't say so for each room (`byDay`); at dusk they all come on */
 const LAMPS_DAY = 0.16;
 /** The hemisphere light people stand in is this strong for a home (world/indoorLight.ts HEMI) */
 const HOME_FILL = 1.8;
@@ -85,6 +88,8 @@ interface Drawn {
   rooms: { all: THREE.Mesh[]; small: THREE.Mesh[] }[];
   /** The drawn leaves, and what puts the door system's own back as they were */
   leaves: THREE.Mesh[];
+  /** What the windows mirror of the rooms */
+  panes: PaneMirrors;
   undo: (() => void)[];
   head: HomeHead;
 }
@@ -126,6 +131,12 @@ async function unroll(bytes: Uint8Array<ArrayBuffer>, home: string, christmas: b
   }
 }
 
+/** A room's faces as the sun's shadow map gets them (world/shadowWalls.ts). */
+function thickened(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  const { at, index } = shadowWalls(g.attributes.position.array, g.attributes.normal.array, g.index!.array);
+  return new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(at, 3)).setIndex(new THREE.BufferAttribute(index, 1));
+}
+
 function within(ring: number[], u: number, d: number): boolean {
   let hit = false;
   for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
@@ -137,8 +148,8 @@ function within(ring: number[], u: number, d: number): boolean {
 export class HomeRooms {
   /** The room the eye is in, by the name its tool gave it; '' outside them */
   room = '';
-  /** Whether what stands in each of its rooms is drawn now: the furniture that can be moved goes by it too (world/furnishing.ts) */
-  private sights: Sight[] = [];
+  /** The light that comes at the head there (irradiance, its strongest colour) */
+  private bright = 0;
   private bytes: Uint8Array<ArrayBuffer> | null = null;
   private drawn: Drawn | null = null;
   private job: Promise<void> | null = null;
@@ -163,22 +174,9 @@ export class HomeRooms {
     return this.drawn?.air ?? null;
   }
 
-  /** The room (x, y, z) in the world lies in, for whoever draws something there; null: in none of them, or they are not drawn. */
-  sightAt(x: number, y: number, z: number): Sight | null {
-    const head = this.drawn?.head;
-    return head ? this.sights[this.roomAt(this.along(x, y, z, head), head)] ?? null : null;
-  }
-
-  /** Whether (x, y, z) in the world lies in one of its rooms, while they are drawn. */
-  holds(x: number, y: number, z: number): boolean {
-    const head = this.drawn?.head;
-    return !!head && this.roomAt(this.along(x, y, z, head), head) >= 0;
-  }
-
-  /** A place in the world along the rooms' own axes: u, height, d. */
-  private along(x: number, y: number, z: number, head: HomeHead): THREE.Vector3 {
-    const a = x - this.corner.x, b = z - this.corner.z;
-    return this.at.set(a * head.u[0] + b * head.u[1], y - this.corner.y, a * head.d[0] + b * head.d[1]);
+  /** How far the eye opens in there, beside the game's own `exposure` (main.ts); 1 outside them. */
+  eyes(exposure: number): number {
+    return this.room ? roomEyes(this.bright, exposure) : 1;
   }
 
   private async fetched(signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>> {
@@ -233,10 +231,7 @@ export class HomeRooms {
       return { all, small };
     });
     // The walls, floors and ceilings of every room keep the sun out of the others, drawn or not: once more, for the shadow alone.
-    const walls = new THREE.Mesh(mergeGeometries(shells.map((g) => {
-      const p = new THREE.BufferGeometry().setAttribute('position', g.attributes.position);
-      return p.setIndex(g.index);
-    })), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
+    const walls = new THREE.Mesh(mergeGeometries(shells.map(thickened)), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
     walls.castShadow = true;
     walls.userData.ignoreRay = true;
     walls.name = `${id} walls for the sun`;
@@ -246,11 +241,14 @@ export class HomeRooms {
       m.raycast = () => {}; // the leaf's own block is found (world/doors.ts)
       return { mesh: m, door: l.door, panel: l.panel };
     });
+    const panes = paneMirrors(head, look.mirror, this.spec.leaf);
+    if (panes.windows) glassware.add(panes.windows);
     group.updateMatrixWorld(true);
     glassware.updateMatrixWorld(true);
     const drop = () => {
       for (const o of [group, glassware]) o.traverse((m) => (m as THREE.Mesh).geometry?.dispose());
       for (const l of leaves) l.mesh.geometry.dispose();
+      panes.dispose();
       look.dispose();
       air.dispose();
     };
@@ -260,7 +258,7 @@ export class HomeRooms {
       // Its shaders on stand-ins, then its pictures onto the graphics chip a piece at a time: no frame waits for them.
       const aside = new THREE.Group();
       const seenUse = new Set<THREE.Material>();
-      for (const m of [...rooms.flatMap((r) => [...r.all, ...r.small]), ...leaves.map((l) => l.mesh), walls]) {
+      for (const m of [...rooms.flatMap((r) => [...r.all, ...r.small]), ...leaves.map((l) => l.mesh), ...(panes.windows ? [panes.windows] : panes.doors.slice(0, 1).map((p) => p.mesh))]) {
         if (seenUse.has(m.material as THREE.Material)) continue;
         seenUse.add(m.material as THREE.Material);
         const proxy = new THREE.Mesh(m.geometry, m.material);
@@ -291,8 +289,8 @@ export class HomeRooms {
       });
       panel.add(l.mesh);
     }
-    this.drawn = { look, air, group, glassware, rooms, leaves: leaves.map((l) => l.mesh), undo, head };
-    this.sights = rooms.map((_, room) => ({ room, seen: false }));
+    for (const p of panes.doors) p.leaf.add(p.mesh);
+    this.drawn = { look, air, group, glassware, rooms, leaves: leaves.map((l) => l.mesh), panes, undo, head };
     this.near = false;
     group.visible = glassware.visible = false;
     this.deps.scene.add(group, glassware);
@@ -315,6 +313,7 @@ export class HomeRooms {
       o.removeFromParent();
       o.traverse((m) => (m as THREE.Mesh).geometry?.dispose());
     }
+    d.panes.dispose();
     d.look.dispose();
     d.air.dispose();
   }
@@ -375,7 +374,7 @@ export class HomeRooms {
     }
     if (!near) {
       this.room = '';
-      for (const s of this.sights) s.seen = false;
+      this.mirrored(d, false);
       return;
     }
     const { head } = d;
@@ -400,16 +399,25 @@ export class HomeRooms {
     });
     d.group.renderOrder = inside ? -1 : 2; // from outside after the walls that hide it, from inside before all else
     for (const l of d.leaves) l.visible = true;
+    this.mirrored(d, inside);
     const { sun } = this.deps;
     const way = this.way.copy(sun.position).sub(sun.target.position).normalize();
     const share = Math.min(1, sun.intensity / WINTER_SUN) * (1 - night) * Math.max(0, way.dot(SUN)) ** 3;
-    const lit = LAMPS_DAY + (1 - LAMPS_DAY) * THREE.MathUtils.smoothstep(night, 0.05, 0.5);
+    const evening = THREE.MathUtils.smoothstep(night, 0.05, 0.5);
+    const lit = head.byDay ? evening : LAMPS_DAY + (1 - LAMPS_DAY) * evening;
     d.look.day(night, share, inside ? 1 : 1 - THREE.MathUtils.smoothstep(far, SUN_NEAR, SUN_FAR), lit, head.open);
     d.look.tick(now);
+    d.panes.evening(evening);
     if (inside) {
       const c = d.air.lightAt(eye.x, eye.y - 0.4, eye.z, this.tint);
-      const bright = Math.max(c.r, c.g, c.b, 1e-4);
+      const bright = (this.bright = Math.max(c.r, c.g, c.b, 1e-4));
       fill.setPlace(c.multiplyScalar(1 / bright), Math.min(1.6, bright / HOME_FILL));
     }
+  }
+
+  /** The windows mirror the rooms for an eye that is in them. */
+  private mirrored(d: Drawn, on: boolean): void {
+    if (d.panes.windows) d.panes.windows.visible = on;
+    for (const p of d.panes.doors) p.mesh.visible = on;
   }
 }

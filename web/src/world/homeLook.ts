@@ -53,7 +53,7 @@ float hmLine( float off, float half_, float px ) { return ( 1.0 - smoothstep( ha
 
 /** Kinds that things and faces have both. */
 const BOTH = /* glsl */ `
-  else if ( spKind == K_OAK ) c = hmWood( c, g.x, g.y, 0.0, 1.2, spRough, spLean );
+  else if ( spKind == K_OAK ) c = hmWood( c, g.x, g.y, 0.0, 0.7, spRough, spLean );
   else if ( spKind == K_MATT ) {
     // Lacquer: an even skin, here and there a hand's breath on it.
     float near = 1.0 - smoothstep( 0.0006, 0.003, px );
@@ -157,8 +157,8 @@ const FACES = /* glsl */ `
     if ( spKind == K_TILE_STONE ) q.y += 0.5 * mod( floor( q.x ), 2.0 );
     vec2 id = floor( q ), in_ = fract( q ) - 0.5, f = ( 0.5 - abs( in_ ) ) * size;
     float one = spHash( id ), two = spHash( id + 7.3 ), near = 1.0 - smoothstep( 0.0008, 0.005, px ), edge = min( f.x, f.y );
-    float joint = hmLine( edge, stick ? 0.0011 : 0.0009, px );
-    vec3 grout = c * 0.62;
+    float joint = hmLine( edge, stick ? 0.0011 : 0.0016, px );
+    vec3 grout = c * 0.5;
     if ( stick ) {
       // Glazed by hand: each another shade, thicker in its middle, its face a little out of true.
       c *= ( 0.8 + 0.3 * one ) * ( 0.93 + 0.13 * spN( g * vec2( 3.1, 1.3 ) + two ) ) * ( 0.88 + 0.12 * smoothstep( 0.0, 0.012, edge ) );
@@ -185,7 +185,7 @@ const FACES = /* glsl */ `
     float run = along / 2.1 + spHash( vec2( n, 3.0 ) ), id = spHash( vec2( n, floor( run ) ) ), near = 1.0 - smoothstep( 0.0008, 0.004, pa );
     float groove = max( hmLine( off, 0.0007, pa ), hmLine( ( 0.5 - abs( fract( run ) - 0.5 ) ) * 2.1, 0.0006, pl ) );
     vec2 l = vec2( 0.0 );
-    c = hmWood( c, along, across, id, 1.35, spRough, l ) * ( 0.86 + 0.26 * spHash( vec2( id, 5.0 ) ) );
+    c = hmWood( c, along, across, id, 0.9, spRough, l ) * ( 0.86 + 0.26 * spHash( vec2( id, 5.0 ) ) );
     l.y += sign( e ) * ( 1.0 - smoothstep( 0.0006, 0.0026, off ) ) * 0.45 * near + ( id - 0.5 ) * 0.008;
     c *= 1.0 - 0.72 * groove;
     spRough = mix( spRough + 0.1 * ( spN( g * 0.5 ) - 0.5 ), 0.9, groove );

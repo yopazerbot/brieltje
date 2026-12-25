@@ -15,6 +15,10 @@ export interface Strengths {
   /** The lamps', the flames', the sun's bounce */
   gain: { value: THREE.Vector3 };
   day: { value: THREE.Color };
+  /** How far those lamps are on that by day are not (1: every lamp) */
+  evening: { value: number };
+  /** What the eye makes of the lamps' colour (paler by day) */
+  hue: { value: THREE.Color };
 }
 
 const FLAME = [1.72, 0.94, 0.34];
@@ -25,12 +29,12 @@ const PARS = /* glsl */ `
 varying vec3 vHaAt;
 uniform mediump sampler3D haLamps; uniform mediump sampler3D haDay;
 uniform vec3 haAt; uniform vec4 haAxes; uniform vec4 haGrid; uniform vec3 haSize; uniform float haYs[ HA_YS ];
-uniform vec4 haScale; uniform vec3 haGain; uniform vec3 haSky;
+uniform vec4 haScale; uniform vec3 haGain; uniform vec3 haSky; uniform float haEvening; uniform vec3 haHue;
 vec3 haFrom( float way, vec3 at ) {
   vec3 p = vec3( ( at.xz + 0.5 ) / haSize.xz, ( way * haSize.y + at.y + 0.5 ) / ( 6.0 * haSize.y ) );
   vec4 a = texture( haLamps, p ), b = texture( haDay, p );
   a *= a; b *= b;
-  return haGain.x * haScale.x * a.rgb + haSky * ( haScale.y * a.a ) + vec3( ${FLAME.join(', ')} ) * ( haGain.y * haScale.z * b.r ) + vec3( ${BOUNCE.map((v) => v.toFixed(2)).join(', ')} ) * ( haGain.z * haScale.w * b.g );
+  return haGain.x * haScale.x * mix( b.b, 1.0, haEvening ) * haHue * a.rgb + haSky * ( haScale.y * a.a ) + vec3( ${FLAME.join(', ')} ) * ( haGain.y * haScale.z * b.r ) + vec3( ${BOUNCE.map((v) => v.toFixed(2)).join(', ')} ) * ( haGain.z * haScale.w * b.g );
 }
 // The light that falls on a face at \`world\` looking along \`n\`.
 vec3 haLight( vec3 world, vec3 n ) {
@@ -77,7 +81,7 @@ export class HomeAir {
     this.uniforms = {
       haLamps: { value: this.lamps }, haDay: { value: this.sky }, haAt: { value: corner }, haAxes: { value: new THREE.Vector4(...head.u, ...head.d) },
       haGrid: { value: new THREE.Vector4(lo[0], lo[1], 1 / step[0], 1 / step[1]) }, haSize: { value: new THREE.Vector3(nu, ny, nd) }, haYs: { value: ys },
-      haScale: { value: new THREE.Vector4(...scale) }, haGain: strengths.gain, haSky: strengths.day,
+      haScale: { value: new THREE.Vector4(...scale) }, haGain: strengths.gain, haSky: strengths.day, haEvening: strengths.evening, haHue: strengths.hue,
     };
   }
 
@@ -97,7 +101,7 @@ export class HomeAir {
     });
     const n = [Math.floor(p[0]), Math.floor(p[1]), Math.floor(p[2])];
     const half = this.bytes.length / 2;
-    const sum = [0, 0, 0, 0, 0, 0];
+    const sum = [0, 0, 0, 0, 0, 0, 0]; // the lamps' three, the sky, the flames, the sun's bounce, and how far the lamps there are on by day
     for (let c = 0; c < 8; c++) {
       const i = Math.min(n[0] + (c & 1), nu - 1), j = Math.min(n[1] + ((c >> 1) & 1), ny - 1), k = Math.min(n[2] + (c >> 2), nd - 1);
       const f = [p[0] - n[0], p[1] - n[1], p[2] - n[2]];
@@ -106,15 +110,16 @@ export class HomeAir {
       for (let q = 0; q < WAYS; q++) {
         if (!share[q]) continue;
         const o = (((q * ny + j) * nd + k) * nu + i) * 4;
-        for (let v = 0; v < 6; v++) {
+        for (let v = 0; v < 7; v++) {
           const b = this.bytes[v < 4 ? o + v : half + o + v - 4] / 255;
           sum[v] += b * b * weight * share[q];
         }
       }
     }
-    const { gain: { value: g }, day: { value: s } } = this.strengths;
-    const part = (i: number, sky: number) => g.x * scale[0] * sum[i] + sky * scale[1] * sum[3] + g.y * scale[2] * sum[4] * FLAME[i] + g.z * scale[3] * sum[5] * BOUNCE[i];
-    return out.setRGB(part(0, s.r), part(1, s.g), part(2, s.b), THREE.LinearSRGBColorSpace);
+    const { gain: { value: g }, day: { value: s }, evening: { value: all }, hue: { value: h } } = this.strengths;
+    const lamps = g.x * scale[0] * (sum[6] + (1 - sum[6]) * all);
+    const part = (i: number, sky: number, hue: number) => lamps * hue * sum[i] + sky * scale[1] * sum[3] + g.y * scale[2] * sum[4] * FLAME[i] + g.z * scale[3] * sum[5] * BOUNCE[i];
+    return out.setRGB(part(0, s.r, h.r), part(1, s.g, h.g), part(2, s.b, h.b), THREE.LinearSRGBColorSpace);
   }
 
   /**
