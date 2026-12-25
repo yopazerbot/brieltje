@@ -5,8 +5,9 @@ import { glass, usesProbe } from './glassLook';
  * Satin glass: the daylight comes through it, its picture doesn't. From outside a pale sheet with a room's dimness behind it
  * (paler, it read as a white board), at night the glow of the lamps in there. To an eye in a home's lit rooms
  * (world/insides.ts) it is the street behind it run together into soft patches, dimmer than through clear glass: sky, a hedge,
- * a wall, and the whole sheet bright where the sun stands on its other side. The street is the picture the windows mirror,
- * taken just before that pane for as long as one is indoors (glassLook.ts GlassProbe.outside).
+ * a wall, and over it the light of the whole sky on its far side, so that it stays pale before a dark shed; bright all over
+ * where the sun stands there. The street is the picture the windows mirror, taken just before that pane for as long as one is
+ * indoors (glassLook.ts GlassProbe.outside).
  */
 
 /** What comes through, colour by colour, and how much of the sun on its far side its near side sends on */
@@ -15,6 +16,9 @@ const SUN = 0.11;
 /** How wide a look spreads in it (rad), in nine looks, and which of the picture's blurred sizes they read */
 const WIDE = 0.17;
 const BLUR = 3;
+/** The share of a look that is the light from all over its far side, and the blurred size with a quarter of the sky a pixel */
+const ALL_OVER = 0.42;
+const SKY = 6;
 
 let made: THREE.Material | null = null;
 
@@ -47,6 +51,12 @@ export function satinGlass(): THREE.Material {
             }
             behind = mix( street / 9.0, behind, smoothstep( 12.0, 18.0, max( abs( at.x ), abs( at.z ) ) ) );
           }
+          if ( satinOn > 0.5 ) {
+            float high = ( vec4( - vViewPosition, 0.0 ) * viewMatrix ).y + cameraPosition.y - satinFrom.y; // its head sees more of the sky, its foot of the ground
+            vec3 far = - ( vec4( normal, 0.0 ) * viewMatrix ).xyz + vec3( 0.0, clamp( 0.55 + 0.75 * high, - 0.5, 1.4 ), 0.0 );
+            behind = mix( behind, min( textureLod( satinStreet, far, ${SKY.toFixed(1)} ).rgb, vec3( 4.0 ) ), ${ALL_OVER} );
+          }
+          behind = mix( behind, vec3( dot( behind, vec3( 0.3, 0.59, 0.11 ) ) ), 0.65 * satinNight ); // the night sky's blue, spread out, read as a blue lamp
           behind *= ${THROUGH} * ( 1.0 - 0.5 * satinNight );
           #if NUM_DIR_LIGHTS > 0
             behind += directLight.color * ( ${SUN} * max( - dot( normal, directLight.direction ), 0.0 ) ); // the last light worked out is the sun, its shadows in it

@@ -909,7 +909,8 @@ const homeShaded = Promise.all([environmentReady, homeStreet.ready, skyGridReady
 const composer = new SceneComposer(renderer, window.innerWidth, window.innerHeight);
 // Wet ground mirrors the street (world/wetGround.ts): its picture is drawn first, while it is wet, on Medium and up.
 // Glass mirrors the street round the eye (world/glassLook.ts): one of its six views drawn a frame, Medium and up.
-const glassProbe = new GlassProbe(scene, camera, [camera, weather.rain.mesh, weather.snowfall.mesh]);
+const notInGlass: THREE.Object3D[] = [camera, weather.rain.mesh, weather.snowfall.mesh];
+const glassProbe = new GlassProbe(scene, camera, notInGlass);
 composer.addPass(glassProbe);
 const wetMirror = new WetMirror(scene, camera, [camera, weather.rain.mesh, weather.snowfall.mesh], house.ground);
 composer.addPass(wetMirror);
@@ -1261,6 +1262,7 @@ const clowns = new Clowns(
 );
 clowns.setAll(CLOWN_DEFAULTS);
 scene.add(clowns.group);
+notInGlass.push(clowns.group); // the windows lay what stands near the eye flat over the ground: a clown on the lawn was a gaudy streak in them
 let localClown = 1000; // ids for clowns placed alone
 // The Zombies game's zombies (our own models, world/zombies.ts): the server's together, this page's alone.
 const zombies = new Zombies((x, z, y) => world.groundAt(x, z, y, 0), world, () => quality === 'low' || phone, renderer, (root) => precompile(root));
