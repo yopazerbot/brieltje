@@ -14,8 +14,10 @@
 // - The host's game is for everyone (server/host.mjs): its countdown shows in every room, the rooms close shortly before
 //   a game in the house starts and at the host's Stop (closeRooms: their players back in the open world), and none opens
 //   meanwhile. The Zombies duel keeps its own rule: it takes the teams' players at its start, the rooms otherwise as ever.
-// - Host rooms (hostRoom): the Zombies duel's two (server/duel.mjs), opened by the host only. Not in the list, not
-//   joinable by their id, not counted in MAX_ROOMS, up to the host's limit each (duel.mjs duelPlayers); the server alone puts a page in one (upgrade).
+// - Host rooms (hostRoom): the Zombies duel's two, or Zombies in rooms' two to four (server/duel.mjs), opened by the host
+//   only. Not in the list, not joinable by their id, not counted in MAX_ROOMS, up to the host's limit each (duel.mjs
+//   duelPlayers); the server alone puts a page in one (upgrade). While Zombies in rooms is on no players' room is open (the
+//   host's game closed them, host.mjs busy lets none open), so never more than MAX_ROOMS rooms play then.
 
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -163,10 +165,10 @@ export class Rooms {
       // no or invalid Origin header: game.upgrade refuses it
     }
     const same = !!from && from === req.headers.host;
-    // A watch view of the admin's hall screen asks for a duel team's room by its side (`duel=blue|red`, never its id):
+    // A watch view of the admin's hall screen asks for a duel room by its side (`duel=blue|red`, in rooms `r1` to `r4`, never its id):
     // that room's game.upgrade lets in the admin's session only, as the open world's does. No duel on: the open world.
-    const side = q.get('watch') === '1' && this.duel.on ? q.get('duel') : null;
-    if (side === 'blue' || side === 'red') return this.duel.state.sides[side].game.upgrade(req, socket, head);
+    const side = q.get('watch') === '1' ? this.duel.gameFor(q.get('duel')) : null; // one of the duel's own sides, else null
+    if (side) return side.upgrade(req, socket, head);
     const duel = this.duel.on && same && q.get('watch') !== '1' ? this.duel.route(this.main.auth.session(req)) : null;
     if (duel) return duel.upgrade(req, socket, head); // the same checks of origin and session there
     if (id === null) return this.main.upgrade(req, socket, head);

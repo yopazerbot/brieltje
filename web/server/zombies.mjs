@@ -73,8 +73,8 @@ export class ZombieGame {
    * `opts` from the Zombies duel (server/duel.mjs), else none: `dice` ({ places, mix(wave), drops(wave) }, the same seed
    * in both rooms: the same zombies in each wave and the same dice for what they leave), and `duel` ({ final, over(z, now),
    * downed(z, name) }): in the final nobody comes back (not at the wave's end, not helped up, not as someone new once the
-   * first wave began); a game over goes to the duel, not to finish. `from` ({ wave, coins }): it begins at that wave, and
-   * everyone has what the waves before it would have given them (equip).
+   * first wave began); a game over goes to the duel, not to finish; `duel.late(z)` for Zombies in rooms (equip). `from`
+   * ({ wave, coins }): it begins at that wave, and everyone has what the waves before it would have given them (equip).
    */
   constructor(game, modes, names, now, arena = arenaOf('house'), opts = {}) {
     this.game = game;
@@ -338,14 +338,18 @@ export class ZombieGame {
 
   /**
    * A game that begins at a later wave (`from`): `name` has a rifle, and once the coins the waves before it would have given
-   * them. The server's own numbers; coming back under the same name brings no coins again.
+   * them. The server's own numbers; coming back under the same name brings no coins again. Zombies in rooms (duel.late):
+   * the same for somebody who comes in once the waves are up, for the wave it is then; who was here before (`back`) gets
+   * the rifle alone, and a guest's browser its coins once, whatever name it comes back under (coin farming).
    */
-  equip(name, p) {
-    if (!this.from || !p) return;
-    if (!this.equipped.has(name)) {
-      this.equipped.add(name);
-      this.stall.add(name, this.from.coins);
-    }
+  equip(name, p, back = false) {
+    const late = this.duel?.late?.(this) ?? null;
+    const from = late ?? this.from;
+    if (!from || !p) return;
+    const browser = late && p.role === 'guest' && p.device ? `browser ${p.device}` : null;
+    if (!this.equipped.has(name) && !(late && back) && !(browser && this.equipped.has(browser))) this.stall.add(name, from.coins);
+    this.equipped.add(name);
+    if (browser) this.equipped.add(browser);
     this.handOver(name, p, { kind: 'rifle', w: 'rifle', kit: this.loot.kit(name) });
   }
 
@@ -804,7 +808,8 @@ export class ZombieGame {
   join(name, p) {
     // The duel's final: someone new once the first wave began comes in out, as the others who are down (no fresh life
     // under a new name).
-    const late = !!this.duel?.final && this.horde.reached >= 1 && !this.players.has(name) && !!p;
+    const back = this.players.has(name);
+    const late = !!this.duel?.final && this.horde.reached >= 1 && !back && !!p;
     this.players.add(name);
     if (this.away.get(name)?.key !== p?.key) this.away.delete(name);
     // Coins belong to a session, not a name: another session under a name that left starts at 0.
@@ -814,7 +819,7 @@ export class ZombieGame {
     // Out of the place (just joined, at the house's start places): to its start, not just inside its edge (maybe in a wall).
     if (p?.state && !this.edge.inside(p.state.x, p.state.z) && !this.down.has(name)) this.game.gather([name], this.arena);
     if (p && this.loot.kits.has(name)) this.game.send(p.ws, { t: 'zgift', kind: 'kit', kit: this.loot.kit(name) }); // back: what they had
-    if (!late && !this.down.has(name)) this.equip(name, p);
+    if (!late && !this.down.has(name)) this.equip(name, p, back);
     if (p) this.tell(name, p); // and their coins (0 when none: never the last game's)
     if (late) {
       const s = p.state;

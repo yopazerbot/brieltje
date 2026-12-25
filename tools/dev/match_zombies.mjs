@@ -56,7 +56,7 @@ export class Survivor extends Bot {
     super(...a);
     this.how = HOW[this.kind];
     this.w = this.own = 'pistol';
-    this.z = { idle: 0, seen: 0, up: 0, shop: 0, downS: 0, break: 0, tail: 0, tailIdle: 0, items: 0, spent: 0, buys: {}, laid: 0 };
+    this.z = { idle: 0, seen: 0, up: 0, shop: 0, downS: 0, row: 0, wait: 0, break: 0, tail: 0, tailIdle: 0, items: 0, spent: 0, buys: {}, laid: 0 };
   }
 
   look(now) {
@@ -212,7 +212,10 @@ export class ZombieMode {
     } else if (cfg.wave > 1) this.z.selectWave(cfg.wave, 'host', this.m.clock.now());
     const pts = this.m.bots.map((b) => b.p.state);
     this.home = [pts.reduce((s, p) => s + p.x, 0) / pts.length, pts.reduce((s, p) => s + p.z, 0) / pts.length];
-    // What the horde does, as its events say it.
+    this.watch();
+  }
+  /** What the horde does, as its events say it, and who is helped up or goes down (each run of a room: match_rooms.mjs). */
+  watch() {
     const tick = this.z.horde.tick.bind(this.z.horde);
     this.z.horde.tick = (now, dt, roster) => {
       const events = tick(now, dt, roster);
@@ -430,9 +433,11 @@ export class ZombieMode {
       if (b.gone || !b.p) continue;
       if (!b.p.alive) {
         b.z.downS++;
+        b.z.wait = Math.max(b.z.wait, ++b.z.row); // the longest they lay there watching, in one go
         b.z.firstDown ??= (t - m.start) / 1000;
         continue;
       }
+      b.z.row = 0;
       if (!wave) {
         b.z.break++;
         continue;

@@ -5,6 +5,7 @@ import { Bot } from './match_bots.mjs';
 import { Rides } from './match_rides.mjs';
 import { assaultMode } from './match_assault.mjs';
 import { ZombieMode } from './match_zombies.mjs';
+import { RoomMode } from './match_rooms.mjs';
 import { each, once } from './match_whatif.mjs';
 
 const TICK = 50;
@@ -22,11 +23,12 @@ async function shared(world, game) {
   const { dropSize } = await world.from('shared/parachute.mjs');
   const { homeAt } = await world.from('shared/homes.mjs');
   const stall = await world.from('shared/stall.mjs');
-  const { headStart } = await world.from('server/duel.mjs');
+  const duelRules = await world.from('server/duel.mjs');
+  const { arenaOf } = await world.from('shared/arenas.mjs');
   const terrain = makeTerrain(world.json('shared/terrain.json'));
   const env = game.bikeHits.env;
   const eyes = eyeSight(world.makeSight, world.SIGHT_PRISMS, (x, z) => terrain.height(x, z));
-  return { dropSize, homeAt, stall, headStart, findPath, roads: makeRoads(world.json('src/data/streets.json').graph), baseOf, metrics, eyes, env, at: (x, z) => env.ground(x, z), weapons: world.json('shared/weapons.json') };
+  return { dropSize, homeAt, stall, duelRules, headStart: duelRules.headStart, arenaOf, findPath, roads: makeRoads(world.json('src/data/streets.json').graph), baseOf, metrics, eyes, env, at: (x, z) => env.ground(x, z), weapons: world.json('shared/weapons.json') };
 }
 
 export class Match {
@@ -105,7 +107,7 @@ export class Match {
     const { cfg } = this;
     const n = cfg.split ? cfg.split[0] + cfg.split[1] : cfg.players;
     const [b, a] = cfg.mix;
-    const kinds = Array.from({ length: n }, (_, i) => (i < Math.round(n * b) ? 'beginner' : i < Math.round(n * (b + a)) ? 'average' : 'good'));
+    const kinds = cfg.kinds ?? Array.from({ length: n }, (_, i) => (i < Math.round(n * b) ? 'beginner' : i < Math.round(n * (b + a)) ? 'average' : 'good'));
     // Dealt evenly: each kind in turn to one side and the other, the odd ones by the dice.
     const sides = [[], []];
     let turn = this.rng() < 0.5 ? 0 : 1;
@@ -784,4 +786,4 @@ class TeamsMode {
   }
 }
 
-const MODES = { compact: FlagMode, village: FlagMode, assault: assaultMode(FlagMode), teams: TeamsMode, zombies: ZombieMode };
+const MODES = { compact: FlagMode, village: FlagMode, assault: assaultMode(FlagMode), teams: TeamsMode, zombies: ZombieMode, rooms: RoomMode };

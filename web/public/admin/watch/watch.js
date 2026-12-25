@@ -40,6 +40,7 @@
     nl: {
       free: 'Vrij spel', hide: 'Verstoppertje', tag: 'Tikkertje', treasure: 'Schattenjacht', teams: 'Huis tegen bungalow', teamvteam: 'Team tegen team', zombies: 'Zombies',
       flag: 'Pak de vlag', duel: 'Zombies-duel', warmup: 'opwarmer', final: 'finale', tonight: 'Vanavond',
+      rooms: 'Zombies in kamers', r1: 'Kamer 1', r2: 'Kamer 2', r3: 'Kamer 3', r4: 'Kamer 4', highest: 'De hoogste golf wint', share: '{list} winnen samen!', bestOf: 'beste {n}',
       blue: 'Blauw', red: 'Rood', green: 'Groen', purple: 'Paars', house: 'Huis', bungalow: 'Bungalow',
       flagHome: 'Vlag thuis', flagBy: 'Vlag bij {name}', flagGround: 'Vlag op de grond · {n} s', sudden: 'Sudden death: de volgende vlag wint',
       compact: 'Kerk tegen Molenhoek', village: 'Kerk tegen Sparrenhof', goal: 'Eerste tot {n}', over: 'Afgelopen', won: '{team} wint!', draw: 'Gelijkspel',
@@ -60,6 +61,7 @@
     en: {
       free: 'Free play', hide: 'Hide and seek', tag: 'Tag', treasure: 'Treasure hunt', teams: 'House against bungalow', teamvteam: 'Team against team', zombies: 'Zombies',
       flag: 'Steal the flag', duel: 'Zombies duel', warmup: 'warm-up', final: 'final', tonight: 'Tonight',
+      rooms: 'Zombies in rooms', r1: 'Room 1', r2: 'Room 2', r3: 'Room 3', r4: 'Room 4', highest: 'The highest wave wins', share: '{list} win together!', bestOf: 'best {n}',
       blue: 'Blue', red: 'Red', green: 'Green', purple: 'Purple', house: 'House', bungalow: 'Bungalow',
       flagHome: 'Flag home', flagBy: 'Flag: {name} has it', flagGround: 'Flag on the ground · {n} s', sudden: 'Sudden death: the next flag wins',
       compact: 'Church against Molenhoek', village: 'Church against Sparrenhof', goal: 'First to {n}', over: 'Over', won: '{team} wins!', draw: 'A draw',
@@ -90,7 +92,11 @@
 
   // The evening's teams' colours (server/host.mjs EVENING_TEAMS) and the games' own (server/modes.mjs, flagFields.mjs).
   const COLOURS = { blue: '#4fa3e0', red: '#e5484d', green: '#5cc28a', purple: '#c77dff', house: '#4fa3e0', bungalow: '#ff9f43' };
-  const TEAM_ORDER = ['blue', 'house', 'red', 'bungalow', 'green', 'purple'];
+  const TEAM_ORDER = ['blue', 'house', 'red', 'bungalow', 'green', 'purple', 'r1', 'r2', 'r3', 'r4'];
+  // The rooms of the host's Zombies games (server/duel.mjs order): a duel's teams, or Zombies in rooms' two to four. A
+  // room is no team: all in one light colour, the one ahead in the evening's yellow.
+  const SIDES = ['blue', 'red', 'r1', 'r2', 'r3', 'r4'];
+  const ROOM = '#b9c2e6', AHEAD = '#f7b928';
   const HOLD_MS = 6000; // "follow the action": a view keeps whom it shows at least this long
   const AUTO_MS = 15_000; // automatic: a view keeps its player at least this long, longer unless the players rotate
   const colour = (c, d = '#8a93b8') => (typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) ? c : d);
@@ -143,15 +149,17 @@
 
   /**
    * In the Zombies duel, the room the k-th view on automatic watches: half on blue, half on red (1, 3: blue first); a
-   * room that is out or has nobody to show, the other. '' when no duel is on.
+   * room that is out or has nobody to show, the other. In Zombies in rooms a room a view, in turn when there are more
+   * rooms than views and the players rotate. '' when no duel is on.
    */
   function sideFor(k) {
     const d = host?.duel;
-    if (!d || !Array.isArray(d.sides)) return '';
-    const open = (team) => d.sides.some((x) => x.team === team && !x.out) && players.some((p) => p.duel === team && !p.inside);
-    const want = k % 2 === 0 ? 'blue' : 'red';
-    const other = want === 'blue' ? 'red' : 'blue';
-    return open(want) || !open(other) ? want : other;
+    if (!d || !Array.isArray(d.sides) || !d.sides.length) return '';
+    const open = (x) => !x.out && players.some((p) => p.duel === x.team && !p.inside);
+    const n = d.sides.length;
+    const from = k + (views < n && d.kind === 'rooms' ? rotation : 0);
+    for (let i = 0; i < n; i++) if (open(d.sides[(from + i) % n])) return d.sides[(from + i) % n].team;
+    return d.sides[from % n].team;
   }
 
   /** The best players in turn, for the views on automatic. */
@@ -358,8 +366,8 @@
       list.push({ name: p.name, team: sideName(team, mode), colour: c, duel: '', kills: num(p.kills), assists: num(p.assists), deaths: num(p.deaths), beaten: 0, inside: p.inside === true });
     }
     for (const p of Array.isArray(v.inDuel) ? v.inDuel : []) {
-      if (typeof p.name !== 'string' || (p.side !== 'blue' && p.side !== 'red')) continue;
-      list.push({ name: p.name, team: p.side, colour: COLOURS[p.side], duel: p.side, kills: num(p.kills), assists: 0, deaths: num(p.deaths), beaten: num(p.beaten), inside: p.inside === true });
+      if (typeof p.name !== 'string' || !SIDES.includes(p.side)) continue;
+      list.push({ name: p.name, team: p.side, colour: COLOURS[p.side] ?? ROOM, duel: p.side, kills: num(p.kills), assists: 0, deaths: num(p.deaths), beaten: num(p.beaten), inside: p.inside === true, up: p.alive !== false });
     }
     const rank = (team) => (team ? (TEAM_ORDER.indexOf(team) + 1 || 99) : 100);
     return list.sort((a, b) => rank(a.team) - rank(b.team) || a.name.localeCompare(b.name));
@@ -387,6 +395,7 @@
     const gone = performance.now() - hostAt; // the time left counts down here between two reads
     const left = (ms) => Math.max(0, num(ms) - gone);
     const d = v.duel;
+    if (d && Array.isArray(d.sides) && d.kind === 'rooms') return rooms(d, left);
     if (d && Array.isArray(d.sides)) {
       const done = d.phase === 'done';
       const winner = d.winner === 'blue' || d.winner === 'red' ? t('won', { team: t(d.winner) }) : d.winner === 'draw' ? t('draw') : '';
@@ -480,11 +489,35 @@
     return { title: t('free'), sub: n ? (n === 1 ? t('players1') : t('players', { n })) : t('nobodyYet'), clock: timeOfDay(), dim: true, teams: [] };
   }
 
-  /** A team's block on the bar: its name, its score, and a line (its flag, its wave). */
+  /**
+   * Zombies in rooms (server/duel.mjs kind 'rooms'): a block a room with the wave it is in, its best wave, the zombies it
+   * beat and everyone in it, who is down faded; the room ahead in yellow (the best wave, then the most zombies; none
+   * while every room is level). At the end the winner, or the rooms that share it.
+   */
+  function rooms(d, left) {
+    const sides = d.sides.filter((s) => SIDES.includes(s.team));
+    const over = (a, b) => num(a.best) > num(b.best) || (num(a.best) === num(b.best) && num(a.beaten) > num(b.beaten));
+    const top = sides.filter((s) => !sides.some((x) => over(x, s)));
+    const ahead = top.length < sides.length ? top.map((s) => s.team) : [];
+    const done = d.phase === 'done';
+    const names = ahead.map((id) => t(id)).join(', ');
+    return {
+      title: t('rooms'), sub: done ? '' : t('highest'), word: done,
+      clock: !done ? clock(left(d.ms)) : ahead.length > 1 ? t('share', { list: names }) : ahead.length ? t('won', { team: names }) : t('draw'),
+      teams: sides.map((s) => ({
+        id: s.team, colour: ahead.includes(s.team) ? AHEAD : ROOM, score: num(s.wave), unit: t('wave'), room: true,
+        line: [num(s.best) > num(s.wave) ? t('bestOf', { n: num(s.best) }) : '', t('beaten', { n: num(s.beaten) })].filter(Boolean).join(' · '),
+        people: players.filter((p) => p.duel === s.team).map((p) => ({ name: p.name, up: done || p.up })),
+      })),
+    };
+  }
+
+  /** A team's block on the bar: its name, its score, and a line (its flag, its wave); a room's: who is in it as well. */
   function teamBlock(x, right) {
     const b = el('div', { class: `team${right ? ' right' : ''}${x.out ? ' out' : ''}${x.carried ? ' alarm' : ''}` });
     b.style.setProperty('--c', colour(x.colour, COLOURS[x.id]));
-    const words = el('div', { class: 'words' }, el('div', { class: 't-name', text: t(x.id) }), x.line ? el('div', { class: 't-line', text: x.line }) : null, x.sub ? el('div', { class: 't-sub', text: x.sub }) : null);
+    const words = el('div', { class: 'words' }, el('div', { class: 't-name', text: t(x.id) }), x.line ? el('div', { class: 't-line', text: x.line }) : null, x.sub ? el('div', { class: 't-sub', text: x.sub }) : null,
+      x.people ? el('div', { class: 't-people' }, ...x.people.map((p) => el('span', { class: p.up ? '' : 'down', text: p.name }))) : null);
     const score = x.score === '' ? el('div', { class: 't-score' }) : el('div', { class: 't-score' }, x.unit ? el('small', { text: x.unit }) : null, el('b', { text: String(x.score) }));
     b.append(...(right ? [score, words] : [words, score]));
     return b;
@@ -515,10 +548,12 @@
     $('h-sub').textContent = s.sub;
     $('h-clock').textContent = s.clock;
     $('h-clock').classList.toggle('dim', !!s.dim);
+    $('h-clock').classList.toggle('word', !!s.word); // the winner in the clock's place
     const half = Math.ceil(s.teams.length / 2);
     $('h-left').replaceChildren(...s.teams.slice(0, half).map((x) => teamBlock(x, false)));
     $('h-right').replaceChildren(...s.teams.slice(half).map((x) => teamBlock(x, true)));
     $('hall').classList.toggle('many', s.teams.length > 2);
+    $('hall').classList.toggle('rooms', s.teams.some((x) => x.room));
   }
 
   // ------------------------------------------------------------------ the page's own words

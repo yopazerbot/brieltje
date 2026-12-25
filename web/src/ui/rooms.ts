@@ -8,7 +8,8 @@
  * server go in with textContent only.
  */
 import { t, onLang, type PlainKey } from '../i18n';
-import { api, errorText, type Me, type Net, type RoomEntry } from '../net/client';
+import { api, errorText, type DuelSide, type Me, type Net, type RoomEntry } from '../net/client';
+import { roomNumber } from './duelLine';
 import { ARENAS } from '../../shared/arenas.mjs';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -23,7 +24,7 @@ export interface RoomsHooks {
 
 export class Rooms {
   /** The room this page plays in, from the server's welcome; null in the open world. */
-  current: { id: string; owner: string; place: string; duel?: 'blue' | 'red' } | null = null;
+  current: { id: string; owner: string; place: string; duel?: DuelSide } | null = null;
   private list: RoomEntry[] = [];
   private playing = false;
   private note: (() => string) | null = null;
@@ -46,12 +47,14 @@ export class Rooms {
   }
 
   /** Where this page plays, from the server's welcome (null: the open world). */
-  setCurrent(room: { id: string; owner: string; place: string; duel?: 'blue' | 'red' } | null | undefined): void {
+  setCurrent(room: { id: string; owner: string; place: string; duel?: DuelSide } | null | undefined): void {
     const was = this.current?.id ?? null;
     this.current = room ?? null;
     if (this.current && this.current.id !== was) {
       const r = this.current;
-      // The host's Zombies duel (server/duel.mjs): the server put this page in its team's room.
+      // The host's Zombies duel (server/duel.mjs): the server put this page in its team's room. In Zombies in rooms the
+      // server's own line says which room, and with whom.
+      if (roomNumber(r.duel)) return void this.draw();
       if (r.duel) this.hooks.say(() => t('duel.joined', { team: t(r.duel === 'red' ? 'eteam.red' : 'eteam.blue'), place: placeName(r.place) }));
       else this.hooks.say(() => t('room.joined', { name: r.owner, place: placeName(r.place) }));
     }
@@ -118,7 +121,7 @@ export class Rooms {
     $('room-out').classList.toggle('hidden', !!here);
     if (here) {
       const place = placeName(here.place);
-      $('room-in').textContent = here.duel ? t('duel.in', { team: t(here.duel === 'red' ? 'eteam.red' : 'eteam.blue'), place }) : here.owner === me?.username ? t('room.inMine', { place }) : t('room.in', { name: here.owner, place });
+      $('room-in').textContent = roomNumber(here.duel) ? t('rooms.in', { r: roomNumber(here.duel) ?? 0, place }) : here.duel ? t('duel.in', { team: t(here.duel === 'red' ? 'eteam.red' : 'eteam.blue'), place }) : here.owner === me?.username ? t('room.inMine', { place }) : t('room.in', { name: here.owner, place });
       // Anyone starts a game; only accounts and the admin stop one (server/game.mjs 'mode'). A duel room's is the host's.
       $('room-start').classList.toggle('hidden', this.playing || !!here.duel);
       $('room-stop').classList.toggle('hidden', !this.playing || me?.role === 'guest' || !!here.duel);

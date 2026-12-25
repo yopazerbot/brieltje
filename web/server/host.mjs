@@ -31,7 +31,8 @@
 import { words } from './words.mjs';
 import { ASSAULT_TITLE, KINDS, LOOKS, shuffled, TEAMS_TITLE } from './modes.mjs';
 import { ARENAS } from '../shared/arenas.mjs';
-import { DUEL_KINDS, FINAL_FROM, SIDES as DUEL_SIDES } from './duel.mjs';
+import { DUEL_KINDS, FINAL_FROM } from './duel.mjs';
+import { ROOM_SIDES, roomsFor, sizesOf } from './nightRooms.mjs';
 import { FIELDS } from '../shared/flagFields.mjs';
 import { DEFAULT_STARTS, FAR_M, NEAR_M, START_PLACES, nearestPlace } from './teamStarts.mjs';
 import { GOAL_MAX, GOAL_MIN, teamGoal } from './teamGoal.mjs';
@@ -46,6 +47,7 @@ export const EVENING_TEAMS = [
   { id: 'purple', color: '#c77dff' },
 ];
 const COUNTDOWN_MS = 10_000;
+const ROOMS_TITLE = 'Zombies in rooms';
 /**
  * The host's game for everyone: this long before it starts, the players' Zombies rooms close and the Zombies duel ends
  * (gather), so their players are in the house when it begins (a page connects again in well under a second).
@@ -471,7 +473,8 @@ export class Host {
       teams: { count: this.teamCount, list: EVENING_TEAMS },
       programme: this.programme, next: this.nextIndex, countdown: this.countdown ? { kind: this.countdown.kind, ms: Math.max(0, this.countdown.until - now), ...(this.countdown.open ? { open: true } : {}) } : null,
       mode: this.game.modes.view(now), board: this.board(), kinds: KINDS, places: [...PLACES],
-      duel: this.game.hub?.duel?.view(now) ?? null, // the Zombies duel (server/duel.mjs)
+      duel: this.game.hub?.duel?.view(now) ?? null, // the Zombies duel, or Zombies in rooms (server/duel.mjs)
+      deal: this.roomsPlan(), // Zombies in rooms: how many it would deal now, and how many in each room
       inDuel: this.inDuel(), // who plays in its rooms: the hall screen follows them there (admin/watch)
       rooms: [...(this.game.hub?.rooms?.values() ?? [])].filter((r) => r.game.players.size).length, // players' rooms with someone in them: Stop brings them back
       guards: this.game.flagGuards?.view() ?? null, // Steal the flag's guards, per team (server/flagGuards.mjs)
@@ -483,13 +486,26 @@ export class Host {
   }
 
   /**
-   * Everyone in the Zombies duel's two rooms (server/duel.mjs): their side, standing or down, and their counts (the hall
-   * screen's "follow the action" watches them change). For the admin only, as the rest of this view.
+   * Zombies in rooms, for the host page: whether the host is playing, and with (`all`) and without the host (`rest`) how
+   * many people it would deal now and how many go in each room, for as few rooms as hold everyone (0) and for 2 to 4.
+   */
+  roomsPlan() {
+    const duel = this.game.hub?.duel;
+    if (!duel) return null;
+    const plan = (n) => ({ n, sizes: [null, 2, 3, 4].map((asked) => sizesOf(n, roomsFor(n, asked))) });
+    const all = duel.everyone(true).length;
+    const rest = duel.everyone(false).length;
+    return { host: all > rest, all: plan(all), rest: plan(rest) };
+  }
+
+  /**
+   * Everyone in the Zombies duel's two rooms, or in Zombies in rooms (server/duel.mjs): their side, standing or down, and
+   * their counts (the hall screen's "follow the action" watches them change). For the admin only, as the rest of this view.
    */
   inDuel() {
     const st = this.game.hub?.duel?.state;
     if (!st) return [];
-    return DUEL_SIDES.flatMap((side) => {
+    return st.order.flatMap((side) => {
       const g = st.sides[side].game;
       const z = g.modes.state.kind === 'zombies' ? g.modes.state.z : null;
       return [...g.players.entries()].map(([name, p]) => ({
@@ -595,13 +611,16 @@ export class Host {
         if (!known(name) || team === null) return { error: 'Out of range', code: 'badValue' };
         // In the Zombies duel's room they play for the team they had at its start (server/duel.mjs sideOf): a move now
         // would change nothing there, and its points would go to the other team. Refused, said; after the duel, as ever.
-        if (g.hub?.duel?.games().includes(this.where(name))) return { error: 'They play the Zombies duel for their team now. Move them once it is over.', code: 'duelMove' };
+        // Zombies in rooms knows no teams: a move there is tonight's teams alone, as in free play.
+        if (!g.hub?.duel?.inRooms && g.hub?.duel?.games().includes(this.where(name))) return { error: 'They play the Zombies duel for their team now. Move them once it is over.', code: 'duelMove' };
         // A team game being played has two sides: with three or four teams tonight a move would change nothing in it.
         if (this.teamCount !== 2 && g.modes.teamGame && g.modes.state.phase === 'playing') return { error: 'This game plays in two teams: set two teams tonight to move players during it.', code: 'twoTeams' };
         this.teams[name] = team;
         this.teamsMoved([name]);
         return { ok: true };
       }
+      case 'room': // Zombies in rooms: someone to another room, one of those open now (server/duel.mjs put checks both)
+        return g.hub?.duel?.put(name, b.side) ?? { error: 'No rooms here', code: 'roomsOff' };
       case 'programme': {
         const list = Array.isArray(b.list) ? b.list.slice(0, 20).map((e) => this.entry(e)).filter(Boolean) : null;
         if (!list) return { error: 'Out of range', code: 'badValue' };
@@ -714,7 +733,7 @@ export class Host {
    * its look: 'paint', 'real' or none (missing, null or ''). Any other look refuses the whole game.
    */
   entry(e) {
-    if (!e || typeof e !== 'object' || typeof e.kind !== 'string' || !(Object.hasOwn(KINDS, e.kind) || e.kind === 'duel' || e.kind === 'assault')) return null;
+    if (!e || typeof e !== 'object' || typeof e.kind !== 'string' || !(Object.hasOwn(KINDS, e.kind) || e.kind === 'duel' || e.kind === 'rooms' || e.kind === 'assault')) return null;
     const none = e.look === undefined || e.look === null || e.look === '';
     if (!none && !LOOKS.includes(e.look)) return null;
     // Attack and defend (server/assault.mjs): who defends the church in round 1 (blue when not said; anything else refuses
@@ -733,6 +752,17 @@ export class Host {
       if (!DUEL_KINDS.includes(e.duel) || wave === 0) return null;
       return { kind: 'duel', duel: e.duel, place: 'sparrenhof', minutes: e.duel === 'warmup' ? int(e.minutes, 1, 30) : null, goal: null, look: none ? null : e.look, ...(wave > 1 ? { wave } : {}) };
     }
+    // Zombies in rooms (server/nightRooms.mjs): the place (one of the Zombies places, none said: the Sparrenhof), the rooms
+    // (2 to as many as the server allows, none: as few as hold everyone), the minutes (none: twenty), and whether the host
+    // plays too (yes unless said not). Anything else refuses the game.
+    if (e.kind === 'rooms') {
+      const said = (v) => v !== undefined && v !== null && v !== '';
+      const place = said(e.place) ? (PLACES.has(e.place) ? e.place : null) : 'sparrenhof';
+      const rooms = said(e.rooms) ? int(e.rooms, 2, ROOM_SIDES.length) : null;
+      const minutes = said(e.minutes) ? int(e.minutes, 1, 30) : null;
+      if (!place || (said(e.rooms) && !rooms) || (said(e.minutes) && !minutes) || (said(e.host) && typeof e.host !== 'boolean')) return null;
+      return { kind: 'rooms', place, rooms, minutes, goal: null, look: none ? null : e.look, ...(e.host === false ? { host: false } : {}) };
+    }
     const place = e.kind === 'flag' ? (Object.hasOwn(FIELDS, e.place) && !FIELDS[e.place].assault ? e.place : 'compact') : typeof e.place === 'string' && PLACES.has(e.place) ? e.place : 'house'; // Steal the flag: its field
     // The teams game: where blue and red start (a known place or one of tonight's spots; none said: tonight's starts as
     // they are now). Anything else refuses the game.
@@ -744,9 +774,10 @@ export class Host {
 
   /** The game starts in ten seconds: everyone sees the countdown. */
   startIn(e, by) {
-    const duel = e.kind === 'duel' ? this.game.hub?.duel : null;
-    if (e.kind === 'duel') {
-      const why = duel ? duel.cannot() : { error: 'No rooms here', code: 'duelTeams' };
+    const inRooms = e.kind === 'rooms'; // Zombies in rooms: the duel's rooms, for everyone
+    const duel = e.kind === 'duel' || inRooms ? this.game.hub?.duel : null;
+    if (e.kind === 'duel' || inRooms) {
+      const why = duel ? duel.cannot(e) : { error: 'No rooms here', code: inRooms ? 'roomsFew' : 'duelTeams' };
       if (why) return why;
     }
     if (this.countdown) this.clearTimers();
@@ -755,11 +786,12 @@ export class Host {
       if (this.countdown?.timer !== timer) return; // called off or replaced meanwhile: never a stale start
       this.countdown = null;
       if (!duel) return this.corked(() => this.game.modes.start(e.kind === 'assault' ? 'flag' : e.kind, by, e.place, { minutes: e.minutes, goal: e.goal ?? (e.kind === 'teams' ? this.goalFor(e, e.minutes) : null), look: e.look, defend: e.defend, starts: e.kind === 'teams' ? { blue: e.blue, red: e.red } : undefined })); // Attack and defend: a flag game of its own
+      if (inRooms && this.game.modes.active) this.corked(() => this.game.modes.start('free', by)); // a game still on in the house ends first: everyone leaves it
       const r = duel.start(e, by);
-      if (r.error) this.game.broadcast({ t: 'system', text: `The Zombies duel could not start: ${r.error}`, code: r.code, args: r.args }); // its reason, in the page's language
+      if (r.error) this.game.broadcast({ t: 'system', text: `${inRooms ? ROOMS_TITLE : 'The Zombies duel'} could not start: ${r.error}`, code: r.code, args: r.args }); // its reason, in the page's language
     }), COUNTDOWN_MS);
     timer.unref?.();
-    const pull = setTimeout(guard('host.gather', () => this.countdown?.timer === timer && this.gather(by, !!duel)), COUNTDOWN_MS - GATHER_MS);
+    const pull = setTimeout(guard('host.gather', () => this.countdown?.timer === timer && this.gather(by, e.kind === 'duel')), COUNTDOWN_MS - GATHER_MS);
     pull.unref?.();
     // `open`: the teams game from starts the host chose, "Team against team" in the countdown's line.
     this.hosted = true; // a hosted evening: calm free play between the games (calm)
@@ -773,7 +805,7 @@ export class Host {
   countdownMsg(now) {
     const k = this.countdown.open ? 'teamvteam' : this.countdown.kind;
     // `place` (Steal the flag's field) and `defend` (Attack and defend's first defenders): each page's task line on the card
-    return { t: 'announce', code: 'nextGame', args: { kind: k, ...(this.countdown.place ? { place: this.countdown.place } : {}), ...(this.countdown.defend ? { defend: this.countdown.defend } : {}) }, text: `Next: ${k === 'teamvteam' ? TEAMS_TITLE : KINDS[k] ?? (k === 'assault' ? ASSAULT_TITLE : 'Zombies duel')}`, ms: Math.max(0, this.countdown.until - now), count: true };
+    return { t: 'announce', code: 'nextGame', args: { kind: k, ...(this.countdown.place ? { place: this.countdown.place } : {}), ...(this.countdown.defend ? { defend: this.countdown.defend } : {}) }, text: `Next: ${k === 'teamvteam' ? TEAMS_TITLE : KINDS[k] ?? (k === 'assault' ? ASSAULT_TITLE : k === 'rooms' ? ROOMS_TITLE : 'Zombies duel')}`, ms: Math.max(0, this.countdown.until - now), count: true };
   }
 
   /**
@@ -903,11 +935,12 @@ export class Host {
    * Why a page can't open a players' Zombies room now (server/rooms.mjs create), or null: the host's next game in the
    * house counts down, or a game is on in the house (a party game: only ever started by the admin). Everyone plays the
    * host's game; a room opened now would only close again (gather). The Zombies duel keeps its own rule: the players'
-   * rooms open as before during it and its countdown (server/duel.mjs; its tests).
+   * rooms open as before during it and its countdown (server/duel.mjs; its tests). Zombies in rooms is everyone's game and
+   * takes the rooms the server has: none opens beside it.
    */
   busy() {
     if (this.countdown && this.countdown.kind !== 'duel') return { error: "The host's next game starts in a moment. No new room now.", code: 'hostSoon', status: 409 };
-    if (this.game.modes.active) return { error: "The host's game is on for everyone. Open a room once it is over.", code: 'hostPlaying', status: 409 };
+    if (this.game.modes.active || this.game.hub?.duel?.inRooms) return { error: "The host's game is on for everyone. Open a room once it is over.", code: 'hostPlaying', status: 409 };
     return null;
   }
 

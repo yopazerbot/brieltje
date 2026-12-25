@@ -326,14 +326,17 @@ export type ServerMsg =
   /** The host's Zombies duel (server/duel.mjs): the live line, or null when it is over */
   | { t: 'duel'; duel: DuelView | null };
 
-/** The Zombies duel's live line (server/duel.mjs view): each team's wave, the clock, the winner at the end. */
+/** A room of the host's Zombies games: a duel team's, or one of Zombies in rooms (server/nightRooms.mjs ROOM_SIDES). */
+export type DuelSide = 'blue' | 'red' | 'r1' | 'r2' | 'r3' | 'r4';
+
+/** The live line of the Zombies duel, or of Zombies in rooms (server/duel.mjs view): each room's wave, the clock, the winner. */
 export interface DuelView {
-  kind: 'warmup' | 'final';
+  kind: 'warmup' | 'final' | 'rooms';
   phase: 'playing' | 'done';
   /** ms left: the warm-up's clock, or the result's time on screen (0 in the final while it is played) */
   ms: number;
-  sides: { team: 'blue' | 'red'; wave: number; beaten: number; best: number; out: boolean; players: number }[];
-  winner?: 'blue' | 'red' | 'draw';
+  sides: { team: DuelSide; wave: number; beaten: number; best: number; out: boolean; players: number }[];
+  winner?: DuelSide | 'draw';
 }
 
 /** An answer that wasn't ok: the server's English text, and its code and parameters when it sent them. */

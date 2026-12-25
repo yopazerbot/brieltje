@@ -15,16 +15,20 @@
  * - Settings: a copy of this browser's, in memory: no sound, and the graphics shared out between the views.
  */
 
+/** A duel team's room, or one of Zombies in rooms (server/duel.mjs order): nothing else is asked for. */
+export type WatchSide = '' | 'blue' | 'red' | 'r1' | 'r2' | 'r3' | 'r4';
+const SIDES: readonly unknown[] = ['blue', 'red', 'r1', 'r2', 'r3', 'r4'];
+
 export interface Watch {
   /** The frame, 1 to 4 */
   tile: number;
   /** How many frames the page shows (1 to 4): their views share the graphics chip */
   views: number;
   /**
-   * The Zombies duel's room this frame watches ('blue' or 'red'), or '' for the open world: the connection asks for it by
+   * The Zombies duel's room this frame watches ('blue' or 'red', in Zombies in rooms 'r1' to 'r4'), or '' for the open world: the connection asks for it by
    * its side (src/net/client.ts, server/rooms.mjs upgrade), only the admin's session is let in. Set by the watch page.
    */
-  duel: '' | 'blue' | 'red';
+  duel: WatchSide;
 }
 
 export type WatchMode = 'behind' | 'eyes';
@@ -32,8 +36,8 @@ export interface WatchOrder {
   /** The player to follow, or '' for none yet */
   target: string;
   mode: WatchMode;
-  /** Where that player plays: a duel team's room, or '' for the open world */
-  duel: '' | 'blue' | 'red';
+  /** Where that player plays: a duel's room, or '' for the open world */
+  duel: WatchSide;
 }
 
 function detect(): Watch | null {
@@ -81,7 +85,7 @@ export function onWatch(f: (order: WatchOrder) => void, moved?: () => boolean): 
     if (e.origin !== location.origin || e.source !== window.parent) return;
     const m = e.data as { briel?: unknown; target?: unknown; mode?: unknown; duel?: unknown } | null;
     if (!m || m.briel !== 'watch') return;
-    const duel = m.duel === 'blue' || m.duel === 'red' ? m.duel : '';
+    const duel = SIDES.includes(m.duel) ? (m.duel as WatchSide) : '';
     f({ target: typeof m.target === 'string' ? m.target.slice(0, 20) : '', mode: m.mode === 'eyes' ? 'eyes' : 'behind', duel });
     if (duel !== w.duel) {
       const was = w.duel;

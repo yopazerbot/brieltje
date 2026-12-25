@@ -28,6 +28,12 @@
 // - The live line on every page in both rooms (and in the open world): each team's wave, in a message of its own
 //   ('duel'), made by the server alone from the rooms' own games.
 // - The evening's scoreboard: a point for playing, three for the winners, a point per three waves (server/host.mjs).
+// - `rooms`, Zombies in rooms (25 Dec 2026, server/nightRooms.mjs): the same with 2 to 4 rooms in place of two teams.
+//   Everyone who plays is dealt over them by the evening's points, whatever team they are on tonight (the host too,
+//   unless the host said not), at the place the host picked. The warm-up's rules and clock, with one difference: a room
+//   that is caught whole goes on two waves back with a rifle and coins, so nobody waits for the other rooms. The
+//   highest wave wins, then the most zombies beaten. Somebody late comes into the smallest room, with a rifle and coins
+//   once the waves are up (late). The sides are r1 to r4 then, in `order`; blue and red in a duel of teams.
 
 import { randomInt } from 'node:crypto';
 import { ZombieGame } from './zombies.mjs';
@@ -36,6 +42,7 @@ import { bonusOf, STALL } from '../shared/stall.mjs';
 import { arenaOf } from '../shared/arenas.mjs';
 import { homeAt } from '../shared/homes.mjs';
 import { LOOKS } from './modes.mjs';
+import { againAt, dealRooms, LATE_WAVE, ROOM_LEAST, ROOM_SIDES, ROOMS_MINUTES, roomsFor } from './nightRooms.mjs';
 import { guard } from './guard.mjs';
 import { CAPACITY } from './capacity.mjs';
 
@@ -59,6 +66,8 @@ const AIR = 3;
 /** Rings round the place they left (m, spots): where a way back on the ground is looked for (back) */
 const RINGS = [[0, 1], [1.6, 6], [3.2, 10], [4.8, 14], [8, 16], [12, 20]];
 const RESEND_MS = 5_000; // the live line again at least this often (the page counts the warm-up's clock down itself)
+/** Somebody sent to a room counts as in it for this long before their page is there (smallest) */
+const COMING_MS = 8_000;
 
 /**
  * Test only: a shorter minute for the warm-up's clock (tools/dev/duel_ws_check.mjs), from the server's own environment.
@@ -132,7 +141,17 @@ export class Duel {
 
   /** The duel rooms' games (none when no duel is on). */
   games() {
-    return this.state ? SIDES.map((t) => this.state.sides[t].game) : [];
+    return this.state ? this.state.order.map((t) => this.state.sides[t].game) : [];
+  }
+
+  /** The game of side `id` (a team's room, or one of the rooms), or null when there is none of that name. */
+  gameFor(id) {
+    return this.state?.order.includes(id) ? this.state.sides[id].game : null;
+  }
+
+  /** Zombies in rooms is on (kind 'rooms'), not a duel of teams. */
+  get inRooms() {
+    return this.state?.kind === 'rooms';
   }
 
   get host() {
@@ -142,20 +161,74 @@ export class Duel {
   /**
    * The team `name` plays for in this duel: theirs when it began, else (a newcomer, put on a team by the host: host.joined)
    * the host's blue or red from then on. Kept for the duel: the host moving someone later moves nobody between rooms.
+   * Zombies in rooms: the room they were dealt; somebody new (`role` their session's) the smallest one from then on, the
+   * admin only when the host plays too.
    */
-  sideOf(name) {
+  sideOf(name, role = null) {
     const s = this.state;
     if (!s || typeof name !== 'string') return null;
     if (s.members.has(name)) return s.members.get(name);
+    if (s.kind === 'rooms') {
+      if (!role || s.phase !== 'playing' || (role === 'admin' && !s.host)) return null;
+      const side = this.smallest();
+      s.members.set(name, side);
+      s.coming.set(name, Date.now());
+      return side;
+    }
     const i = this.host?.teamCount === 2 && Object.hasOwn(this.host.teams, name) ? this.host.teams[name] : -1;
     if (i !== 0 && i !== 1) return null;
     s.members.set(name, SIDES[i]);
     return SIDES[i];
   }
 
-  /** Why a duel can't start now ({ error, code }), or null. */
-  cannot() {
+  /** The room with the fewest people in it or on their way to it; level, the one furthest behind. */
+  smallest(now = Date.now()) {
+    const st = this.state;
+    const n = Object.fromEntries(st.order.map((t) => [t, st.sides[t].game.players.size]));
+    for (const [name, at] of st.coming) {
+      const t = st.members.get(name);
+      if (!t || now - at > COMING_MS || st.sides[t].game.players.has(name)) st.coming.delete(name);
+      else n[t]++;
+    }
+    const mark = (t) => this.markFor(st.sides[t]);
+    return st.order.reduce((a, b) => (n[b] < n[a] || (n[b] === n[a] && passes(mark(a), mark(b))) ? b : a));
+  }
+
+  /**
+   * The host puts `name` in room `side` (server/host.mjs `room`; a family that wants to play together). Out of the room
+   * they are in as by leaving it; their page connects again at once and comes into this one with what somebody late gets
+   * (late). In the open world: with the next pull. Their points come from the room they end in, once.
+   */
+  put(name, side, now = Date.now()) {
+    const st = this.state;
+    if (!this.inRooms || st.phase !== 'playing') return { error: 'Zombies in rooms is not on', code: 'roomsOff' };
+    if (typeof side !== 'string' || !st.order.includes(side)) return { error: 'Out of range', code: 'badValue' };
+    const g = this.hub.gameOf(name);
+    const p = g?.players.get(name);
+    if (!p || p.guard) return { error: 'Not here', code: 'notHere' };
+    if (st.sides[side].game === g) return { ok: true };
+    for (const t of st.order) st.sides[t].players.delete(name);
+    st.members.set(name, side);
+    st.coming.set(name, now);
+    if (this.games().includes(g)) p.ws.close(4006, 'To another room'); // src/net/client.ts: again at once, and route() puts them in it
+    else this.pull();
+    return { ok: true };
+  }
+
+  /** Everyone who plays now, anywhere: whom Zombies in rooms deals (the admin too, unless `host` is false; no guards). */
+  everyone(host = true) {
+    const names = new Set();
+    for (const g of this.hub.games()) for (const [name, p] of g.players) if (!p.guard && (host || p.role !== 'admin')) names.add(name);
+    return [...names];
+  }
+
+  /** Why a duel can't start now ({ error, code }), or null. `e`: the host's entry (Zombies in rooms needs people, no teams). */
+  cannot(e = null) {
     const h = this.host;
+    if (e?.kind === 'rooms') {
+      if (this.state) return { error: 'The rooms, or a Zombies duel, are on already', code: 'roomsOn' };
+      return roomsFor(this.everyone(e.host !== false).length) ? null : { error: `Zombies in rooms needs at least ${2 * ROOM_LEAST} people`, code: 'roomsFew', args: { n: 2 * ROOM_LEAST } };
+    }
     if (this.state) return { error: 'A Zombies duel is on already', code: 'duelOn' };
     if (!h || h.teamCount !== 2) return { error: 'The Zombies duel needs two teams for the evening', code: 'duelTeams' };
     const count = [0, 0];
@@ -175,29 +248,39 @@ export class Duel {
 
   /**
    * The host starts a duel (server/host.mjs, an entry it checked: `duel` one of DUEL_KINDS, `minutes`, `look`, the final's
-   * first `wave` one of FINAL_FROM). Both rooms open, everyone on a team is moved in (pull), and both first waves come at the same moment.
+   * first `wave` one of FINAL_FROM), or Zombies in rooms (`kind` 'rooms', with its `place`, `rooms` and `host`). The rooms
+   * open, everyone in it is moved in (pull), and the first waves come at the same moment.
    */
   start(e, by, now = Date.now()) {
-    const why = this.cannot();
+    const why = this.cannot(e);
     if (why) return why;
-    const kind = DUEL_KINDS.includes(e?.duel) ? e.duel : 'warmup';
-    const minutes = kind === 'warmup' ? (Number.isInteger(e.minutes) && e.minutes >= 1 && e.minutes <= 30 ? e.minutes : WARMUP_MINUTES) : null;
+    const inRooms = e?.kind === 'rooms';
+    const kind = inRooms ? 'rooms' : DUEL_KINDS.includes(e?.duel) ? e.duel : 'warmup';
+    const minutes = kind === 'final' ? null : Number.isInteger(e.minutes) && e.minutes >= 1 && e.minutes <= 30 ? e.minutes : inRooms ? ROOMS_MINUTES : WARMUP_MINUTES;
     const first = kind === 'final' && FINAL_FROM.includes(e.wave) ? e.wave : 1;
-    const arena = arenaOf(PLACE);
-    const members = new Map();
-    for (const [n, i] of Object.entries(this.host.teams)) if (i === 0 || i === 1) members.set(n, SIDES[i]);
+    const arena = arenaOf(inRooms ? e.place ?? PLACE : PLACE);
+    let order = SIDES;
+    let members = new Map();
+    if (inRooms) {
+      const people = this.everyone(e.host !== false).map((name) => ({ name, points: this.host?.scores[name]?.points ?? 0 }));
+      order = ROOM_SIDES.slice(0, roomsFor(people.length, e.rooms ?? null));
+      members = dealRooms(people, order);
+    } else for (const [n, i] of Object.entries(this.host.teams)) if (i === 0 || i === 1) members.set(n, SIDES[i]);
     const sides = {};
-    for (const t of SIDES) {
+    for (const t of order) {
       const { id, game } = this.hub.hostRoom(t, arena, duelPlayers(this.hub.main));
       game.room.look = LOOKS.includes(e.look) ? e.look : null; // to the duel's end: out, and in its result (game.mjs shownRules)
-      sides[t] = { team: t, id, game, z: null, runs: 0, best: { wave: 0, beaten: 0 }, out: null, outAt: 0, players: new Set() };
+      sides[t] = { team: t, id, game, z: null, runs: 0, best: { wave: 0, beaten: 0 }, before: 0, out: null, outAt: 0, players: new Set() };
     }
     this.state = {
       kind, minutes, look: LOOKS.includes(e.look) ? e.look : null, by, arena, seed: randomInt(0, 2 ** 32), started: now,
-      until: minutes ? now + GATHER_MS + minutes * this.minute : Infinity, first, from: first > 1 ? { wave: first, coins: headStart(first, this.playing() / 2) } : null, phase: 'playing', doneAt: 0, winner: null, members, sides, sent: '', sentAt: 0,
+      until: minutes ? now + GATHER_MS + minutes * this.minute : Infinity, first, from: first > 1 ? { wave: first, coins: headStart(first, this.playing() / 2) } : null, phase: 'playing', doneAt: 0, winner: null, order, members, sides, sent: '', sentAt: 0,
+      host: inRooms && e.host !== false, coming: new Map([...members.keys()].map((n) => [n, now])), warned: false,
     };
-    for (const t of SIDES) this.run(sides[t], now, now + GATHER_MS + breakAfter(first - 1));
-    const line = kind === 'warmup'
+    for (const t of order) this.run(sides[t], now, now + GATHER_MS + breakAfter(first - 1));
+    const line = inRooms
+      ? [`Zombies in ${order.length} rooms, ${minutes} minutes. Every room gets the same waves. The highest wave wins.`, 'roomsBegin', { r: order.length, n: minutes }]
+      : kind === 'warmup'
       ? [`Zombies duel, warm-up: ${minutes} minutes. Blue and red each get a room at Sparrenhof, with the same waves. The highest wave wins.`, 'duelWarmup', { n: minutes }]
       : ['Zombies duel, the final: nobody comes back. When one team is out, the other must pass its wave to win.', 'duelFinal', {}];
     for (const g of this.hub.games()) {
@@ -205,7 +288,7 @@ export class Duel {
       const { from } = this.state;
       if (from) g.broadcast({ t: 'system', text: `The final begins at wave ${from.wave}. Everyone has a rifle and ${from.coins} coins for the stall.`, code: 'duelFrom', args: { n: from.wave, k: from.coins } });
     }
-    this.hub.main.auth.log('duel_started', null, { username: by, detail: `${kind}${minutes ? ` ${minutes} min` : ''}${first > 1 ? ` from wave ${first}` : ''}` });
+    this.hub.main.auth.log('duel_started', null, { username: by, detail: `${kind}${inRooms ? ` ${order.length} at ${arena.id}` : ''}${minutes ? ` ${minutes} min` : ''}${first > 1 ? ` from wave ${first}` : ''}` });
     this.pull();
     this.send(now, true);
     return { ok: true };
@@ -213,16 +296,17 @@ export class Duel {
 
   /**
    * A new run of the horde in side `s`'s room, with the duel's dice: the first (its break to `until`, the same moment in
-   * both rooms), or after the team was caught in the warm-up (everyone there back at the start with the pistol).
+   * both rooms), or after the team was caught in the warm-up (everyone there back at the start with the pistol). `from`: at
+   * a later wave, with a rifle and coins for everyone (server/zombies.mjs equip).
    */
-  run(s, now, until = null) {
+  run(s, now, until = null, from = this.state.from) {
     const g = s.game;
     const st = this.state;
     const old = g.modes.state;
     if (old.kind === 'zombies' && old.z) old.z.stop();
-    const hooks = { final: st.kind === 'final', over: (z, t) => this.over(s, z, t), downed: (z, name) => this.downed(s, z, name) };
+    const hooks = { final: st.kind === 'final', over: (z, t) => this.over(s, z, t), downed: (z, name) => this.downed(s, z, name), ...(st.kind === 'rooms' ? { late: (z) => this.late(s, z) } : {}) };
     const names = [...g.players.keys()];
-    const z = new ZombieGame(g, g.modes, names, now, st.arena, { dice: duelDice(st.seed), duel: hooks, from: st.from });
+    const z = new ZombieGame(g, g.modes, names, now, st.arena, { dice: duelDice(st.seed), duel: hooks, from });
     if (until) z.horde.until = until;
     g.modes.state = { kind: 'zombies', phase: z.phase, until: z.horde.until, z, look: st.look };
     g.roundOver = null;
@@ -243,12 +327,33 @@ export class Duel {
     const mark = markOf(z);
     s.best = best(s.best, mark);
     const g = s.game;
+    if (st.kind === 'rooms') return this.again(s, mark, now);
     if (st.kind === 'warmup') {
       this.run(s, now);
       g.modes.say(`${cap(s.team)} was caught at wave ${mark.wave}. Back to wave 1; the best wave (${s.best.wave}) counts.`, 'duelAgain', { team: s.team, n: mark.wave, best: s.best.wave });
       return this.send(now, true);
     }
     this.out(s, mark, now);
+  }
+
+  /**
+   * Zombies in rooms: room `s` was caught whole at `mark`. It goes on at once a little way back (nightRooms.mjs againAt),
+   * everyone there with a rifle and the coins the waves before it give; its best wave stays, its zombies beaten add up.
+   */
+  again(s, mark, now) {
+    const wave = againAt(mark.wave);
+    const coins = headStart(wave, s.game.players.size);
+    s.before += mark.beaten;
+    this.run(s, now, null, { wave, coins });
+    if (wave > 1) s.game.modes.say(`Your room was caught at wave ${mark.wave}. You go on at wave ${wave} with a rifle and ${coins} coins. Your best wave counts.`, 'roomsAgain', { n: mark.wave, w: wave, k: coins });
+    else s.game.modes.say(`Your room was caught at wave ${mark.wave}. You start again, now with a rifle. Your best wave counts.`, 'roomsAnew', { n: mark.wave });
+    this.send(now, true);
+  }
+
+  /** Zombies in rooms: what somebody who comes in at this point of run `z` begins with ({ wave, coins }), or null while the waves are low. */
+  late(s, z) {
+    const wave = z.horde.reached;
+    return wave >= LATE_WAVE ? { wave, coins: headStart(wave, s.game.players.size) } : null;
   }
 
   /** In the final, side `s` is out with `mark`: its room without zombies, both rooms told, perhaps the end. */
@@ -305,26 +410,40 @@ export class Duel {
     return true;
   }
 
-  /** Each side's mark for the ranking: its best run (its current one too), or where it went out. */
+  /**
+   * Each side's mark for the ranking: its best run (its current one too), or where it went out. Zombies in rooms: the
+   * best wave, and every zombie the room beat (its earlier runs too).
+   */
   markFor(s) {
-    return s.out ?? best(s.best, markOf(s.z));
+    const m = markOf(s.z);
+    if (this.inRooms) return { wave: Math.max(s.best.wave, m.wave), beaten: s.before + m.beaten };
+    return s.out ?? best(s.best, m);
   }
 
-  /** The warm-up's ranking (and the host's stop): the higher mark wins; the same mark is a draw. */
+  /** The sides nobody passed: one, or several with the same mark. */
+  ahead() {
+    const { order, sides } = this.state;
+    return order.filter((t) => !order.some((u) => passes(this.markFor(sides[u]), this.markFor(sides[t]))));
+  }
+
+  /** The ranking by marks (the warm-up, the rooms, the host's stop): the highest wins; the same mark is a draw. */
   rank() {
-    const [a, b] = SIDES.map((t) => this.markFor(this.state.sides[t]));
-    return passes(a, b) ? 'blue' : passes(b, a) ? 'red' : 'draw';
+    const ahead = this.ahead();
+    return ahead.length === 1 ? ahead[0] : 'draw';
   }
 
-  /** The duel is decided: `winner` 'blue', 'red' or 'draw'. The zombies go; the result shows for RESULT_MS. */
+  /** The duel is decided: `winner` a side ('blue', 'red', 'r1' ...) or 'draw'. The zombies go; the result shows for RESULT_MS. */
   end(winner, now) {
     const st = this.state;
     if (!st || st.phase !== 'playing') return;
-    const marks = Object.fromEntries(SIDES.map((t) => [t, this.markFor(st.sides[t])]));
+    const marks = Object.fromEntries(st.order.map((t) => [t, this.markFor(st.sides[t])]));
+    // Rooms level at the top share the win, unless every room is level (a game stopped before it began).
+    const ahead = this.inRooms ? this.ahead() : [winner];
+    const won = ahead.length < st.order.length ? ahead : [];
     st.phase = 'done';
     st.doneAt = now;
     st.winner = winner;
-    for (const t of SIDES) {
+    for (const t of st.order) {
       const s = st.sides[t];
       for (const n of s.game.players.keys()) s.players.add(n);
       if (!s.out) s.z?.keep(now); // the run on the boards, ended by the clock, the host's stop or the final won
@@ -336,7 +455,12 @@ export class Duel {
       }
     }
     const [w, l] = winner === 'red' ? ['red', 'blue'] : ['blue', 'red'];
-    const line = winner === 'draw'
+    const top = marks[ahead[0]];
+    const line = this.inRooms
+      ? !won.length ? [`Every room got as far: wave ${top.wave}.`, 'roomsDraw', { a: top.wave }]
+        : won.length > 1 ? [`Rooms ${won.map(roomNumber).join(', ')} win together: wave ${top.wave}, ${top.beaten} zombies beaten.`, 'roomsShare', { list: won.map(roomNumber).join(', '), a: top.wave, k: top.beaten }]
+        : [`Room ${roomNumber(won[0])} wins: wave ${top.wave}, ${top.beaten} zombies beaten.`, 'roomsWon', { r: roomNumber(won[0]), a: top.wave, k: top.beaten }]
+      : winner === 'draw'
       ? [`The Zombies duel is a draw: wave ${marks.blue.wave} each.`, 'duelDraw', { a: marks.blue.wave }]
       : [`${cap(w)} wins the Zombies duel: wave ${marks[w].wave} against ${marks[l].wave}.`, 'duelWon', { team: w, a: marks[w].wave, b: marks[l].wave }];
     for (const g of this.hub.games()) g.broadcast({ t: 'system', text: line[0], code: line[1], args: line[2] });
@@ -344,16 +468,16 @@ export class Duel {
     // wave it began at: none for waves nobody played).
     const h = this.host;
     if (h) {
-      const won = [];
-      for (const t of SIDES) {
+      const winners = [];
+      for (const t of st.order) {
         const names = [...st.sides[t].players];
-        if (winner === t) won.push(...names);
-        h.award(names, winner === t ? names : [], h.wavePoints(Math.max(0, marks[t].wave - st.first + 1)));
+        if (won.includes(t)) winners.push(...names);
+        h.award(names, won.includes(t) ? names : [], h.wavePoints(Math.max(0, marks[t].wave - st.first + 1)));
       }
-      h.history.push({ kind: 'duel', at: now, winners: won });
+      h.history.push({ kind: this.inRooms ? 'rooms' : 'duel', at: now, winners });
       if (h.history.length > 50) h.history.shift();
     }
-    this.hub.main.auth.log('duel_ended', null, { username: st.by, detail: `${st.kind} ${winner} ${marks.blue.wave}-${marks.red.wave}` });
+    this.hub.main.auth.log('duel_ended', null, { username: st.by, detail: `${st.kind} ${winner} ${st.order.map((t) => marks[t].wave).join('-')}` });
     this.send(now, true);
   }
 
@@ -362,7 +486,7 @@ export class Duel {
     const st = this.state;
     if (!st) return;
     this.state = null; // first: a page reconnecting now goes to the open world
-    for (const t of SIDES) this.hub.dropHostRoom(st.sides[t].id, st.sides[t].game);
+    for (const t of st.order) this.hub.dropHostRoom(st.sides[t].id, st.sides[t].game);
     for (const g of this.hub.games()) g.broadcast({ t: 'duel', duel: null });
   }
 
@@ -372,7 +496,8 @@ export class Duel {
    */
   route(session) {
     if (!this.state || !session || typeof session.username !== 'string') return null;
-    const side = this.sideOf(session.username);
+    if (this.inRooms && this.host?.shut(session)) return null; // first: nobody kept at the door takes a place in a room
+    const side = this.sideOf(session.username, session.role ?? null);
     if (!side) return null;
     if (this.host?.shut(session)) return null;
     return this.state.sides[side].game;
@@ -391,7 +516,7 @@ export class Duel {
     for (const g of this.hub.games()) {
       if (mine.has(g)) continue;
       for (const [name, p] of g.players) {
-        if (p.pulled || !this.sideOf(name)) continue;
+        if (p.guard || p.pulled || !this.sideOf(name, p.role ?? null)) continue;
         p.pulled = true;
         if (g === this.hub.main) this.carried.set(name, { key: p.key, weapons: p.weapons ? [...p.weapons] : null, aloft: this.aloft(g, name, p) });
         p.ws.close(4006, 'To the Zombies duel'); // src/net/client.ts: again at once, no "room closed" line
@@ -407,18 +532,31 @@ export class Duel {
   joined(name, game) {
     const c = this.carried.get(name);
     const p = game.players.get(name);
-    if (game === this.hub.main && c && p && !this.sideOf(name)) {
+    if (game === this.hub.main && c && p && !this.sideOf(name, p.role ?? null)) {
       this.carried.delete(name);
       setImmediate(guard('duel.back', () => this.back(name, p, c)));
     }
     if (this.state && game !== this.hub.main && this.games().includes(game) && !c) this.carried.set(name, { key: p?.key, weapons: null });
-    for (const t of SIDES) if (this.state?.sides[t].game === game) this.state.sides[t].players.add(name);
+    const side = this.state?.order.find((t) => this.state.sides[t].game === game) ?? null;
+    if (side) this.state.sides[side].players.add(name);
     if (!this.state) return;
-    // After the welcome (which clears the page's line): this game's line.
+    // After the welcome (which clears the page's line): this game's line. In rooms: which one it is, and with whom.
     setImmediate(guard('duel.joined', () => {
       const q = game.players.get(name);
-      if (q && this.state) game.send(q.ws, { t: 'duel', duel: this.view() });
+      if (!q || !this.state) return;
+      game.send(q.ws, { t: 'duel', duel: this.view() });
+      if (this.inRooms && side && this.state.phase === 'playing') game.send(q.ws, this.withWhom(side, name));
     }));
+  }
+
+  /** The line that tells `name` which room they are in and who else is (those in it, and those on their way to it). */
+  withWhom(side, name) {
+    const st = this.state;
+    const names = [...st.members].filter(([n, t]) => t === side && n !== name && (st.sides[side].game.players.has(n) || st.coming.has(n))).map(([n]) => n).sort();
+    const n = roomNumber(side);
+    return names.length
+      ? { t: 'system', text: `You are in room ${n}, with ${names.join(', ')}.`, code: 'roomsYours', args: { r: n, list: names.join(', ') } }
+      : { t: 'system', text: `You are in room ${n}.`, code: 'roomsYour', args: { r: n } };
   }
 
   /**
@@ -479,10 +617,14 @@ export class Duel {
     return {
       kind: st.kind, phase: st.phase, ...(st.first > 1 ? { first: st.first } : {}),
       ms: st.phase === 'done' ? Math.max(0, st.doneAt + RESULT_MS - now) : Number.isFinite(st.until) ? Math.max(0, st.until - now) : 0,
-      sides: SIDES.map((t) => {
+      sides: st.order.map((t) => {
         const s = st.sides[t];
         const m = s.out ?? markOf(s.z);
-        return { team: t, wave: m.wave, beaten: m.beaten, best: Math.max(s.best.wave, m.wave), out: !!s.out, players: s.game.players.size };
+        const row = { team: t, wave: m.wave, beaten: m.beaten, best: Math.max(s.best.wave, m.wave), out: !!s.out, players: s.game.players.size };
+        if (st.kind !== 'rooms') return row;
+        // Rooms: every zombie the room beat; in the break after it was caught the wave behind it, at the end its best.
+        const mark = this.markFor(s);
+        return { ...row, wave: st.phase === 'done' ? mark.wave : Math.max(m.wave, s.z?.horde.wave ?? 0), beaten: mark.beaten };
       }),
       ...(st.winner ? { winner: st.winner } : {}),
     };
@@ -509,21 +651,30 @@ export class Duel {
       return;
     }
     this.pull();
-    for (const t of SIDES) {
+    for (const t of st.order) {
       const s = st.sides[t];
       if (s.out || (s.z && s.game.modes.state.z === s.z)) continue;
       // The room's game stopped by itself (everyone in it gone for a while: modes.mjs tick).
       if (st.kind === 'final' && s.z) this.out(s, markOf(s.z), now);
-      else if (st.kind === 'warmup' && s.game.players.size) {
+      else if (st.kind === 'rooms' && s.z && s.game.players.size) {
+        s.best = best(s.best, markOf(s.z));
+        this.again(s, markOf(s.z), now);
+      } else if (st.kind === 'warmup' && s.game.players.size) {
         s.best = best(s.best, markOf(s.z));
         this.run(s, now);
       }
       if (!this.state || st.phase !== 'playing') return;
     }
-    if (st.kind === 'warmup' && now >= st.until) return this.end(this.rank(), now);
+    if (st.minutes && now >= st.until) return this.end(this.rank(), now);
+    if (st.kind === 'rooms' && !st.warned && st.minutes > 1 && st.until - now <= this.minute) {
+      st.warned = true;
+      for (const g of this.games()) g.modes.say('One minute left. The best wave counts.', 'roomsMinute', {});
+    }
     this.check(now);
     if (st.phase === 'playing') this.send(now);
   }
 }
 
 const cap = (t) => t[0].toUpperCase() + t.slice(1);
+/** 'r2' -> 2: a room by its number, as everyone calls it. */
+const roomNumber = (id) => ROOM_SIDES.indexOf(id) + 1;

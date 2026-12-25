@@ -261,3 +261,18 @@
 .guards { display: grid; gap: 8px; margin-top: 6px; }
 .guard-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .guard-row label { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--soft); }
+
+/* Zombies in rooms (rooms.js): what the button would deal now, its few choices, and while it is on a line a room. */
+.rooms-line { margin: 0 0 10px; font-size: 15px; }
+.rooms-form { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 14px; margin-bottom: 12px; }
+.rooms-form label:not(.switch) { display: flex; flex-direction: column; gap: 4px; font-family: var(--display); font-size: 14px; font-weight: 600; color: var(--soft); }
+.rooms-form input[type="number"] { width: 84px; }
+.rooms-form input[type="number"], .game-form input[type="number"] { height: auto; padding-block: 8px; }
+.rooms-form .switch { padding-bottom: 8px; }
+.rooms-form [hidden] { display: none; }
+.rooms-now { display: grid; gap: 4px; margin: 8px 0 0; padding: 0; list-style: none; font-size: 15px; }
+.rooms-now li { display: flex; align-items: baseline; gap: 10px; color: var(--soft); }
+.rooms-now b { flex: none; min-width: 62px; font-size: 16px; color: var(--chalk); }
+.rooms-now .won, .rooms-now .won b { color: var(--sun); }
+.rooms-form .switch, .game-form .switch { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; font-family: var(--display); font-size: 14px; font-weight: 600; color: var(--soft); cursor: pointer; }
+.rooms-form .switch input, .game-form .switch input { width: 18px; height: 18px; margin: 0; accent-color: var(--sun); }

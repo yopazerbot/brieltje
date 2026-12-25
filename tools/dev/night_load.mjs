@@ -35,6 +35,7 @@
 //   node tools/dev/night_load.mjs [--players 30] [--minutes 3] [--port 8611] [--watchers 4] [--seed 1]
 //        [--phases free,warmup,compact,village,final] [--lift-cap] [--json results.json] [--prof <folder>]
 // --phases assault: Attack and defend's two rounds (half the minutes each), the bots attacking from the camp or defending.
+// --phases rooms: Zombies in rooms, everyone dealt over as few rooms as hold eight each (server/nightRooms.mjs).
 // --prof: the server's processor profile (node --cpu-prof) into that folder, to find a slow path.
 import WebSocket from '../../web/node_modules/ws/wrapper.mjs';
 import { fork } from 'node:child_process';
@@ -1251,6 +1252,16 @@ async function main() {
         if (v?.mode?.kind !== 'free' && v?.mode?.phase !== 'done') await act({ op: 'stop' });
         await sleep(3000);
         for (const b of bots) Object.assign(b, { flagRole: null, usedVehicle: false, lastVehicle: null });
+      },
+    },
+    // Zombies in rooms (server/nightRooms.mjs): thirty players in four rooms, each with a horde of its own.
+    rooms: {
+      label: 'Zombies in rooms (paint)',
+      run: async () => {
+        const r = await act({ op: 'start', kind: 'rooms', minutes: testMinute ? warmMinutes : Math.max(1, Math.min(30, Math.round(PHASE_S / 60))), look: 'paint' });
+        if (!r?.ok) console.log(`  the rooms did not start: ${JSON.stringify(r)}`);
+        await sleep(16_000 + PHASE_S * 1000);
+        await wait(async () => everyoneBack(), 40_000);
       },
     },
     final: {

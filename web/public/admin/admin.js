@@ -1010,7 +1010,7 @@
 
   // ---- the game night control panel (index.html #night): links to the night's pages, and a status line from what the
   // panel already has (the live stream's players, /api/admin/gamenight). Everything goes in as text.
-  const GAMES = { hide: 'Hide and seek', tag: 'Tag', treasure: 'Treasure hunt', teams: 'House against bungalow', zombies: 'Zombies', duel: 'Zombies duel', flag: 'Steal the flag' };
+  const GAMES = { hide: 'Hide and seek', tag: 'Tag', treasure: 'Treasure hunt', teams: 'House against bungalow', zombies: 'Zombies', rooms: 'Zombies in rooms', duel: 'Zombies duel', flag: 'Steal the flag' };
   const gameName = (kind) => (Object.hasOwn(GAMES, kind) ? GAMES[kind] : 'a game');
   const clock = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
   /** What is played now and what comes next, from the host page's own view (hostNow), or nothing when it is not known. */
@@ -1020,7 +1020,7 @@
     const out = [];
     const d = h.duel;
     const m = h.mode;
-    if (d && d.phase !== 'done') out.push(`Now: Zombies duel, ${d.kind === 'final' ? 'final' : 'warm-up'}${d.ms ? ` · ${clock(d.ms)} left` : ''}`);
+    if (d && d.phase !== 'done') out.push(`Now: ${d.kind === 'rooms' ? `Zombies in ${d.sides?.length ?? 0} rooms` : `Zombies duel, ${d.kind === 'final' ? 'final' : 'warm-up'}`}${d.ms ? ` · ${clock(d.ms)} left` : ''}`);
     else if (m && m.kind !== 'free') out.push(`Now: ${gameName(m.kind)}${m.phase === 'done' ? ' · over' : m.ms ? ` · ${clock(m.ms)} left` : ''}`);
     else out.push('Now: free play');
     if (h.countdown) out.push(`Starting now: ${gameName(h.countdown.kind)}`);

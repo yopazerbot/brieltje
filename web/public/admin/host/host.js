@@ -12,7 +12,7 @@
 // browser (localStorage, keys briel.host.*), a convenience only.
 (() => {
   const $ = (id) => document.getElementById(id);
-  const KINDS = { hide: 'Hide and seek', tag: 'Tag', treasure: 'Treasure hunt', teams: 'Team against team', zombies: 'Zombies', duel: 'Zombies duel', flag: 'Steal the flag', assault: 'Attack and defend' };
+  const KINDS = { hide: 'Hide and seek', tag: 'Tag', treasure: 'Treasure hunt', teams: 'Team against team', zombies: 'Zombies', rooms: 'Zombies in rooms', duel: 'Zombies duel', flag: 'Steal the flag', assault: 'Attack and defend' };
   // Where a team of the teams game can start (server/teamStarts.mjs START_PLACES: the portals' places), besides your own spots.
   const START_NAMES = { house: 'the house', bungalow: 'the bungalow', church: 'the church square', school: 'the school', molenhoek: 'Molenhoek', molenhoek_mid: 'the middle of Molenhoek', molenhoek_end: 'the end of Molenhoek', sparrenhof: 'the Sparrenhof', football: 'the football ground', friends_house: 'the friends\' house', molenhoek_home: 'the friends\' home on Molenhoek' };
   // Steal the flag's fields (shared/flagFields.mjs): blue always at the church.
@@ -170,7 +170,8 @@
     const worst = last ? Math.max(...SERVER.map((k) => level(k, last[k]))) : 0;
 
     // The chips.
-    $('chip-people').textContent = v.max ? `👥 ${v.players.length} / ${v.max}` : `👥 ${v.players.length}`; // 0: no number
+    const here = v.players.length + (v.away?.length ?? 0); // everyone who plays, in the rooms too (it said 0 with everyone in a duel's room)
+    $('chip-people').textContent = v.max ? `👥 ${here} / ${v.max}` : `👥 ${here}`; // 0: no number
     $('chip-doors').textContent = v.locked ? `🔒 Doors locked${v.knocking.length ? ` · ${v.knocking.length} waiting` : ''}` : '🔓 Doors open';
     $('chip-doors').className = `chip${v.locked ? ' warn' : ''}${v.knocking.length ? ' pulse' : ''}`;
     const m = v.mode;
@@ -199,7 +200,7 @@
     }
 
     // People.
-    $('people-count').textContent = v.max ? `${v.players.length} / ${v.max}` : String(v.players.length);
+    $('people-count').textContent = v.max ? `${here} / ${v.max}` : String(here);
     $('knocking').hidden = !v.knocking.length;
     if (stale('knock-list', v.knocking)) {
       $('knock-list').replaceChildren(...v.knocking.map((n) => el('li', {},
@@ -222,11 +223,14 @@
       const extra = m.flag?.assault ? assaultLine(m.flag.assault) : m.kind === 'teams' && m.score ? ` · ${side('house')} ${m.score.house} – ${m.score.bungalow} ${side('bungalow')} (to ${m.goal})${m.open && m.starts ? ` · ${side('house')} from ${startName(m.starts.house.spot ? `near.${m.starts.house.place}` : m.starts.house.place)}, ${side('bungalow')} from ${startName(m.starts.bungalow.spot ? `near.${m.starts.bungalow.place}` : m.starts.bungalow.place)}` : ''}` : m.kind === 'zombies' && m.zombies ? ` · wave ${m.zombies.wave ?? ''}` : m.kind === 'flag' && m.score ? ` · Blue ${m.score.blue} – ${m.score.red} Red${m.flag?.sudden ? ' · sudden death' : ''}` : '';
       now.replaceChildren(el('b', { text: title ?? m.kind }), el('span', { text: `${m.phase === 'done' ? ' · over' : ''}${m.ms ? ` · ${clock(m.ms)} left` : ''}${extra}${m.look ? ` · ${LOOKS[m.look] ?? m.look}` : ''}` }), m.result ? el('p', { class: 'muted', text: m.result }) : null);
     }
-    // The Zombies duel (server/duel.mjs): both rooms' waves; Stop ends both at once.
+    // The Zombies duel, or Zombies in rooms (server/duel.mjs): every room's waves; Stop ends them all at once.
     if (v.duel && !v.countdown) {
       const d = v.duel;
       const sides = d.sides.map((x) => `${TEAM_NAMES[x.team]} ${x.out ? 'out at ' : ''}wave ${x.wave}${x.best > x.wave ? ` (best ${x.best})` : ''}, ${x.beaten} beaten, ${x.players} in`).join(' · ');
-      now.replaceChildren(el('b', { text: `Zombies duel, ${d.kind === 'final' ? 'final' : 'warm-up'}${d.first > 1 ? ` from wave ${d.first}` : ''}` }), el('span', { text: `${d.phase === 'done' ? ' · over' : ''}${d.ms ? ` · ${clock(d.ms)}${d.phase === 'done' ? '' : ' left'}` : ''}` }), el('p', { class: 'muted', text: d.winner ? `${d.winner === 'draw' ? 'A draw' : `${TEAM_NAMES[d.winner]} wins`} · ${sides}` : sides }));
+      // Zombies in rooms: a line a room (the one ahead first said), as the hall screen has it.
+      if (d.kind === 'rooms') now.replaceChildren(el('b', { text: KINDS.rooms }), el('span', { text: `${d.phase === 'done' ? ' · over' : ''}${d.ms ? ` · ${clock(d.ms)}${d.phase === 'done' ? '' : ' left'}` : ''}` }),
+        el('ul', { class: 'rooms-now' }, ...d.sides.map((x) => el('li', { class: d.winner === x.team ? 'won' : '' }, el('b', { text: roomName(x.team) }), el('span', { text: `wave ${x.wave}${x.best > x.wave ? ` (best ${x.best})` : ''}, ${x.beaten} beaten, ${x.players} in${d.winner === x.team ? ', wins' : ''}` })))));
+      else now.replaceChildren(el('b', { text: `Zombies duel, ${d.kind === 'final' ? 'final' : 'warm-up'}${d.first > 1 ? ` from wave ${d.first}` : ''}` }), el('span', { text: `${d.phase === 'done' ? ' · over' : ''}${d.ms ? ` · ${clock(d.ms)}${d.phase === 'done' ? '' : ' left'}` : ''}` }), el('p', { class: 'muted', text: d.winner ? `${d.winner === 'draw' ? 'A draw' : `${TEAM_NAMES[d.winner]} wins`} · ${sides}` : sides }));
     }
     // Stop has something to stop: a game here, the Zombies duel, a countdown, or players in a Zombies room (it brings them back).
     $('stop').disabled = m.kind === 'free' && !v.duel && !v.countdown && !v.rooms;
@@ -316,9 +320,10 @@
     const by = { name: (a, b) => a.name.localeCompare(b.name), points: (a, b) => b.points - a.points || b.kills - a.kills, ping: (a, b) => (b.ping ?? -1) - (a.ping ?? -1), address: byAddress, link: byLink }[sortBy === 'address' && !showAddresses ? 'name' : sortBy] ?? ((a, b) => a.name.localeCompare(b.name));
     list.sort((a, b) => (a.role === 'admin') - (b.role === 'admin') || by(a, b));
     const teamIds = v.teams.list.slice(0, v.teams.count);
+    const inRooms = v.duel?.kind === 'rooms' && v.duel.phase === 'playing' ? v.duel.sides.map((x) => x.team) : null; // Zombies in rooms: whom to put where
     drawLinkLines();
     const focused = document.activeElement?.dataset?.linkOf; // the signal being used keeps the focus through a redraw
-    if (!stale('people-list', [list.map(({ link, ...p }) => ({ ...p, ping: p.ping === null ? null : Math.round(p.ping / 20) * 20, link: linkKey(p.name, link) })), teamIds, find, sortBy, showAddresses])) return;
+    if (!stale('people-list', [list.map(({ link, ...p }) => ({ ...p, ping: p.ping === null ? null : Math.round(p.ping / 20) * 20, link: linkKey(p.name, link) })), teamIds, inRooms, find, sortBy, showAddresses])) return;
     if (!list.length) {
       $('people-list').replaceChildren(el('li', { class: 'empty', text: find ? `Nobody called “${find}”` : 'Nobody here yet. Players type the address shown when the server started.' }));
       return;
@@ -326,7 +331,11 @@
     $('people-list').replaceChildren(...list.map((p) => {
       const me = p.role === 'admin';
       const inDuel = p.where?.startsWith('duel'); // the duel plays them for the team they had at its start: no move during it
-      const team = teamIds.length && !me
+      const team = inRooms
+        // Zombies in rooms: their room, and another one for who wants to play together (the host as well).
+        ? el('select', { 'aria-label': `Room of ${p.name}`, title: 'Their room. Another one: they go there at once, with a rifle and coins once the waves are up.', on: { change: (e) => e.target.value && act({ op: 'room', name: p.name, side: e.target.value }, `${p.name} goes to ${roomName(e.target.value).toLowerCase()}`) } },
+          inDuel ? null : el('option', { value: '', selected: true, text: 'No room' }), ...inRooms.map((id) => el('option', { value: id, selected: p.where === `duel-${id}`, text: roomName(id) })))
+        : teamIds.length && !me
         ? el('select', { 'aria-label': `Team of ${p.name}`, disabled: inDuel, title: inDuel ? 'In the Zombies duel: move them once it is over' : '', on: { change: (e) => act({ op: 'move', name: p.name, team: Number(e.target.value) }) } },
           ...teamIds.map((t, i) => el('option', { value: String(i), selected: p.team === t.id, text: TEAM_NAMES[t.id] })))
         : null;
@@ -336,7 +345,7 @@
       const ping = p.ping === null || sortBy !== 'ping' ? '' : `game ${p.ping} ms`;
       const open = openLinks.has(p.name) && p.link;
       return el('li', { class: `${p.alive ? '' : 'down'}${open ? ' open' : ''}`, on: { click: (e) => p.link && !e.target.closest('button, select, a') && toggleLink(p.name) } },
-        el('span', { class: 'who' }, el('b', { text: p.name }), me ? el('small', { text: ' (you)' }) : null, p.where ? el('small', { class: 'tag', text: p.where === 'room' ? 'Zombies room' : `duel ${p.where.slice(5)}` }) : null, p.muted ? el('small', { class: 'tag', text: 'muted' }) : null,
+        el('span', { class: 'who' }, el('b', { text: p.name }), me ? el('small', { text: ' (you)' }) : null, p.where && !(inRooms && inDuel) ? el('small', { class: 'tag', text: p.where === 'room' ? 'Zombies room' : roomName(p.where.slice(5)) ?? `duel ${p.where.slice(5)}` }) : null, p.muted ? el('small', { class: 'tag', text: 'muted' }) : null,
           addressOf(p)),
         signalOf(p),
         el('span', { class: `meta${ping && level('pingHigh', p.ping) ? ` lv${level('pingHigh', p.ping)}` : ''}`, text: `${p.points} pts${ping ? ` · ${ping}` : ''}` }),
@@ -663,6 +672,8 @@
 
   // ------------------------------------------------------------------ helpers and controls
 
+  /** Zombies in rooms: 'r2' is room 2 (server/nightRooms.mjs ROOM_SIDES); null for a duel's blue and red. */
+  const roomName = (id) => (/^r[1-4]$/.test(id) ? `Room ${id.slice(1)}` : null);
   const clock = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, '0')}`;
   /**
    * Attack and defend as it stands (server/assault.mjs view): the round or the break, who defends where, how far the flag
@@ -681,7 +692,7 @@
     const [hint, warn] = startsHint(e.blue, e.red);
     return `Team against team, blue at ${startName(e.blue)}, red at ${startName(e.red)}${d === null ? '' : `, ${warn ? hint.replace(/: .*/, '') : `${d} m apart`}`}`;
   };
-  const describe = (e) => `${e.kind === 'teams' ? teamsPart(e) : KINDS[e.kind]}${e.kind === 'assault' ? `, ${TEAM_NAMES[e.defend] ?? 'Blue'} defends the church first` : ''}${e.kind === 'duel' ? (e.duel === 'final' ? `, final${e.wave > 1 ? ` from wave ${e.wave}` : ''}` : ', warm-up') : ''}${e.kind === 'zombies' ? ` at ${PLACES[e.place] ?? e.place}` : ''}${e.kind === 'flag' ? `, ${FIELDS[e.place] ?? e.place}` : ''}${e.minutes ? `, ${e.minutes} min` : ''}${e.goal ? `, to ${e.goal}` : e.kind === 'teams' ? ', kills to win by how many play' : ''}`;
+  const describe = (e) => `${e.kind === 'teams' ? teamsPart(e) : KINDS[e.kind]}${e.kind === 'assault' ? `, ${TEAM_NAMES[e.defend] ?? 'Blue'} defends the church first` : ''}${e.kind === 'duel' ? (e.duel === 'final' ? `, final${e.wave > 1 ? ` from wave ${e.wave}` : ''}` : ', warm-up') : ''}${e.kind === 'zombies' || e.kind === 'rooms' ? ` at ${PLACES[e.place] ?? e.place}` : ''}${e.kind === 'rooms' ? `, ${e.rooms ? `${e.rooms} rooms` : 'as few rooms as hold everyone'}${e.host === false ? ', without you' : ''}` : ''}${e.kind === 'flag' ? `, ${FIELDS[e.place] ?? e.place}` : ''}${e.minutes ? `, ${e.minutes} min` : ''}${e.goal ? `, to ${e.goal}` : e.kind === 'teams' ? ', kills to win by how many play' : ''}`;
   const setProgramme = (list) => act({ op: 'programme', list });
   const moveEntry = (i, d) => {
     const list = [...v.programme];
@@ -696,11 +707,13 @@
     const wave = duel === 'final' ? Number($('g-wave').value) : undefined; // the final's first wave
     const defend = kind === 'assault' ? $('g-defend').value : undefined; // Attack and defend: who defends the church in round 1
     const starts = kind === 'teams' ? { blue: $('g-blue').value || undefined, red: $('g-red').value || undefined } : {}; // the teams game: where each team starts
-    return { kind, place: kind === 'zombies' ? $('g-place').value : kind === 'flag' ? $('g-field').value : kind === 'assault' ? 'assault' : 'house', minutes: kind === 'zombies' || duel === 'final' ? undefined : minutes, goal, look: $('g-look').value || null, duel, wave, defend, ...starts };
+    const rooms = kind === 'rooms' ? { rooms: Number($('g-rooms').value) || undefined, host: $('g-host').checked } : {}; // Zombies in rooms: how many, and whether you play too
+    return { kind, ...rooms, place: kind === 'zombies' || kind === 'rooms' ? $('g-place').value : kind === 'flag' ? $('g-field').value : kind === 'assault' ? 'assault' : 'house', minutes: kind === 'zombies' || duel === 'final' ? undefined : minutes, goal, look: $('g-look').value || null, duel, wave, defend, ...starts };
   };
   const showFields = () => {
     const kind = $('g-kind').value;
-    $('g-place-label').hidden = kind !== 'zombies';
+    $('g-place-label').hidden = kind !== 'zombies' && kind !== 'rooms';
+    for (const id of ['g-rooms-label', 'g-host-label']) $(id).hidden = kind !== 'rooms';
     $('g-field-label').hidden = kind !== 'flag';
     $('g-defend-label').hidden = kind !== 'assault';
     $('g-minutes').max = kind === 'assault' ? '15' : '30'; // Attack and defend: each round's minutes
@@ -744,6 +757,7 @@
 
   $('g-kind').replaceChildren(...Object.entries(KINDS).map(([k, n]) => el('option', { value: k, text: n })));
   $('g-place').replaceChildren(...Object.entries(PLACES).map(([k, n]) => el('option', { value: k, text: n })));
+  $('g-kind').addEventListener('change', () => { if ($('g-kind').value === 'rooms') $('g-place').value = 'sparrenhof'; }); // where rooms play best: the first choice
   $('g-look').replaceChildren(...Object.entries(LOOKS).map(([k, n]) => el('option', { value: k, text: n })));
   $('g-field').replaceChildren(...Object.entries(FIELDS).map(([k, n]) => el('option', { value: k, text: n })));
   $('g-kind').addEventListener('change', showFields);

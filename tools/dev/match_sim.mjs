@@ -5,10 +5,11 @@
 //
 //   cd web && node ../tools/dev/match_sim.mjs --mode compact --players 30 [--seeds 8] [--seed 1] [--jobs 4] [--minutes 12]
 //        [--mix 0.4,0.4,0.2] [--split 15,14] [--better blue:1] [--quit 3] [--late 2] [--starts house,bungalow] [--goal 25]
-//        [--look paint|real] [--aim 1] [--without sniper] [--defend blue] [--place house] [--final] [--wave 1] [--set spawnBest=12,...] [--json <file>] [--heat <file>] [--ticks] [--quiet]
+//        [--rooms 4] [--deal even|random] [--look paint|real] [--aim 1] [--without sniper] [--defend blue] [--place house] [--final] [--wave 1] [--set spawnBest=12,...] [--json <file>] [--heat <file>] [--ticks] [--quiet]
 //
 // --mode: compact, village (Steal the flag), assault (Attack and defend), teams (the team deathmatch), zombies (one
-//   group at --place, from --wave; --final: nobody comes back, as in the duel's final).
+//   group at --place, from --wave; --final: nobody comes back, as in the duel's final), rooms (Zombies in rooms: the
+//   players dealt over --rooms rooms, a seed is an evening: match_rooms.mjs).
 // --set: a what-if: rules changed in this process only (the list is in match_whatif.mjs).
 // --mix: the share of beginners, average and good players, dealt evenly over the two teams. --split: a team's size each
 //   (else as the game deals them). --better: one player of that team is a good one more (its opposite number average).
@@ -41,7 +42,7 @@ async function main() {
     mix: opt('mix', '0.4,0.4,0.2').split(',').map(Number), split: opt('split', null)?.split(',').map(Number) ?? null, better: opt('better', null),
     quit: Number(opt('quit', 0)), late: Number(opt('late', 0)), starts: opt('starts', null)?.split(',') ?? null, goal: opt('goal', null) ? Number(opt('goal')) : null,
     look: opt('look', 'paint'), ticks: flag('ticks'), heat: !!opt('heat', null), aim: Number(opt('aim', 1)), without: opt('without', null)?.split(',') ?? null, defend: opt('defend', null),
-    place: opt('place', 'house'), final: flag('final'), wave: Number(opt('wave', 1)), set: opt('set', null),
+    place: opt('place', opt('mode', '') === 'rooms' ? 'sparrenhof' : 'house'), rooms: Number(opt('rooms', 0)), deal: opt('deal', 'even'), final: flag('final'), wave: Number(opt('wave', 1)), set: opt('set', null),
   };
   const seeds = Number(opt('seeds', 8)), seed0 = Number(opt('seed', 1)), jobs = Math.min(seeds, Number(opt('jobs', 4)));
   const list = Array.from({ length: seeds }, (_, i) => seed0 + i);
@@ -58,11 +59,14 @@ async function main() {
     c.on('exit', (code) => (code ? fail(new Error(`a match process ended with ${code}`)) : done()));
   })));
   results.sort((a, b) => a.seed - b.seed);
-  if (cfg.mode === 'zombies') {
+  if (cfg.mode === 'zombies' || cfg.mode === 'rooms') {
     const z = zombieSummary(results);
+    const { printRooms, roomsSummary } = cfg.mode === 'rooms' ? await import('./match_rooms.mjs') : {};
+    if (roomsSummary) z.rooms = roomsSummary(results);
     z.took = Math.round((performance.now() - t0) / 1000);
     if (flag('brief')) briefZombies(z, cfg);
     else if (!flag('quiet')) printZombies(z, cfg);
+    if (printRooms && !flag('quiet')) printRooms(z.rooms);
     if (opt('json', null)) writeFileSync(opt('json'), JSON.stringify({ cfg, summary: z }, null, 1));
     if (opt('heat', null)) writeFileSync(opt('heat'), JSON.stringify(heatOf(results)));
     return;
@@ -83,6 +87,14 @@ async function child() {
   const { Match } = await import('./match_game.mjs');
   process.on('message', async ({ cfg, seeds }) => {
     for (const seed of seeds) {
+      if (cfg.mode === 'rooms') {
+        const { dealt } = await import('./match_rooms.mjs');
+        for (const [i, kinds] of (await dealt(world, cfg, seed)).entries()) {
+          const m = new Match({ clock, world, cfg: { ...cfg, kinds, players: kinds.length, evening: seed }, seed: seed * 10 + i });
+          process.send({ match: { ...(await m.play()), evening: seed, room: i + 1 } });
+        }
+        continue;
+      }
       const m = new Match({ clock, world, cfg, seed });
       process.send({ match: await m.play() });
     }
@@ -208,7 +220,7 @@ function zombieSummary(ms) {
     const b = p.map((q) => q.beaten);
     return {
       n: p.length, acc: share(p, (q) => q.hits, (q) => q.shots), idle: share(p, (q) => q.idle, (q) => q.up), beaten: mean(b), least: Math.min(...b), mid: median(b), most: Math.max(...b), none: b.filter((v) => !v).length / b.length, downs: mean(p.map((q) => q.downs)), downS: share(p, (q) => q.downS, (q) => q.downs),
-      helps: mean(p.map((q) => q.helps)), coins: mean(p.map((q) => q.coins)), spent: mean(p.map((q) => q.spent)), gun: p.filter((q) => q.guns.some((g) => ['rifle', 'shotgun', 'sniper', 'laser'].includes(g))).length / p.length, items: mean(p.map((q) => q.items)), laid: mean(p.map((q) => q.laid)),
+      wait: [0.5, 0.9, 1].map((q) => part(p.map((o) => o.wait), q)), helps: mean(p.map((q) => q.helps)), coins: mean(p.map((q) => q.coins)), spent: mean(p.map((q) => q.spent)), gun: p.filter((q) => q.guns.some((g) => ['rifle', 'shotgun', 'sniper', 'laser'].includes(g))).length / p.length, items: mean(p.map((q) => q.items)), laid: mean(p.map((q) => q.laid)),
     };
   };
   const refused = {};

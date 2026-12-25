@@ -106,6 +106,18 @@
           <button class="btn ghost" type="button" id="stop">Stop the game</button>
           <button class="btn ghost" type="button" id="cancel" hidden>Call off the countdown</button>
         </div>
+        <!-- Zombies in rooms (server/nightRooms.mjs, rooms.js): one button deals everyone over two to four rooms -->
+        <details class="add" id="rooms-box" hidden>
+          <summary>Zombies in rooms</summary>
+          <p class="rooms-line" id="rooms-line" role="status"></p>
+          <div class="rooms-form">
+            <label>Where <select id="rooms-place"></select></label>
+            <label>Rooms <select id="rooms-count"></select></label>
+            <label>Minutes <input type="number" id="rooms-minutes" min="1" max="30" placeholder="20" /></label>
+            <label class="switch" id="rooms-host-label"><input type="checkbox" id="rooms-host" /> I play too</label>
+          </div>
+          <button class="btn" type="button" id="rooms-go">Deal everyone and start (10 s)</button>
+        </details>
         <!-- Steal the flag's guards, a test tool (server/flagGuards.mjs, guards.js) -->
         <details class="add" id="guards-box">
           <summary>Guards for Steal the flag <small class="muted">(test tool)</small></summary>
@@ -120,6 +132,8 @@
           <form id="game-form" class="game-form">
             <label>Game <select id="g-kind"></select></label>
             <label id="g-place-label">Where <select id="g-place"></select></label>
+            <label id="g-rooms-label" title="Zombies in rooms: everyone who is here when it starts is dealt over them, evenly mixed by tonight's points. At most eight in a room: with more people than fit, there are more rooms.">Rooms <select id="g-rooms"><option value="">As few as hold everyone</option><option value="2">2 rooms</option><option value="3">3 rooms</option><option value="4">4 rooms</option></select></label>
+            <label class="switch" id="g-host-label"><input type="checkbox" id="g-host" checked /> I play too</label>
             <label id="g-field-label" title="Steal the flag: blue at the church; red 220 m away at Molenhoek, or 1.7 km away at the Sparrenhof with cars and bikes at each base">Field <select id="g-field"></select></label>
             <label id="g-defend-label" title="Attack and defend: two rounds. This team defends the church in round 1, the other the Sparrenhof in round 2. Minutes: each round's (1 to 15, usual 10).">Defends first <select id="g-defend"><option value="blue">Blue</option><option value="red">Red</option></select></label>
             <label>Minutes <input type="number" id="g-minutes" min="1" max="30" placeholder="usual" /></label>
@@ -171,5 +185,6 @@
 <script src="/admin/host/host.js"></script>
 <script src="/admin/host/guards.js"></script>
 <script src="/admin/host/swap.js"></script>
+<script src="/admin/host/rooms.js"></script>
 </body>
 </html>

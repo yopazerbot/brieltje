@@ -1196,7 +1196,7 @@ let watching = false;
 onWatch((o) => watchView?.set(o.target, o.mode), () => welcomed && !net.ended && (net.switchTo(null), true)); // a player in a duel's room: this view connects there; never once the server ended it
 let eveningTeam: keyof typeof EVENING_TEAMS | null = null;
 const EVENING_TEAMS = { blue: 'eteam.blue', red: 'eteam.red', green: 'eteam.green', purple: 'eteam.purple' } as const;
-const GAME_NAMES = { hide: 'game.hide', tag: 'game.tag', treasure: 'game.treasure', teams: 'game.teams', zombies: 'game.zombies', duel: 'game.duel', flag: 'game.flag', assault: 'game.assault' } as const;
+const GAME_NAMES = { hide: 'game.hide', tag: 'game.tag', treasure: 'game.treasure', teams: 'game.teams', zombies: 'game.zombies', rooms: 'game.rooms', duel: 'game.duel', flag: 'game.flag', assault: 'game.assault' } as const;
 const speedometer = new Speedometer(document.getElementById('hud')!);
 const horseBreath = new HorseBreath(document.getElementById('hud')!); // the gallop's breath on horseback (ui/horseBreath.ts)
 const doors = new Doors(house.doors, world, (name) => surfaceMaterial(name, renderer));
@@ -1206,7 +1206,7 @@ groundShade.warm(renderer, scene, sun, [built.group, hedgeLeaves, doors.group, t
 // Party games the admin starts (multiplayer): hide and seek, tag, treasure hunt.
 const games = new Games();
 scene.add(games.group);
-const duelLine = new DuelLine(); // the host's Zombies duel: each team's wave (server/duel.mjs)
+const duelLine = new DuelLine(); // the host's Zombies duel, or Zombies in rooms: each room's wave (server/duel.mjs)
 // Steal the flag (server/flags.mjs): its stands and flags in the world, its bar, flags and lines on screen.
 const flagWorld = new FlagWorld();
 scene.add(flagWorld.group);
@@ -2122,6 +2122,7 @@ const rooms = new Rooms(net, {
   watching: () => menu.open && !menu.onStartScreen && menu.tab === 'together',
   say: (text) => chat.system(text),
 });
+duelLine.room = () => rooms.current?.duel; // Zombies in rooms: which one is yours
 const admin = new AdminPanel();
 const netStatus = document.getElementById('net-status')!;
 const onlineBox = document.getElementById('online')!;
