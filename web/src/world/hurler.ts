@@ -461,6 +461,7 @@ export class Stones {
   private list = new Map<number, Flying>();
   private pieces: Piece[] = [];
   private n = 0;
+  private readonly eye = new THREE.Vector3(); // where yours were in the last picture
 
   /** `page`: null for a picture of the figure alone. `fine`: not on Low. */
   constructor(bones: THREE.Texture, private fit: Fit, private page: StonesPage | null, fine = false) {
@@ -582,6 +583,7 @@ export class Stones {
 
   /** The stones in the air and the pieces of the broken ones, `dt` s on; `eye`: the camera. Call it last, after the ones carried. */
   fly(dt: number, eye: THREE.Vector3): void {
+    this.eye.copy(eye);
     const me = this.list.size ? this.page?.me() : null;
     for (const s of this.list.values()) {
       const was = s.t;
@@ -644,7 +646,7 @@ export class Stones {
   private crumbs(s: Flying, at: THREE.Vector3): void {
     s.crumb = 0.035 + 0.04 * Math.random();
     const way = this.wayOf(s, s.t, _w);
-    this.page?.effects.drift(at, _u.copy(way).multiplyScalar(0.12), PALE, PALE, { life: 0.35, size0: 0.05, size1: 0.17, alpha: 0.16, cell: PARTICLE.puff, drag: 2, gravity: 0, spin: 1, ground: undefined });
+    this.page?.effects.drift(at, _u.copy(way).multiplyScalar(0.12), PALE, PALE, { life: 0.35, size0: 0.07, size1: 0.24, alpha: 0.2, cell: PARTICLE.wisp, drag: 2, gravity: 0, spin: 1, ground: undefined });
     if (Math.random() < 0.5) this.page?.effects.drift(at, _u.copy(way).multiplyScalar(0.55), GREY, GREY, { life: 0.5, size0: 0.012, size1: 0.01, alpha: 1, cell: PARTICLE.chip, drag: 0.6, gravity: 9.8, spin: 12, ground: undefined });
   }
 
@@ -666,16 +668,19 @@ export class Stones {
     if (this.page) {
       const { effects } = this.page;
       _c.set(on.colour).lerp(PALE, how === 'world' ? 0.35 : 1);
-      // A soft heart that hangs a moment, and uneven wisps shot out of it; both go on a little the way the stone went.
+      // Torn wisps of dust: a few large ones that hang a moment, small ones shot out of them; all go on a little the way the stone
+      // went. (Round puffs were pale discs, like lamps.) One that hits you: its cloud hangs an arm further on, to be seen at all.
+      const close = at.distanceTo(this.eye) < 1.3;
+      const from = close ? _w.copy(off).setLength(1).add(at) : at;
       for (let i = 0; i < 11; i++) {
         const heart = i < 3;
         _u.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
-        _v.copy(at).addScaledVector(_u, heart ? 0.12 : 0.06);
+        _v.copy(from).addScaledVector(_u, heart ? 0.14 : 0.06);
         _u.multiplyScalar(heart ? 0.35 : 0.9 + 2.4 * Math.random()).addScaledVector(n, heart ? 0.4 : 0.3 + 0.9 * Math.random()).addScaledVector(off, shot ? 0.18 : 0.05);
         _d.copy(_c).multiplyScalar(0.85 + 0.3 * Math.random());
         effects.drift(_v, _u, _d, _c, heart
-          ? { life: 1 + 0.6 * Math.random(), size0: 0.2, size1: 0.75 + 0.5 * Math.random(), alpha: 0.3, cell: PARTICLE.puff, drag: 2.6, gravity: -0.04, spin: Math.random() - 0.5, ground: undefined }
-          : { life: 0.35 + 0.5 * Math.random(), size0: 0.06, size1: 0.18 + 0.34 * Math.random(), alpha: 0.5, cell: PARTICLE.puff, drag: 4.2, gravity: 0.3, spin: 3 * Math.random() - 1.5, ground: undefined });
+          ? { life: 0.9 + 0.6 * Math.random(), size0: 0.2, size1: 0.75 + 0.5 * Math.random(), alpha: 0.42, cell: PARTICLE.wisp, drag: 2.6, gravity: -0.04, spin: Math.random() - 0.5, ground: undefined }
+          : { life: 0.35 + 0.5 * Math.random(), size0: 0.08, size1: 0.26 + 0.4 * Math.random(), alpha: close ? 0.25 : 0.5, cell: PARTICLE.wisp, drag: 4.2, gravity: 0.3, spin: 3 * Math.random() - 1.5, ground: undefined });
       }
       if (on.earth) _c.set('#4a3d28');
       for (let i = 0; i < 14; i++) {
