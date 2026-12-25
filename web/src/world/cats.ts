@@ -5,7 +5,7 @@ import CATS from '../../shared/cats.json';
 import { catWalk, type CatData } from '../../shared/cats.mjs';
 import { sound } from '../sound';
 import { catCoat, catGeometry, type CatLook, type CatUniforms } from './catCoat';
-import { BACK, facing, flight, pauseClip, runOn, TURN, turned } from './catMoves';
+import { BACK, clipAt, facing, flight, runOn, TURN_V, turned } from './catMoves';
 import { hitBoxMaterial } from './hitBox';
 import { softCuts } from './softCut';
 
@@ -267,11 +267,11 @@ export class Cats {
         c.off = { x: c.off.x * left, z: c.off.z * left };
         const [x, z] = [p.x + c.off.x, p.z + c.off.z];
         c.group.position.set(x, this.floorAt(x, z), z);
-        c.yaw = turned(c.yaw, late > 0.05 ? Math.atan2(-c.off.x, -c.off.z) : facing(c.came, p, list.pause), 5 * dt);
+        c.yaw = turned(c.yaw, late > 0.05 ? Math.atan2(-c.off.x, -c.off.z) : facing(c.came, p, list.pause), TURN_V * dt);
         c.look.uShown.value = Math.min(1, (now - c.deadUntil) / BACK);
-        const setsOff = !p.walking && p.since > list.pause - TURN && Math.abs(turned(c.yaw, p.heading, 9) - c.yaw) > 0.05;
-        if (p.walking || setsOff || late > 0.05) this.play(c, 'Walk', 1 / this.kind(i).size);
-        else this.play(c, pauseClip(i, p.leg), 1, p.since);
+        const clip = late > 0.05 ? 'Walk' : clipAt(i, c.came, p, list.pause);
+        if (clip === 'Walk') this.play(c, clip, 1 / this.kind(i).size);
+        else this.play(c, clip, 1, p.since);
       }
       c.group.rotation.y = c.yaw;
       c.look.uPupil.value = night;

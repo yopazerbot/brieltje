@@ -15,12 +15,29 @@ const PAUSES = ['Sit', 'Look', 'Wash', 'Sit', 'Stretch', 'Wash', 'Look'] as cons
 /** What cat `i` does in the pause before its leg `leg`: a clip of tools/cats.py. */
 export const pauseClip = (i: number, leg: number): (typeof PAUSES)[number] => PAUSES[(((leg + i * 3) % PAUSES.length) + PAUSES.length) % PAUSES.length];
 
-/** s: how long before the end of a pause it steps round to its next way */
+/** s: how long before the end of a pause it steps round to its next way, at most, and how fast it turns (rad/s) */
 export const TURN = 0.45;
+export const TURN_V = 5;
+/** rad: a turn as small as this needs no steps */
+const NO_TURN = 0.05;
+
+/**
+ * s into a pause: when it gets up to step round from the way it came (`before`) to its next one, so that it stands that way as
+ * the pause ends; the end itself when it has no turn to make.
+ */
+export function stepsFrom(before: number, heading: number, pause: number): number {
+  const turn = Math.abs(turned(before, heading, 9) - before);
+  return turn > NO_TURN ? pause - Math.min(TURN, Math.max(0.2, turn / TURN_V)) : pause;
+}
 
 /** The way it looks: during a pause still the way it came (`before`), and round to its next way as it sets off. */
 export function facing(before: number, p: CatSpot, pause: number): number {
-  return !p.walking && p.since < pause - TURN ? before : p.heading;
+  return !p.walking && p.since < stepsFrom(before, p.heading, pause) ? before : p.heading;
+}
+
+/** The clip it plays at `p` of its walk: its pause's, and from its first step on its walk, to the end of that leg: on its feet, it never sits down again first. */
+export function clipAt(i: number, before: number, p: CatSpot, pause: number): 'Walk' | (typeof PAUSES)[number] {
+  return p.walking || p.since >= stepsFrom(before, p.heading, pause) ? 'Walk' : pauseClip(i, p.leg);
 }
 
 /** `from` turned towards `to` by at most `most` rad, the short way round. */
