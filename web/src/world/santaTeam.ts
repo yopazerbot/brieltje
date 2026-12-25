@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { figureLights } from '../net/figureLook';
+import { snowOn } from './snowCover';
 
 /**
  * Santa's sleigh and reindeer seen from near by, on Medium and up (Low and phones keep the plain colours and never fetch
@@ -59,7 +60,8 @@ else if (sSack) {
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${BUMP}`)
       .replace('#include <lights_physical_pars_fragment>', figureLights)
       // The clear coat lies on the lacquer and, thinner, on the presents' paper.
-      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.clearcoat = sLacquer ? 1.0 : (sGold || sWood || sVelvet || sSack) ? 0.0 : 0.35;');
+      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.clearcoat = (sLacquer ? 1.0 : (sGold || sWood || sVelvet || sSack) ? 0.0 : 0.35) * (1.0 - snowLay);');
+    snowOn(shader, '1.0', 0.92); // on the runners, the seat's back and the sacks (world/snowCover.ts)
   };
   m.customProgramCacheKey = () => 'santaSleigh';
   return m;

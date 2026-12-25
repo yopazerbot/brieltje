@@ -27,12 +27,14 @@ export function clippedHedge(p: Prism, step: number, ground: (x: number, z: numb
   const winding = cross(a, d) > 0;
   const pos: number[] = [];
   const uv: number[] = [];
-  type Vertex = [number, number, number];
+  const crest: number[] = []; // 1 at the corners of its flat top
+  type Vertex = [number, number, number, number?];
   const face = (corners: Vertex[], flip: boolean, top: boolean, end: boolean) => {
     const useX = end ? Math.abs(dx) < Math.abs(dz) : Math.abs(dx) >= Math.abs(dz);
     for (let i = 1; i < corners.length - 1; i++) {
-      for (const [x, y, z] of [corners[0], corners[flip ? i + 1 : i], corners[flip ? i : i + 1]]) {
+      for (const [x, y, z, up = 0] of [corners[0], corners[flip ? i + 1 : i], corners[flip ? i : i + 1]]) {
         pos.push(x, y, z);
+        crest.push(up);
         if (top) uv.push(x, -z);
         else uv.push(useX ? x : z, y);
       }
@@ -58,13 +60,13 @@ export function clippedHedge(p: Prism, step: number, ground: (x: number, z: numb
     const uneven = (x: number, z: number) => 0.025 * Math.sin(x + 1.7 * z) + 0.016 * Math.sin(2.9 * x - 2.3 * z + 1);
     const leftTop = p.y1 - (tip ? 0.065 : 0) + uneven(lx, lz);
     const rightTop = p.y1 - (tip ? 0.065 : 0) + uneven(rx, rz);
-    const point = (fraction: number, height: number): Vertex => {
+    const point = (fraction: number, height: number, up = 0): Vertex => {
       const x = lerp(lx, rx, fraction), z = lerp(lz, rz, fraction);
-      return [x, ground(x, z) + height, z];
+      return [x, ground(x, z) + height, z, up];
     };
     const row = [
-      point(trim, p.y0), point(trim, leftTop - shoulder), point(trim + shoulder / width, leftTop),
-      point(1 - trim - shoulder / width, rightTop), point(1 - trim, rightTop - shoulder), point(1 - trim, p.y0),
+      point(trim, p.y0), point(trim, leftTop - shoulder), point(trim + shoulder / width, leftTop, 1),
+      point(1 - trim - shoulder / width, rightTop, 1), point(1 - trim, rightTop - shoulder), point(1 - trim, p.y0),
     ];
     if (tip) face(row, (s === 0) === winding, false, true);
     for (let i = 0; i < prev.length - 1; i++) {
@@ -76,5 +78,6 @@ export function clippedHedge(p: Prism, step: number, ground: (x: number, z: numb
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geo.computeVertexNormals();
+  geo.userData.crest = crest; // where snow lies (world/houseMeshes.ts)
   return geo;
 }

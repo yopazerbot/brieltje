@@ -203,7 +203,7 @@ import { noonSun, wallNoon } from './world/wallDusk';
 import { wind } from './world/wind';
 import { Torch } from './world/torch';
 import { compileWaiting, programsBuilt, shadowSpares, warmLowVariants } from './world/warmShaders';
-import { snowOnModel } from './world/snowCover';
+import { snowFine, snowOnModel } from './world/snowCover';
 import { Acoustics, acoustics } from './world/acoustics';
 import { MoodAdmin, moodNotice } from './ui/moodAdmin';
 import { Portals } from './world/portals';
@@ -1027,6 +1027,7 @@ function applyQuality(q: Quality): void {
   smaa.setWanted(preset.smaa);
   setSamples(phone ? 0 : preset.samples);
   setSoftCuts(!phone && preset.samples > 0); // leaves' edges and wires, by the samples (world/softCut.ts)
+  snowFine.value = phone || q === 'low' ? 0 : 1; // lying snow's dents and glints
   sun.castShadow = preset.shadowMap > 0;
   sun.shadow.radius = preset.shadowSoft; // softer edges on the bigger presets (graphics.ts)
   if (preset.shadowMap && sun.shadow.mapSize.x !== preset.shadowMap) {

@@ -298,10 +298,12 @@ export function rustle(material: THREE.MeshStandardMaterial): void {
     shader.uniforms.hedgeSprigs = hedgeSprigs;
     const offset = (chunk: string, uv: string) => THREE.ShaderChunk[chunk as keyof typeof THREE.ShaderChunk].split(uv).join(`(${uv} + rustleUv)`);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\n${WIND_GLSL}\nvarying vec3 vRustleAt;\nvarying float vRustleGust;\nattribute float hedgeKind;\nflat varying float vHedgeKind;`)
+      .replace('#include <common>', `#include <common>\n${WIND_GLSL}\nvarying vec3 vRustleAt;\nvarying float vRustleGust;\nuniform float snowCover;\nattribute float hedgeKind;\nflat varying float vHedgeKind;`)
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
+        // Snow lies on its top a hand high, softly uneven, with the sprigs' tips through it (its corners: the odd numbers, world/houseMeshes.ts).
+        if (snowCover > 0.0) transformed.y += (0.055 + 0.03 * sin(transformed.x * 1.7 + 2.1 * transformed.z) * sin(transformed.z * 1.3 - 0.8 * transformed.x)) * mod(floor(hedgeKind * 255.0 + 0.5), 2.0) * smoothstep(0.35, 1.0, snowCover);
         vHedgeKind = hedgeKind;
         vRustleAt = (modelMatrix * vec4(transformed, 1.0)).xyz;
         vRustleGust = windStrength * min(windGust(vRustleAt.xz), 1.6);`,

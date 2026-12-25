@@ -529,14 +529,25 @@ export async function prepareClippedHedges(renderer: THREE.WebGLRenderer): Promi
   leaves.roughness = 0.95;
 }
 
+/** Which corners of a hedge are its top's: those the clipped one says (world/clippedHedge.ts), else the highest on their spot. */
+function hedgeCrest(geo: THREE.BufferGeometry): number[] {
+  if (geo.userData.crest) return geo.userData.crest as number[];
+  const p = geo.attributes.position, tops = new Map<string, number>();
+  const spot = (i: number) => `${Math.round(p.getX(i) * 100)},${Math.round(p.getZ(i) * 100)}`;
+  for (let i = 0; i < p.count; i++) tops.set(spot(i), Math.max(tops.get(spot(i)) ?? -Infinity, p.getY(i)));
+  return Array.from({ length: p.count }, (_, i) => (p.getY(i) > tops.get(spot(i))! - 0.02 ? 1 : 0));
+}
+
 /** A block's geometry: extruded, or draped over the relief (p.d). UVs in metres. `steps`: rows of side faces up the extrusion. */
 export function prismGeometry(p: Prism, steps = 1): THREE.BufferGeometry {
   const hedge = p.m === 'nb_hedge' && p.d ? clippedHedge?.(p, p.d, terrain.height) : undefined;
   const geo = hedge ?? (p.d ? drapedGeometry(p) : extruded(p, steps));
   if (p.m === 'hedge' || p.m === 'nb_hedge') {
-    // The hedge's kind, the same on every corner, for its colour through the year (world/wind.ts hedgeKind).
-    const kind = hedgeKind(p);
-    geo.setAttribute('hedgeKind', new THREE.BufferAttribute(new Uint8Array(geo.attributes.position.count).fill(Math.round(kind * 255)), 1, true));
+    // The hedge's kind, for its colour through the year (world/wind.ts hedgeKind): an even number on every corner but those of
+    // its top, which have one more. There the snow lies, and lifts them.
+    const kind = 2 * Math.round(hedgeKind(p) * 127), crest = hedgeCrest(geo), { count } = geo.attributes.position;
+    geo.setAttribute('hedgeKind', new THREE.BufferAttribute(Uint8Array.from({ length: count }, (_, i) => kind + (crest[i] ? 1 : 0)), 1, true));
+    delete geo.userData.crest;
   }
   return geo;
 }
@@ -690,6 +701,7 @@ export function blockMaterial(name: string, renderer: THREE.WebGLRenderer): { ma
       mat.roughnessMap = null;
       mat.envMapIntensity = 0.35;
     }
+    if (family === 'concrete') snowy(mat); // the streets' kerbs, steps, copings: a dark line stayed along every white street
     families.set(family, mat);
   }
   return { material: mat, tint: new THREE.Color(SPECS[name].tint ?? '#ffffff'), tag: FAMILIES[family][0] };

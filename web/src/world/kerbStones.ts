@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { phone } from '../device';
+import { snowOn, snowy } from './snowCover';
 
 /**
  * The gutter bands and kerbs of a street model as stones laid one after the other: a dark joint every metre and a
@@ -39,7 +40,7 @@ export function kerbStones(mesh: THREE.Mesh): void {
   const m = from.clone();
   m.color.setRGB(m.color.r * GREY[0], m.color.g * GREY[1], m.color.b * GREY[2]);
   mesh.material = m;
-  if (phone) return;
+  if (phone) return void snowy(m);
   const g = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
   mesh.updateWorldMatrix(true, false);
   const pos = g.attributes.position;
@@ -72,6 +73,7 @@ export function kerbStones(mesh: THREE.Mesh): void {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${PARS}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${LOOK}`);
+    snowOn(shader); // the stones' tops go white with the street beside them (world/snowCover.ts)
   };
   m.customProgramCacheKey = () => `${key}|kerb-stones`;
 }

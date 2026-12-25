@@ -252,7 +252,7 @@ const MIST_LIGHT = 0.72;
 /** Streaks of rain per graphics preset; phones take Low's. */
 const RAIN_COUNT: Record<string, number> = { low: 2500, medium: 12000, high: 20000, ultra: 26000 };
 /** Snowflakes per graphics preset; phones take Low's. */
-const SNOW_COUNT: Record<string, number> = { low: 1500, medium: 3000, high: 4500, ultra: 6000 };
+const SNOW_COUNT: Record<string, number> = { low: 1500, medium: 8000, high: 13000, ultra: 18000 };
 /** Milliseconds (a time constant) for snow picked by hand to build up, and for any snow to melt once it stops falling. */
 const SNOW_BUILD = 50_000;
 const SNOW_MELT = 300_000;
@@ -489,7 +489,7 @@ export class Weather {
     this.bySun();
     this.rain.setCount(RAIN_COUNT[phone ? 'low' : quality] ?? RAIN_COUNT.medium, phone ? 'low' : quality);
     this.rain.heard.small = phone;
-    this.snowfall.setCount(SNOW_COUNT[phone ? 'low' : quality] ?? SNOW_COUNT.medium);
+    this.snowfall.setCount(SNOW_COUNT[phone ? 'low' : quality] ?? SNOW_COUNT.medium, phone || quality === 'low');
     this.lamps.setQuality(quality, phone);
     void this.setFairClouds(quality !== 'low' && !phone, quality !== 'medium').catch(() => undefined); // not fetched: a clear sky, as before
   }
@@ -620,7 +620,7 @@ export class Weather {
     // By night the sky lights a drop hardly at all: the street lamps do (world/rainRibbons.ts).
     this.rain.update(dt, eye, indoors, cab, this.now.skyGain * 1.1 + 0.03 * this.now.night, this.renderer);
     this.snowfall.set(falling);
-    this.snowfall.update(dt, eye, indoors, this.now.skyGain * 1.4, this.renderer);
+    this.snowfall.update(dt, eye, indoors, this.now.skyGain * 1.25, this.renderer);
     this.lamps.set(this.now.night, this.groundFill);
     this.lamps.update(dt, eye, indoors);
     // Its shadow map is not drawn under clouds, but one must exist: a new graphics preset throws the old one away

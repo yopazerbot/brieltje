@@ -437,7 +437,10 @@ export class Pasture {
           transformed += bladeOut * (clamp(0.4 * paPixel * paFar / max(paThick, 1e-4), 1.0, 5.0) - 1.0);`}
           // Grown in towards the edge of the reach, and under the snow.
           transformed *= smoothstep(paReach, paReach * 0.75, paFar);
-          transformed.y *= 1.0 - ${soil ? '1.0' : '0.55'} * paSnow;
+          ${soil ? 'transformed.y -= (transformed.y + 0.03) * paSnow;' : `// It lies a hand deep round a clump's foot: what hangs low is under it, white is caught between the blades, the tips stay bare.
+          float paTall = length(instanceMatrix[1].xyz);
+          transformed.y -= paSnow * (0.15 * transformed.y + 0.09 / paTall);
+          vColor.rgb = mix(vColor.rgb, vec3(0.76, 0.79, 0.84), paSnow * (0.2 + 0.75 * smoothstep(0.13, 0.0, transformed.y * paTall)));`}
           ${soil ? '' : `transformed.xz += windDir * sin(windTime * 1.9 + paRoot.x * 0.5 + paRoot.z * 0.35 + position.x * 3.0) * 0.07 * position.y * position.y * windStrength * windSpeed;
           transformed.xz += washAt(paRoot.xz).xy * 0.4 * position.y;`}
           {
