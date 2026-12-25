@@ -50,6 +50,17 @@ test('turning round on the run it speeds up into the turn and out of it', () => 
   assert.ok(Math.abs(turnOf(a - 3.1)) < 0.01, 'stopped, it finishes the turn and stays');
 });
 
+test('the keys let go, it keeps the way they asked for while it glides aside, along a wall or round a trampoline', () => {
+  const spin = { v: 0, to: NaN };
+  let a = 0;
+  for (let i = 0; i < 60; i++) a = facing(a, 0, 0.8, 0, false, 1 / 60, spin, 0); // pushing against it, sliding along it
+  let most = 0;
+  for (let i = 0; i < 24; i++) (a = facing(a, 0, 0.8, 0, false, 1 / 60, spin)), (most = Math.max(most, Math.abs(turnOf(a))));
+  assert.ok(most < 0.02, `it stays turned to what you walked up to: ${most}`);
+  for (let i = 0; i < 90; i++) a = facing(a, 0, 0.8, 0, false, 1 / 60, spin);
+  assert.ok(Math.abs(turnOf(a + Math.PI / 2)) < 0.05, `carried on for longer it turns the way it goes: ${a}`);
+});
+
 test('with a gun up it faces where you look, also walking backwards', () => {
   let a = 0;
   for (let i = 0; i < 60; i++) a = facing(a, 1, 0, 2, true, 1 / 60);

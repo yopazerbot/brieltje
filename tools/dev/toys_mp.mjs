@@ -129,7 +129,9 @@ try {
   // The trampoline: up with the jump key, held to bounce; a somersault on the way up.
   const [mx, my, mz] = at.mat;
   const from = await beside(bob, at.mat, [0, 1], 4.4);
-  await Promise.all([walk(alice, mx, mz + 1.95, 0), walk(bob, from[0], from[1])]);
+  // A little beside its middle, as nobody walks up to it straight: pushing against the round rim she glides aside, and the
+  // jump key takes her up all the same (footView.ts facing).
+  await Promise.all([walk(alice, mx + 0.12, mz + 1.95, 0), walk(bob, from[0], from[1])]);
   await bob.evaluate(`briel.player.place(briel.player.x, briel.player.z, briel.player.feet, Math.atan2(briel.player.x - ${mx}, briel.player.z - (${mz})), 0)`, false);
   await alice.sleep(500);
   // Up against it, until her figure is turned to it.

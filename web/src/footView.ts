@@ -43,10 +43,11 @@ export function frameFor(d: Doing): Frame {
 /** The angle the short way round (-PI..PI). */
 export const turnOf = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 
-/** A figure's turn under way (`facing`): its rate (rad/s) and the way it turns to (NaN: none yet). */
+/** A figure's turn under way (`facing`): its rate (rad/s), the way it turns to (NaN: none yet), and how long ago the keys asked for it (s). */
 export interface Spin {
   v: number;
   to: number;
+  since?: number;
 }
 /**
  * Turning to the way it walks, with `spin` (Yoshi, 19 Dec 2026; measured, turning round on the run the figure swung 30°
@@ -57,9 +58,13 @@ export interface Spin {
  * With `wish` (the way the keys or the stick ask for, a yaw) it turns there at once, a little softer (`WISH`): people turn
  * first and then go. By where it went alone the body came a tenth of a second behind its own path, up to 35 degrees
  * crabwise, and turning round it braked to a stop first and then whipped about (Yoshi, 23 Dec 2026: "feels a bit weird").
+ * The keys let go, it keeps that way while it glides to a stop (`GLIDE` s): along a wall or round a trampoline you push
+ * against you glide aside, and the figure turned with it. It then stood with its shoulder to what you had walked up to,
+ * and the jump key, which takes you up where it faces, only made it hop beside the trampoline.
  */
 const SPIN = 16;
 const WISH = 13;
+const GLIDE = 0.5;
 /** Turning right round it takes this much less, while the run is braked. */
 const ROUND = 4.5;
 /**
@@ -69,8 +74,9 @@ const ROUND = 4.5;
 export function facing(was: number, look: number, vx: number, vz: number, withView: boolean, dt: number, spin?: Spin, wish: number | null = null): number {
   const moving = Math.hypot(vx, vz) > 0.35;
   if (spin && !withView) {
+    spin.since = wish === null ? (spin.since ?? Infinity) + dt : 0;
     if (wish !== null) spin.to = wish;
-    else if (moving) spin.to = Math.atan2(-vx, -vz);
+    else if (moving && spin.since > GLIDE) spin.to = Math.atan2(-vx, -vz);
     else if (Number.isNaN(spin.to)) spin.to = was;
     let yaw = was;
     for (let left = dt; left > 1e-6; left -= 1 / 120) {
