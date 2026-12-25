@@ -226,7 +226,7 @@ export class Goals {
       this.boardWait = 0;
       this.say(() => t('board.line.not'));
     }
-    this.gnomes.update(dt);
+    this.gnomes.update(dt, camera);
     // The big map's count goes with the rest: not during a game nor for a watcher.
     if (this.group.visible !== this.counted) {
       this.counted = this.group.visible;

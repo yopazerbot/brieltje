@@ -7,9 +7,9 @@ import { PARTICLE } from './sprites';
 
 /**
  * Garden gnomes to find across the map (shared/gnomes.json; world/goals.ts keeps which are found): 45 cm, a red hat, a
- * blue coat and a white beard, made in code as one shape and drawn as one instanced mesh. Come within reach and the
- * gnome is found: a chime and a pop of sparkles. A found gnome stays, paler. At the last one fireworks go up, and a
- * golden gnome stands on the church square from then on.
+ * blue coat and a white beard, made in code as one shape and drawn as one instanced mesh; from close by a painted statue
+ * instead (world/gnomeStatue.ts), not on Low. Come within reach and the gnome is found: a chime and a pop of sparkles. A
+ * found gnome stays, paler. At the last one fireworks go up, and a golden gnome stands on the church square from then on.
  */
 
 export interface GnomeSpot {
@@ -27,6 +27,11 @@ export const GNOME_IDS: readonly string[] = SPOTS.map((g) => g.id);
 const REACH = GNOMES.reach;
 /** A found gnome: this much of its own colour, the rest a pale stone */
 const FOUND_TINT = 0.35;
+/** m from the eye within which a gnome is the statue, by the game's own lens (its upright scale; a scope sees further); how many at most; and s from one look round to the next */
+const CLOSE = 14;
+const LENS = 1.3;
+const STATUES = 4;
+const LOOK = 0.2;
 
 /** A part of the gnome turned round its upright axis (x: radius, y: height), in one colour. */
 function lathe(profile: [number, number][], color: string, segments = 10): THREE.BufferGeometry {
@@ -87,8 +92,15 @@ export class Gnomes {
   private warm = false;
   private mesh: THREE.InstancedMesh;
   private golden: THREE.Mesh;
-  /** Instance i of the mesh draws spot shown[i] */
+  /** The spots that have their gnome now; and those of them drawn as the statue */
   private shown: number[] = [];
+  private close: number[] = [];
+  private readonly statues: THREE.InstancedMesh;
+  /** The statue: fetched when the first is near (never on Low), what is left to do of it, and it (null: not made yet) */
+  private asked = false;
+  private making: Generator<void, THREE.BufferGeometry> | null = null;
+  private statue: THREE.BufferGeometry | null = null;
+  private looked = -1;
   private clock = 0;
   private bursts: Burst[] = [];
   private spawn: Spawn = {
@@ -124,16 +136,22 @@ export class Gnomes {
     this.mesh = new THREE.InstancedMesh(geometry, material, SPOTS.length);
     const white = new THREE.Color(1, 1, 1);
     for (let i = 0; i < SPOTS.length; i++) this.mesh.setColorAt(i, white); // from the start, so the shader is built with it
-    this.mesh.castShadow = false;
-    this.mesh.frustumCulled = false;
-    this.mesh.userData.ignoreRay = true;
-    this.mesh.raycast = () => {};
+    // The statues' own mesh: with the plain shape until theirs is made, so the warm-up frames have it all in the same way.
+    this.statues = new THREE.InstancedMesh(geometry, material, STATUES);
+    for (let i = 0; i < STATUES; i++) this.statues.setColorAt(i, white);
+    this.statues.castShadow = true;
+    for (const m of [this.mesh, this.statues]) {
+      m.receiveShadow = true;
+      m.frustumCulled = false;
+      m.userData.ignoreRay = true;
+      m.raycast = () => {};
+    }
     this.golden = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: '#e0b030', metalness: 0.9, roughness: 0.3 }));
     this.golden.scale.setScalar(1.6);
     this.golden.visible = false;
     this.golden.userData.ignoreRay = true;
     this.golden.raycast = () => {};
-    this.group.add(this.mesh, this.golden);
+    this.group.add(this.mesh, this.statues, this.golden);
     this.heights = SPOTS.map(() => 0);
     this.settle();
   }
@@ -167,10 +185,11 @@ export class Gnomes {
     this.golden.visible = this.warm || (on && this.villageIn);
   }
 
-  /** The warm-up frames (world/goals.ts warming): the golden gnome drawn once before play, where it stands. */
+  /** The warm-up frames (world/goals.ts warming): the golden gnome drawn once before play, where it stands, and a statue. */
   warming(on: boolean): void {
     this.warm = on;
     this.setGolden(this.gold);
+    this.rebuild();
   }
 
   private rebuild(): void {
@@ -180,18 +199,21 @@ export class Gnomes {
     const one = new THREE.Vector3(1, 1, 1);
     const c = new THREE.Color();
     this.shown = [];
+    const near = this.warm && !this.low() ? [0] : this.close;
+    this.mesh.count = this.statues.count = 0;
     SPOTS.forEach((s, i) => {
-      if (!this.isShown(i)) return;
-      const k = this.shown.length;
-      this.shown.push(i);
+      if (this.isShown(i)) this.shown.push(i);
+      else if (!near.includes(i)) return;
+      const mesh = near.includes(i) ? this.statues : this.mesh, k = mesh.count++;
       q.setFromAxisAngle(up, yawOf(s.id));
-      this.mesh.setMatrixAt(k, m.compose(new THREE.Vector3(s.x, this.heights[i], s.z), q, one));
+      mesh.setMatrixAt(k, m.compose(new THREE.Vector3(s.x, this.heights[i], s.z), q, one));
       const v = this.found.has(s.id) ? FOUND_TINT : 1;
-      this.mesh.setColorAt(k, c.setRGB(v, v, v));
+      mesh.setColorAt(k, c.setRGB(v, v, v));
     });
-    this.mesh.count = this.shown.length;
-    this.mesh.instanceMatrix.needsUpdate = true;
-    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    for (const mesh of [this.mesh, this.statues]) {
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.instanceColor!.needsUpdate = true;
+    }
     this.golden.visible = this.warm || (this.gold && this.villageIn);
   }
 
@@ -300,8 +322,38 @@ export class Gnomes {
     src.start();
   }
 
-  update(dt: number): void {
+  /** Which of them are the statue now: a few times a second. It is made once the first is on its way, a step a frame. */
+  private closeUp(eye: THREE.Camera): void {
+    if (this.making) {
+      const made = this.making.next();
+      if (made.done) {
+        this.making = null;
+        this.statues.geometry = this.statue = made.value;
+        this.looked = -1;
+      }
+    }
+    if (this.clock < this.looked + LOOK) return;
+    this.looked = this.clock;
+    const p = eye.position, far = (x: number, y: number, z: number): number => Math.hypot(x - p.x, y - p.y, z - p.z);
+    const reach = this.low() ? 0 : CLOSE * Math.max(1, eye.projectionMatrix.elements[5] / LENS), g = this.golden;
+    const away = this.shown.map((i) => ({ i, d: far(SPOTS[i].x, this.heights[i], SPOTS[i].z) })).filter((s) => s.d < 3 * reach).sort((a, b) => a.d - b.d);
+    const gold = g.visible ? far(g.position.x, g.position.y, g.position.z) / 1.6 : Infinity;
+    if (!this.statue) {
+      if (this.asked || (!away.length && gold >= 3 * reach)) return;
+      this.asked = true;
+      void import('./gnomeStatue').then((m) => (this.making = m.gnomeStatue())).catch(() => undefined); // not fetched: the plain ones, as from afar
+      return;
+    }
+    g.geometry = gold < reach ? this.statue : this.mesh.geometry;
+    const close = away.filter((s) => s.d < reach).slice(0, STATUES).map((s) => s.i).sort((a, b) => a - b);
+    if (close.join() === this.close.join()) return;
+    this.close = close;
+    this.rebuild();
+  }
+
+  update(dt: number, eye: THREE.Camera): void {
     this.clock += dt;
+    this.closeUp(eye);
     if (!this.bursts.length) return;
     const due = this.bursts.filter((b) => b.at <= this.clock);
     if (!due.length) return;
