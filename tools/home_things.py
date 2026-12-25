@@ -540,8 +540,6 @@ def table_lamp(k, mat="ceramic_sand", h=0.46, w=1.0):
     k.lathe([(0, 0), *[(x, y) for x, y, _ in side], (0, 0.25)], mat, 32, hard=1.0)
     dowel(k, (0, 0.245, 0), (0, h - 0.018, 0), 0.0042, "brass", 8)
     shade(k, 0, h - 0.2, 0, 0.09, 0.145, 0.2)
-    if h > 0.3:
-        dowel(k, (0, 0.245, 0), (0, h - 0.019, 0), 0.0035, "steel", 7)                 # what carries the shade
     k.lamp("shade", 0, h - 0.1, 0, w=0.6 * w)
 
 
