@@ -32,6 +32,9 @@ SEASONS = {None: 0, "christmas": 1, "!christmas": 2}
 GLOWS = {"glow", "glow_soft", "fire", "flame", "shade"}
 # The lamps that light the game's own people and things too.
 KEPT = {"pendant", "dome", "shade", "globe", "panel", "fire"}
+# The small bright ones a window mirrors sharp in the evening (web/src/world/homePanes.ts): how wide each is (metres from its
+# middle); below 0: a flat one in the ceiling. In the rooms' round pictures they are a few texels, and ran out to a smudge.
+SHINE = {"bulb": 0.034, "spot": -0.031, "narrow": -0.031}
 # How far a room's lamps are on by day: hardly where the windows give it this much of the sky's light (mean_seen), wholly
 # where none comes.
 LEAST, DARK, LIGHT_ENOUGH = 0.16, 0.004, 0.045
@@ -670,11 +673,12 @@ def pack(work, path):
     air, air_scale = volume(air, air_rooms, on)
     print("by day (the sky's light, how many times more, the lamps on):", " ".join(f"{r['key']} {sky:.3f} x{m:.1f} {o:.2f}" for r, (_, sky), m, o in zip(rooms, round_, more, on)))
     keep = [[l["kind"], next(i for i, r in enumerate(rooms) if r["key"] == l["room"]), *[round(v, 2) for v in l["at"]]] for l in head_["lamps"] if l["kind"] in KEPT]
+    shine = sorted([next(i for i, r in enumerate(rooms) if r["key"] == l["room"]), *[round(v, 3) for v in l["at"]], SHINE[l["kind"]]] for l in head_["lamps"] if l["kind"] in SHINE and not l.get("season"))
     head = dict(
         kinds=head_["kinds"], rooms=[r["key"] for r in rooms], step=STEP, grain=GRAIN, scale=[round(s, 5) for s in scale],
         palette=[[r["color"], int(k), r["rough"], r["metal"]] for r, k in zip(rows_, kinds)], pieces=pieces,
         places=[[p["piece"], next(i for i, r in enumerate(rooms) if r["key"] == p["room"]), round(p["u"], 4), round(p["y"], 4), round(p["d"], 4), round(p["turn"], 2), SEASONS[p["season"]], *p.get("door", []), *p.get("sides", [])] for p in head_["places"]],
-        shell=shell, lamps=keep, through=head_["through"], bright=BRIGHT,
+        shell=shell, lamps=keep, shine=shine, through=head_["through"], bright=BRIGHT,
         seen=[[*[round(v, 3) for v in r["eye"]], *r["box"], r["y1"], *round_[i]] for i, r in enumerate(rooms)], byDay=on,
         floors=[r["y0"] for r in rooms], areas=[r["area"] for r in rooms],
         corner=[round(v, 5) for v in head_["corner"]], u=[round(v, 6) for v in head_["u"]], d=[round(v, 6) for v in head_["d"]], floor=0,

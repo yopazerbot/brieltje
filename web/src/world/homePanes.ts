@@ -7,6 +7,8 @@ import type { HomeHead } from './homeRoomsFile';
  * the dark outside, the lamps, the walls and the furniture stand in the glass. It lies over what is seen through a pane and is
  * read from the pictures of the rooms seen all round (cafeRoomsLook.ts spMirror), so nothing is drawn a second time.
  *
+ * The small lamps, a few texels in those pictures, would run out to a smudge there: they are worked out one by one.
+ *
  * From inside only: a pane's outer face mirrors the street (world/glassLook.ts). A sheet of glass that stands in a room has
  * the room on both its sides, or another one on each: it mirrors them by day as by night.
  */
@@ -44,16 +46,47 @@ uniform float pmStrong; uniform float pmFlat; uniform float pmRough;
 void main() {
   vec3 look = normalize( vLook ), n = normalize( vFacing );
   int of = int( abs( vOf ) + 0.5 ) - 1;
-  float c = - dot( look, n );
+  float c = - dot( look, n ), fine = length( fwidth( look ) );
   if ( c < 0.0 ) {
     if ( vOf > 0.0 ) discard; // the outside of a window
     c = - c; n = - n;         // a door's leaf swings: the room is on either side of it
   }
-  gl_FragColor = vec4( spMirror( of, vRoom, reflect( look, n ), pmRough ) * ( pmStrong * ( pmFlat + 0.8 * ( 1.0 - pmRough ) * pow( 1.0 - c, 4.0 ) ) ), 1.0 );
+  vec3 ray = reflect( look, n ), seen = spMirror( of, vRoom, ray, pmRough );
+  #ifdef PM_LAMPS
+  if ( pmRough < 0.5 ) {
+    // The picture gives the room, up to a wall beside a lamp; the bulbs and the spots stand in the glass sharp, where they hang.
+    seen = min( seen, SP_LAMPS_SEEN( of ) * 0.7 + spDaySeen * SP_BRIGHT );
+    for ( int i = int( pmOf[ of ].x ); i < int( pmOf[ of ].y ); i ++ ) {
+      vec4 lamp = pmLamps[ i ];
+      vec3 to = lamp.xyz - vRoom;
+      float t = lamp.w > 0.0 ? dot( to, ray ) : to.y / max( ray.y, 1e-4 ); // one in the ceiling is flat, and looks down
+      float soft = fine * ( length( vLook ) + t ), off = length( to - ray * t ) - abs( lamp.w );
+      if ( t > 0.0 ) seen += SP_LAMPS_SEEN( of ) * vec3( 14.0, 9.5, 5.1 ) * ( 1.0 - smoothstep( - soft, soft, off ) );
+    }
+  }
+  #endif
+  gl_FragColor = vec4( seen * ( pmStrong * ( pmFlat + 0.8 * ( 1.0 - pmRough ) * pow( 1.0 - c, 4.0 ) ) ), 1.0 );
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
 `;
+
+/**
+ * The small bright lamps (head.shine), room by room: each one's place in the rooms' own axes and how wide it is, and for every
+ * room where its own begin and end in that list.
+ */
+export function shining(head: Pick<HomeHead, 'corner' | 'u' | 'd' | 'rooms' | 'shine'>): { lamps: THREE.Vector4[]; of: THREE.Vector2[] } {
+  const rows = [...(head.shine ?? [])].sort((a, b) => a[0] - b[0]);
+  const lamps = rows.map(([, x, y, z, wide]) => {
+    const [dx, dz] = [x - head.corner[0], z - head.corner[1]];
+    return new THREE.Vector4(dx * head.u[0] + dz * head.u[1], y, dx * head.d[0] + dz * head.d[1], wide);
+  });
+  const of = head.rooms.map((_, room) => {
+    const from = rows.findIndex((r) => r[0] === room);
+    return from < 0 ? new THREE.Vector2(0, 0) : new THREE.Vector2(from, from + rows.filter((r) => r[0] === room).length);
+  });
+  return { lamps, of };
+}
 
 /** Upright sheets, four corners each, with the number of the room they mirror (from 1; less than 0: from both sides). */
 class Sheets {
@@ -112,12 +145,14 @@ export function paneMirrors(
   head: HomeHead, mirror: { pars: string; uniforms: Record<string, { value: unknown }> }, leaf: (door: string, panel: number) => THREE.Object3D | null,
   upright: THREE.Mesh[] = [], roomOf: (at: THREE.Vector3) => number = () => -1,
 ): PaneMirrors {
+  const { lamps, of } = shining(head);
+  const lit = lamps.length ? `#define PM_LAMPS\nuniform vec4 pmLamps[ ${lamps.length} ]; uniform vec2 pmOf[ SP_ROOMS ];\n` : '';
   const glassy = (flat: number, strong: { value: number }, rough = 0) => {
     const m = new THREE.ShaderMaterial({
-      name: 'home panes', vertexShader: VERT, fragmentShader: `${mirror.pars}${FRAG}`,
+      name: 'home panes', vertexShader: VERT, fragmentShader: `${mirror.pars}${lit}${FRAG}`,
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, forceSinglePass: true,
     });
-    m.uniforms = { ...mirror.uniforms, spDaySeen: sky, pmStrong: strong, pmFlat: { value: flat }, pmRough: { value: rough } } as typeof m.uniforms; // the rooms' own values: they follow the lamps and the day
+    m.uniforms = { ...mirror.uniforms, spDaySeen: sky, pmStrong: strong, pmFlat: { value: flat }, pmRough: { value: rough }, pmLamps: { value: lamps }, pmOf: { value: of } } as typeof m.uniforms; // the rooms' own values: they follow the lamps and the day
     return m;
   };
   const strong = { value: 1 }, sky = { value: new THREE.Color() };

@@ -20,6 +20,8 @@ export interface HomeHead extends PackHead {
   zones: [number, number, number][];
   /** How far the eye keeps open for the daylight in there (1: as in the café; less in a pale house full of glass) */
   open: number;
+  /** The small bright lamps (room, where it hangs from the home's middle, how wide it is from its own; below 0: flat in the ceiling), which a window mirrors sharp */
+  shine?: [number, number, number, number, number][];
 }
 
 /** The pictures in the file, as webp: the lamps' light on the faces, the day's, which way it comes from, and what each room mirrors. */
