@@ -292,7 +292,7 @@ interface V {
 const SKINS = ['#ebc5a8', '#e2b696', '#e2b08d', '#d29e7b', '#c08463', '#a46c4c', '#87553a', '#64402b', '#4b2f20'];
 const SKIN_W = [3, 4, 4, 3, 2, 2, 1.5, 1, 1];
 const HAIRS = ['#1f1a17', '#33261d', '#4b3424', '#6b4a2e', '#8f6a40', '#b8935c', '#d3b67c', '#8c3f22', '#2b2b2b'];
-const GREYS = ['#d9d6d0', '#bdbab4', '#a19d97', '#ece8e0', '#8a8680'];
+const GREYS = ['#a3a19d', '#979490', '#8a8782', '#aaa8a5', '#787570']; // silver at most: between its strands white hair is in its own shade, and sends back two fifths of the light
 // What people wear here in November: mostly dark and muted jackets and coats (navy, black, charcoal, olive, camel,
 // brown, burgundy, bottle green), now and then a brighter one; jeans, chinos and dark trousers; dark shoes, boots,
 // white trainers; knitted hats and scarves in wool colours. Two people side by side should differ at a glance: the
