@@ -170,6 +170,7 @@ import { GroundShade, grassWinter } from './world/groundShade';
 import { castLayers, SunShadow } from './world/sunShadow';
 import { groundPiece, groundPieceCoarse, groundPieces, groundSkirt, pieceOf, PIECE, terrain, type GroundCuts } from './world/terrain';
 import { houseIndex } from './world/houseIndex';
+import { behind } from './world/behindWalls';
 import { Hidden, hideBehindHouses } from './world/hidden';
 import { CAST_LAYER, SHADOW_LAYER, splitTiles, Tiles } from './world/tiles';
 import { Furnishing, buildFixtures, footprint, type Piece } from './world/furnishing';
@@ -322,16 +323,27 @@ let sceneRenders = 0;
 const pickers: ((through: THREE.Camera) => void)[] = [];
 /** What stands behind the houses isn't drawn (world/hidden.ts); from the moment you play, so the start draws everything once. */
 let hidden: Hidden | null = null;
+/** Of the trees, hedges and posts only those a picture takes in (world/tiles.ts): yours, a reflection, or any other, all of them. */
+const pickCopies = (through: THREE.Camera): void => {
+  if (through === camera) tiles.look(through, behind.walls);
+  else if (through.userData.reflects) tiles.mirror(through, behind.walls);
+  else tiles.drawAll();
+};
+/** The cameras the scene is being drawn through, one inside the other. */
+const drawing: THREE.Camera[] = [];
 scene.onBeforeRender = (_renderer, _scene, through) => {
   if (sceneRenders++ === 0) renderer.compile(NOTHING, through, scene);
+  drawing.push(through);
   hidden?.look(through);
-  if (through === camera || through.userData.yourWay) tiles.look(through); // no leaves behind you (world/tiles.ts)
+  pickCopies(through);
   for (const pick of pickers) pick(through);
 };
 scene.onAfterRender = () => {
   sceneRenders = Math.max(0, sceneRenders - 1);
+  drawing.pop();
   hidden?.done();
-  tiles.lookAll();
+  if (drawing.length) pickCopies(drawing[drawing.length - 1]);
+  else tiles.lookAll();
 };
 startDiag(renderer, scene, () => quality); // only with ?diag in the address
 scene.environmentIntensity = 0.9;
@@ -737,6 +749,7 @@ home.add(hedgeLeaves);
 // trees) in tiles of 200 m (world/tiles.ts), each hidden beyond the draw distance: the ring's now,
 // the village's once play has begun (loadVillage). The horizon moves with the eye.
 const tiles = new Tiles();
+tiles.sunFrom(sun.shadow.camera, sunShadow.far.shadow.camera);
 const poles = [...(house.surroundings?.poles ?? [])];
 // The weather and time of day (world/weather.ts): alone the settings' pick, together the admin's; lamps on these poles at night.
 const weather = new Weather(renderer, scene, sun, indoorLight, environmentReady, poles, house.ground);
@@ -6809,7 +6822,7 @@ if (import.meta.env.DEV) {
         for (let i = 0; i < Math.max(1, Math.round(seconds * 60)); i++) player.update(1 / 60, { ...idle, ...partial }, camera);
         return { x: +player.x.toFixed(3), z: +player.z.toFixed(3), feet: +player.feet.toFixed(3), flying: player.flying };
       },
-      three: { renderer, scene, sun, ao, hidden, get eyes() { return eyes; }, get aoOpaque() { return ao.opaque; }, volumeLight, motionBlur, composer, setSamples, environmentReady, applyQuality, autoDetect, quality: () => quality, groundShade, weather, sunShadow, bloom, presets: PRESETS, holdQuality: (on: boolean) => (qualityHeld = on), glassProbe },
+      three: { renderer, scene, sun, ao, hidden, tiles, get eyes() { return eyes; }, get aoOpaque() { return ao.opaque; }, volumeLight, motionBlur, composer, setSamples, environmentReady, applyQuality, autoDetect, quality: () => quality, groundShade, weather, sunShadow, bloom, presets: PRESETS, holdQuality: (on: boolean) => (qualityHeld = on), glassProbe },
       /** The weather's cycle moved on by this many seconds, on this page only (world/weather.ts forward), and where it is. */
       weatherAhead: (seconds: number) => weather.forward(seconds),
       weatherState: () => weather.state(),

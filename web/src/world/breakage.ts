@@ -739,6 +739,7 @@ export class Breakage implements Breaker {
     // The posts in the gaps, the tiles' own hidden: where they stood, snapped off at the foot.
     const stood: { x: number; z: number; h: number; kind: string }[] = [];
     this.hideInstances(h, look, (m) => !!m.geometry.userData.fencePost, 0.25, (x, z, m, mesh) => {
+      if (mesh.userData.twin) return; // the same post, for its shadow (world/tiles.ts)
       const e = m.elements;
       stood.push({ x, z, h: Math.hypot(e[4], e[5], e[6]), kind: String(mesh.geometry.userData.fencePost) });
     });

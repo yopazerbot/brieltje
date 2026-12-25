@@ -49,6 +49,8 @@ function round(x: number, z: number): number {
 export const behind: { walls: Horizon | null; listing: boolean } = { walls: null, listing: false };
 
 export class Horizon {
+  /** How often it was begun anew */
+  made = 0;
   x = Number.NaN;
   y = 0;
   z = 0;
@@ -64,6 +66,7 @@ export class Horizon {
 
   /** Nothing hidden yet, seen from here. */
   begin(x: number, y: number, z: number): void {
+    this.made++;
     this.x = x;
     this.y = y;
     this.z = z;

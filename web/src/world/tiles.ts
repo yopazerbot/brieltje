@@ -3,8 +3,10 @@ import { isVeil, VEIL_ORDER } from './softCut';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Surroundings } from './houseData';
 import { phone } from '../device';
-import { divide, FULL, holds, seenFirst, STEP, type Wedge, wedgeOf, widen, within as nearby } from './treeReach';
-import { type Cells, drawInCells, drawInView, drawRest, LEAST, mergeInCells, plain } from './viewCells';
+import type { Horizon } from './behindWalls';
+import { type Copies, FAR_SUN, gather, GLASS, NEAR, SEEN, sortCopies, Squares, SUN, take, WEDGE } from './copySquares';
+import { FULL, holds, STEP, WALK, type Wedge, wedgeOf, widen } from './treeReach';
+import { type Cells, drawInCells, drawInView, drawRest, LEAST, mergeInCells, plain, planesOf } from './viewCells';
 
 /**
  * The surroundings in tiles of TILE metres, centred on the plot's middle (tools/build_house.py
@@ -22,14 +24,15 @@ import { type Cells, drawInCells, drawInView, drawRest, LEAST, mergeInCells, pla
  * start) and the village (loaded later) are two such sets. Small details (windows and doors,
  * gutters, cables, lamps, fence posts, solar panels) stop at DETAIL metres: a few pixels in the
  * haze there, and the most triangles for what they show. Trees come in two versions (world/cardTrees.ts on
- * Medium and up): the full ones round the eye, each by its own distance (world/treeReach.ts), the lighter ones in the
+ * Medium and up): the full ones round the eye, by the distance of the square they stand on (world/treeReach.ts), the lighter ones in the
  * rest of the shown tiles. Their shadows go by the tiles round the eye (within TREES metres).
  *
  * The sun's real-time shadow map covers a few dozen metres (world/sunShadow.ts), so in the shadow pass
  * each set's meshes draw only the tiles round the map's middle (shadowAt).
  *
  * Within the shown tiles a merged mesh draws only its cells in view, of the picture being made (world/viewCells.ts): your
- * eye's, a mirror's, the sun's for its shadow map.
+ * eye's, a mirror's, the sun's for its shadow map. The copies of a repeated shape go by the square they stand on
+ * (world/copySquares.ts), for the same pictures.
  */
 
 /**
@@ -171,17 +174,34 @@ export interface Piece {
 interface Run {
   mesh: THREE.Mesh;
   offsets: number[];
-  /** Instanced: every instance's matrix in tile order, to copy the shown run from */
-  source?: Float32Array;
   small?: boolean;
   close?: boolean;
   lod?: 'near' | 'far';
-  /** Its copies are drawn each by their own distance (world/treeReach.ts), not a tile at a time; and which of them were last */
-  each?: boolean;
-  drawn?: number;
-  /** Instanced and drawn in your view: how many copies it holds, and how many of them your view takes in, which come first (look) */
-  total?: number;
-  seen?: number;
+  /** Instanced: its copies, and how they lie in the mesh now */
+  copies?: Laid;
+}
+
+/** A repeated shape's copies, and which of them the mesh holds: those of the picture to come first, the others after them. */
+interface Laid extends Copies {
+  /** Only copies on squares with these marks, and none of those (world/copySquares.ts) */
+  need: number;
+  not: number;
+  /** Throws the sun's shadow and is in nobody's view: first come those in its near map, then those in the outer one */
+  caster: boolean;
+  /** The groups it holds, and where each belongs: 0 left out, 1 first, 2 second, 3 the rest */
+  a: number;
+  b: number;
+  as: Uint8Array;
+  /** The marks it was laid by (Squares.stamp) */
+  stamp: number;
+  /** How many copies lie first, how many up to and with the second, and how many there are in all */
+  first: number;
+  second: number;
+  total: number;
+  /** The rest lie after them, and the graphics chip has them (drawAll) */
+  whole: boolean;
+  /** Those in a reflection, drawn there in its place */
+  glass: THREE.InstancedMesh | null;
 }
 
 interface TileSet {
@@ -190,6 +210,8 @@ interface TileSet {
   /** Each tile's square, and what stands on it reaching a little over its edge */
   boxes: THREE.Box3[];
   runs: Run[];
+  /** The squares its copies stand on */
+  squares: Squares;
   shown: [number, number];
   /** The tiles whose small details are shown */
   detail: [number, number];
@@ -207,6 +229,12 @@ interface TileSet {
   cast: [number, number];
 }
 
+const clip = new THREE.Matrix4();
+const planes = new Float64Array(24);
+/** One copy as a mesh of its own, for a ray, and what it hit there. */
+const one = new THREE.Mesh();
+const found: THREE.Intersection[] = [];
+
 export class Tiles {
   /** The sets' meshes (casters for the ground's shading, targets for shots). */
   readonly group = new THREE.Group();
@@ -220,8 +248,19 @@ export class Tiles {
   private last = new THREE.Vector3(Infinity, Infinity, Infinity);
   /** Where the eye was when the full trees were last picked out; null: every one in reach of its tile (showAll) */
   private eye: { x: number; z: number } | null = null;
-  /** What the copies were last picked for (look); null: pick again */
+  /** The wedge your view was last picked by (look); null: pick again. And the houses' walls it was picked with. */
   private wedge: Wedge | null = null;
+  private walls: Horizon | null = null;
+  private wallsMade = -1;
+  /** The sun's maps' cameras (sunFrom), and what the near one and the outer one saw when their casters were picked. */
+  private suns: [THREE.Camera, THREE.Camera] | null = null;
+  private sunSaw = [new THREE.Matrix4(), new THREE.Matrix4()];
+  /** Your view is being drawn: each of the sun's maps takes only its own casters */
+  private picked = false;
+  /** Something is being drawn without any copy (withoutCopies) */
+  private bare = false;
+  /** The copies in a reflection, shown only while it is drawn. */
+  private glassGroup = new THREE.Group();
   /** Where the shadow map's middle lies along the line, and whether the map follows the eye (shadowAt) */
   private shadow = { axis: 0, follows: false };
 
@@ -272,7 +311,7 @@ export class Tiles {
       const [i, j] = t.key.split(',').map(Number);
       return new THREE.Box3(new THREE.Vector3(CX + (i - 0.5) * TILE - 30, -30, CZ + (j - 0.5) * TILE - 30), new THREE.Vector3(CX + (i + 0.5) * TILE + 30, 80, CZ + (j + 0.5) * TILE + 30));
     });
-    const set: TileSet = { at: order.map((t) => t.at), boxes, runs: [], shown: [0, n - 1], detail: [0, n - 1], close: [0, n - 1], trees: [0, n - 1], detailReach, reach, near, cast: [0, -1] };
+    const set: TileSet = { at: order.map((t) => t.at), boxes, runs: [], squares: new Squares(), shown: [0, n - 1], detail: [0, n - 1], close: [0, n - 1], trees: [0, n - 1], detailReach, reach, near, cast: [0, -1] };
     this.castRange(set);
     const style = (mesh: THREE.Mesh, p: Piece) => {
       mesh.castShadow = p.shadow;
@@ -329,37 +368,50 @@ export class Tiles {
       }
       yield;
     }
-    for (const { piece, per } of shapes.values()) {
-      const all = per.flat();
-      const mesh = new THREE.InstancedMesh(piece.geometry, piece.material, Math.max(1, all.length));
+    const corners = order.map((tile): [number, number] => {
+      const [i, j] = tile.key.split(',').map(Number);
+      return [CX + (i - 0.5) * TILE, CZ + (j - 0.5) * TILE];
+    });
+    const place = (piece: Piece, copies: Copies) => {
+      const mesh = new THREE.InstancedMesh(piece.geometry, piece.material, Math.max(1, copies.source.length / 16));
       this.drawn.add(piece.geometry);
-      const source = new Float32Array(all.length * 16);
-      all.forEach((m, k) => m.toArray(source, k * 16));
-      const offsets = [0];
-      for (const ms of per) offsets.push(offsets[offsets.length - 1] + ms.length);
       style(mesh, piece);
       mesh.visible = false;
-      const run: Run = { mesh, offsets, source, small: piece.small, close: piece.close, lod: piece.lod, each: !!piece.lod && !piece.shadowOnly && !piece.castOnly };
-      if (!piece.shadowOnly && !piece.castOnly) run.seen = 0;
+      mesh.count = 0;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      const caster = !!piece.shadowOnly || !!piece.castOnly;
+      const laid: Laid = {
+        ...copies, need: piece.lod === 'near' && !caster ? NEAR : 0, not: piece.lod === 'far' ? NEAR : 0, caster,
+        a: 0, b: 0, as: new Uint8Array(copies.square.length), stamp: -1, first: 0, second: 0, total: 0, whole: false, glass: null,
+      };
+      const run: Run = { mesh, offsets: [], small: piece.small, close: piece.close, lod: piece.lod, copies: laid };
       set.runs.push(run);
-      if (mesh.castShadow) {
-        // The shown instances are one block of the matrices: drawn whole into the map, or not at all when
-        // none of their tiles is round the map's middle (the village's trees while you are at the house).
-        // (A far version is two blocks: it throws no shadow.)
-        let count = 0;
-        mesh.onBeforeShadow = () => {
-          const shown = this.tilesOf(set, run);
-          count = mesh.count;
-          // Those behind you as well: their shadow may fall in front of you.
-          mesh.count = Math.max(set.cast[0], shown[0]) > Math.min(set.cast[1], shown[1]) ? 0 : (run.total ?? count);
-        };
-        mesh.onAfterShadow = () => {
-          mesh.count = count;
-        };
-      }
+      // What is in view is picked by the squares (look), so three.js needs no look of its own at all of them together.
+      mesh.intersectsFrustum = () => mesh.count > 0 || (mesh.castShadow && !caster);
+      if (!piece.material.userData.noRay) mesh.raycast = (ray, hits) => this.shoot(set, run, ray, hits);
+      if (!mesh.castShadow) return;
+      // Into each of the sun's maps those in it; a map drawn for something else (the start's warm-up) takes all.
+      mesh.onBeforeShadow = (_renderer, _object, _camera, sun) => {
+        if (set.cast[1] < set.cast[0]) mesh.count = 0;
+        else mesh.count = !caster || !this.picked ? laid.total : sun === this.suns![0] ? laid.first : sun === this.suns![1] ? laid.second : laid.total;
+      };
+      mesh.onAfterShadow = () => {
+        mesh.count = !this.picked ? laid.total : caster ? laid.second : laid.first;
+      };
+    };
+    for (const { piece, per } of shapes.values()) {
+      if (!piece.geometry.boundingBox) piece.geometry.computeBoundingBox();
+      const copies = sortCopies(per, corners, TILE, piece.geometry.boundingBox!, set.squares);
+      // What you see and what throws the shadow are two meshes, each with copies of its own (one on a phone).
+      if (piece.shadow && !piece.shadowOnly && !piece.castOnly && !phone) {
+        place({ ...piece, shadow: false }, copies);
+        place({ ...piece, castOnly: true }, { ...copies, source: copies.source.slice() });
+        set.runs[set.runs.length - 1].mesh.userData.twin = true;
+      } else place(piece, copies);
     }
     this.sets.push(set);
+    if (this.eye) set.squares.nearTo(this.eye.x, this.eye.z, FULL, NEAR);
+    this.pickAgain();
     for (const run of set.runs) this.range(set, run);
     this.wait = 0;
     // The tiles' own pieces are merged now. The closures made here (each mesh's shadow hooks, a porch lamp's empty
@@ -400,82 +452,209 @@ export class Tiles {
     return run.lod === 'near' ? set.trees : run.close ? set.close : run.small ? set.detail : set.shown;
   }
 
-  /** Which of a run's copies are in reach of the full trees now, as a number. */
-  private inReach(set: TileSet, run: Run, eye: { x: number; z: number }): number {
-    const [a, b] = set.trees;
-    return b >= a ? nearby(run.source!, run.offsets[a], run.offsets[b + 1], eye.x, eye.z, FULL) : 0;
-  }
-
   /** Show a run's part for the set's shown tiles. */
   private range(set: TileSet, run: Run): void {
-    const [a, b] = this.tilesOf(set, run);
-    const start = b >= a ? run.offsets[a] : 0;
-    let count = b >= a ? run.offsets[b + 1] - start : 0;
-    const mesh = run.mesh;
-    if (!run.source) {
-      mesh.visible = count > 0;
-      mesh.geometry.setDrawRange(start, count);
+    if (run.copies) {
+      this.lay(set, run);
+      (run.mesh as THREE.InstancedMesh).count = run.copies.total;
+      run.mesh.visible = run.copies.total > 0;
       return;
     }
-    const im = mesh as THREE.InstancedMesh;
-    const eye = run.each ? this.eye : null;
-    if (eye) run.drawn = this.inReach(set, run, eye);
-    if (eye && run.lod === 'near') {
-      count = divide(run.source, start, start + count, eye.x, eye.z, FULL, false, im.instanceMatrix.array as Float32Array, 0);
-    } else if (run.lod === 'far') {
-      // The shown tiles less those with the full trees: up to two blocks of the matrices, one after the other.
-      const [s0, s1] = set.shown;
-      const [t0, t1] = set.trees;
-      const blocks: [number, number][] = t1 >= t0 ? [[s0, Math.min(s1, t0 - 1)], [Math.max(s0, t1 + 1), s1]] : [[s0, s1]];
-      count = 0;
-      for (const [p, q] of blocks) {
-        if (q < p) continue;
-        const from = run.offsets[p];
-        const n = run.offsets[q + 1] - from;
-        im.instanceMatrix.array.set(run.source.subarray(from * 16, (from + n) * 16), count * 16);
-        count += n;
-      }
-      // And of the tiles that can hold full trees, those out of their reach.
-      const [p, q] = [Math.max(s0, t0), Math.min(s1, t1)];
-      if (eye && q >= p) count = divide(run.source, run.offsets[p], run.offsets[q + 1], eye.x, eye.z, FULL, true, im.instanceMatrix.array as Float32Array, count);
-    } else {
-      im.instanceMatrix.array.set(run.source.subarray(start * 16, (start + count) * 16));
+    const [a, b] = this.tilesOf(set, run);
+    const start = b >= a ? run.offsets[a] : 0;
+    const count = b >= a ? run.offsets[b + 1] - start : 0;
+    run.mesh.visible = count > 0;
+    run.mesh.geometry.setDrawRange(start, count);
+  }
+
+  /** Lay the copies a picture takes in their mesh, by their squares' marks now: those in your view, or a caster's in the sun's near map and then in the outer one. The rest follow only when something draws them all (drawAll). */
+  private lay(set: TileSet, run: Run): void {
+    const c = run.copies!;
+    const [t0, t1] = this.tilesOf(set, run);
+    const [a, b] = t1 >= t0 ? [c.tiles[t0], c.tiles[t1 + 1]] : [0, 0];
+    const { marks, stamp } = set.squares;
+    let same = a === c.a && b === c.b;
+    if (same && stamp === c.stamp) return;
+    c.stamp = stamp;
+    const [first, second] = c.caster ? [SUN, FAR_SUN] : [SEEN, 0];
+    let total = 0;
+    for (let g = a; g < b; g++) {
+      const m = marks[c.square[g]];
+      const as = (m & c.need) !== c.need || m & c.not ? 0 : m & first ? 1 : m & second ? 2 : 3;
+      if (as) total += c.from[g + 1] - c.from[g];
+      if (as === c.as[g]) continue;
+      c.as[g] = as;
+      same = false;
     }
-    mesh.visible = count > 0;
+    if (same) return;
+    c.a = a;
+    c.b = b;
+    c.total = total;
+    const out = (run.mesh as THREE.InstancedMesh).instanceMatrix.array as Float32Array;
+    c.first = gather(c, a, b, c.as, 1, out, 0);
+    c.second = second ? gather(c, a, b, c.as, 2, out, c.first) : c.first;
+    c.whole = c.second === total;
+    // A phone's trees throw their shadow with the very copies you see: all of them are there.
+    if (run.mesh.castShadow && !c.caster) this.rest(run);
+    else this.send(run.mesh as THREE.InstancedMesh, c.second);
+  }
+
+  /** The rest of a run's copies after those of the picture, for what draws them all. */
+  private rest(run: Run): void {
+    const c = run.copies!;
+    const im = run.mesh as THREE.InstancedMesh;
+    if (!c.whole) gather(c, c.a, c.b, c.as, 3, im.instanceMatrix.array as Float32Array, c.second);
+    c.whole = true;
+    this.send(im, c.total);
+  }
+
+  /** The first `count` copies to the graphics chip with the next drawing. */
+  private send(im: THREE.InstancedMesh, count: number): void {
+    if (!count) return;
     im.instanceMatrix.clearUpdateRanges();
     im.instanceMatrix.addUpdateRange(0, count * 16);
     im.instanceMatrix.needsUpdate = true;
-    im.count = run.total = count;
-    if (count) im.computeBoundingSphere();
+  }
+
+  /** The sun's maps' cameras (world/sunShadow.ts): the one that follows you, and the outer one's. Their casters are picked with your view. */
+  sunFrom(near: THREE.Camera, far: THREE.Camera): void {
+    this.suns = [near, far];
+  }
+
+  /** Pick what the pictures take anew: copies have come or moved. */
+  private pickAgain(): void {
     this.wedge = null;
+    for (const m of this.sunSaw) m.elements[0] = Number.NaN;
   }
 
   /**
-   * Just before the scene is drawn through your own eye (or its mirror in the ground): only the copies in its view
-   * (world/treeReach.ts), picked again when you have turned or walked out of what was picked. lookAll() right after
-   * it: for the shadows, what glass mirrors, the bakes and the shots every copy is there.
+   * Just before the scene is drawn through your own eye: of the repeated shapes only the copies in its view and not behind
+   * the houses (`walls` round your eye), and in the sun's maps only those in them. The view is picked a little wider, and
+   * again when you have turned or walked out of that; what the houses hide goes with every step. lookAll() right after it.
    */
-  look(camera: THREE.Camera): void {
+  look(camera: THREE.Camera, walls: Horizon | null = null): void {
+    if (this.bare) return this.none();
     const now = wedgeOf(camera.matrixWorld.elements, camera.projectionMatrix.elements);
-    const pick = !this.wedge || !holds(this.wedge, now);
-    if (pick) this.wedge = widen(now);
+    const turned = !this.wedge || !holds(this.wedge, now);
+    if (turned) this.wedge = widen(now);
+    const moved = turned || walls !== this.walls || (walls !== null && walls.made !== this.wallsMade);
+    this.walls = walls;
+    this.wallsMade = walls ? walls.made : -1;
+    this.suns?.forEach((s, i) => {
+      clip.multiplyMatrices(s.projectionMatrix, s.matrixWorldInverse);
+      if (this.sunSaw[i].equals(clip)) return;
+      this.sunSaw[i].copy(clip);
+      // Its four sides: what stands before its near end throws a shadow into it too.
+      planesOf(clip.elements, planes);
+      for (const set of this.sets) set.squares.inView(planes, true, null, i ? FAR_SUN : SUN);
+    });
+    this.picked = !!this.suns;
     for (const set of this.sets) {
+      if (turned) set.squares.inWedge(this.wedge!, WALK, WEDGE);
+      if (moved) set.squares.before(walls, WEDGE, SEEN);
       for (const run of set.runs) {
-        if (run.seen === undefined || !run.total) continue;
-        const im = run.mesh as THREE.InstancedMesh;
-        if (pick) {
-          run.seen = seenFirst(im.instanceMatrix.array as Float32Array, run.total, this.wedge!);
-          im.instanceMatrix.clearUpdateRanges();
-          im.instanceMatrix.addUpdateRange(0, run.total * 16);
-          im.instanceMatrix.needsUpdate = true;
-        }
-        im.count = run.seen;
+        const c = run.copies;
+        if (!c) continue;
+        this.lay(set, run);
+        (run.mesh as THREE.InstancedMesh).count = !c.caster ? c.first : this.picked ? c.second : c.total;
       }
     }
   }
 
+  /**
+   * Just before a reflection is drawn (a side of what the glass mirrors, or the puddles' mirror): the copies in its view
+   * and not behind the houses (`walls` round its eye), in meshes of their own instead of yours. lookAll() right after it.
+   */
+  mirror(camera: THREE.Camera, walls: Horizon | null): void {
+    this.none();
+    if (this.bare) return;
+    if (!this.glassGroup.parent) this.group.add(this.glassGroup);
+    this.glassGroup.visible = true;
+    planesOf(clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).elements, planes);
+    for (const set of this.sets) {
+      set.squares.inView(planes, false, walls, GLASS);
+      for (const run of set.runs) {
+        const c = run.copies;
+        if (!c) continue;
+        const im = run.mesh as THREE.InstancedMesh;
+        const [t0, t1] = this.tilesOf(set, run);
+        // Those left out of reflections (world/reflections.ts) aren't shown now, nor on a layer it doesn't see.
+        const on = im.visible && t1 >= t0 && camera.layers.test(im.layers) && (im.material as THREE.Material).visible;
+        if (!on) {
+          if (c.glass) c.glass.count = 0;
+          continue;
+        }
+        const own = (c.glass ??= this.forGlass(im));
+        // The lighter crowns that throw the near trees' shadow stand in for those trees here, only where those are.
+        own.count = take(c, c.tiles[t0], c.tiles[t1 + 1], set.squares.marks, GLASS | (run.lod === 'near' ? NEAR : 0), c.not, own.instanceMatrix.array as Float32Array);
+        this.send(own, own.count);
+      }
+    }
+  }
+
+  private forGlass(im: THREE.InstancedMesh): THREE.InstancedMesh {
+    const own = new THREE.InstancedMesh(im.geometry, im.material, im.instanceMatrix.count);
+    own.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    own.layers.mask = im.layers.mask;
+    own.receiveShadow = im.receiveShadow;
+    own.renderOrder = im.renderOrder;
+    own.name = im.name;
+    own.intersectsFrustum = () => own.count > 0;
+    own.raycast = () => {};
+    this.glassGroup.add(own);
+    return own;
+  }
+
+  /** No copy at all in the picture to come. */
+  private none(): void {
+    this.picked = false;
+    for (const set of this.sets) for (const run of set.runs) if (run.copies) (run.mesh as THREE.InstancedMesh).count = 0;
+  }
+
+  /** A picture is drawn: every shown copy counts again. */
   lookAll(): void {
-    for (const set of this.sets) for (const run of set.runs) if (run.seen !== undefined && run.total) (run.mesh as THREE.InstancedMesh).count = run.total;
+    this.picked = false;
+    this.glassGroup.visible = false;
+    for (const set of this.sets) for (const run of set.runs) if (run.copies) (run.mesh as THREE.InstancedMesh).count = run.copies.total;
+  }
+
+  /** Just before the scene is drawn for something else (a bake, the grass's look from above): every shown copy, as it stands now. */
+  drawAll(): void {
+    if (this.bare) return this.none();
+    this.lookAll();
+    for (const set of this.sets) for (const run of set.runs) if (run.copies && !run.copies.whole) this.rest(run);
+  }
+
+  /** Draw something (`draw`) without the copies of trees, hedges, posts: a mirror indoors. */
+  withoutCopies(draw: () => void): void {
+    this.bare = true;
+    try {
+      draw();
+    } finally {
+      this.bare = false;
+    }
+  }
+
+  /** What a ray hits of a run's copies: only of those on the squares it passes over (three.js asks every copy of the village). */
+  private shoot(set: TileSet, run: Run, ray: THREE.Raycaster, hits: THREE.Intersection[]): void {
+    const c = run.copies!;
+    const { squares } = set;
+    const { origin, direction } = ray.ray;
+    one.geometry = run.mesh.geometry;
+    one.material = run.mesh.material;
+    for (let g = c.a; g < c.b; g++) {
+      if (!c.as[g] || !squares.crossed(c.square[g], origin, direction, ray.near, ray.far)) continue;
+      for (let k = c.from[g]; k < c.from[g + 1]; k++) {
+        one.matrixWorld.fromArray(c.source, k * 16).premultiply(run.mesh.matrixWorld);
+        one.raycast(ray, found);
+        for (const hit of found) {
+          hit.object = run.mesh;
+          hit.instanceId = k;
+          hits.push(hit);
+        }
+        found.length = 0;
+      }
+    }
   }
 
   /**
@@ -485,7 +664,18 @@ export class Tiles {
    */
   editInstances(pick: (mesh: THREE.InstancedMesh) => boolean, edit: (matrices: Float32Array, mesh: THREE.InstancedMesh) => boolean): void {
     for (const set of this.sets) {
-      for (const run of set.runs) if (run.source && pick(run.mesh as THREE.InstancedMesh) && edit(run.source, run.mesh as THREE.InstancedMesh)) this.range(set, run);
+      for (const run of set.runs) {
+        const c = run.copies;
+        if (!c || !pick(run.mesh as THREE.InstancedMesh) || !edit(c.source, run.mesh as THREE.InstancedMesh)) continue;
+        // One that was knocked over reaches out of its square.
+        const shape = run.mesh.geometry.boundingBox!;
+        c.square.forEach((id, g) => {
+          for (let k = c.from[g]; k < c.from[g + 1]; k++) set.squares.hold(id, shape, c.source, k * 16);
+        });
+        c.b = -1; // laid again
+        this.pickAgain();
+        this.range(set, run);
+      }
     }
   }
 
@@ -512,13 +702,14 @@ export class Tiles {
     const moved = !this.eye || Math.hypot(eye.x - this.eye.x, eye.z - this.eye.z) > STEP;
     if (moved) this.eye = { x: eye.x, z: eye.z };
     for (const set of this.sets) {
+      if (moved) set.squares.nearTo(eye.x, eye.z, FULL, NEAR);
       const shown = within(set, Math.min(set.reach, this.drawDistance));
       const detail = within(set, Math.min(set.detailReach, set.reach, this.drawDistance));
       const close = within(set, Math.min(CLOSE, set.reach, this.drawDistance));
       const trees = within(set, Math.min(TREES, set.reach, this.drawDistance));
       const same = (p: [number, number], q: [number, number]) => p[0] === q[0] && p[1] === q[1];
       if (same(shown, set.shown) && same(detail, set.detail) && same(close, set.close) && same(trees, set.trees)) {
-        if (moved) for (const run of set.runs) if (run.each && this.inReach(set, run, this.eye!) !== run.drawn) this.range(set, run);
+        if (moved) for (const run of set.runs) if (run.copies) this.range(set, run);
         continue;
       }
       set.shown = shown;
@@ -533,6 +724,7 @@ export class Tiles {
   showAll(): void {
     this.eye = null;
     for (const set of this.sets) {
+      set.squares.nearTo(0, 0, Infinity, NEAR);
       set.shown = [0, set.at.length - 1];
       set.detail = [0, set.at.length - 1];
       set.close = [0, set.at.length - 1];

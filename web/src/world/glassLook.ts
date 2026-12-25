@@ -773,7 +773,10 @@ export class GlassProbe extends Pass {
     this.needsSwap = false;
     this.clear = false;
     this.cams.renderTarget.dispose(); // the cube camera's own: never drawn into, the probe's two cubes are
-    for (const c of this.cams.children) reflectionLayers(c.layers, c.layers);
+    for (const c of this.cams.children) {
+      reflectionLayers(c.layers, c.layers);
+      c.userData.reflects = true; // the trees in its view (world/tiles.ts mirror)
+    }
   }
 
   /** Part way through a set of views (the start's warm-up frames let it finish: src/startWarm.ts). */
