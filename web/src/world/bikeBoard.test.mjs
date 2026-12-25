@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
-import { BESIDE, SADDLE_NEAR, saddleTime, Saddling, sideOf, through } from './bikeBoard.ts';
+import { ARRIVES, BESIDE, SADDLE_NEAR, saddleTime, Saddling, sideOf, through } from './bikeBoard.ts';
 import { STAND } from './bikeStand.ts';
 
 // Getting on a bike and off it (world/bikeBoard.ts): a step to its side, the leg over the rack, the hips onto the saddle;
@@ -85,13 +85,29 @@ test('riding off at once the foot they stand on is on its pedal, and it goes qui
   assert.ok(rows.slice(Math.ceil(rows.length * 0.4)).every((r) => r.feet[0].distanceTo(s.bike.pedals[0]) < 0.06));
 });
 
+for (const [name, there] of [['left', LEFT], ['right', RIGHT]]) {
+  test(`as others see it, off at the ${name}: their place goes from the bike to beside it, and that is no walking off`, () => {
+    const s = seat(), way = new Saddling(s, LEFT, true), rows = [copy(way.on(dt, s))];
+    for (let i = 0; !way.ends && i < 200; i++) {
+      const k = Math.min(1, (i * dt) / 0.15);
+      rows.push(copy(way.off(dt, { ...there, x: there.x * k, z: there.z * k }, ARRIVES)));
+    }
+    assert.ok(Math.abs(rows.length * dt - saddleTime(s, there)) < 0.15, `${(rows.length * dt).toFixed(2)} s`);
+    assert.ok(fastest(rows, (r) => r.root) < 4, `hips ${fastest(rows, (r) => r.root).toFixed(1)} m/s`);
+    for (const i of [0, 1]) assert.ok(fastest(rows, (r) => r.feet[i]) < 9, `foot ${i} ${fastest(rows, (r) => r.feet[i]).toFixed(1)} m/s`);
+    assert.ok(Math.hypot(rows.at(-1).root.x - there.x, rows.at(-1).root.z - there.z) < 0.02, 'and they stand where they are');
+  });
+}
+
 test('walking off, away from it, or the bike ridden off by someone else: on their feet at once or nearly', () => {
   const walk = new Saddling(seat(), LEFT, true);
   let n = 0;
-  for (let x = LEFT.x; !walk.ends && n < 200; n++) walk.off(dt, { ...LEFT, x: (x -= 2.4 * dt) });
-  assert.ok(n * dt < 0.6, `${n * dt} s`);
+  const went = [];
+  for (let x = LEFT.x; !walk.ends && n < 200; n++) went.push(copy(walk.off(dt, { ...LEFT, x: (x -= 2.4 * dt) })));
+  assert.ok(n * dt < 0.8, `${n * dt} s`);
+  assert.ok(fastest(went, (r) => r.root) < 9, `the hips after them at ${fastest(went, (r) => r.root).toFixed(1)} m/s, no leap (it was 14)`);
   const far = new Saddling(seat(), LEFT, true);
-  far.off(dt, { ...LEFT, x: -SADDLE_NEAR - 1 });
+  far.off(dt, { ...LEFT, x: -SADDLE_NEAR - 3 }); // a teleport
   assert.ok(far.ends);
   const s = seat(), gone = new Saddling(s, LEFT, true);
   gone.off(dt, LEFT);

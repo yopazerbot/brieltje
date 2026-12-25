@@ -44,6 +44,23 @@ for (const [name, out, ahead] of [['left', 1.1, 0.2], ['right', -1.2, -0.1], ['b
   });
 }
 
+for (const [name, out] of [['left', 0.9], ['right', -0.9]]) {
+  test(`off at the ${name}, as others see it (their place goes there from the horse), or walking off at once: no leap`, () => {
+    for (const walks of [0, 2.4]) {
+      const s = saddle(), ride = new Mounting(s, by(s, 1, 0), true);
+      let was = snap(ride.on(dt, s)), n = 0, hips = 0, feet = 0;
+      while (!ride.ends && n < 200) {
+        const now = snap(ride.off(dt, by(s, out * Math.min(1, walks ? 1 : (n * dt) / 0.15) + Math.sign(out) * walks * n * dt, 0), walks ? 0 : 0.25));
+        if (n) (hips = Math.max(hips, now[0].distanceTo(was[0]) / dt)), (feet = Math.max(feet, now[1].distanceTo(was[1]) / dt, now[2].distanceTo(was[2]) / dt));
+        was = now;
+        n++;
+      }
+      assert.ok(hips < (walks ? 14 : 4) && feet < (walks ? 27 : 12), `${walks} m/s: hips ${hips.toFixed(1)}, feet ${feet.toFixed(1)} m/s`);
+      assert.ok(walks ? n * dt < 0.9 : n * dt > 0.85 * mountTime(s, by(s, out, 0)) / 1.15, `${walks} m/s: ${(n * dt).toFixed(2)} s`);
+    }
+  });
+}
+
 test('seen in the saddle already, or from too far away: there at once; off a galloping horse at once', () => {
   const s = saddle();
   assert.ok(new Mounting(s, by(s, 1, 0), true).sits);

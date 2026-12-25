@@ -31,6 +31,14 @@ const SWING = { left: 0.85, right: 1.05, lifts: 0.72 };
 export const BESIDE = { hips: [0.4, 0.3], stands: [0.36, 0.22], swings: [0.25, 0.52] } as const;
 /** The ball of the foot that goes over, `at` parts of the swing: how far out to their side, up and behind the bike's middle (m), its heel up (rad). Then its pedal. */
 const OVER = { at: [0, 0.24, 0.47, 0.7, 1], out: [0.25, 0.3, 0, -0.28], up: [0, 0.5, 0.92, 0.6], behind: [0.52, 0.9, 0.8, 0.42], heel: [0, 0.9, 1.15, 0.7] } as const;
+/**
+ * Walking off at once: the leg comes back over the bike up to `leg` times as quick, and the last step after themselves up to
+ * `step` times (all of it hurried, they leapt a metre in 0.1 s). `more` quicker for every m from where they got off.
+ * Further than `far` m from the bike they are on their feet at once.
+ */
+const LEAVE = { more: 10, leg: 4, step: 1.8, far: 4.5 };
+/** Another player's place goes from the bike (or horse) itself to beside it in this time (s): no walking off yet. */
+export const ARRIVES = 0.25;
 /** Standing at ease: the balls of the feet out to their sides and ahead of the middle, left then right (m). */
 const EASE = [[-0.17, 0.18], [0.08, 0.075]] as const;
 /** Leaning over the bars (rad): as it rides, and so much further as the leg goes over. How far up on the toes (m). */
@@ -75,8 +83,8 @@ const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
 
 /** s the step to the bike takes from where they stand. */
-function walkTime(seat: BikeSeat, from: Stood): number {
-  beside(seat, sideOf(seat, from), BESIDE.hips[0], BESIDE.hips[1], 0, _hips);
+function walkTime(seat: BikeSeat, from: Stood, side = sideOf(seat, from)): number {
+  beside(seat, side, BESIDE.hips[0], BESIDE.hips[1], 0, _hips);
   const far = Math.hypot(_hips.x - from.x, _hips.z - from.z);
   return far < 0.05 ? 0 : WALK.time + (WALK.more * far) / WALK.far;
 }
@@ -99,10 +107,10 @@ function keep(dst: BikeSeat, s: BikeSeat): void {
   for (const i of [0, 1] as const) b.pedals[i].copy(now.pedals[i]), (b.tilt![i] = now.tilt?.[i] ?? 0);
 }
 
-/** Into `out` (made by bikeCopy, with `grips` of its own): `t` s on the way from standing at `from` onto `seat`. */
-export function saddled(out: BikeSeat, seat: BikeSeat, from: Stood, t: number): BikeSeat {
-  const side = sideOf(seat, from), at = placeOf(seat);
-  const walk = walkTime(seat, from);
+/** Into `out` (made by bikeCopy, with `grips` of its own): `t` s on the way from standing at `from` onto `seat`, at its `side`. */
+export function saddled(out: BikeSeat, seat: BikeSeat, from: Stood, t: number, side = sideOf(seat, from)): BikeSeat {
+  const at = placeOf(seat);
+  const walk = walkTime(seat, from, side);
   const step = walk > 0 ? clamp(t / walk, 0, 1) : 1; // the step to the bike
   const u = clamp((t - walk) / (side < 0 ? SWING.left : SWING.right), 0, 1); // the leg over it
   const over = smooth(0.32, 0.92, u); // the hips onto the saddle
@@ -162,7 +170,11 @@ export class Saddling {
   private readonly seat: BikeSeat; // as last ridden
   private readonly out: BikeSeat;
   private readonly from: Stood;
-  private readonly spot = { x: NaN, z: 0 }; // where they got off
+  private side: -1 | 1 = -1; // of the bike they get off at
+  private leg = NaN; // getting off: s the leg still has to go, and which part of the step there is left (1..0)
+  private step = 1;
+  private readonly spot = { x: 0, z: 0 }; // where they got off
+  private since = 0; // s
   private t: number;
 
   /** Onto `seat` from where they stand; `sits`: on it already (just seen, or about to get off). */
@@ -185,6 +197,7 @@ export class Saddling {
   /** A frame on the bike: the seat to draw. */
   on(dt: number, seat: BikeSeat): BikeSeat {
     keep(this.seat, seat);
+    this.leg = NaN;
     if (this.sits) return seat;
     this.t += dt * (1 + Math.min(1, 0.4 * Math.abs(seat.bike.at!.v)));
     if (this.t >= saddleTime(seat, this.from)) this.t = Infinity;
@@ -192,15 +205,24 @@ export class Saddling {
   }
 
   /** A frame off it, to where they stand now: the seat to draw, the last one once it `ends`. */
-  off(dt: number, stood: Stood): BikeSeat {
-    if (Number.isNaN(this.spot.x)) Object.assign(this.spot, { x: stood.x, z: stood.z });
+  off(dt: number, stood: Stood, arrives = 0): BikeSeat {
     Object.assign(this.from, stood);
-    // Walking off at once: quicker, so that they are on their feet within a stride.
-    this.t = Math.min(this.t, saddleTime(this.seat, this.from)) - dt * (1 + 3 * Math.hypot(stood.x - this.spot.x, stood.z - this.spot.z));
+    const starts = Number.isNaN(this.leg), was = this.side < 0 ? SWING.left : SWING.right;
+    if (starts || this.leg > 0.8 * was) this.side = sideOf(this.seat, this.from); // still in the saddle: another player's place may get to its side only now
+    const swing = this.side < 0 ? SWING.left : SWING.right, walk = walkTime(this.seat, this.from, this.side);
+    this.leg = starts ? clamp(this.t - walk, 0, swing) : (this.leg * swing) / was;
+    if (starts) this.step = walk > 0 ? clamp(this.t / walk, 0, 1) : 0;
+    // Walking off at once: quicker (LEAVE).
+    this.since = starts ? 0 : this.since + dt;
+    if (starts || this.since < arrives) Object.assign(this.spot, { x: stood.x, z: stood.z });
+    const quick = 1 + LEAVE.more * Math.hypot(stood.x - this.spot.x, stood.z - this.spot.z);
+    if (this.leg > 0) this.leg = Math.max(0, this.leg - dt * Math.min(LEAVE.leg, quick));
+    else this.step = walk > 0 ? this.step - (dt * Math.min(LEAVE.step, quick)) / walk : 0;
+    this.t = this.leg > 0 ? walk + this.leg : walk * Math.max(0, this.step);
     const b = this.seat.bike;
     // Too far from it, or the bike gone (someone else rides it off): on their feet.
     const gone = Math.hypot(b.grips[0].x - b.at!.x, b.grips[0].z - b.at!.z) > 1.2;
-    this.ends = this.t <= 0 || gone || Math.hypot(stood.x - b.at!.x, stood.z - b.at!.z) > SADDLE_NEAR;
-    return saddled(this.out, this.seat, this.from, this.ends ? 0 : this.t);
+    this.ends = (this.leg <= 0 && this.step <= 0) || gone || Math.hypot(stood.x - b.at!.x, stood.z - b.at!.z) > LEAVE.far;
+    return saddled(this.out, this.seat, this.from, this.ends ? 0 : this.t, this.side);
   }
 }

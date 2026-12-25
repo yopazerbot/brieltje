@@ -1,4 +1,4 @@
-import { SADDLE_NEAR, Saddling, type BikeSeat } from '../world/bikeBoard';
+import { ARRIVES, SADDLE_NEAR, Saddling, type BikeSeat } from '../world/bikeBoard';
 import { Mounting, type HorseSeat, type Mounted } from '../world/horseBoard';
 import { BOARD_NEAR, BOARD_S, boarded, copySeat, seatCopy, type CarSeat } from '../world/carBoard';
 import { FIRST, HAIRS, lookCode, parseLook, SKINS, SUITS, type Look } from '../../shared/look.mjs';
@@ -1149,7 +1149,7 @@ export class Avatars {
       return a.ride.on(dt, on);
     }
     if (!a.ride) return null;
-    const off = alive && !seat && !a.ride.ends && a.ride.slow ? a.ride.off(dt, { x: foot.x, y: foot.y, z: foot.z, yaw }) : null;
+    const off = alive && !seat && !a.ride.ends && a.ride.slow ? a.ride.off(dt, { x: foot.x, y: foot.y, z: foot.z, yaw }, ARRIVES) : null;
     if (!off) a.ride = undefined;
     return off;
   }
@@ -1199,7 +1199,7 @@ export class Avatars {
     }
     a.stoodYaw = yaw;
     if (!a.saddling) return null;
-    const off = alive && !seat && !a.saddling.ends ? a.saddling.off(dt, { x: foot.x, y: foot.y, z: foot.z, yaw }) : null;
+    const off = alive && !seat && !a.saddling.ends ? a.saddling.off(dt, { x: foot.x, y: foot.y, z: foot.z, yaw }, ARRIVES) : null;
     if (!off) a.saddling = undefined;
     return off;
   }
