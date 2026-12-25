@@ -227,6 +227,22 @@ export function baubleParts(seg = 18, colour = '#a3151f'): Part[] {
   return [join('bauble', shape(globe, (_x, y) => [Math.abs(y + 0.083) < 0.0035 ? gold : red, 0.12]), shape(cap, [gold, 0.3]), shape(loop, [gold, 0.5]))];
 }
 
+/**
+ * A sip or a bite, `u` of the way through it (0 to 1), with `left` still in it: how much it is at the mouth, how far it tips
+ * back there (rad), and what of it touches the lips (from its middle: up, and towards the face, m).
+ */
+export function toLips(thing: string, u: number, left: number, out: { mouth: number; tip: number; rim: readonly [number, number] }): void {
+  const ease = (a: number, b: number) => {
+    const t = Math.max(0, Math.min(1, (u - a) / (b - a)));
+    return t * t * (3 - 2 * t);
+  };
+  out.mouth = ease(0, 0.3) * (1 - ease(0.68, 1));
+  out.tip = 0;
+  if (thing === 'mug') (out.tip = (0.24 + 0.8 * (1 - left)) * ease(0.2, 0.45) * (1 - ease(0.6, 0.8))), (out.rim = [MUG.brim - 0.003, MUG.r]);
+  if (thing === 'waffle') (out.tip = 0.5 * out.mouth), (out.rim = [WAFFLE.up + WAFFLE.long * (left - 0.5) - 0.012, 0.002]);
+  if (thing === 'cone') (out.tip = 0.35 * out.mouth), (out.rim = [CONE.top + 0.02, 0.028]);
+}
+
 // ---- What the sellers work with --------------------------------------------------------------------------------
 
 const STEEL = C('#a9adb0'), WOOD = C('#7a4f2c');

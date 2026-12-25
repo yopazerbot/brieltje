@@ -1,4 +1,4 @@
-import type { Object3D, Vector3 } from 'three';
+import type { Matrix4, Object3D, Vector3 } from 'three';
 
 /**
  * What the things to play on (toys/toys.ts) ask of the player, and give back for each frame they have them (src/player.ts
@@ -96,6 +96,33 @@ export interface PlayHand {
   curl: readonly [number, number, number, number, number];
   /** Held between the thumb and the first finger: put there each frame, turned as it is */
   prop?: Object3D | null;
+}
+
+/** Something in the right hand while its owner goes about (toys/treats.ts), for their figure (net/swat.ts HOLD): before the chest, to the lips and back, or out to a place in the world. */
+export interface Holding {
+  /** How much the hand has it up (0 to 1) */
+  w: number;
+  /** How thick it is where the hand has it (its radius, m; the fingers close round that), or flat (1: they lie along it, the thumb on its front) */
+  r: number;
+  flat: number;
+  /** From the upper chest's joint: to the right, up, ahead (m) */
+  at: readonly [number, number, number];
+  /** At the lips this much (0 to 1), tipped back `tip` rad there; `rim`: what of it touches them, from its middle up and towards the face (m) */
+  mouth: number;
+  tip: number;
+  rim: readonly [number, number];
+  /** At `place` instead, this much of the way (0 to 1): the way it stands there and the way the fingers go (all in the world) */
+  out: number;
+  place: Vector3;
+  stand: Vector3;
+  along: Vector3;
+  /** Seen out of its owner's own eyes: the figure without its head */
+  eyes: boolean;
+  /** Before the camera, for that (world/footCam.ts) */
+  see?(camera: Object3D): void;
+  /** Written by the figure each time it is posed: where its hand has it (x from the palm to it, y the way it stands), and how often */
+  held: Matrix4;
+  drawn: number;
 }
 
 /** Someone at a game with a place of its own (toys/play.ts), for their figure (net/swat.ts PLAY). */

@@ -7,13 +7,14 @@ import type { Held, OnBench, OnSwing, Rider, Toy, ToyInput } from './held';
 import type { Control } from '../shortcuts';
 import { toyLine, type ToyHint } from './line';
 import { Mats } from './mats';
-import { Play } from './play';
+import { Play, type Film } from './play';
 import { Rest } from './rest';
 import type { Robin } from './robin';
 import { Seats } from './seats';
 import { MAT, REST, Spring } from './spring';
 import { SEAT, SwingArc } from './swingArc';
 import { hooks, Rush, springs, thump } from './toySound';
+import { Treats } from './treats';
 import { EDGE, flipAngle, flipTime, matUnder, onSeat, overMat, PAD, padAhead, seatAt, type Spot } from './where';
 
 /**
@@ -140,6 +141,8 @@ export class Toys implements Toy {
   readonly rest: Rest;
   /** The games with a place of their own: the darts, the pool table */
   readonly play: Play;
+  /** What you carry from the Christmas market */
+  readonly treats = new Treats();
   /** The robin that comes when you sit still by day (toys/robin.ts, fetched then), and until when its line shows */
   private robin: Robin | null = null;
   private robinAsked = false;
@@ -152,7 +155,9 @@ export class Toys implements Toy {
     this.group.name = 'toys';
     this.rest = new Rest(world);
     this.play = new Play(world);
-    this.group.add(this.play.group);
+    this.group.add(this.play.group, this.treats.group);
+    // They ask the same of the page as the games do.
+    Object.assign(this.treats, { send: (m: Record<string, unknown>) => this.play.send(m), eyes: () => this.play.eyes(), compile: (root: THREE.Object3D) => this.play.compile(root), ready: () => this.play.ready() });
     const mats = places.filter((p) => p.kind === 'trampoline');
     const frames = places.filter((p) => p.kind === 'swing');
     this.mats = mats;
@@ -189,6 +194,11 @@ export class Toys implements Toy {
     return this.seat >= 0 || this.rest.busy || this.play.busy;
   }
 
+  /** A camera of its own: a game's, or your own figure before your eyes with something in its hand (world/footCam.ts). */
+  get film(): Film | null {
+    return this.play.film ?? this.treats.film;
+  }
+
   /** On a mat or in the air over it. */
   get bouncing(): boolean {
     return this.mat >= 0 || (this.flight?.mat ?? -1) >= 0;
@@ -219,6 +229,7 @@ export class Toys implements Toy {
     if (this.seat >= 0) this.rush.set(0);
     this.rest.drop();
     this.play.drop();
+    this.treats.drop();
     this.mat = this.seat = -1;
     this.flight = this.turn = null;
     this.getOff = false;
@@ -576,9 +587,9 @@ export class Toys implements Toy {
 
   /**
    * Once a frame, after the players: what moves by itself. `low`: the Low preset; `on`: not in Zombies; `cleared`: a game is
-   * fought where the public ones stand.
+   * fought where the public ones stand; `pace`: how fast you go (m/s).
    */
-  update(dt: number, camera: THREE.Vector3, low: boolean, on: boolean, cleared: boolean): void {
+  update(dt: number, camera: THREE.Vector3, low: boolean, on: boolean, cleared: boolean, pace = 0): void {
     this.clock += dt;
     if (low !== this.low || on !== this.enabled || cleared !== this.cleared || !this.set) {
       this.set = true;
@@ -591,6 +602,7 @@ export class Toys implements Toy {
     this.seats?.update(dt, (i, s) => this.shown(this.open.seats[i]) && Math.hypot(s.x - camera.x, s.z - camera.z) < DRAW);
     this.rest.update(dt);
     this.play.update(dt, camera, on);
+    this.treats.update(dt, camera, pace);
     this.company(dt);
   }
   private set = false;

@@ -21,6 +21,7 @@ export const ORDER = [
   'seat', // a bench, a swing, a game of darts or pool
   'door',
   'ball',
+  'treat', // the Christmas market: a mug over the counter, or a table to put it down on
   'stall', // Zombies: what you face on the market stall
   'supply', // Attack and defend: a crate or a vehicle of your side
   'street', // one of the village's own cars
@@ -36,6 +37,7 @@ export const ORDER = [
   'bench',
   // Only a line, about other keys.
   'ladder',
+  'sip',
   'mat',
 ] as const;
 export type Thing = (typeof ORDER)[number];

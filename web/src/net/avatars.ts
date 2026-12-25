@@ -20,7 +20,7 @@ import { bodyReady, buildSwat, figureRenderer, figuresPlain, hasBody, hasSwat, p
 import { FLAG_COLORS } from '../../shared/flagFields.mjs';
 import type { RiderFeel } from '../world/horses';
 import type { LadderHold } from '../world/playground';
-import type { AtPlay, OnBench, OnSwing } from '../toys/held';
+import type { AtPlay, Holding, OnBench, OnSwing } from '../toys/held';
 import { turnOver } from '../toys/turnOver';
 import { isOfficerName, onLang, playerName, t } from '../i18n';
 
@@ -531,7 +531,7 @@ export class Avatars {
   /** Whether someone with their feet at (x, y, z) is going down the play tower's slide (main.ts, world/playground.ts onSlide) */
   slideAt: ((x: number, z: number, y: number) => { slope: number; yaw: number; swing?: OnSwing } | null) | null = null;
   /** On a trampoline, a swing or a bench (toys/toys.ts), each frame: how they sit, if they do; and how far they are turned over in the air (rad). */
-  toy: { other(name: string, x: number, z: number, y: number, yaw: number, crouch: boolean, ahead: number, dt: number): { slope: number; yaw: number; swing?: OnSwing; bench?: OnBench } | null; flipOf(name: string): number; play: { readonly busy: boolean; other(name: string, x: number, z: number, y: number, yaw: number, dt: number): AtPlay | null } } | null = null;
+  toy: { other(name: string, x: number, z: number, y: number, yaw: number, crouch: boolean, ahead: number, dt: number): { slope: number; yaw: number; swing?: OnSwing; bench?: OnBench } | null; flipOf(name: string): number; play: { readonly busy: boolean; other(name: string, x: number, z: number, y: number, yaw: number, dt: number): AtPlay | null }; treats: { other(name: string, held: number, dt: number): Holding | null } } | null = null;
   /** The saddle of the horse a player rides (drawn this frame), or null on foot. */
   seatOf: ((name: string) => Seat | null) | null = null;
   /** A player watched through their own eyes (src/ui/watchView.ts): their figure isn't drawn, as yours isn't. */
@@ -1042,8 +1042,9 @@ export class Avatars {
         a.high = 0;
       }
       const play = alive && !seat && !saddle && !slide ? this.toy?.play.other(name, x, z, y, look, dt) ?? null : null; // at a game with a place of its own: the darts, the pool table (aimed the way they look)
+      const hold = alive && !seat && !saddle && !play && !t.flying && !cuffed ? this.toy?.treats.other(name, t.tr ?? 0, dt) ?? null : null; // a mug from the Christmas market (toys/treats.ts)
       a.body.animate(dt, {
-        speed: a.speed, forward: a.forward, side: a.side, armed: t.armed && !cycling && !sitting && !cuffed && !play, aim: t.aim && !cuffed && !play, alive, crouch: t.c && !seat, flying: t.flying,
+        speed: a.speed, forward: a.forward, side: a.side, armed: t.armed && !cycling && !sitting && !cuffed && !play && !hold, aim: t.aim && !cuffed && !play && !hold, alive, crouch: t.c && !seat, flying: t.flying,
         pitch: sitting ? seat!.pitch ?? 0 : pitch, weapon: t.w as WeaponId, yaw: cycling || sitting ? seat!.yaw + Math.PI : yaw, air: stair ? 0 : up, vy: a.vy,
         seat: saddle ? saddle.seat.yaw + Math.PI : seat ? seat.yaw + Math.PI : null, far: seen, bike: cycling, car: sitting,
         horse: saddle?.seat.horse ?? null, ride: saddle?.w ?? 1, gesture: GESTURES[t.gs] ?? null, handsUp: cuffed, reload,
@@ -1055,6 +1056,7 @@ export class Avatars {
         ladder: !seat && !saddle ? ladder : null,
         slide: !seat && !saddle ? slide : null,
         play,
+        hold,
         flip,
       });
       if (flip) turnOver(a.root, yaw, flip);

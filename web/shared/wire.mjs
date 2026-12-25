@@ -3,7 +3,7 @@
 //
 // Twenty times a second the server sends one tick, { t: 's', st, p, c, h, b }, as compact JSON:
 //   st  the server's clock at the tick (ms, monotonic: the page draws everything on it)
-//   p   players    [name, age, x, y, z, yaw, pitch, flags, weapon]
+//   p   players    [name, age, x, y, z, yaw, pitch, flags, weapon, facing, treat]  (the last two only when there is one)
 //   c   cars       [id, age, x, y, z, yaw, steer, driver, passenger]
 //   h   horses     [i, age, x, z, yaw, speed, jump, rider, parked (0 or 1), pillion]
 //   k   bikes      [id, age, x, y, z, yaw, rider, lie]
@@ -58,6 +58,11 @@ export function playerFields(s, alive, safe, warp) {
   // `fy`: the way their figure faces when not where they look (filmed from behind, walking its own way: src/world/footCam.ts);
   // last, and only then, so a page from before reads the rest.
   if (typeof s.fy === 'number' && Number.isFinite(s.fy)) out.push(angle(s.fy));
+  // `tr`: what they carry from the Christmas market and how much is left of it (shared/treats.mjs treatCode), after `fy`.
+  if (s.tr > 0) {
+    if (out.length === 7) out.push(null);
+    out.push(s.tr);
+  }
   return out;
 }
 
@@ -119,6 +124,7 @@ export function readPlayer(e) {
     gs: Math.floor(f / GESTURE_BIT) & 3,
     rl: !!(f & FLAG.reload),
     fy: typeof e[9] === 'number' && Number.isFinite(e[9]) ? e[9] : null,
+    tr: n(e[10]),
   };
 }
 

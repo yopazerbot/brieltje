@@ -8,7 +8,7 @@ import type { WeaponId } from '../weapon';
 import type { World } from './collision';
 import type { LadderHold } from './playground';
 import { Shoulder } from './shoulder';
-import type { AtPlay, OnBench, OnSwing } from '../toys/held';
+import type { AtPlay, Holding, OnBench, OnSwing } from '../toys/held';
 import type { Film } from '../toys/play';
 import { turnOver } from '../toys/turnOver';
 
@@ -103,6 +103,8 @@ export interface OnFoot {
   flip?: number;
   /** At a game with a place of its own (toys/play.ts): the figure faces its way, its hands at it */
   play?: AtPlay | null;
+  /** What you carry from the Christmas market (toys/treats.ts) */
+  hold?: Holding | null;
 }
 
 export class FootCam {
@@ -465,11 +467,13 @@ export class FootCam {
       this.spin = { v: 0, to: NaN };
       if (!this.mirrored) return;
     }
-    const withView = !filmed || s.aiming || s.firing || s.flying;
+    const eyes = !!s.hold && !this.third; // carrying something, seen out of your own eyes: the figure goes with them
+    const withView = !filmed || s.aiming || s.firing || s.flying || eyes;
     this.own = !withView && s.alive;
     if (s.alive) this.face = jumped ? s.yaw : facing(this.face, s.yaw, this.v.x, this.v.z, withView, dt, this.spin, s.swimming || s.ledge ? null : this.wish);
     const own = s.ladder ?? s.slide ?? s.play;
     if (s.alive && own) this.face = own.yaw; // on the ladder facing it, on the slide down it
+    else if (eyes) this.face = s.yaw;
     if (jumped || own) this.spin = { v: 0, to: NaN };
     const look = `${this.looks()}|${bodiesIn()}`;
     if (!this.body || look !== this.look) this.build(look);
@@ -482,6 +486,7 @@ export class FootCam {
     const y = jumped || s.air > 0 || Math.abs(gap) > 0.6 || s.ladder || s.slide ? s.feet : this.root.position.y + gap * soft(dt, 20); // on the ladder or slide exactly: eased it lags
     this.root.position.set(s.x, y, s.z);
     this.root.rotation.set(0, this.face, 0, 'YXZ');
+    if (eyes) s.hold!.see?.(camera);
     const speed = Math.min(8, Math.hypot(this.v.x, this.v.z));
     const sin = Math.sin(this.face), cos = Math.cos(this.face);
     this.body!.animate(dt, {
@@ -496,6 +501,7 @@ export class FootCam {
       ladder: s.ladder ?? null,
       slide: s.slide ?? null,
       play: s.play ?? null,
+      hold: s.hold ?? null,
       flip: s.flip,
       grab: s.ledge ? this.hold(s.ledge) : null,
       seat: null, far: camera.position.distanceTo(this.root.position),

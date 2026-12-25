@@ -1355,7 +1355,8 @@ const noticeFor = (): THREE.Vector3 | null => {
 };
 const footNow = (aimHeld: boolean): OnFoot => {
   const play = toys?.play.mine ?? null; // at the darts: both hands at it
-  const armed = weapon.enabled && !games.peaceful && !play;
+  const hold = play ? null : toys?.treats.hold ?? null; // a mug from the Christmas market (toys/treats.ts)
+  const armed = weapon.enabled && !games.peaceful && !play && !hold;
   return {
     x: player.x, z: player.z, feet: player.feet, eyeY: player.eyeY, yaw: player.yaw, pitch: player.pitch, crouching: player.crouching, flying: player.flying,
     air: Math.max(0, player.feet - player.ground.y), alive: combat.alive, armed, aiming: armed && aimHeld && combat.alive,
@@ -1368,6 +1369,7 @@ const footNow = (aimHeld: boolean): OnFoot => {
     slide: player.ride?.kind === 'slide' ? playTower.onSlide(player.x, player.z, player.feet, true) : toys?.mine ?? null,
     flip: toys?.flip,
     play,
+    hold,
     notice: noticeFor(),
     reload: armed ? weapon.reloadDone : null,
   };
@@ -1438,7 +1440,7 @@ vehicleWear.live = (_k, riders) => net.connected && (teamMatch(games.view) || (g
 /** No shooting here (the school grounds, shared/zones.mjs), but in a team match together (server: Game.fightCalm). */
 const schoolCalm = (x: number, z: number): boolean => !!noShoot(x, z) && !(net.connected && teamMatch(games.view));
 /** Nobody shoots on the school grounds, from under a parachute (the server passes no shot on from either) or at the darts. */
-const holdsFire = (): boolean => schoolCalm(player.x, player.z) || player.chute !== null || !!toys?.play.busy;
+const holdsFire = (): boolean => schoolCalm(player.x, player.z) || player.chute !== null || !!toys?.play.busy || !!toys?.treats.busy;
 vehicleWear.friendly = (name) => name === me?.username || games.friend(name);
 vehicleWear.ownTeam = (kind, id) => {
   const f = games.flagOn ? games.view.flag : null;
@@ -5135,7 +5137,7 @@ renderer.setAnimationLoop((now: number) => {
       footCam.third = settings.value.thirdPerson;
       hearBody(dt, !dead && !games.blindfolded && Math.hypot(frame.moveX, frame.moveY) > 0.5);
       footCam.wish = Math.hypot(frame.moveX, frame.moveY) > 0.15 ? player.yaw + Math.atan2(-frame.moveX, frame.moveY) : null;
-      footCam.film = toys?.play.film ?? null; // the darts' own camera
+      footCam.film = toys?.film ?? null; // the darts' own camera
       footCam.follow(dt, camera, toys ? toys.calm(footNow(frame.aimHeld), dt) : footNow(frame.aimHeld));
     }
     filmDrop(dt); // in a drop: filmed from behind
@@ -5233,6 +5235,7 @@ renderer.setAnimationLoop((now: number) => {
     const pace = Math.hypot(player.velocity.x, player.velocity.z);
     const nearPlay = idle ? idle.play.look(player, pace) : null;
     const nearRest = idle ? idle.rest.look(player, pace, now / 1000) : null;
+    const nearTreat = idle ? idle.treats.look(player, pace) : null; // at a counter of the Christmas market, or a table to put it down on (toys/treats.ts)
     if (toys) {
       toys.rest.outside = footCam.third;
       if (!nearRest) toys.rest.near = null;
@@ -5293,6 +5296,7 @@ renderer.setAnimationLoop((now: number) => {
         line: () => t('prompt.kick', { key: key(action && !schoolCalm(player.x, player.z) ? 'use' : 'click', mode), run: key('sprint', mode) }),
         use: () => void football.kick(ball, player.yaw, player.pitch, me?.username ?? '', net.connected ? (msg) => net.send(msg) : null),
       },
+      treat: nearTreat && { line: () => t(nearTreat.how === 'take' ? (`treat.${nearTreat.item}` as 'treat.1') : `treat.${nearTreat.how}`, { use }), use: () => toys!.treats.use() },
       stall: stallAim && (stallAim === 'shut' ? { line: () => t('srv.zStallShut') } : { line: () => stallChip.line(stallAim, mode), use: () => buyAtStall(stallAim) }), // too few coins: E is left for a turret
       supply: supply && {
         line: () => supplyLine(supply, use),
@@ -5330,6 +5334,7 @@ renderer.setAnimationLoop((now: number) => {
       game: nearPlay && game && { line: () => t(game.line, { use }), use: game.how === 'full' ? undefined : () => toys!.play.start({ x: player.x, z: player.z, feet: player.feet, yaw: footCam.facing ?? player.yaw }) },
       bench: nearRest && { line: () => t('toy.rest', { use }), use: () => toys!.rest.sit(footCam.facing ?? player.yaw) },
       ladder: onFeet && player.towerHint && { line: () => (player.towerHint ? towerPrompt(player.towerHint, mode) : '') }, // the play tower's
+      sip: toys?.treats.telling && { line: () => t('treat.sip', { fire: key(action ? 'shoot' : 'click', mode) }) },
       mat: onFeet && toys && { line: toyLine }, // a trampoline's keys, and what you just did on it or off the swing
     });
     if (hand?.use && (frame.usePressed || (hand.click && frame.clickPressed))) {
@@ -5337,6 +5342,7 @@ renderer.setAnimationLoop((now: number) => {
       if (hand.use() !== false) frame[pressed] = false;
     }
     if (toys?.play.busy) frame.weaponSlot = frame.weaponCycle = 0; // the number keys play the café's keyboard
+    toys?.treats.keys(frame, onFeet && !player.flying && player.chute === null && !player.ledgeHold && !player.ride && !player.water?.swimming && !games.active && !toys.busy, action); // a mug in your hand: the fire key sips, a gun puts it away
     if (action && !dead && !inCar) {
       if (frame.weaponSlot) weapon.selectSlot(frame.weaponSlot);
       if (frame.weaponCycle) weapon.cycle(frame.weaponCycle === 2 ? 0 : frame.weaponCycle);
@@ -5480,7 +5486,7 @@ renderer.setAnimationLoop((now: number) => {
     ].filter(Boolean).join('   ·   ') : '';
     hud.setGrenades(armed ? grenades.count : null, GRENADE.carry, grenades.nextIn, key('grenade', mode), pocket);
     stallChip.update({ on: armed && games.zombies, brk: games.view.phase === 'break' });
-    hud.setScope(weapon.scoped, inCar || dropView.outside || !!toys?.play.busy, weapon.scoped ? weapon.scopeView : undefined);
+    hud.setScope(weapon.scoped, inCar || dropView.outside || !!toys?.play.busy || !!toys?.treats.busy, weapon.scoped ? weapon.scopeView : undefined);
     touch.setScoped(weapon.scoped);
     if (armed) hud.setSpread(weapon.spread, weapon.current === 'bazooka' || footCam.outside ? 0 : weapon.aimAmount); // the bazooka aims with the crosshair, as everything does from behind
     // The flying controls for the first few seconds after taking off only (Yoshi: annoying when it stays).
@@ -5763,7 +5769,7 @@ renderer.setAnimationLoop((now: number) => {
   looseProps.update(dt, camera);
   const foughtOver = !!games.zombies || games.flagOn; // the swings and trampolines in public places give way
   gardenProps.update(camera, phone || quality === 'low', foughtOver);
-  toys?.update(dt, camera.position, quality === 'low', !games.zombies, foughtOver); // after the others' figures: who is on what
+  toys?.update(dt, camera.position, quality === 'low', !games.zombies, foughtOver, Math.hypot(player.velocity.x, player.velocity.z)); // after the others' figures: who is on what
   frontPlants?.update(camera.position, quality === 'low');
   schoolYard?.update(camera.position, quality === 'low');
   mapTimer += dt;

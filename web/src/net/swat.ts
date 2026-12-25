@@ -14,9 +14,9 @@ import { footOver, onGround, STAIR, Stairs, swungOn, swungUp } from './stairs';
 import { Jolt, limping, type Blow } from './limp';
 import { Pivot, PIVOT } from './pivot';
 import { Recoil } from './recoil';
-import { bendOf, bent, ELBOW, elbowMore, HANDS, HEEL, heelMore, offThigh, THIGH, thumbAt, UPRIGHT, type Finger } from './runPose';
+import { bendOf, bent, ELBOW, elbowMore, HANDS, HEEL, heelMore, offThigh, THIGH, thumbAt, UPRIGHT, wrapped, type Finger } from './runPose';
 import { kickAt, type Kick } from './kickPose';
-import type { AtPlay, OnBench, OnSwing } from '../toys/held';
+import type { AtPlay, Holding, OnBench, OnSwing } from '../toys/held';
 import type { RiderFeel } from '../world/horses';
 
 /**
@@ -118,6 +118,8 @@ export interface Pose {
   flip?: number;
   /** At a game with a place of its own (toys/play.ts): what the hands hold, the lean and where the feet stand (PLAY) */
   play?: AtPlay | null;
+  /** Something in the right hand while they go about (toys/treats.ts): a mug, a waffle (HOLD). No gun meanwhile */
+  hold?: Holding | null;
   /** On foot, taking hold of something (world/carJack.ts): where the wrists go, left then right, in the world, and how much (0 to 1) */
   grab?: { hands: [THREE.Vector3, THREE.Vector3]; w: number } | null;
 }
@@ -817,6 +819,8 @@ const DROP = { ahead: 0.4, carry: 0.5, up: 0.4, spin: 1.8, g: 9.8, settle: 10 };
 
 /** Where the police cap's peak sits from the head bone in the rest pose (m): up, and ahead of it. */
 const CAP = { up: 0.118, ahead: 0.15 };
+/** HOLD: the lips, up from the head's joint and ahead of it (m); how far the head goes back over an empty mug (rad); from the palm to what it closes round (m). */
+const HOLD = { up: 0.03, ahead: 0.115, back: 0.3, palm: 0.02, finger: 0.0085, flat: [0.22, 0.2, 0.3] };
 let peakGeo: THREE.BufferGeometry | null = null;
 const peakMats = new Map<string, THREE.Material>();
 /** The cap's peak: a thin half disc, tilted down a little at the front. */
@@ -1202,6 +1206,13 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   // (The bone over the pelvis with them: a recorded gait holds it still, and the lean setting off added up in it.)
   const fingers = [...t.grip.fingers].map(([name, q]) => ({ bone: bone(name), q, free: new THREE.Quaternion(), joint: Number(name.at(-2)) - 1, cup: name.endsWith('L') ? t.grip.cupped.get(name)! : q, left: name.endsWith('L'), of: name.replace(/\d[LR]$/, '') as Finger | 'Thumb', body: shape, n: FINGERS.findIndex((f) => name.startsWith(f)) })).filter((f) => !!f.bone);
   const armOut = HANDS.clear[shape];
+  /** HOLD: how long the bones of the right hand's fingers are (m), by finger and joint */
+  root.updateWorldMatrix(true, true);
+  const bones = FINGERS.map((n) => {
+    const at = [1, 2, 3].map((j) => worldPos(bone(`${n}${j}R`), new THREE.Vector3()));
+    return [at[0].distanceTo(at[1]), at[1].distanceTo(at[2]), PLAY.tip];
+  });
+  let roundIt: number[][] = [], holdR = -1; // their bends round what is held now
   /** The tip of a finger or a thumb, from its last two joints. */
   const tipOf = (finger: 'Thumb' | 'Index', s: number, out: THREE.Vector3): THREE.Vector3 => {
     const side = s < 0 ? 'L' : 'R';
@@ -1211,6 +1222,12 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   };
   const touched = [hips, leanBones[0], ...spine, neck, head, ...legs.flatMap((l) => [l.upper, l.lower, l.foot, l.toe]), arms.r.upper, arms.r.lower, arms.r.wrist, arms.l.upper, arms.l.lower, arms.l.wrist, ...fingers.map((f) => f.bone)].filter(Boolean);
   const clipPose = touched.map((b) => ({ b, q: b.quaternion.clone(), p: b.position.clone() }));
+
+  // HOLD: the lips, and which way the face and the crown go, on the head as it is made (upright, the figure facing -z).
+  root.updateWorldMatrix(true, true);
+  const headLips = head.worldToLocal(worldPos(head, new THREE.Vector3()).add(new THREE.Vector3(0, HOLD.up, -HOLD.ahead)));
+  const headBack = head.getWorldQuaternion(new THREE.Quaternion()).invert();
+  const headFace = new THREE.Vector3(0, 0, -1).applyQuaternion(headBack), headCrown = new THREE.Vector3(0, 1, 0).applyQuaternion(headBack);
 
   // The police's cap: a short peak over the eyes, on the head (it turns and nods with it). One shared shape and colour.
   let peak: THREE.Mesh | null = null;
@@ -1702,7 +1719,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       deskW += ((sit?.bench && benchDesk && benchK > 0.9 ? 1 : 0) - deskW) * k(sit?.bench && benchK > 0.9 ? DESK.ease : 12);
       const play = alive && !flying && !riding && !sit && !lad ? p.play ?? null : null;
       if (play) playOf = play;
-      const headless = play?.hidden === 'head' ? 0.001 : 1;
+      const headless = play?.hidden === 'head' || (alive && p.hold?.eyes) ? 0.001 : 1;
       if (neck.scale.x !== headless) neck.scale.setScalar(headless); // PLAY: seen from its own eyes; from the collar up, or a stretched chin stays behind
       playW += ((play ? 1 : 0) - playW) * k(PLAY.ease);
       playStep = Math.max(0, Math.min(1, playStep + (play?.feet ? dt : -dt) / PLAY.step));
@@ -3173,6 +3190,56 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           alignHand(arm.wrist, barTurn, noTurn);
           arm.wrist.quaternion.slerp(barFree, 1 - w);
         }
+      }
+      const hold = alive && !shownGun && !riding && !flying ? p.hold ?? null : null;
+      if (hold && hold.w > 0.005) {
+        // HOLD: a mug, a waffle or a bag in the right hand: before the chest, to the lips, or out to a place in the world.
+        const arm = arms.r, w = hold.w, stand = fallH;
+        if (hold.tip > 0.01 && !hold.eyes) rotateWorld(head, right, HOLD.back * hold.tip * hold.mouth);
+        worldPos(spine[2], rope.at).addScaledVector(right, hold.at[0]).addScaledVector(UP, hold.at[1]).addScaledVector(fwd, hold.at[2]);
+        stand.copy(UP).addScaledVector(fwd, 0.06);
+        rope.along.copy(fwd).addScaledVector(right, -0.45);
+        if (hold.mouth > 0.005 && hold.out < 0.995) {
+          // To the lips, wherever the head has them, tipped back over its near edge; the hand comes round it.
+          head.getWorldQuaternion(barFree);
+          const face = swimA.copy(headFace).applyQuaternion(barFree), crown = swimB.copy(headCrown).applyQuaternion(barFree);
+          const [c, d] = [Math.cos(hold.tip), Math.sin(hold.tip)];
+          const lips = head.localToWorld(fallP.copy(headLips));
+          fallS.copy(crown).multiplyScalar(c).addScaledVector(face, -d);
+          lips.addScaledVector(fallS, -hold.rim[0]).addScaledVector(crown, d * hold.rim[1]).addScaledVector(face, c * hold.rim[1]);
+          rope.at.lerp(lips, hold.mouth);
+          stand.lerp(fallS, hold.mouth);
+          rope.along.lerp(swimT.copy(face).applyAxisAngle(crown, 0.75), hold.mouth);
+        }
+        rope.at.lerp(hold.place, hold.out);
+        stand.lerp(hold.stand, hold.out).normalize();
+        rope.along.lerp(hold.along, hold.out);
+        rope.along.addScaledVector(stand, -rope.along.dot(stand)).normalize();
+        rope.palm.crossVectors(stand, rope.along);
+        t.grip.onBar('right', rope, target, barTurn, HOLD.palm + hold.r);
+        const off = fallS.copy(rope.at).sub(target); // from the wrist to it, the hand turned so
+        if (holdR !== hold.r) (roundIt = bones.map((long) => wrapped(long, hold.r, HOLD.palm, HOLD.finger))), (holdR = hold.r);
+        if (p.far < HANDS.far) for (const f of fingers) if (!f.left) {
+          // Each finger lies round it, every bone against it at its middle; the thumb round its near side.
+          if (f.of === 'Thumb') f.bone.quaternion.slerp(thumbAt(f.body, f.joint, 'cup', false, _q), w);
+          else {
+            const to = roundIt[f.n][f.joint] * (1 - hold.flat) + HOLD.flat[f.joint] * hold.flat;
+            f.bone.quaternion.multiply(_q.setFromAxisAngle(_a.set(-1, 0, 0), (to - bendOf(f.bone.quaternion)) * w));
+          }
+        }
+        target.lerp(worldPos(arm.wrist, swimT), 1 - w);
+        worldPos(arm.upper, pole).addScaledVector(UP, -0.5).addScaledVector(right, 0.3).addScaledVector(fwd, -0.14);
+        reach(arm.upper, arm.lower, arm.wrist, target, pole);
+        barFree.copy(arm.wrist.quaternion);
+        alignHand(arm.wrist, barTurn, noTurn);
+        arm.wrist.quaternion.slerp(barFree, 1 - w);
+        // Where the hand has it now, for what draws it.
+        arm.wrist.updateWorldMatrix(true, false);
+        arm.wrist.getWorldQuaternion(barFree).multiply(barTurn.invert());
+        const palm = rope.palm.applyQuaternion(barFree);
+        stand.applyQuaternion(barFree);
+        hold.held.makeBasis(palm, stand, swimT.crossVectors(palm, stand)).setPosition(worldPos(arm.wrist, swimA).add(off.applyQuaternion(barFree)));
+        hold.drawn++;
       }
       if (!shownGun || dropGun) return plant();
       // Far off the gun itself isn't drawn (a few pixels), its muzzle flash still is; its shadow only close by.

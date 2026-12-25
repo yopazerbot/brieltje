@@ -55,6 +55,8 @@ export interface PlayerSample {
   gs: number;
   /** Reloading: the figure shows it (src/net/swat.ts RELOAD) */
   rl: boolean;
+  /** What they carry from the Christmas market (shared/treats.mjs readTreat); 0: nothing */
+  tr?: number;
 }
 
 export interface CarSample {

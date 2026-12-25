@@ -63,9 +63,25 @@ export const bent = (f: Finger, joint: number, run: number | 'bar'): number => (
 export const bendOf = (q: { x: number; w: number }): number => 2 * Math.atan2(q.w < 0 ? q.x : -q.x, Math.abs(q.w));
 
 /**
+ * How far a finger's three joints bend (rad) to lie round a thing `r` m thick (its radius), whose middle is `r` + `palm` out of
+ * the hand's own bones and 1.45 cm behind the knuckle: as a hand closes, each joint its share, until the tip is on it.
+ * `long`: its bones (m); `flesh`: from a bone's middle to its skin.
+ */
+export function wrapped(long: readonly number[], r: number, palm: number, flesh: number): number[] {
+  const share = [1, 0.88, 0.5];
+  let k = 0.2;
+  for (; k < 1.45; k += 0.01) {
+    let x = 0.0145, y = 0, way = 0;
+    long.forEach((l, i) => ((way += share[i] * k), (x += l * Math.cos(way)), (y += l * Math.sin(way))));
+    if (Math.hypot(x, y - r - palm) < r + flesh) break;
+  }
+  return share.map((q) => q * k);
+}
+
+/**
  * The left thumb's three joints, the man's and the woman's (her palm is shorter), each its turn from the bone before it
  * (x, y, z, w): hanging, beside the index with its nail to the front; in the fist, its pad on the index's second bone; round
- * a bar, on its far side beside the index.
+ * a bar, on its far side beside the index; round a mug some 8 cm across, on the side away from the fingers (`cup`).
  * Found by trying turns until the thumb lay there without going through a finger. The right thumb is its mirror image: y
  * and z the other way.
  */
@@ -74,16 +90,18 @@ export const THUMB = [
     rest: [[0.008, 0.099, -0.204, 0.974], [-0.057, -0.132, 0.13, 0.981], [0.056, -0.016, 0.125, 0.991]],
     run: [[-0.342, 0.164, -0.3, 0.875], [0.108, -0.119, 0.423, 0.892], [0.399, 0.007, 0.23, 0.887]],
     bar: [[-0.515, 0.087, -0.432, 0.735], [0.175, -0.109, 0.533, 0.82], [0.392, 0.006, 0.228, 0.891]],
+    cup: [[-0.686, 0.078, -0.16, 0.706], [0.044, -0.126, 0.313, 0.94], [0.178, -0.008, 0.164, 0.97]],
   },
   {
     rest: [[-0.076, 0.121, -0.251, 0.958], [-0.023, -0.13, 0.187, 0.974], [0.031, -0.018, 0.116, 0.993]],
     run: [[-0.455, 0.127, -0.394, 0.788], [0.142, -0.114, 0.466, 0.866], [0.457, 0.011, 0.239, 0.857]],
     bar: [[-0.591, 0.134, -0.492, 0.626], [0.153, -0.113, 0.484, 0.854], [0.426, 0.009, 0.231, 0.875]],
+    cup: [[-0.757, 0.015, -0.301, 0.58], [0.037, -0.126, 0.291, 0.948], [0.227, -0.005, 0.176, 0.958]],
   },
 ];
 /** A thumb joint's turn of `body` (0 the man, 1 the woman) with the hand `run` of the way (0 at rest, 1 running) or round a bar, into `out`. */
-export function thumbAt<Q extends { set(x: number, y: number, z: number, w: number): unknown }>(body: number, joint: number, run: number | 'bar', left: boolean, out: Q): Q {
-  const own = THUMB[body], bar = run === 'bar', a = (bar ? own.bar : own.rest)[joint], b = own.run[joint], at = (i: number): number => a[i] + (bar ? 0 : (b[i] - a[i]) * run);
+export function thumbAt<Q extends { set(x: number, y: number, z: number, w: number): unknown }>(body: number, joint: number, run: number | 'bar' | 'cup', left: boolean, out: Q): Q {
+  const own = THUMB[body], bar = typeof run === 'string', a = (bar ? own[run] : own.rest)[joint], b = own.run[joint], at = (i: number): number => a[i] + (bar ? 0 : (b[i] - a[i]) * run);
   const x = at(0), y = at(1), z = at(2), w = at(3);
   const long = Math.hypot(x, y, z, w), side = left ? long : -long;
   out.set(x / long, y / side, z / side, w / long);

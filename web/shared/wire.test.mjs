@@ -85,3 +85,15 @@ test("a figure walking its own way (filmed from behind) sends that way last, and
   assert.equal(back.w, 'rifle');
   assert.equal(readPlayer(['A', 0, ...own.slice(0, 7), 'junk']).fy, null, 'not a number: none');
 });
+
+test('what someone carries from the Christmas market goes after the way they face, and only when there is something', () => {
+  const s = { x: 1, y: 2, z: 3, yaw: 0.5, pitch: -0.2, armed: true, w: 'rifle' };
+  assert.equal(playerFields({ ...s, tr: 0 }, true, false, 0).length, 7);
+  const held = playerFields({ ...s, tr: 49 }, true, false, 0);
+  assert.deepEqual(held.slice(7), [null, 49]);
+  assert.equal(readPlayer(['A', 0, ...held]).tr, 49);
+  assert.equal(readPlayer(['A', 0, ...held]).fy, null, 'facing where they look');
+  const both = readPlayer(['A', 0, ...playerFields({ ...s, fy: 1.25, tr: 9 }, true, false, 0)]);
+  assert.deepEqual([both.fy, both.tr], [1.25, 9]);
+  assert.equal(readPlayer(['A', 0, ...held.slice(0, 8), 'junk']).tr, 0);
+});

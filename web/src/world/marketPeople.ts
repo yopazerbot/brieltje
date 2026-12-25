@@ -4,8 +4,8 @@ import { atStall, INSIDE, marketDoing, MARKET_PEOPLE, ORDER, TREATS, type Doing 
 import { villagerPose, type VillagerDef, type VillagerPose, type VillagerSet } from '../../shared/villagers.mjs';
 import { CrowdHands, handPose, handRig, type HandGoal, type HandPose, type HandRig } from './crowdHands';
 import type { BonePicture } from './limpCrowd';
-import { stands } from './marketStands';
-import { CONE, LADLE, MUG, SKIMMER, WAFFLE } from './treatModels';
+import { ASK, HAND_OVER, stands, THING } from './marketStands';
+import { CONE, LADLE, MUG, SKIMMER, toLips, WAFFLE } from './treatModels';
 import { TreatPool, type Thing } from './treatPool';
 
 /**
@@ -59,17 +59,9 @@ const CARRY: Partial<Record<Thing, { at: Spot; r: number }>> = {
 };
 /** The kind with a stick in the right hand (world/villagers.ts VILLAGER_KIND). */
 const ELDER = 2;
-/** What each number of TREATS is in the hand. */
-export const THING: readonly (Thing | null)[] = [null, 'mug', 'waffle', 'cone', 'candle', 'bauble'];
 /** m: a standing table's top, and the counters'. */
 const TABLE_TOP = 1.1;
 const COUNTER_TOP = 1.025;
-/** Where things change hands over counter `i`'s edge: along it, up, out of it (m). */
-export const HAND_OVER: Spot = [0.3, 1.33, 0.12];
-/** s of its thirteen the seller is into serving when you ask for something yourself, and how much quicker it then goes. */
-export const ASK = { from: 4.2, pace: 2.05 };
-/** s until you have it. */
-export const ASK_S = (ORDER.takes - ASK.from) / ASK.pace;
 
 interface State {
   now: HandPose;
@@ -146,9 +138,8 @@ export class MarketPeople {
     // You: made in a wink, whoever else is waiting.
     const ask = stands.ask;
     if (!ask) return;
-    const t = performance.now() / 1000 - ask.at;
     const s = this.served[ask.stall];
-    (s.s = ASK.from + t * ASK.pace), (s.item = ask.item), (s.who = -2), (s.two = false);
+    (s.s = ASK.from + ask.t * ASK.pace), (s.item = ask.item), (s.who = -2), (s.two = false);
   }
 
   /**
@@ -253,11 +244,7 @@ export class MarketPeople {
     g.r = r;
     if (thing === 'bauble') g.pinch = 1;
     if (u < 0) return;
-    // To the mouth and back.
-    g.mouth = hump(0, 0.3, 0.68, 1, u);
-    if (thing === 'mug') (g.tip = (0.24 + 0.8 * (1 - left)) * hump(0.2, 0.45, 0.6, 0.8, u)), (g.rim = [MUG.brim - 0.003, MUG.r]);
-    if (thing === 'waffle') (g.tip = 0.5 * g.mouth), (g.rim = [WAFFLE.up + WAFFLE.long * (left - 0.5) - 0.012, 0.002]);
-    if (thing === 'cone') (g.tip = 0.35 * g.mouth), (g.rim = [CONE.top + 0.02, 0.028]);
+    toLips(thing, u, left, g);
   }
 
   /** A guest: what is in their hands and where they look; gives how much is left of it, and which way round it is held. */
