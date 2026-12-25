@@ -57,6 +57,7 @@ import { stallBox, stallSpot } from '../shared/stall.mjs';
 import { cycleTime, DEFAULT_CHOICE, isChoice, newCycle, runOf, seasonCycle, skipCycle, SPEEDS, winterAt, withSpeed } from '../shared/moods.mjs';
 import { arenaEdge, arenaHome, arenaSpots, ARENAS, portalOf, villageGround } from '../shared/arenas.mjs';
 import { churchPrisms, makeChurch } from '../shared/church.mjs';
+import { roofwayPrisms } from '../shared/roofways.mjs';
 import { cafePrisms, makeCafe } from '../shared/sparrenhof.mjs';
 import { cornerPrisms, makeCornerCafe } from '../shared/cornerCafe.mjs';
 import { DROP, dropFrom, HOME_DROP } from '../shared/parachute.mjs';
@@ -180,6 +181,8 @@ const SMASH_PIECES = smashPieces([{ prisms: HOUSE.surroundings?.prisms, trees: H
 const KEET = makeKeet(houseData('keet_shell.json'), houseData('keet_rooms.json'));
 const CHURCH_DATA = shared('church.json');
 const CHURCH = makeChurch(CHURCH_DATA, HOUSE.ground + TERRAIN.height(...CHURCH_DATA.origin));
+/** The scaffold, the stagings and the gangway of the ways over the roofs there: solid here as on the page. */
+const ROOFWAYS = roofwayPrisms(shared('roofways.json'));
 const CAFE_DATA = shared('sparrenhof.json');
 const HUTS_DATA = shared('tree_huts.json');
 /** The café Sparrenhof's blocks with its stairs to the roofs, in place of its plain block, and the tree huts (shared/sparrenhof.mjs) */
@@ -192,7 +195,7 @@ const CAFES = [KEET, CAFE, CORNER];
 /** A Zombies place's village ground (its blocks, hedges, trunks and areas): the same every game, made once per place. */
 const villageGrounds = new Map();
 const villageGroundOf = (arena, edge) => {
-  if (!villageGrounds.has(arena.id)) villageGrounds.set(arena.id, villageGround(arena, edge, VILLAGE, CHURCH, CAFE, KEET, CORNER));
+  if (!villageGrounds.has(arena.id)) villageGrounds.set(arena.id, villageGround(arena, edge, VILLAGE, CHURCH, CAFE, KEET, CORNER, ROOFWAYS));
   return villageGrounds.get(arena.id);
 };
 /** The least time between two starts or stops of a game in one room (any player in it). */
@@ -289,7 +292,7 @@ const WALK_IN_HOMES = ['molenhoek_end', 'kapellenhoek_home', 'friends_house', 'm
  */
 const ALONE_SOLIDS = WALK_IN_HOMES.find((h) => h.id === 'friends_house').shell.solids.map((b) => ({ m: 'nb_white', y0: b.y0, y1: b.y1, p: b.p }));
 const SOLID_PRISMS = [
-  ...HOUSE.prisms, ...(HOUSE.surroundings?.prisms ?? []), ...cornerPrisms(cafePrisms(churchPrisms(VILLAGE.prisms ?? [], CHURCH), CAFE), CORNER),
+  ...HOUSE.prisms, ...(HOUSE.surroundings?.prisms ?? []), ...cornerPrisms(cafePrisms(churchPrisms(VILLAGE.prisms ?? [], CHURCH), CAFE), CORNER), ...ROOFWAYS,
   ...Object.values(houseData('homestreet.json').clusters).flatMap((c) => c.blocks ?? []),
   ...ALONE_SOLIDS,
 ];

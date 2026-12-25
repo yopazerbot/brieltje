@@ -27,5 +27,5 @@ export function portalOf(a: Arena): { id: string; name: string; x: number; z: nu
 export function arenaEdge(a: Arena, edges: { map: Bounds; party: Bounds }): Bounds;
 export function arenaHome(a: Arena): { x: number; z: number };
 export function arenaPrisms<P extends { p: number[][][] }>(prisms: P[], edge: Bounds): P[];
-export function villageGround(a: Arena, edge: Bounds, village: { prisms?: Prism[]; walls?: Prism[]; trees?: TreeSpot[] }, church: Church, cafe: Cafe, keet?: Keet | null, corner?: Cafe | null): { prisms: Prism[]; areas: Area[]; doors: KeetDoor[]; relief: (height: (x: number, z: number) => number, base: number) => (x: number, z: number) => number };
+export function villageGround(a: Arena, edge: Bounds, village: { prisms?: Prism[]; walls?: Prism[]; trees?: TreeSpot[] }, church: Church, cafe: Cafe, keet?: Keet | null, corner?: Cafe | null, ways?: Prism[]): { prisms: Prism[]; areas: Area[]; doors: KeetDoor[]; relief: (height: (x: number, z: number) => number, base: number) => (x: number, z: number) => number };
 export function arenaSpots(a: Arena, spots: Spot[], village: { prisms?: Prism[] }, cafe: Cafe): Spot[];

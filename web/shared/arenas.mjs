@@ -169,8 +169,9 @@ export function arenaPrisms(prisms, edge) {
  * relief for the grid (cut to their floors inside, keetRelief). Since 24 Dec 2026 the church's own inside as well: its
  * `doors`, the relief cut to its floor, and what stands in it at Christmas all year round (they walk round the crib's place
  * in summer too). At every other place `doors` is empty and `relief` gives `height` back.
+ * `ways`: what stands under and on the ways over the roofs (shared/roofways.mjs), which they walk round.
  */
-export function villageGround(a, edge, village, church, cafe, keet = null, corner = null) {
+export function villageGround(a, edge, village, church, cafe, keet = null, corner = null, ways = []) {
   const open = a.id === 'church' ? [keet, corner].filter(Boolean) : a.id === 'sparrenhof' && cafe.doors?.length ? [cafe] : [];
   const nave = a.id === 'church' && church.doors ? church : null;
   let prisms = cafePrisms(churchPrisms(solidBlocks(village.prisms, village.walls), church), cafe).concat(nave?.seasonal ?? []);
@@ -178,7 +179,7 @@ export function villageGround(a, edge, village, church, cafe, keet = null, corne
   if (open.includes(cafe)) prisms = cafeGround(prisms, cafe);
   if (open.includes(keet)) prisms = keetPrisms(prisms, keet);
   if (open.includes(corner)) prisms = cornerGround(prisms, corner);
-  prisms = prisms.concat(woodTrunks(village.trees ?? [], cafe, edge));
+  prisms = prisms.concat(woodTrunks(village.trees ?? [], cafe, edge), ways);
   const areas = a.id === 'church' ? [open.reduce((box, c) => apart(box, c.area), church.area), ...open.map((c) => c.area)] : a.id === 'sparrenhof' ? (cafe.areas ?? [cafe.area]) : [];
   const within = nave ? [...open, nave] : open;
   const relief = (height, base) => within.reduce((h, c) => keetRelief(h, c, base), height);
