@@ -1150,8 +1150,8 @@ def paper_holder(k):
         k.lathe([(0.02, -0.048), (0.052, -0.048), (0.052, 0.048), (0.02, 0.048)], "linen_white2", 20, hard=0.6)
 
 
-def towel_radiator(k, w=0.5, h=1.2, y=0.55, mat="black_metal"):
-    """A ladder of flat black bars on the wall, a towel over one of them."""
+def towel_radiator(k, w=0.5, h=1.2, y=0.55, mat="black_metal", cloth="towel"):
+    """A ladder of flat black bars on the wall, a towel over one of them; over a narrow one it hangs folded lengthwise."""
     for s in (-1, 1):
         k.box(s * (w / 2 - 0.015) - 0.015, s * (w / 2 - 0.015) + 0.015, y, y + h, -0.075, -0.045, mat, r=0.003)
         for yy in (y + 0.1, y + h - 0.1):
@@ -1160,8 +1160,12 @@ def towel_radiator(k, w=0.5, h=1.2, y=0.55, mat="black_metal"):
     for i in range(n):
         yy = y + 0.05 + (h - 0.1) * i / (n - 1) + (0.0 if i < 6 else 0.03)
         k.box(-w / 2 + 0.03, w / 2 - 0.03, yy - 0.012, yy + 0.012, -0.068, -0.052, mat, r=0.002)
-    with k.at(0.02, y + h * 0.78, -0.06):
-        towel(k, 0.38, 0.55, "towel")
+    if w > 0.44:
+        with k.at(0.02, y + h * 0.78, -0.06):
+            towel(k, 0.38, 0.55, cloth)
+    else:
+        with k.at(0.004, y + h * 0.78, -0.06):
+            towel(k, w - 0.075, 0.5, cloth, seed=5, thick=0.019)
 
 
 def rain_shower(k, h=2.12, reach=0.36, mat="black_metal"):
@@ -1246,14 +1250,21 @@ def coat(k, mat="wool_grey", color=None, long=0.95, seed=1):
             k.lathe([(0, 0), (0.0105, 0), (0.0105, 0.003), (0.008, 0.0042), (0, 0.0036)], "plastic_black", 12)
     for s in (-1, 1):
         k.sheet(lambda u, v, s=s: at(-math.pi / 2 + s * (0.5 + 0.55 * u), 0.565 + 0.05 * v - 0.02 * u, 0.003 + 0.006 * math.sin(math.pi * (0.1 + 0.6 * v))), 6, 3, mat, out=inside, color=color)
-        # A sleeve: from the shoulder's seam limp down its side, creased at the elbow, its cuff turned a little in.
+        # A sleeve: set into the shoulder at a seam, from there limp down its side, creased at the elbow, its cuff turned a little in.
         rings = []
-        for q in (0, 0.02, 0.05, *np.linspace(0, 1, 13)[1:]):              # its top closes round, within the shoulder
-            x = s * float(np.interp(q, (0, 0.12, 0.3, 0.6, 1), (0.115, 0.168, 0.2, 0.212, 0.196)))
-            z = -float(np.interp(q, (0, 0.2, 0.6, 1), (0.062, 0.076, 0.1, 0.112)))
-            r = float(np.interp(q, (0, 0.02, 0.05, 0.1, 0.35, 0.92, 0.94, 1), (0.007, 0.03, 0.043, 0.052, 0.054, 0.043, 0.046, 0.045)))
+        for q in (0, 0.02, 0.05, 0.09, 0.13, 0.17, 0.21, 0.26, 0.31, 0.36, *np.linspace(0.36, 1, 9)[1:]):
+            x = s * float(np.interp(q, (0, 0.12, 0.3, 0.6, 1), (0.13, 0.17, 0.2, 0.212, 0.196)))
+            z = -float(np.interp(q, (0, 0.2, 0.6, 1), (0.064, 0.076, 0.1, 0.112)))
+            r = float(np.interp(q, (0, 0.1, 0.35, 0.92, 0.94, 1), (0.05, 0.053, 0.054, 0.043, 0.046, 0.045)))
             crease = 0.13 * math.exp(-((q - 0.5) / 0.2) ** 2)
-            rings.append([(x + r * 0.86 * math.cos(a) * (1 + crease * math.sin(26 * q + 2 * a + ph[2])), -0.108 - 0.567 * q - 0.02 * math.cos(a) * s * (1 - q), z + r * math.sin(a) * (1 + crease * math.cos(23 * q + a + ph[1]))) for a in np.linspace(0, 2 * math.pi, 17)[:-1]])
+            off, limp = float(np.interp(q, (0, 0.02, 0.05, 0.3), (-0.014, 0.005, 0.011, 0.02))), smooth(0.02, 0.33, q)
+            ring = []
+            for p in np.linspace(0, 2 * math.pi, 19)[:-1] * s:                    # 0: its upper side, which becomes its outer one
+                e = p if s > 0 else math.pi - p
+                hung = np.array([x + r * 0.86 * math.cos(e) * (1 + crease * math.sin(26 * q + 2 * e + ph[2])), -0.108 - 0.567 * q - 0.02 * math.cos(p) * (1 - q), z + r * math.sin(e) * (1 + crease * math.cos(23 * q + e + ph[1]))])
+                sewn = at((0 if s > 0 else math.pi) + s * 0.82 * math.sin(p), 0.212 - 0.108 * math.cos(p), off)
+                ring.append(tuple(sewn * (1 - limp) + hung * limp))
+            rings.append(ring)
         loft(k, rings, mat, color)
 
 
