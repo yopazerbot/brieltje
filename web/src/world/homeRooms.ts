@@ -13,8 +13,9 @@ import { openRooms, PICTURES, type HomeHead, type Picture } from './homeRoomsFil
 import type { Unrolled } from './homeRoomsWorker';
 import type { IndoorLight } from './indoorLight';
 import { roomEyes } from './roomEyes';
+import { Glimpses } from './roomGlimpse';
 import { dayNow, seasonOn } from './season';
-import { drawInCells, LEAST, mergeInCells } from './viewCells';
+import { drawInCells, drawInView, LEAST, mergeInCells } from './viewCells';
 
 /**
  * A home's rooms with their light worked out beforehand, for any home that opens with a code (Medium and up; never on a phone
@@ -71,6 +72,8 @@ const WINTER_SUN = 8.6;
 const SUN = new THREE.Vector3(0.56, 0.27, 0.784).normalize();
 /** How far the lamps are on by day in a file that doesn't say so for each room (`byDay`); at dusk they all come on */
 const LAMPS_DAY = 0.16;
+/** Metres along the look at which the eye takes the light it gets used to */
+const AHEAD = [1.2, 2.4, 3.6, 4.8];
 /** The hemisphere light people stand in is this strong for a home (world/indoorLight.ts HEMI) */
 const HOME_FILL = 1.8;
 const AGAIN = 20;
@@ -95,6 +98,8 @@ interface Drawn {
   panes: PaneMirrors;
   undo: (() => void)[];
   head: HomeHead;
+  /** How much of each room shows through what it is seen through */
+  glimpses: Glimpses;
 }
 
 const idle = () => new Promise<void>((r) => ('requestIdleCallback' in window ? requestIdleCallback(() => r(), { timeout: 400 }) : setTimeout(r, 30)));
@@ -222,8 +227,10 @@ export class HomeRooms {
       m.visible = false;
       return m;
     };
-    // What stands in a room, in cells: only those in the picture are drawn (world/viewCells.ts).
-    const things = (b: Bunch, shade: boolean) => {
+    // What stands in a room, in cells: only those in the picture are drawn (world/viewCells.ts), and of those only what shows
+    // through the windows and doors the room is seen through (world/roomGlimpse.ts).
+    const glimpses = new Glimpses(head.through, head.seen, this.corner, head.u, head.d, this.spec.ajar);
+    const things = (b: Bunch, shade: boolean, room: number) => {
       const g = bunchGeometry(b);
       if (b.index.length < LEAST * 3) return mesh(g, 'things', 'wood', shade);
       const { geometry, cells } = mergeInCells([[g]]);
@@ -231,6 +238,7 @@ export class HomeRooms {
       geometry.boundingSphere = g.boundingSphere;
       const m = mesh(geometry, 'things', 'wood', shade);
       drawInCells(m, cells);
+      m.onBeforeRender = (r, _scene, camera) => drawInView(m, cells, glimpses.through(room, camera, r.info.render.frame));
       return m;
     };
     const shells = head.shell.map((s, i) => shellGeometry(s, i));
@@ -238,9 +246,9 @@ export class HomeRooms {
     for (const [i, r] of got.rooms.entries()) {
       const all = [mesh(shells[i], 'shell', 'plaster', false)];
       const small: THREE.Mesh[] = [];
-      if (r.big) all.push(things(r.big, true));
+      if (r.big) all.push(things(r.big, true, i));
       if (r.cut) all.push(mesh(bunchGeometry(r.cut), 'cut', null, false));
-      if (r.small) small.push(things(r.small, false));
+      if (r.small) small.push(things(r.small, false, i));
       if (r.glass) small.push(mesh(bunchGeometry(r.glass), 'glass', null, false));
       for (const m of [...all, ...small]) (m.material === look.material('glass') ? glassware : group).add(m);
       rooms.push({ all, small });
@@ -251,10 +259,16 @@ export class HomeRooms {
     walls.castShadow = true;
     walls.userData.ignoreRay = true;
     walls.name = `${id} walls for the sun`;
+    // Nothing of them for the picture itself, all of them for the shadow map.
+    walls.onBeforeRender = () => void walls.geometry.setDrawRange(0, -1);
+    walls.onBeforeShadow = () => void walls.geometry.setDrawRange(0, Infinity);
     group.add(walls);
     const leaves = got.leaves.map((l) => {
       const m = mesh(bunchGeometry(l.bunch), 'things', null, true);
       m.raycast = () => {}; // the leaf's own block is found (world/doors.ts)
+      // Drawn while a room beside it is seen; an outer door's always.
+      const beside = head.through.filter((t) => t[8] === l.door).flatMap((t) => [t[0], t[1]]);
+      m.userData.beside = beside.length && !beside.includes(-1) ? beside : null;
       return { mesh: m, door: l.door, panel: l.panel };
     });
     const panes = paneMirrors(head, look.mirror, this.spec.leaf);
@@ -305,7 +319,8 @@ export class HomeRooms {
       });
       panel.add(l.mesh);
     }
-    this.drawn = { look, air, group, glassware, rooms, leaves: leaves.map((l) => l.mesh), undo, head };
+    for (const p of panes.doors) p.leaf.add(p.mesh);
+    this.drawn = { look, air, group, glassware, rooms, leaves: leaves.map((l) => l.mesh), panes, undo, head, glimpses };
     this.sights = rooms.map((_, room) => ({ room, seen: false, shade: false }));
     this.near = false;
     group.visible = glassware.visible = false;
@@ -356,8 +371,8 @@ export class HomeRooms {
     return -1;
   }
 
-  /** Each frame: where the eye is, how much night it is, whether this preset draws them; `fill`: the light people stand in. */
-  update(eye: THREE.Vector3, night: number, fine: boolean, fill: IndoorLight, now = performance.now() / 1000): void {
+  /** Each frame: where the eye is, how much night it is, whether this preset draws them; `fill`: the light people stand in; `look`: which way the eye looks. */
+  update(eye: THREE.Vector3, night: number, fine: boolean, fill: IndoorLight, look?: THREE.Vector3, now = performance.now() / 1000): void {
     if (!this.spec.open()) {
       if (this.bytes || this.drawn || this.job) this.shut();
       return;
@@ -398,6 +413,7 @@ export class HomeRooms {
     const here = this.roomAt(p, head);
     this.room = here >= 0 ? head.rooms[here] : '';
     const inside = here >= 0;
+    d.glimpses.stand(eye, p.x, p.z, here);
     const seen = roomsSeen(head.through, head.seen.map((s) => [s[0], s[2]]), here, p.x, p.z, this.spec.ajar, p.y);
     d.rooms.forEach((r, i) => {
       const order = seen.indexOf(i);
@@ -416,7 +432,11 @@ export class HomeRooms {
       }
     });
     d.group.renderOrder = inside ? -1 : 2; // from outside after the walls that hide it, from inside before all else
-    for (const l of d.leaves) l.visible = true;
+    for (const l of d.leaves) {
+      const beside = l.userData.beside as number[] | null;
+      l.visible = !beside || beside.some((i) => seen.includes(i));
+      l.castShadow = inside;
+    }
     this.mirrored(d, inside);
     const { sun } = this.deps;
     const way = this.way.copy(sun.position).sub(sun.target.position).normalize();
@@ -427,9 +447,22 @@ export class HomeRooms {
     d.look.tick(now);
     d.panes.evening(evening);
     if (inside) {
-      const c = d.air.lightAt(eye.x, eye.y - 0.4, eye.z, this.tint);
-      const bright = (this.bright = Math.max(c.r, c.g, c.b, 1e-4));
-      fill.setPlace(c.multiplyScalar(1 / bright), Math.min(1.6, bright / HOME_FILL));
+      const at = (x: number, y: number, z: number) => {
+        const c = d.air.lightAt(x, y, z, this.tint);
+        return Math.max(c.r, c.g, c.b, 1e-4);
+      };
+      // The eye gets used to what it looks at, not to the spot it stands on: from beside a window into a dim hall it opens.
+      let [sum, n] = [Math.log(at(eye.x, eye.y - 0.4, eye.z)), 1];
+      if (look)
+        for (const far of AHEAD) {
+          const [x, y, z] = [eye.x + look.x * far, eye.y + look.y * far, eye.z + look.z * far];
+          if (!this.holds(x, y, z)) break; // a wall, or out of a window
+          sum += Math.log(at(x, y, z));
+          n++;
+        }
+      this.bright = Math.exp(sum / n);
+      const bright = at(eye.x, eye.y - 0.4, eye.z);
+      fill.setPlace(this.tint.multiplyScalar(1 / bright), Math.min(1.6, bright / HOME_FILL));
     }
   }
 

@@ -32,6 +32,8 @@ const SKY = new THREE.Color(0.86, 0.93, 1).multiplyScalar(11);
 const SKY_SEEN = 5;
 /** A home's lamps (PackHead byDay) as eyes that are used to their colour take them: white walls are cream in their light, not brown. */
 const USED_TO = new THREE.Color(0.93, 1.005, 1.17);
+/** And the sky there, which rooms on the shaded side have nothing else beside: white, with a touch of blue. */
+const SKY_USED = new THREE.Color(0.93, 0.965, 1).multiplyScalar(11);
 
 const VERT_PARS = /* glsl */ `
 #ifdef SP_SHELL
@@ -212,8 +214,11 @@ const THINGS = /* glsl */ `${START}
     float bent = spN( g * 1.7 ), v = abs( spN( g * 0.8 + bent * 0.3 ) - 0.5 ), w = abs( spN( g * 2.1 - bent * 0.4 ) - 0.5 );
     float vein = max( 1.0 - smoothstep( 0.0, 0.05, v ), 0.5 * ( 1.0 - smoothstep( 0.0, 0.035, w ) ) );
     c = c.g < 0.1 ? c + vec3( 0.05, 0.05, 0.052 ) * vein : c * mix( 1.0, 0.66, vein ) * ( 0.94 + 0.1 * bent );
-  } else if ( spKind == K_MIRROR ) c *= 0.88 + 0.16 * smoothstep( 0.2, 0.6, spN( g * 0.8 ) );
-  else if ( spKind == K_WICKER ) {
+  } else if ( spKind == K_MIRROR ) {
+    #ifndef SP_BY_DAY
+    c *= 0.88 + 0.16 * smoothstep( 0.2, 0.6, spN( g * 0.8 ) ); // an old one, a little blind; a home's is clear
+    #endif
+  } else if ( spKind == K_WICKER ) {
     // Canes over and under each other.
     vec2 q = g / vec2( 0.021, 0.0085 );
     float near = 1.0 - smoothstep( 0.0015, 0.006, px ), over = sin( 3.14159 * ( q.x + floor( q.y ) ) ), round_ = fract( q.y ) - 0.5;
@@ -425,6 +430,9 @@ const LIGHT = /* glsl */ `
   // Little is mirrored where little light comes: under a table, behind a radiator.
   vec2 round_ = spMean[ spRoom ];
   float open = clamp( ( dot( a, vec3( 0.333 ) ) * SP_LAMPS( spRoom ) + b.x * spDay.g + 0.01 ) / ( 0.75 * ( round_.x * SP_LAMPS( spRoom ) + round_.y * spDay.g ) + 0.01 ), mix( 0.12, 0.6, spMetal ), 1.0 );
+  #ifdef SP_BY_DAY
+  if ( spKind == K_MIRROR ) open = 1.0; // a mirror gives back the room, whatever falls on itself
+  #endif
   if ( SP_BRUSHED ) {
     // Brushed steel: its fine grooves draw what it mirrors out across them, upright on a front, and even it out.
     vec3 over = abs( world_.y ) < 0.6 ? vec3( 0.0, 1.0, 0.0 ) : vec3( 1.0, 0.0, 0.0 );
@@ -656,9 +664,10 @@ export class CafeRoomsLook {
     this.evening.value = this.byDay ? lit : 1;
     if (this.byDay) this.hue.value.copy(USED_TO);
     (u.spGain.value as THREE.Vector3).set(lamps, FLAMES * (0.92 - 0.42 * night) * this.flicker, BOUNCE * sun * wide);
-    (u.spDay.value as THREE.Color).copy(SKY).multiplyScalar(day);
+    const sky = this.byDay ? SKY_USED : SKY;
+    (u.spDay.value as THREE.Color).copy(sky).multiplyScalar(day);
     (u.spLampsSeen.value as THREE.Color).copy(this.hue.value).multiplyScalar(lamps / Math.PI);
-    (u.spDaySeen.value as THREE.Color).copy(SKY).multiplyScalar(day / Math.PI / SKY_SEEN);
+    (u.spDaySeen.value as THREE.Color).copy(sky).multiplyScalar(day / Math.PI / SKY_SEEN);
     u.spSun.value = sun > 0.01 ? through * wide : 0;
   }
 

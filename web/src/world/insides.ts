@@ -153,15 +153,15 @@ export class Insides {
 
   /**
    * Each frame: the rooms with their light of the homes that have them, near the eye, on Medium and up (`fine`), in place of
-   * their plain inside. Their code comes with the first of them, so a phone and Low never fetch it.
+   * their plain inside. Their code comes with the first of them, so a phone and Low never fetch it. `look`: which way the eye looks.
    */
-  update(eye: THREE.Vector3, night: number, fine: boolean, fill: IndoorLight): void {
+  update(eye: THREE.Vector3, night: number, fine: boolean, fill: IndoorLight, look?: THREE.Vector3): void {
     // From the street a pane goes dark by a sixth a face; from within a lit room the garden is as clear as it is.
     const within = !!this.lit.get('house')?.rooms?.room;
     for (const [m, held] of this.held) m.opacity += THREE.MathUtils.clamp((within ? CLEAR : held) - m.opacity, -0.02, 0.02);
     glass.clear.value += THREE.MathUtils.clamp((within ? MIRRORED : 1) - glass.clear.value, -0.05, 0.05);
     for (const h of this.lit.values()) {
-      if (h.rooms) h.rooms.update(eye, night, fine, fill);
+      if (h.rooms) h.rooms.update(eye, night, fine, fill, look);
       else if (fine && !h.asked && h.spec.open() && Math.hypot(eye.x - h.spec.at[0], eye.z - h.spec.at[1]) < LIT_FROM) {
         h.asked = true;
         void import('./homeRooms').then((m) => (h.rooms = new m.HomeRooms(h.spec, this.deps.rooms)), () => (h.asked = false));

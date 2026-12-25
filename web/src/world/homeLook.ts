@@ -78,8 +78,8 @@ const BOTH = /* glsl */ `
     spLean += spRise( g * 1.6 ) * ( spKind == K_SHEER ? 0.1 : 0.4 );
     spSheen = 0.6;
   } else if ( spKind == K_BOUCLE ) {
-    float h = hmRise( 1.0, g, 0.17, 0.95, spLean );
-    c *= ( 0.56 + 0.52 * h ) * ( 0.95 + 0.09 * spN( g * 0.9 ) );
+    float h = hmRise( 1.0, g, 0.17, 0.7, spLean );
+    c *= ( 0.74 + 0.31 * h ) * ( 0.95 + 0.09 * spN( g * 0.9 ) );
     spLean += spRise( g * 1.3 ) * 0.3;
     spSheen = 1.0;
   } else if ( spKind == K_RUG ) {

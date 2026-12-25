@@ -13,10 +13,18 @@ export type Opening = PackHead['through'][number];
 const NEAR = 0.7;
 const TURN = Math.PI * 2;
 
-function distance(ax: number, ay: number, bx: number, by: number): number {
+/** From the origin to the line from (ax, ay) to (bx, by). */
+export function distance(ax: number, ay: number, bx: number, by: number): number {
   const dx = bx - ax, dy = by - ay;
   const t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / (dx * dx + dy * dy || 1)));
   return Math.hypot(ax + dx * t, ay + dy * t);
+}
+
+/** Whether the outer wall with opening `o` in it turns its outside to (u, d); `m`: a spot well inside the room behind it. */
+export function faces(o: Opening, m: readonly number[], u: number, d: number): boolean {
+  const side = (o[4] - o[2]) * (m[1] - o[3]) - (o[5] - o[3]) * (m[0] - o[2]);
+  const eye = (o[4] - o[2]) * (d - o[3]) - (o[5] - o[3]) * (u - o[2]);
+  return side > 0 !== eye > 0;
 }
 
 /**
@@ -38,13 +46,7 @@ export function roomsSeen(openings: readonly Opening[], middles: readonly (reado
       const near = distance(ax, ay, bx, by);
       if (near > NEAR) {
         const cross = ax * by - ay * bx;
-        if (room < 0) {
-          // From outside only through a wall that faces you.
-          const m = middles[to];
-          const side = (o[4] - o[2]) * (m[1] - o[3]) - (o[5] - o[3]) * (m[0] - o[2]);
-          const eye = (o[4] - o[2]) * (d - o[3]) - (o[5] - o[3]) * (u - o[2]);
-          if (side > 0 === eye > 0) continue;
-        }
+        if (room < 0 && !faces(o, middles[to], u, d)) continue; // from outside only through a wall that faces you
         if (y !== undefined) {
           const far = Math.max(Math.hypot(ax, ay), Math.hypot(bx, by)), foot = o[6] - y, head = o[7] - y;
           least = Math.max(low, foot / (foot < 0 ? near : far));
