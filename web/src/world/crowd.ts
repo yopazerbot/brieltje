@@ -186,11 +186,12 @@ reflectedLight.indirectDiffuse *= (0.34 + 0.66 * vSky) * cLid;
 reflectedLight.indirectSpecular *= vSky * vSky * cLid * cLid * cMirror;
 reflectedLight.directDiffuse *= (0.55 + 0.45 * vSky) * cLid;
 reflectedLight.directSpecular *= vSky * cLid * cMirror;
-if (cSlot == 0) {
-  reflectedLight.indirectSpecular *= 0.75 * figOil;
-  // Skin never burns out: what a lamp close by gives it bends off under white and keeps its colour, as a camera's film does.
+if (cSlot == 0) reflectedLight.indirectSpecular *= 0.75 * figOil;
+if (cSlot == 0 || cCloth) {
+  // Neither skin nor cloth burns out: what a lamp close by gives it bends off under white and keeps its colour, as a camera's film does.
   float cLit = dot(reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + reflectedLight.directSpecular + reflectedLight.indirectSpecular, vec3(0.2126, 0.7152, 0.0722)) * figWhite;
-  float cBend = cLit > 0.34 ? (0.34 + 0.4 * (1.0 - exp((0.34 - cLit) / 0.4))) / cLit : 1.0;
+  float cFrom = cSlot == 0 ? 0.34 : 0.55, cOver = cSlot == 0 ? 0.4 : 0.65;
+  float cBend = cLit > cFrom ? (cFrom + cOver * (1.0 - exp((cFrom - cLit) / cOver))) / cLit : 1.0;
   reflectedLight.directDiffuse *= cBend;
   reflectedLight.indirectDiffuse *= cBend;
   reflectedLight.directSpecular *= cBend;

@@ -20,18 +20,20 @@ import * as THREE from 'three';
  */
 
 /**
- * Strength at full; the beam reaches REACH metres. It falls off with the distance itself, not its square or near it:
- * the night's exposure is high, and with the steeper fall (180 and 1.7 before 18 Nov 2026) what stood a few metres
+ * Strength at full; the beam reaches REACH metres. It falls off with the root of the distance, not its square or near
+ * it: the night's exposure is high, and with the steeper fall (180 and 1.7 before 18 Nov 2026) what stood a few metres
  * ahead was lit ten times as much as the street at 20 m, so a light thing close by burnt out to white and glowed in
- * the bloom (Sinterklaas's white horse on the church square, "like a ghost"). Now a white coat at 6 m keeps its
- * shading, as the villagers next to it do, and the beam still shows on the street 20 m on.
+ * the bloom (Sinterklaas's white horse on the church square, "like a ghost"). With the distance itself (20 and 1, until
+ * 25 Dec 2026) that still happened to a white coat two metres ahead. Now it keeps its shading there too, and the street
+ * 20 m on has what it had.
  */
-const POWER = 20;
-const DECAY = 1;
+const POWER = 4.5;
+const DECAY = 0.5;
 const REACH = 46;
 const BEAM = 0.4;
-/** A shot's flame: its strength by day and at night (near the beam's own, so the dark street ahead hardly blinks), and its width. */
+/** A shot's flame: its strength by day and at night, how it falls off (small and near: with the distance), and its width. */
 const FLAME = [4.5, 9];
+const FLAME_DECAY = 1;
 const FLAME_WIDE = 1.35;
 
 export class Torch {
@@ -56,6 +58,7 @@ export class Torch {
     this.light.intensity = lit ? (FLAME[0] + (FLAME[1] - FLAME[0]) * night) * flame : this.level < 0.01 ? 0 : POWER * this.level;
     this.light.color.copy(lit ? this.warm : this.white);
     this.light.angle = lit ? FLAME_WIDE : BEAM;
+    this.light.decay = lit ? FLAME_DECAY : DECAY;
     if (this.light.intensity === 0) return;
     camera.getWorldPosition(this.light.position);
     camera.getWorldDirection(this.ahead);
