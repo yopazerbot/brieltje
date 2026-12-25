@@ -361,9 +361,9 @@ export class HomeRooms {
     const leaves = got.leaves.map((l) => {
       const m = mesh(bunchGeometry(l.bunch), 'things', null);
       m.raycast = () => {}; // the leaf's own block is found (world/doors.ts)
-      // Drawn while a room beside it is seen; an outer door's always.
-      const beside = head.through.filter((t) => t[8] === l.door).flatMap((t) => [t[0], t[1]]);
-      m.userData.beside = beside.length && !beside.includes(-1) ? beside : null;
+      // Drawn while a room beside it is seen (an outer door has one, and its own leaf stands whole under this inner half).
+      const beside = head.through.filter((t) => t[8] === l.door).flatMap((t) => [t[0], t[1]]).filter((room) => room >= 0);
+      m.userData.beside = beside.length ? beside : null;
       return { mesh: m, door: l.door, panel: l.panel };
     });
     const roomOf = (p: THREE.Vector3) => this.roomAt(this.along(p.x, p.y, p.z, head), head);
