@@ -264,7 +264,7 @@ import { churchPrisms, makeChurch } from '../shared/church.mjs';
 import CAFE_DATA from '../shared/sparrenhof.json';
 import HUTS_DATA from '../shared/tree_huts.json';
 import { cafePrisms, makeCafe } from '../shared/sparrenhof.mjs';
-import { solidBlocks } from '../shared/solidBlocks.mjs';
+import { ownBlocks, solidBlocks } from '../shared/solidBlocks.mjs';
 import { carName, doorName, isGuard, isOfficerName, lang, onLang, placeName, playerName, plural, portalName, serverText, setLang, t, whoName } from './i18n';
 import { seat, tellHost } from './seat';
 import { ViewGlide } from './viewGlide';
@@ -6170,9 +6170,14 @@ async function buildVillage(): Promise<void> {
   await Promise.all([modelsCompiled, precompile(aside)]);
   fresh.forEach((o, i) => homes[i].add(o));
   // Each model's blocks for walking into (the town's; the streets' went into the village data above).
-  for (const m of models) world.addPrisms(((m.userData.blocks as Prism[] | undefined) ?? []).filter((p) => !keet?.replaces(p))); // the café's wall strips give way to its walls
-  // What only a model draws and the data has no block for: a low annex, a garden wall, a clipped hedge (tools/match_walls.py).
-  world.addPrisms((data.walls ?? []).filter((p) => models.some((m) => m.userData.landmark === p.lm)), () => true);
+  const walls = (data.walls ?? []).filter((p) => !p.lm || models.some((m) => m.userData.landmark === p.lm));
+  for (const m of models) {
+    const blocks = ((m.userData.blocks as Prism[] | undefined) ?? []).filter((p) => !keet?.replaces(p)); // the café's wall strips give way to its walls
+    world.addPrisms(ownBlocks(blocks, walls.filter((p) => p.lm === m.userData.landmark)));
+  }
+  // What only a model draws and the data has no block for: a low annex, a garden wall, a clipped hedge; and the bus
+  // shelters (no model's: world/roadside.ts draws them). tools/match_walls.py makes them.
+  world.addPrisms(walls, () => true);
   // Their roofs as drawn, a little a frame once play has begun, the nearest to you first (world/modelRoofs.ts); not the
   // school's play tower (its own ladder, platform, little roof and slide).
   const towerBox = boxAround(playTower.prisms().flatMap((p) => p.p[0]), 1);

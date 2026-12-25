@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { solidBlocks } from '../../shared/solidBlocks.mjs';
+import { ownBlocks, solidBlocks } from '../../shared/solidBlocks.mjs';
 import { makeTerrain } from '../../shared/terrain.mjs';
 
 // What you bump into is what you see: the blocks a body, a car, the zombies and the server meet (data/village.json and,
@@ -9,7 +9,7 @@ import { makeTerrain } from '../../shared/terrain.mjs';
 // (drawnWalls.json here: written by tools/match_walls.py from the models themselves, never loaded by the game).
 // After a change to a house's model or to the blocks: run that tool, then tools/tidy_fences.mjs and tools/drive_cars.mjs.
 const read = (file) => JSON.parse(fs.readFileSync(new URL(file, import.meta.url), 'utf8'));
-const DRAWN = read('./drawnWalls.json'); // { model: [[outline, yard, ...], ...] }
+const { houses: DRAWN, hedges: HEDGES } = read('./drawnWalls.json'); // { model: [[outline, yard, ...], ...] }, { model: [[x, z], ...] }: points in its hedges and bushes
 const village = read('../data/village.json');
 const shell = read('../data/house_shell.json');
 const terrain = makeTerrain(read('../../shared/terrain.json'));
@@ -155,4 +155,45 @@ test('a step and more before every front door of a modelled house is free of blo
   }
   assert.deepEqual(shut, []);
   assert.ok(n > 400, `${n} doors with free ground before them`);
+});
+
+test(`no hedge or bush you walk through (else ${RUN})`, () => {
+  const all = Object.entries(HEDGES).flatMap(([name, points]) => points.map(([x, z]) => ({ name, x, z })));
+  assert.ok(all.length > 200, `${all.length} points in ${Object.keys(HEDGES).length} models`);
+  assert.deepEqual(all.filter(({ x, z }) => !at(x, z).length).map(({ name, x, z }) => `${name} (${x}, ${z})`), []);
+});
+
+test('a hedge block a house brings itself stands where the house has greenery (else run tools/model_blocks.py), and is solid once', () => {
+  const bare = [], twice = [];
+  let n = 0;
+  const models = new URL('../../public/models/', import.meta.url);
+  for (const file of fs.readdirSync(models).filter((f) => /^vh_.*\.glb$/.test(f))) {
+    const fd = fs.openSync(new URL(file, models)); // its first part alone: the list of what is in it, with every mesh's bounds
+    const head = Buffer.alloc(20);
+    fs.readSync(fd, head, 0, 20, 0);
+    const text = Buffer.alloc(head.readUInt32LE(12));
+    fs.readSync(fd, text, 0, text.length, 20);
+    fs.closeSync(fd);
+    const doc = JSON.parse(text);
+    const root = doc.nodes.find((q) => q.extras?.blocks)?.extras;
+    const green = doc.meshes.filter((m) => /hedge|topiary|beech|shrub|ivy/.test(m.name)).map((m) => doc.accessors[m.primitives[0].attributes.POSITION]);
+    for (const p of root?.blocks ?? []) {
+      if (!/hedge/.test(p.m)) continue;
+      n++;
+      const [ox, oz] = root.origin;
+      const inside = p.p[0].filter(([x, z]) => green.some(({ min, max }) => x > ox + min[0] - 0.6 && x < ox + max[0] + 0.6 && z > oz + min[2] - 0.6 && z < oz + max[2] + 0.6));
+      if (inside.length < p.p[0].length) bare.push(`${file}: ${p.m} at (${p.p[0][0]})`);
+    }
+    // The page takes the house's own block or the wall in the list, never both (main.ts loadVillage).
+    const walls = village.walls.filter((w) => w.lm === (root?.landmark ?? file.slice(0, -4)) && /hedge/.test(w.m));
+    if (!walls.length || !root) continue;
+    const lift = root.blocksOnGround ? shell.ground + terrain.height(...root.origin) : 0;
+    for (const p of ownBlocks((root.blocks ?? []).map((q) => ({ ...q, y0: q.y0 + lift, y1: q.y1 + lift })), walls)) {
+      const [x, z] = [0, 1].map((k) => p.p[0].reduce((sum, q) => sum + q[k], 0) / p.p[0].length);
+      if (/hedge/.test(p.m) && walls.some((w) => inRing(x, z, w.p[0]))) twice.push(`${file}: (${x.toFixed(1)}, ${z.toFixed(1)}) to ${p.y1.toFixed(2)}`);
+    }
+  }
+  assert.ok(n > 50, `${n} hedges`);
+  assert.deepEqual(bare, []);
+  assert.deepEqual(twice, []);
 });

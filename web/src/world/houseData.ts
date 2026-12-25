@@ -268,7 +268,7 @@ export interface VillageData extends Surroundings {
   dips: DipSpec[];
   groundCuts: { cells: number[]; tris: number[] };
   landmarks?: Landmark[];
-  /** Never drawn: what only our models draw and a body meets, each with its model's name (`lm`; tools/match_walls.py, shared/solidBlocks.mjs) */
+  /** Never drawn: what only our models draw and a body meets, each with its model's name (`lm`; a bus shelter's has none; tools/match_walls.py, shared/solidBlocks.mjs) */
   walls?: Prism[];
   /** The outline of the area the world is built in (tools/neighbours.py's zone): the big map mutes what lies outside */
   area?: [number, number][];

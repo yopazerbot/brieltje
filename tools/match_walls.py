@@ -24,7 +24,8 @@ withoutLandmarks, world/streetModel.ts, world/homeStreet.ts):
   own block, on the same foot, no longer reaches it: it would stay behind as a kerb nobody sees.
 
 In `walls`: a room or a deck under a lower roof, and the loose things models draw: a hedge or topiary by a house, a
-garden wall, a pillar, a planter, a shelter's glass. Not a flower bed, nor what would stand before a front door.
+garden wall, a pillar, a planter, a shelter's glass. Not a flower bed, nor what would stand before a front door. The bus
+shelters too (no `lm`: the page draws them itself).
 
 The homes and cafés with an inside, the church and the cart shed (open along its side) are left alone: LEAVE, and every
 `outline` in the shells. OPENED (GATES): a fence that would close the last way past a filled corner stands open there,
@@ -76,7 +77,7 @@ COURT = 1.0  # m2: a closed place at least this big without a roof is a yard, no
 LOWER = 0.8  # m: a roof this much lower than a block's top is another roof: that room gets a block of its own
 SLIVER = 0.05  # m
 SOFT = re.compile(r"hedge|shrub|flower|bloom|ivy|grass|beech|leaves|foliage|streak|wire|(^|_)net$|ballnet|lamp|light|curtain|detail")
-GREEN = re.compile(r"hedge|topiary")
+GREEN = re.compile(r"hedge|topiary|beech")
 RAILS = re.compile(r"steel|alu|metal|iron|rail|fence|chrome")
 PANES = re.compile(r"glass|clear")
 # Drawn blocks that make no house: a room is not closed off by a hedge or a parked thing.
@@ -213,7 +214,7 @@ def cut(tris, over, h):
 
 class Model:
     """A model in its place: its name on the page, its root's extras, the lines of its walls per height with what each is
-    of (KINDS), the triangles of its roofs and of its low flat tops (a raised terrace, a low annex)."""
+    of (KINDS), the triangles of its roofs, of its low flat tops (a raised terrace, a low annex) and of its greenery."""
 
     def __init__(self, file, extras, parts, terrain, church):
         self.file, self.extras = file, extras
@@ -221,7 +222,7 @@ class Model:
         self.at = extras.get("origin") or church["origin"]
         yaw = church["yaw"] if file == "church" else 0
         foot = float(terrain(*self.at))
-        walls, kinds, roofs, decks, tops = defaultdict(list), defaultdict(list), [], [], []
+        walls, kinds, roofs, decks, leaves, sides = defaultdict(list), defaultdict(list), [], [], [], []
         for node, material, t in parts:
             soft = SOFT.search(material) or SOFT.search(node)
             if node.startswith("far_") or soft and not GREEN.search(material + node):
@@ -237,6 +238,7 @@ class Model:
             size = np.linalg.norm(n, axis=1) + 1e-12
             level = np.abs(n[:, 1]) / size
             if soft:
+                leaves.append(t[(level > 0.2) & (size > 0.01) & (over.mean(1) > 0.3)])
                 level[:] = 0  # leaves lie every way: all of them count as its side
             roofs.append(t[(level > 0.2) & (size > 0.05) & (over.mean(1) > 1.5) & (over.max(1) > 1.8)])
             decks.append(t[(level > 0.7) & (size > 0.05) & (over.mean(1) > STEP) & (over.mean(1) <= 1.8)])
@@ -246,12 +248,14 @@ class Model:
                 lines = cut(t[near], over[near], h)
                 walls[h].append(lines)
                 kinds[h].append(np.full(len(lines), KINDS.index(kind)))
-            tops.append(np.stack([t[near][..., 0].mean(1), t[near][..., 2].mean(1), t[near][..., 1].max(1)], 1))
+            plan, y, row = t[near][:, :, [0, 2]], t[near][..., 1], np.arange(near.sum())
+            long = np.argmax([np.hypot(*(plan[:, a] - plan[:, (a + 1) % 3]).T) for a in range(3)], 0)
+            sides.append(np.column_stack([plan.mean(1), y.min(1), y.max(1), np.full(len(y), KINDS.index(kind)), plan[row, long], plan[row, (long + 1) % 3]]))
         stack = lambda rows, shape: np.concatenate(rows) if rows else np.zeros(shape)
         self.walls = {h: stack(rows, (0, 4)) for h, rows in walls.items()}
         self.kinds = {h: stack(rows, 0).astype(int) for h, rows in kinds.items()}
-        self.roofs, self.decks = stack(roofs, (0, 3, 3)), stack(decks, (0, 3, 3))
-        self.tops = stack(tops, (0, 3))
+        self.roofs, self.decks, self.leaves = stack(roofs, (0, 3, 3)), stack(decks, (0, 3, 3)), stack(leaves, (0, 3, 3))
+        self.sides = stack(sides, (0, 9))  # each: its middle, its foot and top, of what kind, the ends of its longest side on the plan
 
 
 def placed_models(terrain):
@@ -410,13 +414,14 @@ class Map:
             q = q[~posts(q)]
             self.lines[tag], self.line_tree[tag] = q, STRtree(shapely.linestrings(q.reshape(-1, 2, 2)))
         self.flat = {}
-        for tag in ("roofs", "decks"):
+        for tag in ("roofs", "decks", "leaves"):
             tris = np.concatenate([getattr(m, tag) for m in self.models])
             plan = shapely.polygons(tris[:, :, [0, 2]])
             ok = shapely.is_valid(plan) & (shapely.area(plan) > 1e-4)
             self.flat[tag] = tris[ok], STRtree(plan[ok])
-        self.tops = np.concatenate([m.tops for m in self.models])
-        self.top_tree = STRtree(shapely.points(self.tops[:, :2]))
+        self.sides = np.concatenate([m.sides for m in self.models])
+        self.side_of = np.repeat(np.arange(len(self.models)), [len(m.sides) for m in self.models])
+        self.side_tree = STRtree(shapely.points(self.sides[:, :2]))
         # The homes and cafés one walks into bring their own walls: nothing changes in their outlines.
         rings = [read(f)["outline"] for f in sorted(DATA.glob("*_shell.json")) if "outline" in read(f)]
         for f in sorted(SHARED.glob("*.json")):
@@ -446,6 +451,28 @@ class Map:
             v = ((cz - az) * (p[a, 0] - cx) + (ax - cx) * (p[a, 1] - cz)) / d
             high[a] = np.nanmax([high[a], u * ay + v * by + (1 - u - v) * cy])
         return high + self.ground
+
+    def height(self, q, k, hedge):
+        """The top (as the blocks' y) of the thing `q` the model `k` draws, None when it draws none there. Nine in ten of its
+        sides end below it; and a wall is as high as most of its edge, followed up from the ground: not as the pillar at its
+        end or the house behind it. Of a hedge only the leaves count."""
+        s = self.side_tree.query(q.buffer(0.1), "intersects")
+        s = self.sides[s[(self.side_of[s] == k) & ((self.sides[s, 4] == KINDS.index("nb_hedge")) == hedge)]]
+        if not len(s):
+            return None
+        top = float(np.percentile(s[:, 3], 90))
+        if not hedge:
+            edge = shapely.line_interpolate_point(q.exterior, np.arange(0, q.exterior.length, 0.15))
+            ground = self.terrain(shapely.get_x(edge), shapely.get_y(edge))
+            reach = np.full(len(edge), STEP)
+            spot, side = STRtree(shapely.linestrings(s[:, 5:].reshape(-1, 2, 2))).query(edge, "dwithin", 0.13)
+            for a, b in sorted(zip(spot, side), key=lambda c: s[c[1], 2]):
+                if s[b, 2] - ground[a] < reach[a] + 0.15:
+                    reach[a] = max(reach[a], s[b, 3] - ground[a])
+            up = reach > STEP + 0.05
+            if up.mean() > 0.5:
+                top = min(top, float(np.median((reach + ground)[up])))
+        return top + self.ground
 
     def walled(self, q, tag):
         """The share of an outline that has a drawn wall by it."""
@@ -637,7 +664,7 @@ class Result:
 
     def __init__(self, w, groups, results):
         self.groups = groups
-        self.w, self.shape, self.what, self.own, self.said = w, w.shape.copy(), {}, [], []
+        self.w, self.shape, self.what, self.own, self.said, self.green = w, w.shape.copy(), {}, [], [], defaultdict(list)
         self.drawn = [house for *_, house in results]
         for changed, *_ in results:
             for i, (what, q) in changed.items():
@@ -656,6 +683,7 @@ class Result:
         ends = np.array([d[:6] for m in read(DATA / "modelDoors.json")["models"].values() for house in m["doors"] for d in house], float)
         out = (ends[:, 0:2] + ends[:, 2:4]) / 2
         self.loose(shapely.linestrings(np.stack([out + 0.5 * ends[:, 4:6], out + 1.2 * ends[:, 4:6]], 1)))
+        self.shelters()
         for i, what in self.what.items():
             if what == "sliver":
                 self.sliver(i)
@@ -715,6 +743,8 @@ class Result:
             lines = shapely.linestrings(q.reshape(-1, 2, 2))
             free = np.ones(len(q), bool)
             free[STRtree(np.array(solid, object)).query(shapely.line_interpolate_point(lines, 0.5, normalized=True), "dwithin", 0.2)[0]] = False
+            if not thin:  # a bush against a wall is whole; what of it a block fills already is looked at below
+                free |= kind == KINDS.index("nb_hedge")
             q, kind, of, lines = q[free], kind[free], of[free], lines[free]
             a, b = STRtree(lines).query(lines, "dwithin", by)
             ok = (a < b) & (kind[a] == kind[b]) & (of[a] == of[b])
@@ -725,30 +755,48 @@ class Result:
             for mine in things.values():
                 material = KINDS[kind[mine[0]]]
                 if not thin:
-                    found += [(p, mine[0], material) for p in self.lumps(lines[mine])]
+                    found += [(p, mine[0], material) for p in self.lumps(lines[mine], ("leaves",) if material == "nb_hedge" else ("roofs", "decks"))]
                 elif material != "nb_hedge" and np.ptp(q[mine].reshape(-1, 2), axis=0).max() > 0.7:
                     found += [(p, mine[0], material) for p in strips(q[mine])]
             old, new = STRtree(np.array(solid, object)), []
             for p, k, material in sorted(found, key=lambda a: -a[0].area):
-                name, at = w.models[of[k]].name, w.tops[w.top_tree.query(p.buffer(0.1), "intersects")]
+                name, top = w.models[of[k]].name, w.height(p, of[k], material == "nb_hedge")
                 along = shapely.line_interpolate_point(p.exterior, np.arange(0, p.exterior.length, 0.1))
-                if not len(at) or union([n for n in new if n.intersects(p)]).intersection(p).area > 0.5 * p.area:
+                if top is None or union([n for n in new if n.intersects(p)]).intersection(p).area > 0.5 * p.area:
                     continue
+                stops = w.over_ground(p, top) > STEP + 0.05
                 if thin and len(np.unique(old.query(along, "dwithin", 0.35)[0])) > 0.6 * len(along):
                     continue  # a sill or a gutter along a wall
+                if material == "nb_hedge" and p.difference(union([solid[s] for s in old.query(p, "dwithin", 0.2)]).buffer(0.2)).area < 0.1:
+                    self.green[name] += [p.intersection(union([solid[s] for s in old.query(p, "intersects")]))] * stops
+                    continue  # a block has it already
                 if p.area < 3 and shapely.dwithin(doors, p, 0.3).any():
                     self.said.append(f"  before a front door, no block: {name} {material} ({p.centroid.x:.1f}, {p.centroid.y:.1f}) {p.area:.1f} m2")
                     continue
-                if self.block(p, float(np.percentile(at[:, 2], 90)) + w.ground, name, material, 0.75 if thin else STEP - 0.05):
+                if self.block(p, top, name, material, 0.65 if thin else STEP - 0.05):
                     new.append(p)
+                    self.green[name] += [p] * (stops and material == "nb_hedge")
             solid += new
 
-    def lumps(self, lines):
+    def shelters(self):
+        """The bus shelters, which the page draws itself (world/roadside.ts `shelter`: these are its sizes, a pane made as
+        thick as a body needs): the glass at the back and the sides, the bench, the roof. The front is open."""
+        for *_, at in read(DATA / "roads.json")["stops"]:
+            if not at:
+                continue
+            x, z, yaw = at
+            c, s, ground = math.cos(yaw), math.sin(yaw), float(self.w.terrain(x, z)) + self.w.ground
+            for material, x0, x1, z0, z1, y0, y1 in (("glass", -1.59, 1.59, -0.74, -0.66, -0.1, 2.2), ("glass", -1.59, -1.51, -0.74, 0.01, -0.1, 2.2), ("glass", 1.51, 1.59, -0.74, 0.01, -0.1, 2.2),
+                                                     ("steel", -1.5, 1.5, -0.66, -0.3, -0.1, 0.5), ("alu", -1.7, 1.7, -0.85, 0.85, 2.3, 2.38)):
+                q = Polygon([(x + c * a + s * b, z - s * a + c * b) for a, b in ((x0, z0), (x1, z0), (x1, z1), (x0, z1))])
+                self.own.append((q, round(ground + y0, 3), round(ground + y1, 3), None, material))
+
+    def lumps(self, lines, tops):
         """The outlines of things with a body of their own. A wall round a yard leaves the yard open: only what is
-        narrow, small or has a top is filled."""
+        narrow, small or has a top (one of the `tops`: a roof, a flat lid, a bush's own leaves) is filled."""
         for p in pieces(union(shapely.buffer(lines, 0.13, cap_style="square", join_style="mitre"))):
             holes = [h for h in map(Polygon, p.interiors) if h.area > 1 and opened(h, 0.3).area > 0.5
-                     and max(np.isfinite(self.w.roof_heights(h, tag=tag)).mean() for tag in ("roofs", "decks")) < 0.4]
+                     and max(np.isfinite(self.w.roof_heights(h, tag=tag)).mean() for tag in tops) < 0.4]
             p = opened(Polygon(p.exterior, [h.exterior for h in holes]).buffer(-0.11, join_style="mitre"), 0.03)
             yield from (o for o in map(plain, pieces(p)) if not o.is_empty and o.area >= 0.1)
 
@@ -796,11 +844,15 @@ class Result:
                 self.what[i] = "plinth"
 
 
+def short(v):
+    """504, as the tools in JavaScript write it, not 504.0."""
+    return int(v) if v == int(v) else v
+
+
 def rounded(q, like):
     """A block's rings, to the centimetre (a fence's, 3 cm thick, to the millimetre), turning the way its old outline did."""
     way = lambda ring: sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:] + ring[:1])) > 0
     digits = 3 if q.area < 0.05 * q.length else 2
-    short = lambda v: int(v) if v == int(v) else v  # 504, as the tools in JavaScript write it, not 504.0
     ring = lambda r: [[short(round(x, digits)), short(round(z, digits))] for x, z in r.coords[:-1]]
     outer = ring(q.exterior)
     if way(outer) != way(like):
@@ -822,25 +874,35 @@ def put(w, r):
             p["p"] = rings
         else:
             low = float(w.terrain(*np.array(q.exterior.coords).T).min()) + w.ground
-            p["solid"] = {"p": rings, **({"y0": round(low - 0.3, 3)} if p["y0"] > low - 0.05 and w.foot[i] < STEP else {})}
+            p["solid"] = {"p": rings, **({"y0": short(round(low - 0.3, 3))} if p["y0"] > low - 0.05 and w.foot[i] < STEP else {})}
         tally[what] += 1
         c = was.representative_point()
         print(f"  {what:15} {s} {n} {p['m']} ({c.x:.1f}, {c.y:.1f}) {w.who[i]}: {was.area:.1f} -> {q.area:.1f} m2, {len(was.exterior.coords) - 1} -> {len(rings[0])} corners")
     walls = w.village["walls"] = []
     for q, y0, y1, name, material in r.own:
         c = q.representative_point()
-        if name not in w.stands.names:
+        if name and name not in w.stands.names:
             r.said.append(f"  no wall for ({c.x:.1f}, {c.y:.1f}), {q.area:.1f} m2 of {name}: the first street has no list for it")
             continue
-        walls.append({"m": material, "y0": y0, "y1": y1, "p": rounded(q, [[0, 0], [1, 0], [0, 1]]), "lm": name})
+        walls.append({"m": material, "y0": short(y0), "y1": short(y1), "p": rounded(q, [[0, 0], [1, 0], [0, 1]]), **({"lm": name} if name else {})})
         tally["wall"] += 1
-        print(f"  a wall          ({c.x:.1f}, {c.y:.1f}) {name} {material}: {q.area:.1f} m2, {len(walls[-1]['p'][0])} corners, {w.over_ground(q, y1):.1f} m high")
+        print(f"  a wall          ({c.x:.1f}, {c.y:.1f}) {name or 'bus shelter'} {material}: {q.area:.1f} m2, {len(walls[-1]['p'][0])} corners, {w.over_ground(q, y1):.1f} m high")
     print(*r.said, sep="\n")
     return tally
 
 
+def spots(p):
+    """A point in every metre of `p` along its length, one at least."""
+    a, b, c = (np.array(q) for q in p.minimum_rotated_rectangle.exterior.coords[:3])
+    along, across = (b - a, c - b) if math.dist(a, b) > math.dist(b, c) else (c - b, a - b)
+    start, n = a if math.dist(a, b) > math.dist(b, c) else b, max(1, round(float(np.hypot(*along))))
+    bits = [p.intersection(Polygon([start + along * i / n, start + along * (i + 1) / n, start + along * (i + 1) / n + across, start + along * i / n + across])) for i in range(n)]
+    return [[round(c.x, 2), round(c.y, 2)] for bit in bits for q in pieces(bit) if q.area > 0.03 for c in [q.representative_point()]]
+
+
 def outlines(w, r):
-    """The houses as drawn, per model, for the test: {name: [[outline, yard, ...], ...]}, to the decimetre."""
+    """The houses as drawn, per model, for the test: {name: [[outline, yard, ...], ...]}, to the decimetre; and points
+    in every hedge and bush the models draw: {name: [[x, z], ...]}."""
     out = defaultdict(list)
     ring = lambda q: [[round(a, 1), round(b, 1)] for a, b in q.coords[:-1]]
     for house, group in zip(r.drawn, r.groups):
@@ -854,7 +916,8 @@ def outlines(w, r):
             for q in pieces(p.buffer(-BACK).simplify(0.12)) if share and share.most_common(1)[0][1] > 1 else []:
                 if q.area > 1:
                     out[share.most_common(1)[0][0]].append([ring(q.exterior), *(ring(h) for h in q.interiors if Polygon(h).area > COURT)])
-    return {k: sorted(v) for k, v in sorted(out.items())}
+    hedges = {k: sorted(s for q in v for p in pieces(q) if p.area > 0.05 for s in spots(p)) for k, v in sorted(r.green.items())}
+    return {k: sorted(v) for k, v in sorted(out.items())}, hedges
 
 
 def main():
@@ -873,9 +936,9 @@ def main():
     if look:
         return
     at = folder / OUTLINES.name if folder else OUTLINES
-    text = ",\n".join(f'"{k}":{json.dumps(v, separators=(",", ":"))}' for k, v in drawn.items())
+    lines = [",\n".join(f'"{k}":{json.dumps(v, separators=(",", ":"))}' for k, v in part.items()) for part in drawn]
     with open(at, "w", encoding="utf-8", newline="") as f:
-        f.write("{\n" + text + "\n}\n")
+        f.write('{"houses":{\n' + lines[0] + '\n},"hedges":{\n' + lines[1] + "\n}}\n")
     for path, data in ((VILLAGE, w.village), (SHELL, w.shell)):
         with open(folder / path.name if folder else path, "w", encoding="utf-8", newline="") as f:
             json.dump(data, f, separators=(",", ":"), ensure_ascii=False)
