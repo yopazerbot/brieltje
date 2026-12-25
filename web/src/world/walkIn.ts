@@ -152,7 +152,7 @@ const SURFACES: Record<string, { pattern: number; rough: number; tint: string; h
 
 const sunlessCache = new WeakMap<THREE.Material, THREE.Material>();
 /** The lights' shader without the directional light's part (the sun: its light and its shadow map's lookups). */
-export const NO_SUN = (() => {
+const NO_SUN = (() => {
   const chunk = THREE.ShaderChunk.lights_fragment_begin;
   const start = chunk.indexOf('#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )');
   const end = chunk.indexOf('#endif', chunk.indexOf('#pragma unroll_loop_end', start));
@@ -221,17 +221,12 @@ function onePass(m: THREE.Material): THREE.Material {
  * and the free side wall.
  */
 function patterns(shader: THREE.WebGLProgramParametersWithUniforms): void {
-  shader.uniforms.lampGlow = lampGlow;
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', '#include <common>\nattribute vec2 look;\nvarying vec2 vLook;\nvarying vec2 vTileUv;')
     .replace('#include <uv_vertex>', '#include <uv_vertex>\nvLook = look;\nvTileUv = uv;');
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', '#include <common>\nvarying vec2 vLook;\nvarying vec2 vTileUv;\nuniform float lampGlow;')
+    .replace('#include <common>', '#include <common>\nvarying vec2 vLook;\nvarying vec2 vTileUv;')
     .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = vLook.y;')
-    // A lit lamp (the café's bulbs and opal shades, `look` below zero: no pattern): it glows in its own colour, most
-    // where it faces you and less towards its edges, as lit opal glass does; a shade (-2) at a third of a bulb's, so
-    // one close by keeps its shape instead of burning flat white.
-    .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nif (vLook.x < -0.5) totalEmissiveRadiance += diffuseColor.rgb * lampGlow * (vLook.x < -1.5 ? 0.33 : 1.0) * (0.35 + 0.65 * abs(dot(normal, normalize(vViewPosition))));')
     .replace(
       '#include <map_fragment>',
       `#include <map_fragment>
@@ -296,29 +291,10 @@ function painted(g: THREE.BufferGeometry, hex: string, look: [number, number] = 
   return geo;
 }
 
-/**
- * How brightly the café's lamps glow (world/keet.ts sets it: more at night). Shared by every walk-in's plain mesh, but
- * only the café's lamp parts have the `look` that reads it (`LAMPS`); a home has none, so it looks as it did.
- */
-export const lampGlow = { value: 1.5 };
-/** The café's lamp parts by their colour (tools/keet_fittings.py BULB and OPAL), lit: a bulb's `look` -1, a shade's -2. */
-const LAMPS = new Map([['#ffd9a0', -1], ['#efe6cf', -2]]);
-const lit = (g: THREE.BufferGeometry, look: number): THREE.BufferGeometry => {
-  const looks = g.getAttribute('look') as THREE.BufferAttribute | undefined;
-  if (looks) for (let i = 0; i < looks.count; i++) looks.setX(i, look);
-  return g;
-};
-
-/** One of the café's parts, glowing if it is a lamp's (also for world/cafeLook.ts). */
-export function litPart(p: (string | number | number[][])[]): THREE.BufferGeometry {
-  const look = p.map((v) => (typeof v === 'string' ? LAMPS.get(v.toLowerCase()) : undefined)).find((v) => v !== undefined);
-  return look !== undefined ? lit(part(p), look) : part(p);
-}
-
 const UP = new THREE.Vector3(0, 1, 0);
 
 /** The simple shapes of private-src/tools/molenhoek_end_inside.py (box, rod, lathe, oval, beam, curtain), in the house's own frame. */
-export function part(p: (string | number | number[][])[]): THREE.BufferGeometry {
+function part(p: (string | number | number[][])[]): THREE.BufferGeometry {
   const n = (i: number) => p[i] as number;
   switch (p[0]) {
     case 'b': { // box: x y z (bottom), w h d, yaw
@@ -720,7 +696,7 @@ export async function loadWalkIn(renderer: THREE.WebGLRenderer, spec: WalkInSpec
         const spec = SURFACES[b.m] ?? SURFACES.c;
         solid.push(painted(g, b.c ?? spec.tint, [spec.pattern, spec.rough]));
       }
-      for (const p of pack.parts) solid.push(spec.id === 'keet' ? litPart(p) : part(p)); // the café's bulbs and shades glow
+      for (const p of pack.parts) solid.push(part(p));
       plain.geometry.dispose();
       plain.geometry = early.geometry = mergeGeometries(solid);
       drawGlass();

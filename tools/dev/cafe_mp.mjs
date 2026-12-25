@@ -3,7 +3,7 @@
 // (one that stands open at the start she shuts and opens again), walks in and shoots a window from inside; on Bob's page the same door
 // must open, she must stand on the same floor at the same spot and the same pane must be gone. Bob then opens a door far
 // away: the server must not pass that on.
-//   node tools/dev/cafe_mp.mjs --url http://localhost:5742/ --ports 9926,9927 [--cafe sparrenhof|corner_cafe] [--out <folder>]
+//   node tools/dev/cafe_mp.mjs --url http://localhost:5742/ --ports 9926,9927 [--cafe sparrenhof|corner_cafe|keet] [--out <folder>]
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { landed, launch, localOnly, options } from './cdp.mjs';
@@ -17,6 +17,7 @@ const [pa, pb] = o.ports.split(',').map(Number);
 const CAFES = {
   sparrenhof: { spawn: 'sparrenhof', it: 'briel.sparrenhof()', before: 1.5 },
   corner_cafe: { spawn: 'church', it: 'briel.cornerCafe()', before: 0.4, by: [[552.2, -762.6], [552.96, -760.6]] },
+  keet: { spawn: 'church', it: 'briel.keetCafe()', before: 1.2 },
 };
 const cafe = CAFES[o.cafe];
 if (!cafe) throw new Error(`--cafe is one of ${Object.keys(CAFES).join(', ')}`);

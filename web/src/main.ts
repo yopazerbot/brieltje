@@ -275,6 +275,7 @@ import { ChurchLights } from './world/churchLights';
 import { loadWalkIn, type WalkIn } from './world/walkIn';
 import { isKeetPane, keetDoorway, keetForZombies, KeetLife, keetRooms, loadKeet } from './world/keet';
 import { CafeRooms, SPARRENHOF } from './world/cafeRooms';
+import { keetCafe } from './world/keetRooms';
 import { ChurchRooms } from './world/churchRooms';
 import { ChurchLife } from './world/churchLife';
 import { cornerRooms } from './world/cornerCafe';
@@ -5787,8 +5788,8 @@ renderer.setAnimationLoop((now: number) => {
   weather.update(dt, camera.position, inside, cabin); // the rain round the eye (stopping at roofs), the wind, the street lamps
   if (mood.snowing || mood.snow > 0) snowTracks(groundShade, renderer, feetAtMarket); // where wheels and a crowd go, the snow stays off
   snowPrints.update(dt); // and where feet and wheels went, they left a print
-  keetLife.update(dt, camera.position, mood.night, !phone && quality !== 'low'); // the café's light and sounds (world/keet.ts)
-  for (const c of cafes) c.update(dt, camera.position, mood.night, !phone && quality !== 'low', indoorLight); // the Sparrenhof's rooms and the corner café's (world/cafeRooms.ts)
+  keetLife.update(dt, camera.position, mood.night, !phone && quality !== 'low'); // the church café's two lights, its terrace (world/keet.ts)
+  for (const c of cafes) c.update(dt, camera.position, mood.night, !phone && quality !== 'low', indoorLight); // the three cafés' rooms (world/cafeRooms.ts)
   church?.update(dt, camera, mood.night, !phone && quality !== 'low', indoorLight); // the church's (world/churchRooms.ts)
   insides.update(camera.position, mood.night, !phone && quality !== 'low', indoorLight, camera.getWorldDirection(villagerLook)); // the homes' rooms with their light (world/homeRooms.ts)
   ao.soften(cafes.some((c) => c.inside) || church?.inside ? 0.45 : insides.inRooms ? 0.12 : 1, dt); // a home's own light has its corners in it: on top of that this drew steps along the ceilings
@@ -6050,7 +6051,7 @@ let home6House: WalkIn | null = null; // home 6 on Molenhoek (tools/molenhoek_ho
 let keet: WalkIn | null = null;
 /** The café's floors once its rooms are in: indoors there (makeIndoors). */
 let keetFloors: Prism[] = [];
-/** The café Sparrenhof's rooms and those of the one on the corner by the church, once their outsides are in: public as well (world/cafeRooms.ts). */
+/** The rooms of the cafés: the one at the church, the Sparrenhof and the one on the corner by the church, once their outsides are in: public (world/cafeRooms.ts). */
 const cafes: CafeRooms[] = [];
 /** The first of them that has an answer. */
 function fromCafes<T>(ask: (c: CafeRooms) => T | null): T | null {
@@ -6288,7 +6289,8 @@ async function buildVillage(): Promise<void> {
   // Home 6 on Molenhoek: its plain block is the village's, its terrace and drive the model's own, on the relief (nothing to clear).
   const home6Walk = models.find((m) => m.userData.landmark === 'molenhoek_home');
   if (home6Walk) home6House = await loadWalkIn(renderer, { id: 'molenhoek_home', model: home6Walk, village: 'outline', open: () => homeLocks.isOpen('molenhoek_home'), clock: sharedClock, prepare: precompile, viewer: () => camera.position }).catch(() => null);
-  keet = await loadKeet(renderer, models.find((m) => m.userData.landmark === 'town'), sharedClock, precompile, () => camera.position); // the café at the church (world/keet.ts)
+  const keetHouse = await loadKeet(renderer, models.find((m) => m.userData.landmark === 'town'), sharedClock, precompile, () => camera.position); // the café at the church (world/keet.ts)
+  keet = keetHouse?.walk ?? null;
   // Their ground over the village's covers and streets, and each one's own surfaces one over another cut (world/modelGround.ts).
   // The cuts are worked out in a worker while the page goes on building (world/groundCutter.ts).
   const cutter = new GroundCutter();
@@ -6533,14 +6535,14 @@ async function buildVillage(): Promise<void> {
     weather.lamps.setIndoors(`walkIn${i}`, [h.outline]);
   }
   let keetIn: Promise<void> = Promise.resolve();
-  if (keet) { // the café at the church: its shell's lump stands in until its rooms come (a phone: once playing)
+  if (keet && keetHouse) { // the café at the church: its shell's lump stands in until its rooms come (a phone: once playing)
     keet.install(world, doors, glass);
     scene.add(keet.group);
-    void keetLife.attach(keet, scene, (x, z, from) => world.groundAt(x, z, from, 0).y, villagers);
+    void keetLife.attach(keet, scene, (x, z, from) => world.groundAt(x, z, from, 0).y);
     data.groundCuts.cells.push(...keet.groundCuts.cells);
     data.groundCuts.tris.push(...keet.groundCuts.tris);
-    keetIn = keetRooms(keet, { world, doors, glass, prepare: precompile, after: phone ? playing : Promise.resolve(), done: (names, floors, whole) => {
-      keetLife.roomsIn(renderer, precompile, world); // its sounds made in idle time, its look on Medium and up when near
+    keetIn = keetRooms(keetHouse, { world, doors, glass, prepare: precompile, after: phone ? playing : Promise.resolve(), done: (names, floors, whole) => {
+      keetLife.roomsIn(precompile, world); // its terrace on Medium and up when near
       publicRoomsIn(names, floors, whole as unknown as Parameters<typeof publicRoomsIn>[2]);
     } });
   }
@@ -6548,6 +6550,7 @@ async function buildVillage(): Promise<void> {
   const cafeModel = models.find((m) => m.userData.landmark === 'sparrenhof');
   const townModel = models.find((m) => m.userData.landmark === 'town');
   const cafeDeps = { renderer, scene, world, doors, glass, sun, base: house.ground, phone, after: playing, prepare: precompile, people: (n: number) => villagers.cafeIn(n), shots: (o: THREE.Object3D) => void prepareShotRaycasts(o, pace), opened: (c: CafeRooms) => publicRoomsIn(c.cafe.rooms.map((r) => r.n!), c.cafe.rooms, { prisms: c.blocks, floor: c.cafe.floor, contains: c.cafe.contains }) };
+  if (keetHouse) cafes.push(keetCafe(keetHouse, (on) => keetLife.setPlain(on), keetIn, cafeDeps)); // the one at the church: its rooms' looks, once its floors are in
   if (cafeModel) cafes.push(new CafeRooms(SPARRENHOF, cafeAccess, cafeModel, cafeDeps));
   if (townModel) cafes.push(cornerRooms(cornerAccess, townModel, (x, z) => house.ground + terrain.height(x, z), cafeDeps));
   for (const c of cafes) {
@@ -7196,8 +7199,9 @@ if (import.meta.env.DEV) {
       home6House: () => home6House,
       keet: () => keet,
       keetLife, // the café's light and sounds (world/keet.ts)
+      keetCafe: () => cafes.find((c) => c.spec.id === 'keet') ?? null,
       sparrenhof: () => cafes.find((c) => c.spec === SPARRENHOF) ?? null,
-      cornerCafe: () => cafes.find((c) => c.spec !== SPARRENHOF) ?? null,
+      cornerCafe: () => cafes.find((c) => c.spec.id === 'corner_cafe') ?? null,
       church: () => church,
       churchLife, // its candles, its rope, its clock (world/churchLife.ts)
       countryside: () => countryside,

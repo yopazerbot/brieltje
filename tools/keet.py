@@ -1,4 +1,4 @@
-"""The café at the church (In de Oude Keet, the name on its sign board): the public shell and the bare rooms to walk into.
+"""The café at the church (In de Oude Keet, the name on its sign board): the public shell and the rooms to walk into.
 
   python tools/keet.py
 
@@ -7,8 +7,11 @@ writes two public data files, the same bytes for the same input:
   front and back doors, the four windows' panes, the ground cut out under it, its dip, and `solids`: the house as a lump
   for walking into until the rooms come, the shut upstairs and the roof);
 - web/src/data/keet_rooms.json: the rooms (an `EndInside` of world/walkIn.ts, as the homes' packs are, but public on
-  purpose: web/shared/publicClean.test.mjs allows this one file and checks it): walls, panelling, floors, ceiling and
-  beams as blocks, the inner doors, and what tools/keet_fittings.py adds when it is there (the fittings: package B).
+  purpose: web/shared/publicClean.test.mjs allows this one file and checks it): walls, floors and ceiling as blocks, the
+  inner doors, and what stands in them to walk into (tools/keet_fittings.py).
+
+What there is to see in the rooms is tools/keet_rooms.py's, which works from the numbers here (tools/keet_plan.py takes
+them); these blocks are drawn, bare, only until that has come in.
 
 The café is public: everyone walks in, without a code. Its rooms are not a home's inside and are in no homes list
 (shared/homes.mjs); its door ids start with `keet-` and its panes are numbered from 8000 (shared/keet.mjs).
@@ -148,8 +151,6 @@ CEIL, SLAB = 2.75, 3.31  # the ceiling's underside and the slab's top (the upsta
 UPSTAIRS = 3.305
 BELOW = -.4  # floors and walls reach this far below the floor
 SKIN = .14  # the drawn inside of an outer wall starts here (the model's reveals end at its window depth)
-PANEL, RAIL = 1.35, .06  # the panelling's height and its rail
-DADO = 1.5  # the tiles in the corridors and toilets
 
 ROOMS = {  # u0, v0, u1, v1: the inside faces (Yoshi's rough sketch, fitted to the building)
     "front room": (WALL, WALL, UI, 7.55),
@@ -165,7 +166,7 @@ LOOK = {  # the floors' surfaces and tints (world/walkIn.ts SURFACES)
     "front room": ("cement", None), "behind the bar": ("cement", None), "bar room": ("wood", "#5c4330"),
     "back hall": ("tile", "#8f8a80"), "toilets": ("tile", "#8f8a80"), "toilet 1": ("tile", "#8f8a80"), "toilet 2": ("tile", "#8f8a80"),
 }
-WALL_C, CEIL_C, BEAM_C, PANEL_C, RAIL_C, TILE_C, COUNTER_C = "#d9c9a0", "#d2c296", "#3b2616", "#4a2e1c", "#3a2416", "#e6e2d6", "#3b2616"
+WALL_C, CEIL_C, COUNTER_C = "#8f7a52", "#7d6844", "#3b2616"
 INNER_DOOR_C, GATE_C = "#4a2e1c", "#3a2416"
 
 # The doors: id, name, the wall it is in (`fixed` axis, its thickness w0..w1), the span along the wall (s0..s1), heights,
@@ -273,151 +274,35 @@ B.add("concrete", WALL, BD["s0"], WALL + .28, BD["s1"], BELOW, round(SILL / 2, 3
 # The front door's stone step outside, as the model draws it (tools/town/town.py: the doorstep).
 B.add("concrete", FRONT_DOOR["s0"] - .08, -.28, FRONT_DOOR["s1"] + .08, 0, BELOW, FRONT_DOOR["y0"], "#5c5f62", draw=False)
 
-# The ceiling, and its beams in the front room and the bar room (drawn only).
+# The ceiling.
 B.add("ceiling", WALL, WALL, UI, VI, CEIL, SLAB, CEIL_C)
-for name, step in (("front room", .9), ("bar room", .9)):
-    u0, v0, u1, v1 = ROOMS[name]
-    v = v0 + .45
-    while v + .06 < v1:
-        B.add("c", u0, v - .06, u1, v + .06, CEIL - .14, CEIL, BEAM_C, walk=False)
-        v += step
 
-# The counter: its plain block, so the bar is closed off from the start (package B dresses it).
+# The counter: its plain block, so the bar is closed off.
 cu0, cv0, cu1, cv1, ch = COUNTER
 B.add("oak", cu0, cv0, cu1, cv1, 0, ch, COUNTER_C, kind="furniture")
 
-
-def lining(name, sides, height, m, c, rail=None, depth=.02):
-    """Slabs against a room's walls, drawn only: panelling (with its rail) or tiles. `sides`: which of the room's sides
-    ('u0', 'u1', 'v0', 'v1', or (side, from, to) for part of one), each cut round the doors and windows in it."""
-    u0, v0, u1, v1 = ROOMS[name]
-    for side in sides:
-        side, a0, a1 = side if isinstance(side, tuple) else (side, None, None)
-        fixed = side[0]
-        at = {"u0": u0, "u1": u1, "v0": v0, "v1": v1}[side]
-        if a0 is None:
-            a0, a1 = (v0, v1) if fixed == "u" else (u0, u1)
-        sign = 1 if side.endswith("0") else -1
-        w0, w1 = (at, at + depth) if sign > 0 else (at - depth, at)
-        holes = holes_in(fixed, at - .01, at + .01, OPEN)
-        before = len(B.items)
-        B.wall(m, fixed, w0, w1, a0, a1, 0, height, holes, c, walk=False)
-        if rail:
-            rw0, rw1 = (at, at + .04) if sign > 0 else (at - .04, at)
-            for it in B.items[before:]:
-                bu0, bv0, bu1, bv1, by0, by1 = it["box"]
-                if by0 > .01:
-                    continue  # over a door or window: no panelling there
-                s0, s1 = (bv0, bv1) if fixed == "u" else (bu0, bu1)
-                B.box_on("c", fixed, rw0, rw1, s0, s1, by1, by1 + RAIL, rail, False, True)  # on its top (under a window: its sill)
-
-
-lining("front room", ("u0", "u1", "v0", "v1"), PANEL, "oak", PANEL_C, RAIL_C)
-# The bar room's west side is the counter's back and the way behind the bar as far as the partition.
-lining("bar room", (("u0", 11.70, VI), "u1", "v0", "v1"), PANEL, "oak", PANEL_C, RAIL_C)
-lining("behind the bar", ("u0", "v0", "v1"), PANEL, "oak", PANEL_C, RAIL_C)
-for name in ("back hall", "toilets", "toilet 1", "toilet 2"):
-    lining(name, ("u0", "u1", "v0", "v1"), DADO, "bath", TILE_C, depth=.01)
 
 # The fanlight over the front door: fixed glass, as the model's (walked into as glass; its picture is the model's).
 B.add("glassfix", FANLIGHT["s0"], GLASS_AT - .01, FANLIGHT["s1"], GLASS_AT + .01, FANLIGHT["y0"], FANLIGHT["y1"])
 
 
-# --- the part shapes, for the fittings (world/walkIn.ts part(): box, rod, lathe, oval, beam, curtain) -------------------
+# --- what stands in the rooms to walk into ------------------------------------------------------------------------------
 class Api:
-    """What tools/keet_fittings.py gets: points in the frame, the part shapes (in the frame: x = u, z = v, y over the
-    floor), and blocks. Every part is drawn only; a block walked into but not drawn stands for its shape (`solid`)."""
+    """What tools/keet_fittings.py gets: the rooms, and `solid` for a block walked into but not drawn."""
 
     def __init__(self, blocks):
         self.blocks = blocks
-        self.parts, self.fixtures, self.props = [], [], []
         self.rooms = ROOMS
-        self.doors = DOORS
-        self.windows = WINDOWS
-        self.floor = FLOOR
-
-    @staticmethod
-    def at(u, v):
-        """The house frame's coordinates (x, z) of a point (u, v): the same numbers in this frame."""
-        return (u, v)
-
-    def box(self, x, y, z, w, h, d, color, yaw=0.0, surface=None):
-        """A box standing on (x, y, z): w across x, h up, d across z, turned by yaw; `surface` e.g. 'oak'."""
-        self.parts.append(["b", x, y, z, w, h, d, yaw, color] + ([surface] if surface else []))
-
-    def rod(self, a, b, r, color, sides=8):
-        """A round rod from a to b (x, y, z), radius r, open at its ends."""
-        self.parts.append(["r", *a, *b, r, color, sides])
-
-    def lathe(self, x, y, z, profile, color, segments=16):
-        """A turned shape round a vertical axis at (x, y, z): `profile` [(radius, height)...]."""
-        self.parts.append(["l", x, y, z, [list(p) for p in profile], color, segments])
-
-    def oval(self, x, y, z, rx, rz, h, color):
-        """An oval slab standing on (x, y, z), radii rx and rz, h high."""
-        self.parts.append(["e", x, y, z, rx, rz, h, color])
-
-    def beam(self, a, b, w, h, color):
-        """A square beam from a to b (x, y, z), w across and h high."""
-        self.parts.append(["k", *a, *b, w, h, color])
-
-    def curtain(self, x0, z0, x1, z1, y0, y1, amp, folds, color):
-        """A hanging curtain from (x0, z0) to (x1, z1), y0 to y1, folds `amp` deep."""
-        self.parts.append(["s", x0, z0, x1, z1, y0, y1, amp, folds, color])
 
     def solid(self, u0, v0, u1, v1, y0, y1, name=None):
         """A block walked into but not drawn: furniture's room in the way (checked against the doorways)."""
         self.blocks.add("c", u0, v0, u1, v1, y0, y1, n=name, draw=False, kind="furniture")
 
-    def block(self, m, u0, v0, u1, v1, y0, y1, c=None, walk=True, draw=True, name=None):
-        """A block of the inside's own surfaces (world/walkIn.ts SURFACES), walked into or drawn or both."""
-        self.blocks.add(m, u0, v0, u1, v1, y0, y1, c, n=name, walk=walk, draw=draw, kind="furniture" if walk else "structure")
 
-
-def part_triangles(p):
-    """Triangles of a part as world/walkIn.ts builds it (three.js geometries)."""
-    k = p[0]
-    if k in ("b", "k"):
-        return 12
-    if k == "r":
-        return 2 * int(p[9])
-    if k == "l":
-        return 2 * (len(p[4]) - 1) * int(p[6])
-    if k == "e":
-        return 32 * 4
-    if k == "s":
-        return 4 * 6 * int(p[8])
-    raise ValueError(f"no such part: {k}")
-
-
-def self_test():
-    """One throwaway part of each shape: their arrays as world/walkIn.ts part() reads them (positions by index)."""
-    t = Api(Blocks())
-    t.box(1, 0, 2, .5, .7, .4, "#123456", .3, "oak")
-    t.rod((0, 0, 0), (0, 1, 0), .02, "#111111")
-    t.lathe(1, 0, 1, [(0, 0), (.2, .1), (0, .3)], "#222222", 12)
-    t.oval(2, .7, 3, .4, .5, .03, "#333333")
-    t.beam((0, 2, 0), (1, 2, 0), .1, .12, "#444444")
-    t.curtain(0, 0, 1, 0, 1, 2, .03, 4, "#555555")
-    t.solid(0, 0, 1, 1, 0, .8, "x")
-    want = [["b", 1, 0, 2, .5, .7, .4, .3, "#123456", "oak"], ["r", 0, 0, 0, 0, 1, 0, .02, "#111111", 8],
-            ["l", 1, 0, 1, [[0, 0], [.2, .1], [0, .3]], "#222222", 12], ["e", 2, .7, 3, .4, .5, .03, "#333333"],
-            ["k", 0, 2, 0, 1, 2, 0, .1, .12, "#444444"], ["s", 0, 0, 1, 0, 1, 2, .03, 4, "#555555"]]
-    assert t.parts == want, t.parts
-    assert [part_triangles(p) for p in t.parts] == [12, 16, 48, 128, 12, 96]
-    assert t.blocks.items[0]["walk"] and not t.blocks.items[0]["draw"] and t.blocks.items[0]["kind"] == "furniture"
-
-
-self_test()
-
-# --- the fittings (package B), when that tool is there -----------------------------------------------------------------
-API = Api(B)
-_fit = ROOT / "tools/keet_fittings.py"
-if _fit.exists():
-    _spec = importlib.util.spec_from_file_location("keet_fittings", _fit)
-    _mod = importlib.util.module_from_spec(_spec)
-    _spec.loader.exec_module(_mod)
-    _mod.fittings(API)
+_spec = importlib.util.spec_from_file_location("keet_fittings", ROOT / "tools/keet_fittings.py")
+SPOTS = importlib.util.module_from_spec(_spec)           # where the furniture stands
+_spec.loader.exec_module(SPOTS)
+SPOTS.fittings(Api(B))
 
 
 # --- the checks ---------------------------------------------------------------------------------------------------------
@@ -467,7 +352,7 @@ for it in stands:
                and c["box"][2] >= u1 - 1e-6 and c["box"][3] >= v1 - 1e-6 for c in stands):
         failed.append(f"{[round(x, 3) for x in it['box']]}: a top {CEIL - y1:.2f} m under the ceiling with nothing over it: no room for a body there")
 drawn = [it for it in B.items if it["draw"] and it["m"] != "glassfix"]
-TRIS = 12 * len(drawn) + sum(part_triangles(p) for p in API.parts)
+TRIS = 12 * len(drawn)
 
 # --- the files ----------------------------------------------------------------------------------------------------------
 def r3(x):
@@ -620,24 +505,25 @@ shell["frame"]["a"] = round(a, 6)
 rooms = r3({
     "rooms": list(ROOMS),
     "prisms": [prism(it) for it in B.items],
-    "parts": API.parts,
-    "fixtures": API.fixtures,
-    "props": API.props,
+    "parts": [],
+    "fixtures": [],
+    "props": [],
     "doors": [door_spec(d) for d in DOORS if not d.get("shell")],
 })
 
-print(f"keet: {WIDTH:.2f} x {DEPTH:.2f} m, floor {FLOOR:.3f} m (relief {FLOOR_RELIEF:.3f}), back door's sill {SILL:.3f} m")
-print(f"rooms: {len(B.items)} blocks ({len(walked)} walked into, {len(drawn)} drawn), {len(API.parts)} parts, {len(rooms['doors'])} inner doors")
-print(f"shell: {len(shell['doors'])} doors, {len(panes)} panes, {len(solids)} solids, {len(cuts['cells'])} cut squares")
-print(f"triangles: {TRIS} (at most 30,000)")
-for name, (u0, v0, u1, v1) in ROOMS.items():
-    print(f"  {name}: {u1 - u0:.2f} x {v1 - v0:.2f} m")
-if TRIS > 30000:
-    failed.append(f"{TRIS} triangles: over 30,000")
-if failed:
-    for f in failed:
-        print("FAILED:", f)
-    sys.exit(1)
-SHELL_OUT.write_text(json.dumps(shell, separators=(",", ":"), ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
-ROOMS_OUT.write_text(json.dumps(rooms, separators=(",", ":"), ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
-print("written", SHELL_OUT.relative_to(ROOT).as_posix(), ROOMS_OUT.relative_to(ROOT).as_posix())
+if __name__ == "__main__":
+    print(f"keet: {WIDTH:.2f} x {DEPTH:.2f} m, floor {FLOOR:.3f} m (relief {FLOOR_RELIEF:.3f}), back door's sill {SILL:.3f} m")
+    print(f"rooms: {len(B.items)} blocks ({len(walked)} walked into, {len(drawn)} drawn), {len(rooms['doors'])} inner doors")
+    print(f"shell: {len(shell['doors'])} doors, {len(panes)} panes, {len(solids)} solids, {len(cuts['cells'])} cut squares")
+    print(f"triangles: {TRIS} (at most 1,500: seen only until tools/keet_rooms.py's rooms are in)")
+    for name, (u0, v0, u1, v1) in ROOMS.items():
+        print(f"  {name}: {u1 - u0:.2f} x {v1 - v0:.2f} m")
+    if TRIS > 1500:
+        failed.append(f"{TRIS} triangles: over 1,500")
+    if failed:
+        for f in failed:
+            print("FAILED:", f)
+        sys.exit(1)
+    SHELL_OUT.write_text(json.dumps(shell, separators=(",", ":"), ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+    ROOMS_OUT.write_text(json.dumps(rooms, separators=(",", ":"), ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+    print("written", SHELL_OUT.relative_to(ROOT).as_posix(), ROOMS_OUT.relative_to(ROOT).as_posix())

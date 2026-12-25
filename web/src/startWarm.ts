@@ -78,7 +78,7 @@ export async function pace(): Promise<number> {
 }
 
 /**
- * The pause between two pieces of work on rooms that come in (world/cafeRooms.ts, churchRooms.ts, cafeLook.ts). Before
+ * The pause between two pieces of work on rooms that come in (world/cafeRooms.ts, churchRooms.ts). Before
  * play the loading's own, at once; in play as soon as the browser has time over, and at the latest after `most` ms. A
  * page whose frames take all its time never has any, so each pause lasts to its limit: at half a second, 36 of them in
  * a row, the café by the church stood bare for 23 s after play began.

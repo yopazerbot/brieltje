@@ -103,7 +103,7 @@ test("the cafés' look: whoever makes a shape for it hands its whole numbers ove
   assert.match(look, /more \* 255\.0/);
   assert.match(look, /grain \* 65535\.0/);
   let makers = 0;
-  for (const file of readdirSync(src, { recursive: true }).filter((f) => /\.ts$/.test(f) && !/[\\/]cafeLook\.ts$/.test(f))) {
+  for (const file of readdirSync(src, { recursive: true }).filter((f) => /\.ts$/.test(f))) {
     const lines = readFileSync(new URL(file.replaceAll('\\', '/'), src), 'utf8').split('\n');
     for (const line of lines.filter((l) => /setAttribute\('(grain|more)'/.test(l))) {
       makers++;

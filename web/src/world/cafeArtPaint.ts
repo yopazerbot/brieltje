@@ -1,5 +1,5 @@
 /**
- * The pictures on the walls of the cafés (tools/keet_more.py, tools/sparrenhof_rooms.py and tools/corner_cafe_rooms.py hang
+ * The pictures on the walls of the cafés (tools/keet_rooms.py, tools/sparrenhof_rooms.py and tools/corner_cafe_rooms.py hang
  * them), painted in code when a café is first near on Medium and up: a sketch of blocks and curves, then some thousands of
  * brush strokes that take their colour from it, so they read as small old oil paintings. After them a slate with chalk, and
  * for the café on the corner a racing pigeon and two photographs brown with age. All made up, and no lettering.
@@ -181,14 +181,56 @@ const SKETCHES: Sketch[] = [
       blob(g, '#d9a884', x + 8, y - 12, 2.6);
     }
   },
-  (g) => { // a small bunch of flowers
-    wash(g, [[0, '#c9b891'], [1, '#8f7a58']]);
-    shape(g, '#5b7a8a', 40, 62, 60, 62, 57, 92, 43, 92);
-    for (const [x, y, c] of [[50, 30, '#c0402e'], [34, 40, '#e8c04a'], [66, 40, '#e9e2d6'], [42, 22, '#8a5a94'], [60, 22, '#d98a3a'], [50, 48, '#b83a5a']] as const) {
-      line(g, '#4d5e30', 1.6, x, y, 50, 64);
-      blob(g, c, x, y, 9);
-      blob(g, '#5a3a1c', x, y, 2.6);
+  (g) => { // garden flowers in a blue jug on a table, the light from the left
+    const q = random(4711);
+    wash(g, [[0, '#6b6146'], [0.6, '#5b4d37'], [1, '#43372a']]);
+    // The wall in broad strokes, all one way: olive where the light falls on it, brown and dark behind the bunch.
+    for (let k = 0; k < 150; k++) {
+      const x = q() * 104 - 2, y = q() * 80, far = Math.min(1, Math.hypot(x - 14, y - 16) / 88), tone = q();
+      g.globalAlpha = 0.34 + 0.3 * tone;
+      line(g, far < 0.32 ? '#978a63' : far < 0.55 ? (tone < 0.5 ? '#7a6d4c' : '#6d6548') : far < 0.8 ? (tone < 0.5 ? '#574a35' : '#4d4632') : '#392f24', 7 + q() * 4, x - 9, y + 6, x + 9, y - 6);
     }
+    g.globalAlpha = 1;
+    shape(g, '#7d5c3a', 0, 81, 100, 77, 100, 100, 0, 100); // the table, lit from the left
+    for (let k = 0; k < 40; k++) {
+      const x = q() * 100, y = 80 + q() * 19;
+      g.globalAlpha = 0.45;
+      line(g, x < 45 ? '#a17a4c' : x < 70 ? '#7c5a38' : '#553d28', 2.6, x - 10, y + 0.4, x + 10, y - 0.4);
+    }
+    g.globalAlpha = 1;
+    blob(g, 'rgba(38,26,16,0.62)', 70, 90.4, 20, 3.6, -0.04); // what the jug keeps the light from
+    shape(g, '#3f5f72', 42, 58, 58, 58, 56.4, 66, 62, 75, 61, 84, 57, 91, 43, 91, 39, 84, 38, 75, 43.6, 66);
+    shape(g, '#26394a', 54, 58, 58, 58, 56.4, 66, 62, 75, 61, 84, 57, 91, 51, 91, 56, 82, 56, 74, 52.6, 66);
+    line(g, '#8fb2be', 2.2, 43, 71, 41.6, 77, 43, 84);
+    line(g, '#dbe6e2', 1.1, 43.4, 73, 42.8, 77);
+    for (const [x, y, u, v] of [[24, 44, 40, 50], [28, 24, 38, 36], [76, 44, 62, 50], [74, 22, 62, 34], [50, 8, 50, 22], [36, 56, 44, 52], [66, 57, 58, 52], [18, 34, 32, 42], [82, 34, 68, 42]] as const) {
+      line(g, '#3d4a28', 1.1, x, y, u, v); // leaves between them
+      blob(g, y < 30 ? '#5d6b38' : '#46552e', (x * 2 + u) / 3, (y * 2 + v) / 3, 6.4, 2.7, Math.atan2(v - y, u - x));
+      line(g, '#8a9458', 0.6, x, y, (x + u) / 2, (y + v) / 2);
+    }
+    const rose = (x: number, y: number, s: number, dark: string, mid: string, pale: string) => {
+      blob(g, dark, x + 0.8 * s, y + 0.8 * s, 9.4 * s, 8.8 * s);
+      for (let k = 0; k < 8; k++) {
+        const a = k * 0.785 + x;
+        blob(g, k % 2 ? mid : dark, x + Math.cos(a) * 5.4 * s, y + Math.sin(a) * 5 * s, 4.2 * s, 3.1 * s, a + 1.57);
+      }
+      blob(g, mid, x - 1.4 * s, y - 1.4 * s, 5.6 * s, 5 * s);
+      blob(g, pale, x - 3.6 * s, y - 3.8 * s, 3.8 * s, 2.7 * s, -0.7);
+      blob(g, pale, x - 0.4 * s, y - 2.6 * s, 2.6 * s, 1.5 * s, -0.4);
+      blob(g, dark, x + 0.6 * s, y - 0.4 * s, 1.9 * s, 1.5 * s);
+    };
+    rose(36, 25, 1.0, '#8a5b4a', '#d2a184', '#f0d9bf');
+    rose(63, 24, 0.95, '#7d2c22', '#b4452f', '#dd8264');
+    rose(29, 43, 0.92, '#9b7426', '#d5ab48', '#f0d98c');
+    rose(71, 43, 0.96, '#8d857a', '#d9d0c0', '#f5efe2');
+    rose(50, 38, 1.2, '#701f26', '#ab3440', '#d9797c');
+    rose(49, 16, 0.8, '#4f3a62', '#7f629a', '#b49cc4');
+    rose(44, 55, 0.7, '#9a5a30', '#cf8a4a', '#eec08a');
+    rose(60, 55, 0.66, '#7d4a58', '#b9788a', '#e2b3bd');
+    blob(g, '#7a2a1c', 21, 87.6, 5.6, 5.1); // an apple beside it
+    blob(g, '#b5492c', 19.8, 86.4, 4.1, 3.7);
+    blob(g, '#e3a06a', 18.4, 84.8, 1.4, 1);
+    for (const [x, y, c] of [[34, 93, '#d2a184'], [78, 86, '#b4452f']] as const) blob(g, c, x, y, 2.4, 1.1, 0.3); // fallen petals
   },
 ];
 
@@ -373,12 +415,13 @@ export async function paintSheet<T extends HTMLCanvasElement | OffscreenCanvas>(
       (more ?? SKETCHES[i])(out, r);
       g.drawImage(sheet as CanvasImageSource, (i % 4) * TILE, Math.floor(i / 4) * TILE, TILE, TILE, 0, 0, N, N);
       const px = g.getImageData(0, 0, N, N).data;
+      const calm = i === SKETCHES.length - 1 ? 0.45 : 1; // a wall and a table: strokes as light as each other
       for (const [count, size] of [[700, 7], [1500, 3.6], [1700, 2]]) {
         for (let k = 0; k < count; k++) {
           if (pause && k % 450 === 449) await pause();
           const x = r() * 100, y = r() * 100;
           const at = (Math.floor((y * N) / 100) * N + Math.floor((x * N) / 100)) * 4;
-          const light = 0.84 + r() * 0.3;
+          const light = 0.99 + (r() - 0.5) * 0.3 * calm;
           const turn = Math.sin(x * 0.07 + y * 0.05) * 0.7 + (r() - 0.5) * 0.7;
           const half = size * (0.6 + r());
           line(out, `rgb(${px[at] * light},${px[at + 1] * light},${px[at + 2] * light * 0.96})`, size * (0.28 + r() * 0.24), x - half * Math.cos(turn), y - half * Math.sin(turn), x + half * Math.cos(turn), y + half * Math.sin(turn));

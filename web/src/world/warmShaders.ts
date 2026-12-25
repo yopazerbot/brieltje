@@ -194,7 +194,6 @@ interface PmremInside {
   _allocateTargets?: () => THREE.WebGLRenderTarget;
   _ggxMaterial?: THREE.Material | null;
   _equirectMaterial?: THREE.Material | null;
-  _cubemapMaterial?: THREE.Material | null;
   _compileMaterial?: (m: THREE.Material) => void;
 }
 
@@ -204,12 +203,7 @@ interface PmremInside {
  * comes in with the weather in the middle of play: three deletes a program once its last material is let go of, and
  * the night's light maps built them anew (0.4 s).
  */
-export const warmSkyLight = (renderer: THREE.WebGLRenderer, width: number): (() => void) => warmLight(renderer, width / 4, false, true);
-/** The same for light made of a cube `size` pixels a side (world/cafeLook.ts), let go of when it is called back. */
-export const warmCubeLight = (renderer: THREE.WebGLRenderer, size: number): (() => void) => warmLight(renderer, size, true);
-
-/** Compiles them; call the returned function once the light maps are made. `keep`: the programs stay (a few small geometries with them). */
-function warmLight(renderer: THREE.WebGLRenderer, size: number, cube: boolean, keep = false): () => void {
+export function warmSkyLight(renderer: THREE.WebGLRenderer, width: number): () => void {
   const pmrem = new THREE.PMREMGenerator(renderer);
   const inside = pmrem as unknown as PmremInside;
   let target: THREE.WebGLRenderTarget | null = null;
@@ -217,23 +211,18 @@ function warmLight(renderer: THREE.WebGLRenderer, size: number, cube: boolean, k
     // The photo onto the maps' texture: three makes its material in compileEquirectangularShader, whose own compile
     // is left out (an empty geometry: not the program the maps take).
     if (typeof inside._compileMaterial === 'function') inside._compileMaterial = () => undefined;
-    if (cube) pmrem.compileCubemapShader();
-    else pmrem.compileEquirectangularShader();
-    const first = cube ? inside._cubemapMaterial : inside._equirectMaterial;
-    if (first) compileQuad(renderer, first);
+    pmrem.compileEquirectangularShader();
+    if (inside._equirectMaterial) compileQuad(renderer, inside._equirectMaterial);
     // The blur's shader holds the maps' size: only three's own steps make it (a later three without them: skipped).
     if (typeof inside._setSize === 'function' && typeof inside._allocateTargets === 'function') {
-      inside._setSize(size);
+      inside._setSize(width / 4);
       target = inside._allocateTargets();
       if (inside._ggxMaterial) compileQuad(renderer, inside._ggxMaterial);
     }
   } catch {
     // only a head start: the light maps compile it themselves if this didn't
   }
-  return () => {
-    target?.dispose();
-    if (!keep) pmrem.dispose();
-  };
+  return () => target?.dispose();
 }
 
 /**
