@@ -14,7 +14,7 @@ import { figureShadowMesh } from './figureShadows';
 import type { HordeKind } from './horde';
 import { HEAD_UP, PART_BONES, PARTS, Ragdoll, segmentOf, SEGS, type RagdollWorld } from './ragdoll';
 import { Flinch, HIT, packSpot, partHit, skeletonOf, SPOT_GLSL, strengthOf, type Skeleton } from './flinch';
-import type { Said } from './throat';
+import { among, type Said } from './throat';
 import { makeVoices, say } from './zombieVoice';
 
 /**
@@ -330,15 +330,16 @@ function skinnedDepth(bones: THREE.Texture): THREE.MeshDepthMaterial {
  * top of the panner's own fall-off), from where they stand. Quiet past FAR_SOUND, and nothing past
  * HEAR, but for the call of one that has just come into the game (CALL): you know where they come from
  * before you see them. Runners puff as they sprint, the big one groans low and thumps; close by, their
- * feet are heard as they land. Never a scream: it is a family game. At most VOICES sounds at once and
- * GROANS groans a second.
+ * feet are heard as they land. Never a scream: it is a family game. At most VOICES sounds at once, TALK of
+ * them voices (but the growl before a swipe always), softer the more there are, and GROANS groans a second.
  */
 const HEAR = 40; // m
 const CALL = 50; // m: a new one's call is heard this far (they come in at 15 to 44 m)
 const CALL_GAP = 0.7; // s between two calls: a wave comes in as a few voices, not as a choir
 const FAR_SOUND = 30; // m: from here on the slowest and quietest
 const VOICES = 7;
-const GROANS = 4;
+const TALK = 4;
+const GROANS = 3;
 const STEPS_NEAR = 11; // m: feet heard this close
 const TOE = 0.17; // m from the ankle to the ball of the foot
 const GRUNT_GAP = 0.7; // s: one hit again sooner stays quiet
@@ -896,19 +897,29 @@ export class Zombies {
     if (!paintball.on && this.clock - z.grunted > 0.25) this.speak(z, 'sigh', 0.2, 'sigh'); // the shot that beat it had its grunt
   }
 
+  /** The same for those of them that are voices (TALK) */
+  private talking: number[] = [];
+
   /** Room for one more sound. */
   private quiet(): boolean {
     this.voices = this.voices.filter((end) => end > this.clock);
     return this.voices.length < VOICES;
   }
 
+  /** Room for one more voice. */
+  private mayTalk(): boolean {
+    this.talking = this.talking.filter((end) => end > this.clock);
+    return this.quiet() && this.talking.length < TALK;
+  }
+
   /** It says `what`, `loud` (its gain) and heard at full volume to `ref` m; false where its voice isn't there (a phone, the first seconds of a game) or there is no room. */
   private speak(z: Z, what: Said, loud: number, as: keyof Zombies['heard'], ref = z.kind === BIG ? 5 : 3): boolean {
-    if (!this.quiet()) return false;
-    const len = say(z.kind, what, _v.set(z.x, z.y + (z.kind === BIG ? 2.1 : 1.5), z.z), loud * (z.kind === BIG ? 1.3 : 1), ref);
+    if (as === 'growl' ? !this.quiet() : !this.mayTalk()) return false;
+    const len = say(z.kind, what, _v.set(z.x, z.y + (z.kind === BIG ? 2.1 : 1.5), z.z), loud * among(this.talking.length + 1) * (z.kind === BIG ? 1.3 : 1), ref);
     if (len === null) return false;
     this.heard[as]++;
     this.voices.push(this.clock + len);
+    this.talking.push(this.clock + len);
     return true;
   }
 
@@ -1444,13 +1455,13 @@ export class Zombies {
       z.groanIn = groanGap(d, z.kind);
       const call = z.fresh && d > 10 && this.clock - this.calledAt > CALL_GAP;
       z.fresh = false;
-      if (d < (call ? CALL : HEAR) && this.groans < GROANS && this.quiet()) {
+      if (d < (call ? CALL : HEAR) && this.groans < GROANS && this.mayTalk()) {
         this.groans++;
         const sprinting = z.kind === RUNNER && z.speed > RUN_FROM;
         const as = call ? 'call' : sprinting ? 'huff' : d < 10 ? 'groanNear' : 'groanFar';
         if (call) this.calledAt = this.clock;
         const what = dash || (d < 8 && Math.random() < 0.6) ? 'near' : call || Math.random() < 0.5 ? 'long' : 'moan';
-        if (as === 'huff' || !this.speak(z, what, call ? 0.42 : 0.15 + 0.13 * near, as, call ? 9 : undefined)) {
+        if (as === 'huff' || !this.speak(z, what, call ? 0.4 : 0.11 + 0.12 * near, as, call ? 9 : undefined)) {
           this.heard[as]++;
           this.voices.push(this.clock + (sprinting ? huff(_v.set(z.x, z.y, z.z), near) : groan(_v.set(z.x, z.y, z.z), z.kind, near)));
         }

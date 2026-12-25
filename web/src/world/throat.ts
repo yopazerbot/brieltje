@@ -43,6 +43,9 @@ export const TAKES = {
 } satisfies Record<string, Take>;
 export type Said = keyof typeof TAKES;
 
+/** Of `n` voices at once each is this loud (1 alone): a crowd stays under your shots and your friends, and one behind you stands out. */
+export const among = (n: number): number => 1 / (1 + 0.22 * Math.max(0, n - 1));
+
 const WIDE = [80, 95, 130, 200]; // Hz: how wide each resonance is
 const OPEN = 0.6, SHUT = 0.16; // shares of a pulse: the throat opens slowly and shuts fast
 const EVEN = 0.14; // the loudness every take is brought to (its square's mean)

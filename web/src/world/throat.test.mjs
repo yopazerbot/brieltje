@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { RATE, said, saying, TAKES, THROATS } from './throat.ts';
+import { among, RATE, said, saying, TAKES, THROATS } from './throat.ts';
 
 /** The pitch (Hz) of the middle third of a second: the shortest way on that it nearly repeats itself. */
 function pitch(x) {
@@ -50,4 +50,11 @@ test('made a slice at a time it is the same as made at once', () => {
   while (!r.done) (r = g.next()), slices++;
   assert.ok(slices > 20);
   assert.deepEqual(r.value, said(THROATS[0], TAKES.hit, 7));
+});
+
+test('a crowd is not a wall of noise: four voices together are at most 4 dB over one alone', () => {
+  assert.equal(among(1), 1);
+  for (let n = 2; n <= 7; n++) assert.ok(among(n) < among(n - 1));
+  const together = 10 * Math.log10(4 * among(4) ** 2); // voices apart add up by their energy
+  assert.ok(together < 4 && together > 0, `${together.toFixed(1)} dB`);
 });
