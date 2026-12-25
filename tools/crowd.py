@@ -94,8 +94,13 @@ FEET = "shoes05"  # MakeHuman's pair that says where the feet are
 BROW = "eyebrow001"  # everyone's: the one whose picture is in the stack (another's shape lies beside it: half of the villagers had one brow or none)
 BROAD = {"big": 1.3, "overall": 1.06, "farmer": 1.04}  # how much broader than its own height asks for a trunk is
 HEAD = {"child": 1.13, "teen": 1.05, "big": 1.16}  # how much bigger a head is made: a child's is a larger part of it
-NEAR_TRIS, MID_TRIS = 12300, 2950  # without the hair of tools/hair_cuts.py
+NEAR_TRIS, MID_TRIS = 12300, 2950  # a zombie near by, anyone further off: without the hair of tools/hair_cuts.py
 MOST, MOST_HORDE = (19500, 4200), (17000, 4200)  # with it: a game draws dozens of zombies near by
+# How many triangles the parts of a villager near by get: its clothes; its head, neck and other bare skin; its hands, with its
+# socks and what it may carry or wear on its head. Thinned as one, by how flat a place is while it stands with its arms down,
+# the clothes got what the rest left: 45 triangles for an upper arm, and none where the elbow bends. In a run the shoulders
+# were square and the sleeves folded like paper, while the head had half of all.
+CLOTH_TRIS, SKIN_TRIS, SMALL_TRIS = 3500, 5400, 2300
 ASSET_TRIS = 2600, 850  # what MakeHuman's own hair has of a figure's, where a cut begins with it: most of that goes
 # The bone of ours each of MPFB's belongs to (its share, for one between two).
 TO = {"Root": {"Hips": 1}, "pelvis": {"Hips": 1}, "spine_01": {"Hips": 0.35, "Spine": 0.65}, "spine_02": {"Spine": 0.6, "Chest": 0.4}, "spine_03": {"Chest": 1},
@@ -862,6 +867,56 @@ def turned_in(co, w, edge, axis, deep, up):
     return c2, [w[i] for i in ids] * 2, [[at[a], at[b], n + at[b], n + at[a]] for a, b in edge]
 
 
+def with_arm(c, b, faces, T):
+    """How a T-shirt hangs on the bones: its sleeves as the arm inside them does, from the shoulder on. As MakeHuman's comes they
+    follow the trunk by a tenth, and an arm swung back in a run came out through its sleeve by 2 cm."""
+    arm = [{s: sum(x.get(q + s, 0) for q in ("UpperArm", "LowerArm")) for s in "LR"} for x in b["w"]]
+    trees = {}
+    for s in "LR":
+        own = [f for f in faces if all(arm[i][s] > 0.05 for i in f)]
+        trees[s] = own, BVHTree.FromPolygons([p[:] for p in b["co"]], own)
+    out = []
+    for p, w in zip(c["co"], c["w"]):
+        s = "L" if p.x * T["UpperArmL"].x > 0 else "R"
+        k = smooth((w.get("UpperArm" + s, 0) + w.get("LowerArm" + s, 0) - 0.15) / 0.35)
+        own, tree = trees[s]
+        at, _, n, _ = tree.find_nearest(p)
+        if k > 0 and at:
+            near = [(b["w"][i], 1 / ((b["co"][i] - at).length + 1e-4)) for i in own[n]]
+            of = sum(x for _, x in near)
+            skin = {q: sum(x.get(q, 0) * y for x, y in near) / of for q in {q for x, _ in near for q in x}}
+            w = {q: w.get(q, 0) * (1 - k) + skin.get(q, 0) * k for q in {*w, *skin}}
+        out.append(w)
+    return out
+
+
+def in_sleeve(b, co, faces, T):
+    """How far inside a T-shirt's sleeve each point of the skin lies, from its hem all round (below 0: how far outside)."""
+    times = {}
+    for f in faces:
+        for e in zip(f, f[1:] + f[:1]):
+            times[min(e), max(e)] = times.get((min(e), max(e)), 0) + 1
+    rim, out = {i for e, n in times.items() if n == 1 for i in e}, [-1.0] * len(b["co"])
+    for s in "LR":
+        top, way = T["UpperArm" + s], (T["LowerArm" + s] - T["UpperArm" + s]).normalized()
+        u = way.orthogonal().normalized()
+        v = way.cross(u)
+
+        def at(p):  # which way round the arm, and how far down it
+            d = p - top
+            return math.atan2(d.dot(v), d.dot(u)), d.dot(way)
+
+        round_ = [(at(co[i]), co[i] - top) for i in rim]
+        hem = sorted((a, t) for (a, t), d in round_ if 0.02 < t < 0.3 and (d - way * t).length < 0.13)
+        turn, down = [x for x, _ in hem], [y for _, y in hem]
+        for i, (p, w) in enumerate(zip(b["co"], b["w"])):
+            arm = sum(w.get(q + s, 0) for q in ("UpperArm", "LowerArm", "Hand"))
+            if arm > 0.15 and p.z < T["Neck"].z:
+                a, t = at(p)
+                out[i] = np.interp(a, turn, down, period=2 * math.pi) - t
+    return out
+
+
 def kit(F, got, T, skin_faces, skin_uv, skin_layer):
     """The kit: the T-shirt, the trousers cut to shorts and hanging wider, the socks round the calves, and the skin left bare."""
     layer, x0, y0, size, _ = KIT_AT
@@ -887,7 +942,7 @@ def kit(F, got, T, skin_faces, skin_uv, skin_layer):
     tall = T["Head"].z / 1.6
     shirt = [i for i, u in enumerate(c["uv"]) if sum(v for _, v in u) / len(u) > 0.58]
     legs = [i for i, u in enumerate(c["uv"]) if sum(v for _, v in u) / len(u) <= 0.58]
-    F.add(c["co"], c["w"], [c["faces"][i] for i in shirt], [place(c["uv"][i]) for i in shirt], TOP, layer)
+    F.add(c["co"], with_arm(c, b, skin_faces, T), [c["faces"][i] for i in shirt], [place(c["uv"][i]) for i in shirt], TOP, layer)
     HEM = 0.76
     wide = []
     for p in c["co"]:
@@ -939,13 +994,21 @@ def kit(F, got, T, skin_faces, skin_uv, skin_layer):
     trunk = [sum(x.get(q, 0) for q in ("Hips", "Spine", "Chest")) > 0.75 and p.z < T["Neck"].z - 0.07 * tall for x, p in zip(b["w"], b["co"])]
     rest = [x for x in zip(skin_faces, skin_uv, skin_layer) if id(x[0]) not in calves and not all(trunk[i] for i in x[0])]
     knees = [x for x in zip(skin_faces, skin_uv, skin_layer) if id(x[0]) in calves]
+    over = c["co"], [c["faces"][i] for i in shirt]
     for part in (rest, knees):
         co, w, (faces, uv, layer) = b["co"], b["w"], (list(x) for x in zip(*part))
         if part is knees:
             co, w, faces, uv, _ = cut(co, w, faces, uv, low, TOP_AT + 0.1)
             layer = layer[:1] * len(faces)
-        under = covered(co, faces, (c["co"], [c["faces"][i] for i in shirt]), lambda z: 0.05, 0.9)
+        under = covered(co, faces, over, lambda z: 0.05, 0.9)
+        if part is rest:
+            deep = in_sleeve(b, *over, T)  # an arm that swings takes the skin in there through the cloth: gone, but for an edge
+            under = [u or all(deep[i] > 0.016 * tall for i in f) for f, u in zip(faces, under)]
         faces, uv, layer = ([x for x, u in zip(a, under) if not u] for a in (faces, uv, layer))
+        if part is rest:
+            co = sunk(co, faces, BVHTree.FromPolygons([p[:] for p in over[0]], over[1]), 0.004)
+            for i, n in ways_out(co, faces).items():
+                co[i] -= n * 0.006 * smooth((deep[i] + 0.012) / 0.024)
         under = covered(co, faces, shorts, lambda z: 0.09, 0.5)
         faces, uv, layer = ([x for x, u in zip(a, under) if not u] for a in (faces, uv, layer))
         F.add(co, w, faces, uv, SKIN, layer)
@@ -1141,9 +1204,57 @@ def tris(o):
     return sum(len(p.vertices) - 2 for p in o.data.polygons)
 
 
-def lighter(o, name, want, hands=1.0):
+def in_hand(w):
+    return w.get("HandL", 0) + w.get("HandR", 0) > 0.5
+
+
+def bends(T, p):
+    """How much the cloth at a point has to give when arms and legs bend: 1 about an elbow, a shoulder and a knee, 0 from a
+    hand's breadth on."""
+    k, out = T["Head"].z / 1.594, 0.0
+    for s in "LR":
+        out = max(out, smooth((0.16 - (p - T["UpperArm" + s]).length / k) / 0.05))
+        for a, b, c, far in (("UpperArm", "LowerArm", "Hand", 0.1), ("UpperLeg", "LowerLeg", "Foot", 0.12)):
+            d = p - T[b + s]
+            if d.length < 0.2 * k:
+                out = max(out, smooth((far - abs(d.dot((T[c + s] - T[a + s]).normalized())) / k) / 0.04))
+    return out
+
+
+def some(F, which):
+    """Some of a figure's faces, as a figure."""
+    at, out = {}, Mesh()
+    faces = [[at.setdefault(v, len(at)) for v in F.faces[i]] for i in which]
+    out.add([F.co[v] for v in at], [F.w[v] for v in at], faces, *([a[i] for i in which] for a in (F.uv, F.slot, F.layer)))
+    return out
+
+
+def near_by(o, T, eyes):
+    """A figure for near the eye, each of its parts thinned to a number of its own (CLOTH_TRIS). `eyes`: where they are."""
+    F, out = taken(o), Mesh()
+    cloth = sorted({*cloth_form.cloth(F)} | {i for i, s in enumerate(F.slot) if s in (TOP, BOTTOM)})
+    rest = some(F, sorted({*range(len(F.faces))} - {*cloth}))
+
+    def fewer(p, want, sort):
+        """`p` with `want` triangles of a sort (by their weights and their slot), all else and what is round the eyes as it is."""
+        mine = sum(len(f) - 2 for f, s in zip(p.faces, p.slot) if sort(p.w[f[0]], s))
+        o = build("part", p)
+        return p if mine <= want else taken(lighter(o, "thin", tris(o) - mine + want, keep=lambda q, w, s: float(sort(w, s) and all((q - e).length > 0.024 for e in eyes))))
+
+    rest = fewer(rest, SMALL_TRIS, lambda w, s: s in (LEGS, TYRE) or s >= 16 and s != FIXED or in_hand(w))
+    rest = fewer(rest, SKIN_TRIS, lambda w, s: s == SKIN and not in_hand(w))
+    worn = build("part", some(F, cloth))
+    if tris(worn) > CLOTH_TRIS:  # where an arm or a leg bends an edge is worth as much as half a millimetre of form elsewhere
+        worn = lighter(worn, "thin", CLOTH_TRIS, keep=lambda q, w, s: 1 - 0.7 * bends(T, q), hold=0.0004)
+    for p in (rest, taken(worn)):
+        out.add(p.co, p.w, p.faces, p.uv, p.slot, p.layer)
+    return out
+
+
+def lighter(o, name, want, hands=1.0, keep=None, hold=0.8):
     """A copy with about `want` triangles; the pieces' slot and picture ride on a material each while it is thinned. `hands`: how
-    much of that thinning a hand takes."""
+    much of that thinning a hand takes (a head 0.45); or `keep`: how much any place takes, by where it is, its weights and its
+    slot. `hold`: how hard that holds: at 0.8 what takes less is thinned only when all else has been."""
     c = o.copy()
     c.data = o.data.copy()
     c.name = name
@@ -1158,20 +1269,23 @@ def lighter(o, name, want, hands=1.0):
             keys[key] = len(keys)
             me.materials.append(bpy.data.materials.new("m"))
         p.material_index = keys[key]
+    names = {g.index: g.name for g in c.vertex_groups}
     face = c.vertex_groups.new(name="keep")
-    of = {g.index: 0.45 if g.name == "Head" else hands for g in c.vertex_groups if g.name in ("Head", "HandL", "HandR")}
+    keep = keep or (lambda p, w, s: 0.45 if w.get("Head", 0) > 0.5 else hands if in_hand(w) else 1.0)
+    of = {v: int(me.uv_layers["uv1"].data[p.loop_indices[0]].uv[0]) for p in me.polygons for v in p.vertices}
     shoe = {n for (slot, layer), n in keys.items() if int(slot) in (SHOES, FIXED) and layer in {at[0] for at in SHOE_AT.values()}}
     foot = {v for p in me.polygons if p.material_index in shoe for v in p.vertices}  # few triangles as they are
     top = max((me.vertices[v].co.z for v in foot), default=0.0) + 0.02
     legs = {n for (slot, _), n in keys.items() if int(slot) in (BOTTOM, SHOES) and n not in shoe}
     hem = {v for p in me.polygons if p.material_index in legs for v in p.vertices if me.vertices[v].co.z < top}  # or they would cut into the shoes
     for v in me.vertices:
-        face.add([v.index], 0.1 if v.index in foot else 0.3 if v.index in hem else min([of[g.group] for g in v.groups if g.group in of and g.weight > 0.5], default=1.0), "REPLACE")
+        k = keep(v.co, {names[g.group]: g.weight for g in v.groups}, of.get(v.index, SKIN))
+        face.add([v.index], min(k, 0.1 if v.index in foot else 0.3 if v.index in hem else 1.0), "REPLACE")
     select(c)
     m = c.modifiers.new("thin", "DECIMATE")
     m.ratio = min(1.0, want / tris(c))
     m.use_collapse_triangulate = True
-    m.vertex_group, m.vertex_group_factor = "keep", 0.8
+    m.vertex_group, m.vertex_group_factor = "keep", hold
     bpy.ops.object.modifier_apply(modifier=m.name)
     c.vertex_groups.remove(c.vertex_groups["keep"])
     back = {i: k for k, i in keys.items()}
@@ -1285,6 +1399,46 @@ def arrays(o, ao, bones):
     return pos, nor, tex, kind, jo, we, col, np.array(idx, np.uint32)
 
 
+def in_turn(mesh, keeps=32):
+    """The same mesh (`arrays`), its triangles in an order in which most of them lie beside the ones just before, and the
+    points as they come along. A graphics chip remembers the last few points it worked out: it had to work out 2.0 for
+    every triangle, now 0.75, and the file is 3% smaller. (Tom Forsyth, "Linear-speed vertex cache optimisation", 2006.)"""
+    *corners, idx = mesh
+    faces = idx.reshape(-1, 3).tolist()
+    of = [[] for _ in corners[0]]  # each point's triangles that are still to come
+    for t, f in enumerate(faces):
+        for v in f:
+            of[v].append(t)
+    # What a point is worth: more when it was used a moment ago, and more when few triangles need it any more.
+    ago = [0.75] * 3 + [(1 - (n - 3) / (keeps - 3)) ** 1.5 for n in range(3, keeps)] + [0.0] * 3
+    few = [0.0] + [2 / n ** 0.5 for n in range(1, max(map(len, of)) + 1)]
+    worth = [few[len(x)] for x in of]
+    total = [sum(worth[v] for v in f) for f in faces]
+    start = sorted(range(len(faces)), key=lambda t: -total[t])
+    order, done, recent, others = [], [False] * len(faces), [], iter(start)
+    t = next(others)
+    while t is not None:
+        done[t] = True
+        order.append(t)
+        for v in faces[t]:
+            of[v].remove(t)
+        recent = faces[t] + [v for v in recent if v not in faces[t]]
+        for n, v in enumerate(recent):
+            now = ago[n] + few[len(of[v])] if of[v] else 0.0
+            for q in of[v]:
+                total[q] += now - worth[v]
+            worth[v] = now
+        recent = recent[:keeps]
+        t = max((q for v in recent for q in of[v]), key=total.__getitem__, default=None)
+        if t is None:
+            t = next((q for q in others if not done[q]), None)
+    order = idx.reshape(-1, 3)[order].ravel()
+    points = order[np.sort(np.unique(order, return_index=True)[1])]
+    new = np.zeros(len(of), idx.dtype)
+    new[points] = np.arange(len(points))
+    return *(x[points] for x in corners), new[order]
+
+
 def write(path, meshes):
     """A GLB with a mesh a look: positions as floats, the rest packed small (KHR_mesh_quantization); its hair's locks beside
     it, if it has them (`Head.packed` of tools/hair_cards.py)."""
@@ -1309,7 +1463,8 @@ def write(path, meshes):
         j["accessors"].append(acc)
         return len(j["accessors"]) - 1
 
-    for name, extras, (pos, nor, tex, kind, jo, we, col, idx), *locks in meshes:
+    for name, extras, mesh, *locks in meshes:
+        pos, nor, tex, kind, jo, we, col, idx = in_turn(mesh)
         n8 = np.zeros((len(nor), 4), np.int8)
         n8[:, :3] = np.clip(np.round(nor * 127), -127, 127)
         k8 = np.zeros((len(kind), 4), np.int16)
@@ -1382,11 +1537,14 @@ def figures(look, looks, kinds, pack):
     o = made[0]
     full = tris(o)
     want, want_mid = (n + m * (looks[look][5] in hair_cuts.ASSETS) for n, m in zip((NEAR_TRIS, MID_TRIS), ASSET_TRIS))
-    near = lighter(o, look + "_near", want, 0.96) if full > want else o
-    if looks is LOOKS:  # and the edges of their clothes as thick as cloth
-        F = taken(near)
-        cloth_form.edged(F, T, sees(F))
-        stays_under(F, T["Neck"].z)
+    if looks is HORDE:
+        near = lighter(o, look + "_near", want, 0.96) if full > want else o
+    else:
+        balls = [[p for p in got["eyes"]["co"] if p.x * g > 0] for g in (1, -1)]
+        F = near_by(o, T, [sum(b, Vector()) / len(b) for b in balls])
+        if looks is LOOKS:  # and the edges of their clothes as thick as cloth
+            cloth_form.edged(F, T, sees(F))
+            stays_under(F, T["Neck"].z)
         near = build(look + "_near", F)
     bones = [b for b in BONES] + (["Bike", "Crank", "WheelF", "WheelR"] if kind == "cyclist" else [])
     out = []

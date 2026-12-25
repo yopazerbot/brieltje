@@ -116,6 +116,9 @@ for _s in "LR":
     OURS.update({f"Clavicle{_s}": f"{_s} Clavicle", f"UpperArm{_s}": f"{_s} UpperArm", f"LowerArm{_s}": f"{_s} Forearm", f"Hand{_s}": f"{_s} Hand",
                  f"Foot{_s}": f"{_s} Foot", f"Toe{_s}": f"{_s} Toe0"})
 ARMS = tuple(b + s for b in ("Clavicle", "UpperArm", "LowerArm", "Hand") for s in "LR")
+# Who was recorded jogging and running held the shoulders drawn up, by some 3 cm all the way round. In a villager's jacket that
+# was a shrug, the shoulders beside the chin. This much of what they ride higher on the way than in a stand goes off again.
+LOOSE = 0.8
 IX = {b: k for k, b in enumerate(BONES)}
 
 
@@ -275,14 +278,25 @@ class Moves:
             base[o] = quat(C).inverted(), A.to_quaternion()
         chest = quat(STAND["Spine2"])
 
+        def collarbone(on, Q, q):
+            """Its turn on a chest that is turned `on`: as far from how it lies in a neutral stand as was recorded."""
+            here = Quaternion(Q[IX["Spine2"]].tolist()).inverted() @ Quaternion(Q[IX[f"{q} Clavicle"]].tolist()) @ quat(clav[q]).inverted()
+            return on @ chest @ here @ chest.inverted()
+
+        down = {"L": Quaternion(), "R": Quaternion()}
+        if clip.way and "ClavicleL" in J:  # (the zombies have no collarbones)
+            for q, side in (("L", 1), ("R", -1)):
+                bone = (J["UpperArm" + q] - J["Clavicle" + q]).normalized()
+                high = [math.asin((collarbone(Quaternion(), Q, q) @ bone).z) - math.asin(bone.z) for Q in clip.Q[::max(1, clip.N // 60)]]
+                down[q] = Quaternion((0, 1, 0), side * LOOSE * max(0.0, sum(high) / len(high)))
+
         def turns(Q):
             """Each of our bones' turn from its rest pose."""
             D = {}
             for o, r in OURS.items():
                 q = Quaternion(Q[IX[r]].tolist())
                 if o.startswith("Clavicle"):
-                    here = Quaternion(Q[IX["Spine2"]].tolist()).inverted() @ q @ quat(clav[o[-1]]).inverted()
-                    D[o] = D["Chest"] @ chest @ here @ chest.inverted()
+                    D[o] = collarbone(D["Chest"] @ down[o[-1]], Q, o[-1])
                 else:
                     D[o] = q @ base[o][0] @ base[o][1]
             return D
