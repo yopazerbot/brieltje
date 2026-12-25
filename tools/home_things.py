@@ -1597,18 +1597,29 @@ def door_lining(k, w, h, thick, mat="door_white", face=0.055):
         k.box(0.0, w, h, h + face, z0, z1, mat, r=0.0015)
 
 
+def door_stop(k, w, h, t, d, mat, stop):
+    """What makes one half of an inside door's frame (`t` thick, `d` deep from the leaf's middle) shut tight by itself: the room
+    behind a shut door is not drawn, and past any gap one would see out of doors. The strip the leaf closes against, in this
+    half (`stop`) or, a hair smaller, once more on the leaf's other side; the frame on past the middle up to there, a hair
+    behind the other half's own face; and a thin metal strip on the floor under the leaf."""
+    out, z0, z1 = (0.013, -min(d - 0.001, 0.046), -0.0215) if stop else (0.012, 0.0225, min(d - 0.002, 0.045))
+    for x0, x1 in ((t - 0.003, t - 0.002 + out), (w - t + 0.002 - out, w - t + 0.003)):
+        k.box(x0, x1, 0, h - t, z0, z1, mat, r=0.0015, grain="y")
+    k.box(t - 0.002 + out, w - t + 0.002 - out, h - t - out, h - t + 0.001, z0, z1, mat, r=0.0015)
+    far = min(d - 0.001, 0.0235)
+    for x0, x1, f in ((-0.002, t - 0.0024, "-x"), (w - t + 0.0024, w + 0.002, "+x")):
+        k.box(x0, x1, 0, h, -0.001, far, mat, r=0, grain="y", skip="-z -y +y " + f)
+    k.box(t - 0.0024, w - t + 0.0024, h - t + 0.0004, h, -0.001, far, mat, r=0, skip="-z +y")
+    k.box(t - 0.0024, w - t + 0.0024, -0.002, 0.0046, 0, 0.0195, "gunmetal", r=0.001)
+
+
 def half_lining(k, w, h, thick, mat="door_white", face=0.055, stop=False):
     """One room's half of `door_lining`: from the leaf's middle (z 0) to -z, for a frame that is seen from two rooms. `stop`: the
     strip the leaf closes against, on the side it does not open to: the next room does not shine round a shut door."""
     k.slim = True
     t, d = 0.018, thick / 2 + 0.008
-    # That strip once more, a hair smaller, in the half on the leaf's other side: the room behind a shut door is not drawn, and
-    # past the leaf's edge one would see out of doors.
     if stop or d > 0.045:
-        out, z0, z1 = (0.013, -min(d - 0.001, 0.046), -0.0215) if stop else (0.012, 0.0225, min(d - 0.002, 0.045))
-        for x0, x1 in ((t - 0.003, t - 0.002 + out), (w - t + 0.002 - out, w - t + 0.003)):
-            k.box(x0, x1, 0, h - t, z0, z1, mat, r=0.0015, grain="y")
-        k.box(t - 0.002 + out, w - t + 0.002 - out, h - t - out, h - t + 0.001, z0, z1, mat, r=0.0015)
+        door_stop(k, w, h, t, d, mat, stop)
     for x0, x1, f in ((-0.002, t - 0.002, "-x"), (w - t + 0.002, w + 0.002, "+x")):
         k.box(x0, x1, 0, h, -d, 0, mat, r=0.0015, grain="y", skip="+z " + f)
     k.box(t - 0.002, w - t + 0.002, h - t, h, -d, 0, mat, r=0.0015, skip="+z +y")
