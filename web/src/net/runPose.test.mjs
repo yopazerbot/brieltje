@@ -1,7 +1,7 @@
 // node --test src/net/runPose.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { curl, ELBOW, elbowMore, HANDS, HEEL, heelMore, UPRIGHT } from './runPose.ts';
+import { bendOf, bent, ELBOW, elbowMore, HEEL, heelMore, offThigh, THIGH, thumbAt, UPRIGHT } from './runPose.ts';
 
 const D = 180 / Math.PI;
 test('on the run the elbows stay about square, and still swing', () => {
@@ -29,8 +29,50 @@ test('the back comes up by what the strides stoop too much, the chin with less',
   for (const s of Object.values(UPRIGHT)) assert.ok(s.chin < s.back.reduce((x, y) => x + y, 0));
 });
 
-test('fingers curl more towards the little finger, more on the run, never to a tight fist', () => {
+test('fingers bend more towards the little finger, more on the run, never to a tight fist', () => {
   const order = ['Index', 'Middle', 'Ring', 'Pinky'];
-  for (const run of [0, 0.5, 1]) for (let i = 1; i < order.length; i++) assert.ok(curl(order[i], run) > curl(order[i - 1], run));
-  for (const f of Object.keys(HANDS.rest)) assert.ok(curl(f, 0) < curl(f, 1) && curl(f, 1) < 0.75);
+  const all = (f, run) => [0, 1, 2].reduce((sum, j) => sum + bent(f, j, run), 0) * D;
+  for (const run of [0, 0.5, 1]) for (let i = 1; i < order.length; i++) assert.ok(all(order[i], run) > all(order[i - 1], run));
+  for (const f of order) {
+    for (const j of [0, 1, 2]) assert.ok(bent(f, j, 0) < bent(f, j, 1));
+    // Hanging, the tips bend least and point down and in; on the run they come round towards the palm, 270 being a tight fist.
+    assert.ok(bent(f, 2, 0) < bent(f, 0, 0) && bent(f, 2, 0) < bent(f, 1, 0));
+    assert.ok(all(f, 0) > 75 && all(f, 0) < 120, `${f} hanging ${all(f, 0).toFixed(0)}`);
+    assert.ok(all(f, 1) > 170 && all(f, 1) < 215, `${f} running ${all(f, 1).toFixed(0)}`);
+  }
+});
+
+test('round a bar every finger goes at least a third of a turn, and bends as a finger can', () => {
+  for (const f of ['Index', 'Middle', 'Ring', 'Pinky']) {
+    const [a, b, c] = [0, 1, 2].map((j) => bent(f, j, 'bar') * D);
+    assert.ok(a + b + c > 120 && a + b + c < 200, `${f} ${(a + b + c).toFixed(0)}`);
+    assert.ok(b > a && b <= 100 && c < b, f); // the middle joint does most
+  }
+});
+
+test('the right thumb is the left one in a mirror, and every turn is a whole one', () => {
+  const at = (body, joint, run, left) => { let q; thumbAt(body, joint, run, left, { set: (...v) => void (q = v) }); return q; };
+  for (const body of [0, 1]) for (const run of [0, 0.3, 1, 'bar']) for (const j of [0, 1, 2]) {
+    const [l, r] = [at(body, j, run, true), at(body, j, run, false)];
+    assert.ok(Math.abs(Math.hypot(...l) - 1) < 1e-9);
+    assert.deepEqual(r, [l[0], -l[1], -l[2], l[3]]);
+  }
+});
+
+test('a fist that comes near the thigh at a sprint goes round it, without a jump', () => {
+  assert.equal(offThigh(0.3, 0.8), 0);
+  assert.ok(offThigh(THIGH.near - 1e-6, 0.8) < 1e-5, 'starts from nothing');
+  for (const away of [1, 0.8, 0.4]) for (let d = 0.02; d < THIGH.near; d += 0.004) {
+    const go = offThigh(d, away);
+    const after = Math.hypot(d + go * away, go * Math.sqrt(1 - away * away));
+    assert.ok(Math.abs(after - THIGH.near) < 1e-9, `${d.toFixed(3)} at ${away}: ${after.toFixed(3)}`);
+  }
+});
+
+test('a joint tells how far it is bent, whichever way round its turn is written', () => {
+  for (const deg of [-10, 0, 20, 84, 120]) {
+    const [x, w] = [-Math.sin(deg / D / 2), Math.cos(deg / D / 2)];
+    assert.ok(Math.abs(bendOf({ x, w }) * D - deg) < 1e-9);
+    assert.ok(Math.abs(bendOf({ x: -x, w: -w }) * D - deg) < 1e-9);
+  }
 });

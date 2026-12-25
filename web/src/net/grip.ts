@@ -76,13 +76,13 @@ export function gripPose(model: THREE.Object3D, fist: THREE.AnimationClip, cup: 
     return { at: h.at.clone().sub(held), turn: new THREE.Quaternion().setFromRotationMatrix(frame).multiply(own[side]), cup: h.cup };
   };
   const guns = Object.fromEntries(Object.entries(HOLDS).map(([w, h]) => [w, { right: wrist('right', h.right), left: wrist('left', h.left) }])) as Record<WeaponId, { right: Wrist; left: Wrist }>;
-  /** Where a hand on a bar has its wrist, and how it is turned (both in the world). */
-  const onBar = (side: 'right' | 'left', b: Bar, at: THREE.Vector3, turn: THREE.Quaternion): void => {
+  /** Where a hand on a bar has its wrist, and how it is turned (both in the world); `out`: the bar's middle out of the palm (m). */
+  const onBar = (side: 'right' | 'left', b: Bar, at: THREE.Vector3, turn: THREE.Quaternion, out = HELD.palm): void => {
     _x.copy(b.along).normalize();
     _y.copy(b.palm).addScaledVector(_x, -b.palm.dot(_x)).normalize();
     _z.crossVectors(_x, _y);
     turn.setFromRotationMatrix(_m.makeBasis(_x, _y, _z)).multiply(own[side]);
-    at.copy(b.at).addScaledVector(_x, -palm).addScaledVector(_y, -HELD.palm).addScaledVector(_z, side === 'left' ? -HELD.down : HELD.down);
+    at.copy(b.at).addScaledVector(_x, -palm).addScaledVector(_y, -out).addScaledVector(_z, side === 'left' ? -HELD.down : HELD.down);
   };
   mixer.stopAllAction();
   mixer.uncacheRoot(model);

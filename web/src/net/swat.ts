@@ -12,7 +12,7 @@ import { CLEAR, clears } from './clear';
 import { Jolt, limping, type Blow } from './limp';
 import { Pivot, PIVOT } from './pivot';
 import { Recoil } from './recoil';
-import { curl, ELBOW, elbowMore, HANDS, HEEL, heelMore, UPRIGHT, type Finger } from './runPose';
+import { bendOf, bent, ELBOW, elbowMore, HANDS, HEEL, heelMore, offThigh, THIGH, thumbAt, UPRIGHT, type Finger } from './runPose';
 import { kickAt, type Kick } from './kickPose';
 import type { AtPlay, OnBench, OnSwing } from '../toys/held';
 import type { RiderFeel } from '../world/horses';
@@ -940,6 +940,12 @@ function closeFinger(f: { bone: THREE.Object3D; q: THREE.Quaternion; joint: numb
   if (k > 1) f.bone.quaternion.multiply(_q.setFromAxisAngle(_a.set(-1, 0, 0), (k - 1) * TIGHTER[f.joint]));
 }
 
+/** A finger `run` of the way from hanging to a loose fist, or round a bar (net/runPose.ts), `w` of that. */
+function bendFinger(f: { bone: THREE.Object3D; joint: number; left: boolean; of: Finger | 'Thumb'; body: number }, run: number | 'bar', w: number): void {
+  if (f.of === 'Thumb') f.bone.quaternion.slerp(thumbAt(f.body, f.joint, run, f.left, _q), w);
+  else f.bone.quaternion.multiply(_q.setFromAxisAngle(_a.set(-1, 0, 0), (bent(f.of, f.joint, run) - bendOf(f.bone.quaternion)) * w));
+}
+
 /** Turn a bone by `angle` round a world axis (its children go with it; matrices are brought up to date by the caller). */
 export function rotateWorld(bone: THREE.Object3D, axis: THREE.Vector3, angle: number): void {
   if (Math.abs(angle) < 1e-4) return;
@@ -1078,6 +1084,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   const leftArm = [arms.l.upper, arms.l.lower, arms.l.wrist];
   const freeArm = leftArm.map(() => new THREE.Quaternion()); // ONE_HAND: the left arm as the clip had it
   const knuckles = [bone('Middle1R'), bone('Middle1L')]; // where the hands point (net/runPose.ts)
+  const curled = [bone('Middle2R'), bone('Middle2L')];
   root.updateWorldMatrix(true, true);
   const armLengths = armList.map((arm) => {
     const elbow = worldPos(arm.lower, new THREE.Vector3());
@@ -1122,7 +1129,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   // writes a bone whose value changed (and never one no clip moves, like the abdomen), so each
   // frame they are put back to the clips' pose first: what is done here never adds up.
   // (The bone over the pelvis with them: a recorded gait holds it still, and the lean setting off added up in it.)
-  const fingers = [...t.grip.fingers].map(([name, q]) => ({ bone: bone(name), q, joint: Number(name.at(-2)) - 1, cup: name.endsWith('L') ? t.grip.cupped.get(name)! : q, left: name.endsWith('L'), of: name.replace(/\d[LR]$/, '') as Finger, n: FINGERS.findIndex((f) => name.startsWith(f)) })).filter((f) => !!f.bone);
+  const fingers = [...t.grip.fingers].map(([name, q]) => ({ bone: bone(name), q, joint: Number(name.at(-2)) - 1, cup: name.endsWith('L') ? t.grip.cupped.get(name)! : q, left: name.endsWith('L'), of: name.replace(/\d[LR]$/, '') as Finger | 'Thumb', body: shape, n: FINGERS.findIndex((f) => name.startsWith(f)) })).filter((f) => !!f.bone);
+  const armOut = HANDS.clear[shape];
   /** The tip of a finger or a thumb, from its last two joints. */
   const tipOf = (finger: 'Thumb' | 'Index', s: number, out: THREE.Vector3): THREE.Vector3 => {
     const side = s < 0 ? 'L' : 'R';
@@ -2572,12 +2580,18 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       // The hands loosely closed, as they hang or on the run (what they hold closes them all the way, below).
       handRun += (smooth(1.5, 3, p.speed) * go - handRun) * k(HANDS.ease);
       handOpen += ((alive && (p.handsUp || p.gesture || swimW > 0.5 || fallW > 0.5) ? 1 : 0) - handOpen) * k(HANDS.ease);
-      if (p.far < HANDS.far && handOpen < 0.99) for (const f of fingers) f.bone.quaternion.slerp(f.q, curl(f.of, handRun) * (1 - handOpen));
+      if (p.far < HANDS.far && handOpen < 0.99) for (const f of fingers) bendFinger(f, handRun, 1 - handOpen);
       spine[0].updateMatrixWorld(true); // the upper body (arms and head with it) as turned
+      if (p.far < FAR_ARMS && handOpen < 0.99) for (const [arm, way] of [[arms.r, -1], [arms.l, 1]] as const) {
+        // An arm that hangs hangs clear of the leg (net/runPose.ts).
+        v.copy(worldPos(arm.wrist, swimB)).sub(worldPos(arm.upper, swimA)).normalize();
+        const hang = smooth(0.8, 0.95, -v.y) * (1 - handOpen);
+        if (hang > 0.01) rotateWorld(arm.upper, fwd, way * armOut * hang), arm.upper.updateMatrixWorld(true);
+      }
       const armRun = (jogs + runs) * (1 - handOpen);
       if (armRun > 0.01 && p.far < FAR_ARMS) {
         // On the run the elbows about square, the wrists nearly straight.
-        for (const [arm, knuckle] of [[arms.r, knuckles[0]], [arms.l, knuckles[1]]] as const) {
+        for (const [arm, knuckle, finger, leg] of [[arms.r, knuckles[0], curled[0], legs[1]], [arms.l, knuckles[1], curled[1], legs[0]]] as const) {
           const e = worldPos(arm.lower, swimA);
           v.copy(e).sub(worldPos(arm.upper, swimT)).normalize();
           swimT.copy(worldPos(arm.wrist, swimB)).sub(e).normalize();
@@ -2591,6 +2605,17 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           const off = Math.acos(Math.max(-1, Math.min(1, v.dot(swimT))));
           if (off > 0.05) rotateWorld(arm.wrist, v.cross(swimT).normalize(), off * ELBOW.wrist * armRun);
           arm.wrist.updateMatrixWorld(true);
+          // The fist over and round the thigh that comes up beside it.
+          const hip = worldPos(leg.upper, swimT), fist = worldPos(arm.wrist, swimB).lerp(worldPos(knuckle, swimA), 0.6);
+          if (finger) fist.lerp(worldPos(finger, swimA), 0.5);
+          v.copy(worldPos(leg.lower, swimA)).sub(hip);
+          fist.sub(hip).addScaledVector(v, -Math.max(0, Math.min(1, fist.dot(v) / v.lengthSq())));
+          const d = fist.length();
+          if (d >= THIGH.near || d < 0.01) continue;
+          v.copy(fist).divideScalar(d).addScaledVector(right, leg.sign * THIGH.out).normalize();
+          worldPos(arm.wrist, swimT).addScaledVector(v, offThigh(d, v.dot(fist) / d) * armRun);
+          reach(arm.upper, arm.lower, arm.wrist, swimT, worldPos(arm.lower, swimA));
+          arm.upper.updateMatrixWorld(true);
         }
       }
 
@@ -2681,19 +2706,19 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
             reach(arm.upper, arm.lower, arm.wrist, grip, pole);
             continue;
           }
-          t.grip.onBar(s < 0 ? 'left' : 'right', heldBars![s < 0 ? 0 : 1], target, barTurn);
+          t.grip.onBar(s < 0 ? 'left' : 'right', heldBars![s < 0 ? 0 : 1], target, barTurn, 0.031);
           short = Math.max(short, worldPos(arm.upper, _c).distanceTo(target) - armLengths[s < 0 ? 1 : 0] * 0.995);
           reach(arm.upper, arm.lower, arm.wrist, target.lerp(grip, 1 - barW), pole);
           barFree.copy(arm.wrist.quaternion);
           alignHand(arm.wrist, barTurn, noTurn);
           arm.wrist.quaternion.slerp(barFree, 1 - barW);
         }
-        if (barW > 0.01) for (const f of fingers) f.bone.quaternion.slerp(f.q, barW);
-        if (p.bike?.bars) barLean += (Math.min(0.24, Math.max(-0.1, barLean + short * 1.5)) - barLean) * k(6);
+        if (barW > 0.01) for (const f of fingers) bendFinger(f, 'bar', barW);
+        if (p.bike?.bars) barLean += (Math.min(0.5, Math.max(-0.1, barLean + short * 1.5)) - barLean) * k(6);
       }
       if (saddle && !shownGun && rideW > 0.01) {
         // On a horse with no gun in hand: both hands on the reins, the fingers closed round them.
-        for (const f of fingers) f.bone.quaternion.copy(f.q);
+        for (const f of fingers) bendFinger(f, 1, 1);
         toReins(arms.l, -1, rideW);
         toReins(arms.r, 1, rideW);
       }
@@ -2842,7 +2867,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       }
       if (ladW > 0.01 && !shownGun) {
         // LADDER: each hand up its rail with the other foot (the left with the right), the fingers closed round it.
-        for (const f of fingers) f.bone.quaternion.slerp(f.q, ladW);
+        for (const f of fingers) bendFinger(f, 'bar', ladW);
         for (const [arm, s] of [[arms.l, -1], [arms.r, 1]] as const) {
           const c = ladS.up / (2 * ladS.rung) + (s < 0 ? 0.5 : 0);
           const f = c - Math.floor(c);
