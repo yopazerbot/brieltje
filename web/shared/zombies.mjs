@@ -1136,6 +1136,99 @@ export function navOn(nb, boxes = []) {
     forBig = big;
   };
   const want = new Uint8Array(N);
+  /**
+   * The grid in parts: each house (`1` on), each piece of open ground, each roof (`lofts` on), with the parts beside it (on foot or by a
+   * climb; `beside[1]`: by the climbs the big ones fit on). A field with somebody in a house or up on a roof only goes into a few of
+   * them (`toLive`): the rest are most of the squares of a place. Made as the game begins.
+   */
+  let parts = null;
+  const partsOf = () => {
+    if (parts) return parts;
+    const of = new Uint16Array(N);
+    let count = 1 + H.areas.length;
+    for (let v = 0; v < m; v++) of[n + v] = 1 + H.colArea[FCOL[v]];
+    const fill = (k0, each) => {
+      let head = 0, tail = 0;
+      queue[tail++] = k0;
+      of[k0] = count;
+      while (head < tail) {
+        each(queue[head++], (q) => {
+          if (of[q]) return;
+          of[q] = count;
+          queue[tail++] = q;
+        });
+      }
+      count++;
+    };
+    for (let k0 = 0; k0 < n; k0++) {
+      if (!block[k0] && !of[k0]) fill(k0, (k, fn) => {
+        for (let s = 0; s < 8; s++) if (open(k, s)) fn(k + OFF[s]);
+      });
+    }
+    const lofts = count;
+    for (let k0 = M; k0 < N; k0++) {
+      if (!of[k0]) fill(k0, (k, fn) => {
+        for (let e = X.start[k - M]; e < X.start[k - M + 1]; e++) if (X.to[e] >= M) fn(X.to[e]);
+      });
+    }
+    const sets = [0, 1].map(() => Array.from({ length: count }, () => new Set()));
+    const join = (a, b, big = true) => {
+      if (!a || !b || a === b) return;
+      for (const set of big ? sets : [sets[0]]) set[a].add(b), set[b].add(a);
+    };
+    for (const [k, list] of seams) for (const q of list) join(of[k], of[q]);
+    if (X) {
+      const row = (k, r) => {
+        for (let e = X.start[r]; e < X.start[r + 1]; e++) join(of[k], of[X.to[e]]);
+      };
+      for (let r = 0; r < X.r; r++) row(M + r, r);
+      for (const [k, r] of X.rowOf) row(k, r);
+      for (const w of ways) join(of[w.a], of[w.b], w.c.big);
+    }
+    parts = { of, lofts, beside: sets.map((l) => l.map((p) => [...p])), live: new Uint8Array(count), met: new Uint8Array(count), need: new Uint8Array(count), left: new Uint16Array(count) };
+    return parts;
+  };
+  /**
+   * The parts a field from `sources` goes into (`live`) to find the first `must` of `until`: the open ground, those someone is in, and
+   * the roofs beside a player's roof and beside those (another way up to them, a bridge); of the rest only what it takes to join these.
+   * `met`: the parts it can come to; without `inside` (nobody in a house or on a roof) that is the open ground they stand on.
+   */
+  const toLive = (sources, until, big, must, inside) => {
+    const { of, lofts, beside, live, met, need, left } = partsOf(), next = beside[+big], count = live.length, houses = H.areas.length;
+    const reach = () => {
+      const list = [];
+      met.fill(0);
+      for (const k of sources) if (k >= 0 && !met[of[k]]) met[of[k]] = 1, list.push(of[k]);
+      for (let i = 0; inside && i < list.length; i++) for (const q of next[list[i]]) if (live[q] && !met[q]) met[q] = 1, list.push(q);
+    };
+    need.fill(0);
+    for (let i = 0; i < must; i++) if (until[i] >= 0 && want[until[i]]) need[of[until[i]]] = 1;
+    for (const k of sources) if (k >= 0) need[of[k]] = 1;
+    live.fill(1);
+    for (let p = 0; p < count; p++) if (!need[p] && (p <= houses || p >= lofts)) live[p] = 0;
+    for (const k of sources) {
+      if (k < M) continue;
+      for (const p of next[of[k]]) if (p >= lofts) for (const q of [p, ...next[p]]) if (q >= lofts) live[q] = 1;
+    }
+    reach();
+    if (!inside) return parts;
+    if (need.some((v, p) => v && !met[p])) live.fill(1), reach(); // they don't hang together: all of them
+    for (let i = must; i < until.length; i++) if (met[of[until[i]]]) need[of[until[i]]] = 1;
+    // Without the blind alleys: those that lead nowhere else, one after the other.
+    const ends = [];
+    for (let p = 1; p < count; p++) {
+      left[p] = 0;
+      for (const q of next[p]) left[p] += live[q];
+      if (live[p] && left[p] <= 1 && !need[p]) ends.push(p);
+    }
+    while (ends.length) {
+      const p = ends.pop();
+      if (!live[p]) continue;
+      live[p] = 0;
+      for (const q of next[p]) if (live[q] && --left[q] <= 1 && !need[q]) ends.push(q);
+    }
+    return parts;
+  };
   // Which open nodes join up: worked out once, and again after a pane breaks or is mended, so a spot
   // the players can't be reached from (a closed-off garden) is known without a field reaching it.
   const region = new Int32Array(N);
@@ -1229,6 +1322,7 @@ export function navOn(nb, boxes = []) {
   measure();
   regionsDirty = true;
   regions();
+  if (X) partsOf();
 
   return {
     cell: C,
@@ -1375,8 +1469,10 @@ export function navOn(nb, boxes = []) {
      * or one of `until` is in one (else round them, as walls: most of the time nobody is inside, and
      * their squares are four to a square outdoors). The roofs and the climbs in the same way, only when a source or one of
      * `until` is up there (and then the houses too: a way up may go through one). `big`: the big ones' own field.
+     * `must`: the first so many of `until` have to be found if there is any way: it goes into as few houses and over as few roofs as
+     * it can (toLive), and once more through all of them if that left one out.
      */
-    field(sources, until = null, big = false) {
+    field(sources, until = null, big = false, must = -1) {
       layer(big);
       if (++epoch > 0xfffe) {
         stamp.fill(0);
@@ -1394,11 +1490,19 @@ export function navOn(nb, boxes = []) {
       }
       const max = Math.round((ZOMBIE.fieldReach * (roofs ? 1.4 : 1)) / UNIT);
       const mask = roofs ? 511 : 15;
-      for (const k of until ?? []) {
-        if (k >= 0 && isOpen(k) && !want[k]) {
-          want[k] = 1;
-          wanted++;
-        }
+      // Of the first `must`, those no way joins to any source are not waited for: the search would go on to its end.
+      const joined = new Set();
+      if (must > 0) for (const k of sources) if (k >= 0) joined.add(this.region(k, big));
+      until?.forEach((k, i) => {
+        if (k < 0 || !isOpen(k) || want[k] || (i < must && !joined.has(this.region(k, big)))) return;
+        want[k] = 1;
+        wanted++;
+      });
+      const few = X && must >= 0 && (houses || until.length > must) ? toLive(sources, until, big, must, houses) : null, of = few?.of, live = houses ? few?.live : null;
+      // The others of `until` (places to come out) only where it comes: not in a garden there is no way out of but over a roof.
+      for (let i = must; few && i < until.length; i++) {
+        const k = until[i];
+        if (k >= 0 && want[k] && !few.met[of[k]]) want[k] = 0, wanted--;
       }
       for (const k of sources) {
         if (k < 0 || at(k) === 0) continue;
@@ -1423,7 +1527,7 @@ export function navOn(nb, boxes = []) {
               const row = k >= M ? k - M : X.rowOf.get(k);
               for (let e = X.start[row]; e < X.start[row + 1]; e++) {
                 const q = X.to[e];
-                if (!isOpen(q)) continue;
+                if (!isOpen(q) || (live && !live[of[q]])) continue;
                 const nd = d + X.cost[e] + (q < n ? near[q] * 4 : q < M ? fnear[q - n] * 2 : 0);
                 if (nd < at(q)) {
                   dist[q] = nd;
@@ -1436,7 +1540,7 @@ export function navOn(nb, boxes = []) {
             if (flag[k] & 2) {
               for (const e of wayAt.get(k)) {
                 const way = ways[e.w];
-                if (big && !way.c.big) continue;
+                if ((big && !way.c.big) || (live && !live[of[e.to]])) continue;
                 // A zombie comes the other way over it: from its far end to here.
                 const nd = d + (e.up ? way.down : way.up);
                 if (nd < at(e.to)) {
@@ -1463,7 +1567,7 @@ export function navOn(nb, boxes = []) {
             }
             if (!houses || !seamOf[k]) continue;
             for (const q of seams.get(k)) {
-              if (!enabled[q - n]) continue;
+              if (!enabled[q - n] || (live && !live[of[q]])) continue;
               const nd = d + 3 + fnear[q - n] * 2;
               if (nd < at(q)) {
                 dist[q] = nd;
@@ -1479,7 +1583,7 @@ export function navOn(nb, boxes = []) {
             const q = ADJ[e];
             let nd;
             if (q < n) {
-              if (block[q]) continue;
+              if (block[q] || (live && !live[of[q]])) continue;
               nd = d + ACOST[e] + near[q] * 4;
             } else {
               if (!enabled[q - n]) continue;
@@ -1494,9 +1598,17 @@ export function navOn(nb, boxes = []) {
           }
         }
       }
-      for (const b of buckets) b.length = 0;
+      if (pending > 0) for (const b of buckets) b.length = 0;
       // Zombies out of reach (or the search ended first) leave their marks: cleared for the next field.
-      if (wanted > 0) for (const k of until) if (k >= 0) want[k] = 0;
+      if (wanted > 0) {
+        let missed = false;
+        until.forEach((k, i) => {
+          if (k < 0 || !want[k]) return;
+          want[k] = 0;
+          if (i < must) missed = true;
+        });
+        if (live && missed) this.field(sources, until, big);
+      }
     },
     /** How far along the way (m) from node `k` to the nearest source of the last field; Infinity out of reach. */
     distance(k, big = false) {
@@ -1822,6 +1934,7 @@ export class Horde {
       // players reaches: those up to spawnMax, and once pick() looks further (three looks found nothing) those as far
       // as it looks.
       const due = (this.toSpawn || this.bigs) && standing < this.cap && !this.resting && now + ZOMBIE.fieldEvery >= this.nextSpawn;
+      const must = up.length;
       const placing = this.phase === 'wave' && (due || this.lostDue(now));
       if (placing) {
         this.measureSpots(targets);
@@ -1833,9 +1946,9 @@ export class Horde {
         }
       }
       if (this.riders.length) this.crowd(now);
-      this.nav.field(from.length ? from : [this.homeNode], up);
+      this.nav.field(from.length ? from : [this.homeNode], up, false, must);
       if (this.riders.length) {
-        this.fieldBig(targets);
+        this.fieldBig(now, targets);
         this.queue(now);
       }
       this.perched(now, targets, ev);
@@ -2028,12 +2141,20 @@ export class Horde {
    * leads they go by a field of their own: to who they can get at, else to the feet of the climbs nearest that player,
    * where they wait for them to come down.
    */
-  fieldBig(targets) {
+  fieldBig(now, targets) {
     const nav = this.nav;
     this.bigField = false;
     const bigs = [];
     for (const z of this.zombies.values()) if (z.kind === BIG && z.act !== 'down') bigs.push(z.node);
     if (!bigs.length || !targets.some((p) => this.seeds.get(p.name)?.node >= nav.roof || this.seeds.get(p.name)?.on >= 0)) return;
+    // They are slow: once a second does, as long as nobody went up or came down and each of them has its way.
+    const who = targets.map((p) => `${p.name}:${nav.region(this.seeds.get(p.name)?.node ?? -1, true)}:${(this.seeds.get(p.name)?.on ?? -1) >= 0}`).join(' ');
+    if (who === this.bigWho && now - this.bigAt < ZOMBIE.fieldEvery * 1.5 && bigs.every((k) => nav.distance(k, true) < Infinity)) {
+      this.bigField = true;
+      return;
+    }
+    this.bigWho = who;
+    this.bigAt = now;
     const from = [];
     for (const r of new Set(bigs.map((k) => nav.region(k, true)))) for (const p of targets) {
       const s = this.seeds.get(p.name);
@@ -2048,16 +2169,17 @@ export class Horde {
       for (const f of feet.slice(0, 3)) from.push(f[1]);
     }
     if (!from.length) return;
-    nav.field(from, bigs, true);
+    nav.field(from, bigs, true, bigs.length);
     // One too far from that way up to know it: to the foot of a climb near it, for now.
     const lost = bigs.filter((k) => nav.distance(k, true) === Infinity);
     if (lost.length) {
+      const known = from.length;
       for (const k of lost) {
         const feet = nav.ways.flatMap(({ a, b }) => [a, b]).filter((q) => nav.region(q, true) === nav.region(k, true));
         const off = (q) => Math.hypot(nav.px(q) - nav.px(k), nav.pz(q) - nav.pz(k));
         if (feet.length) from.push(feet.reduce((p, q) => (off(q) < off(p) ? q : p)));
       }
-      nav.field(from, bigs, true);
+      if (from.length > known) nav.field(from, bigs, true);
     }
     this.bigField = true;
   }
@@ -2394,14 +2516,14 @@ export class Horde {
     // Apart: two zombies in one another (on one floor) are pushed out (m/s), so a crowd spreads round its player.
     const push = new Map(list.map((z) => [z, { x: 0, z: 0 }]));
     for (let a = 0; a < list.length; a++) {
-      if (list[a].on) continue; // on a climb: one after the other there (ride)
       for (let b = a + 1; b < list.length; b++) {
         const p = list[a];
         const q = list[b];
-        if (q.on) continue;
+        if (p.on && q.on) continue; // on a climb: one after the other there (ride), and whoever is on foot keeps out of its way
         const r = (p.kind === BIG ? ZOMBIE.bigRadius : ZOMBIE.radius) + (q.kind === BIG ? ZOMBIE.bigRadius : ZOMBIE.radius);
         let dx = p.x - q.x;
         let dz = p.z - q.z;
+        if (dx >= r || -dx >= r || dz >= r || -dz >= r) continue; // nearly all pairs
         const d = Math.hypot(dx, dz);
         if (d >= r || Math.abs(p.y - q.y) > 1.2) continue;
         if (d < 1e-3) [dx, dz] = [Math.sin(p.id), Math.cos(p.id)];
@@ -2661,9 +2783,13 @@ export class Horde {
     if (tgt && td < ZOMBIE.straight) {
       if (z.node < nav.outdoor && !nav.inHouse(tgt.x, tgt.z) && !(this.seeds.get(tgt.name)?.node >= nav.roof)) straight = nav.clear(z.x, z.z, tgt.x, tgt.z);
       else {
-        const end = nav.walk(z.node, z.x, z.z, tgt.x, tgt.z);
-        const dy = end >= 0 ? tgt.y - nav.y(end, tgt.x, tgt.z) : 0;
-        straight = end >= 0 && dy > LEVEL_LO && dy < LEVEL_HI;
+        // (looked at some seven times a second: that walk takes longer than all the rest of a step)
+        if (!(now < z.lineTo) || z.lineAt !== tgt.name) {
+          const end = nav.walk(z.node, z.x, z.z, tgt.x, tgt.z);
+          const dy = end >= 0 ? tgt.y - nav.y(end, tgt.x, tgt.z) : 0;
+          Object.assign(z, { line: end >= 0 && dy > LEVEL_LO && dy < LEVEL_HI, lineTo: now + 140, lineAt: tgt.name });
+        }
+        straight = z.line;
       }
     }
     // On by a climb: to its foot, and onto it once there is room; else it waits there.

@@ -149,8 +149,35 @@ test('no roof is a base: they get at every square a player can stand on up there
     }
     const one = [...ledges.values()].reduce((n, v) => n + v, 0), widest = Math.max(0, ...ledges.values());
     t.diagnostic(`${id}: ${squares / 4} m2 of roof, ${out / 4} m2 out of reach, ${one / 4} m2 with one way only (ledges of ${widest / 4} m2 at most), ${nav.ways.length} ways`);
-    assert.ok(out / 4 <= 1, `${id}: ${out / 4} m2 out of reach`);
+    assert.ok(out / 4 <= 0.5, `${id}: ${out / 4} m2 out of reach`); // a ledge on the church a foot wide
     assert.ok(widest <= 12 && one < squares * 0.01, `${id}: ${one / 4} m2 with one way only, ${widest / 4} m2 of it on one roof`);
+  }
+});
+
+test('the short search for them (few houses, few roofs) finds everyone the whole one does, nearly always as near', () => {
+  let a = 5;
+  const dice = (l) => l[Math.floor((a = (a * 16807) % 2147483647) / 2147483647 * l.length)];
+  for (const id of PLACES) {
+    const { nav, spots } = grid(id), count = new Map(), kinds = [[], [], []]; // squares outdoors, in houses, on roofs
+    for (const s of spots) count.set(nav.region(s.node), (count.get(nav.region(s.node)) ?? 0) + 1);
+    const main = [...count].sort((p, q) => q[1] - p[1])[0][0];
+    for (let k = 0; k < nav.nodes; k++) if (nav.open(k) && nav.region(k) === main) kinds[k >= nav.roof ? 2 : k >= nav.outdoor ? 1 : 0].push(k);
+    const [ground, inside, roofs] = kinds, house = inside.length ? inside : ground;
+    let all = 0, same = 0;
+    for (let round = 0; round < 12; round++) {
+      const from = [dice(roofs), dice(ground), dice(round % 4 === 3 ? house : ground), dice(round % 3 === 2 ? roofs : ground)];
+      const to = Array.from({ length: 45 }, (_, i) => dice(i % 4 === 0 ? roofs : i % 9 === 1 ? house : ground));
+      nav.field(from, to);
+      const whole = to.map((k) => nav.distance(k));
+      nav.field(from, to, false, to.length);
+      to.forEach((k, i) => {
+        const d = nav.distance(k);
+        assert.ok(whole[i] === Infinity || (d < Infinity && d >= whole[i]), `${id}: ${whole[i]} m by the whole search, ${d} by the short one`);
+        all++;
+        if (d === whole[i]) same++;
+      });
+    }
+    assert.ok(same > all * 0.88, `${id}: ${same} of ${all} as near`);
   }
 });
 
