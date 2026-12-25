@@ -141,7 +141,7 @@ export interface ZombieSample {
   y: number | null;
 }
 
-export function zombieEntry(z: { id: number; x: number; z: number; yaw: number; act: string; kind: number; hp: number; y?: number }): Entry;
+export function zombieEntry(z: { id: number; x: number; z: number; yaw: number; act: string; kind: number; hp: number; y?: number; hurler?: boolean; aim?: unknown }): Entry;
 export function readZombie(e: Entry): ZombieSample;
 export function readPlayer(e: Entry): PlayerSample;
 export function readCar(e: Entry): CarSample;

@@ -15,19 +15,23 @@
 // them. Next to you it swipes (an attack you can step away from: the hit lands after a wind-up),
 // never through a wall or a floor. Every fifth wave brings big ones, slow and tough, who pound the
 // ground round them. Who stands where no zombie can reach (a roof, a car's roof) is warned, and out
-// of the wave if they stay.
+// of the wave if they stay. From wave 4 a few keep their distance and throw stones (shared/stones.mjs), at whoever is up
+// on a roof first.
 //
 // Who is down waits for the end of the wave; when every player who fights is down at once, the
 // game is over (Horde.tick says so). The caller keeps the players' health and the messages.
 
 import { CLIMB, courseOf, offLine, onCourse } from './climbs.mjs';
 import { loftGrid } from './lofts.mjs';
+import { airTime, blocksOf, meets, pathEnd, STONE, stoneAt, throwersOf, throwersUp, throwTo } from './stones.mjs';
 
 /** The four kinds of regular zombie (web/public/models/zombies.glb), then the big one. */
 export const VARIANTS = ['shirt', 'hoodie', 'overall', 'farmer'];
 export const BIG = 4;
 /** The runners are always the teen in the hoodie (so you know one from afar); the others walk. */
 export const RUNNER = 1;
+/** Who throws stones is always the one in the overall (a road worker: in an orange vest, a sack of cobbles on its back). */
+export const HURLER = 2;
 /** A chosen wave stays within practical integer sizes; normal progression is unchanged. */
 export const MAX_ADMIN_WAVE = 9999;
 const WALKERS = [0, 2, 3];
@@ -1383,6 +1387,18 @@ export function navOn(nb, boxes = []) {
     measure,
     /** The bare ground's height at (x, z). */
     ground,
+    /** The place's blocks (the same list for every game there), this game's cars, and whether pane `i` is out: what a stone breaks on (shared/stones.mjs). */
+    prisms,
+    panes,
+    height,
+    boxes,
+    gone: (i) => broken.has(i),
+    /** How high the skin of a roof one can stand on is at (x, z), or -Infinity. */
+    roofTop(x, z) {
+      const k = X ? cellAt(x, z) : -1;
+      const q = k >= 0 && X.at[k] ? loftIn(k, Infinity) : -1;
+      return q < 0 ? -Infinity : nodeY(M + q, x, z);
+    },
     /** Whether a zombie can stand at (x, z) outdoors (not in a house's grid). */
     walkable(x, z) {
       const k = cellAt(x, z);
@@ -1844,6 +1860,7 @@ const fresh = (z, now) => ({
   lunger: !!z.lunger, lame: !!z.lame, hurry: false, lungeAt: 0, dashFrom: 0, dashTo: 0, alertUntil: 0, steadyUntil: 0, climbUntil: 0, lostAt: undefined,
   slow: 1, slowUntil: 0, lull: 1, lullUntil: 0, // shared/loot.mjs
   on: null, queue: null, round: null, fall: null, line: false, lineTo: 0, lineAt: null, // the ways up to the roofs
+  hurler: !!z.hurler, aim: null, stoneAt: now + 1500, look: 0, sees: null, side: z.id % 2 ? 1 : -1, // the stones
 });
 
 /**
@@ -1914,6 +1931,16 @@ export class Horde {
     this.ran = false;
     /** The wave this game begins at (start) */
     this.first = 1;
+    /** The stones in the air: number -> { n, z (its thrower), name (whom it is for), at, x, y, z, vx, vy, vz, end (s till it breaks on what stands), t, m, glass, damage } */
+    this.stones = new Map();
+    this.nextStone = 1;
+    /** Which of this wave's regular zombies throw: how many come out before each; how many came out so far; whether one came yet in this game */
+    this.hurls = [];
+    this.out = 0;
+    this.hurled = false;
+    /** Player name -> { since (they are in the game), x, z, at, vx, vz }: how they go now (where a stone is aimed) */
+    this.went = new Map();
+    this.solid = null;
   }
 
   /** The first break, before wave `first`: wave 1, or a later one with the break that follows the wave before it. */
@@ -1937,6 +1964,7 @@ export class Horde {
     this.starved = 0;
     this.until = 0;
     this.first = 1;
+    this.stones.clear();
     this.wave = wave - 1;
     const events = ids.length ? [{ type: 'gone', ids }] : [];
     this.begin(now, players, events);
@@ -1968,7 +1996,10 @@ export class Horde {
    * { type: 'perch', name, ms } (player `name` stands out of every zombie's reach: out of the wave in
    * `ms` unless they come down), { type: 'perchOut', name } (they stayed), { type: 'cleared', wave, ms }
    * (everyone down comes back now; the break lasts `ms`: breakAfter), { type: 'gone', ids } (fallen zombies to take away) and
-   * { type: 'over', wave }.
+   * { type: 'over', wave }. Of the stones: { type: 'throwers' } (the game's first one who throws is out), { type: 'stone', ...a stone of
+   * `stones` } (it left the hand), { type: 'stoneHit', n, id, name, damage, x, y, z, from } (player `name` hit), { type: 'stoneOn', n, id, x,
+   * y, z } (another zombie in its way) and { type: 'stoneEnd', n, name, m, glass, x, y, z } (it broke on what stands there). `players` may
+   * have `lag` (ms their own page is behind) and `tall` (m).
    */
   tick(now, dt, players) {
     const ev = [];
@@ -2033,7 +2064,9 @@ export class Horde {
       this.lookout(targets);
     }
     if (this.phase === 'wave') this.spawn(now, targets, ev);
+    this.follow(now, targets);
     this.move(now, dt, targets, ev);
+    if (this.stones.size) this.fly(now, targets, ev);
     const gone = [];
     for (const z of this.zombies.values()) if (z.act === 'down' && now - z.downAt > ZOMBIE.downMs) gone.push(z.id);
     for (const id of gone) this.zombies.delete(id);
@@ -2065,6 +2098,10 @@ export class Horde {
     this.sides.fill(0);
     for (const [k, c] of this.worn) if (c < 0.2) this.worn.delete(k); else this.worn.set(k, c / 2);
     this.plan();
+    // Which of its regular zombies throw stones: by the wave's own dice (a duel's rooms get the same ones), spread over it, never the first nor the last.
+    const throwers = throwersOf(this.wave, this.toSpawn, this.kind);
+    this.hurls = Array.from({ length: throwers }, (_, i) => Math.floor(((i + 0.2 + 0.6 * this.mix()) / throwers) * this.toSpawn));
+    this.out = 0;
     ev.push({ type: 'wave', wave: this.wave, count: this.toSpawn + this.bigs, big: this.bigs > 0, bigs: this.bigs, runners: this.runners, sort: this.kind });
   }
 
@@ -2324,7 +2361,12 @@ export class Horde {
   spawn(now, targets, ev) {
     if (!this.toSpawn && !this.bigs) return;
     let up = 0;
-    for (const z of this.zombies.values()) if (z.act !== 'down') up++;
+    let throwing = 0;
+    for (const z of this.zombies.values()) {
+      if (z.act === 'down') continue;
+      up++;
+      if (z.hurler) throwing++;
+    }
     const calm = up <= ZOMBIE.calm + Math.round(ZOMBIE.calmPer * this.players);
     if (this.resting) {
       // A rest: once the peak is beaten (or it went on too long), a short quiet, then the next build-up.
@@ -2372,11 +2414,16 @@ export class Horde {
     const s = zombieStats(this.wave, big, this.mix(), run);
     if (big && this.players > ZOMBIE.crowd) s.hp = Math.round(s.hp * (1 + ZOMBIE.crowdBig * past(this.players))); // as long to beat as for eight
     const id = this.nextId++;
-    const kind = big ? BIG : run ? RUNNER : WALKERS[Math.floor(this.mix() * WALKERS.length)];
+    // One who throws is due: a walker's place (with as many up as may be, or a runner's turn: the next one's).
+    const hurler = !big && !run && this.hurls.length > 0 && this.out >= this.hurls[0] && throwing < throwersUp(this.players);
+    if (hurler) this.hurls.shift();
+    if (!big) this.out++;
+    const walker = big || run ? 0 : WALKERS[Math.floor(this.mix() * WALKERS.length)]; // (thrown for one with stones too: the zombies after it are the same)
+    const kind = big ? BIG : run ? RUNNER : hurler ? HURLER : walker;
     const yaw = Math.atan2(this.home.x - at.x, this.home.z - at.z);
     this.zombies.set(id, fresh({
       id, kind, x: at.x, y: this.nav.y(at.node, at.x, at.z), z: at.z, node: at.node, yaw, top: s.speed, hp: s.hp, max: s.hp, damage: s.damage,
-      lunger: !big && !run && this.wave >= ZOMBIE.lungeFrom && id % ZOMBIE.lungeOf === 0,
+      lunger: !big && !run && !hurler && this.wave >= ZOMBIE.lungeFrom && id % ZOMBIE.lungeOf === 0, hurler,
     }, now));
     this.nextSpawn = now + (this.players > ZOMBIE.crowd ? ZOMBIE.crowdStagger : ZOMBIE.stagger);
     if ((cur.n <= 0 || !this.toSpawn) && (cur.bigs <= 0 || !this.bigs)) {
@@ -2390,6 +2437,10 @@ export class Horde {
     if (run && !this.ran) {
       this.ran = true;
       ev.push({ type: 'runners' });
+    }
+    if (hurler && !this.hurled) {
+      this.hurled = true;
+      ev.push({ type: 'throwers' });
     }
   }
 
@@ -2836,6 +2887,8 @@ export class Horde {
       }
       z.act = 'walk';
     }
+    const keep = z.hurler && (z.aim || z.act === 'walk') ? this.hurl(z, now, dt, targets, ev) : null;
+    if (keep && z.aim) return;
     if (z.act === 'attack') {
       z.speed = 0;
       if (tgt) z.yaw = turn(z.yaw, Math.atan2(tgt.x - z.x, tgt.z - z.z), (big ? 1.5 : 4) * dt);
@@ -2866,7 +2919,7 @@ export class Horde {
     // The way straight at them: outdoors at both ends the squares on the line (as ever, cheap), else
     // walked step by step from floor to floor (a stair, a doorway, no drop).
     let straight = false;
-    if (tgt && td < ZOMBIE.straight) {
+    if (tgt && td < ZOMBIE.straight && !keep) {
       if (z.node < nav.outdoor && !nav.inHouse(tgt.x, tgt.z) && !(this.seeds.get(tgt.name)?.node >= nav.roof)) straight = nav.clear(z.x, z.z, tgt.x, tgt.z);
       else {
         // (looked at some seven times a second: that walk takes longer than all the rest of a step)
@@ -2879,9 +2932,10 @@ export class Horde {
       }
     }
     // On by a climb: to its foot, and onto it once there is room; else it waits there.
-    const climb = straight || !this.riders.length ? null : this.climbOf(z, tgt ?? any, lone);
+    const climb = straight || keep || !this.riders.length ? null : this.climbOf(z, tgt ?? any, lone);
     let wait = false;
-    if (straight) [gx, gz] = [tgt.x, tgt.z];
+    if (keep) [gx, gz] = keep;
+    else if (straight) [gx, gz] = [tgt.x, tgt.z];
     else if (climb) {
       const s = this.foot(climb);
       [gx, gz] = [s[0], s[2]];
@@ -2938,7 +2992,7 @@ export class Horde {
       Object.assign(z, { lungeAt: now + ZOMBIE.lungeEvery, dashFrom: now + ZOMBIE.lungeWind, dashTo: now + ZOMBIE.lungeWind + ZOMBIE.lungeMs });
     }
     const dash = now >= (z.dashTo ?? 0) ? 1 : now < z.dashFrom ? 0.2 : Math.max(1, ZOMBIE.lungeSpeed / Math.max(z.top * stirred, 0.1));
-    const speed = stop ? 0 : z.top * rush * dash * (0.3 + 0.7 * facing) * wading * lulled * stirred *(now < (z.climbUntil ?? 0) ? ZOMBIE.climb : 1);
+    const speed = stop ? 0 : z.top * rush * dash * (0.3 + 0.7 * facing) * wading * lulled * stirred * (now < (z.climbUntil ?? 0) ? ZOMBIE.climb : 1) * (keep ? keep[2] : 1);
     const vx = Math.sin(z.yaw) * speed + push.x;
     const vz = Math.cos(z.yaw) * speed + push.z;
     const bx = z.x;
@@ -2957,9 +3011,200 @@ export class Horde {
     const by = z.y;
     if (z.node >= 0) z.y = nav.y(z.node, z.x, z.z);
     const moved = Math.hypot(z.x - bx, z.z - bz);
+    if (keep && keep[2] && moved < 0.2 * speed * dt) z.side = -z.side; // a wall, a hedge: the other way
     // A step up or down a stair's riser (a step of its own floors, none on the open ground's slopes): slower a moment.
     if (moved > 0.005 && Math.abs(z.y - by) > Math.max(0.1, ZOMBIE.steep * moved)) z.climbUntil = now + ZOMBIE.climbMs;
     z.speed = moved / Math.max(dt, 1e-3);
+  }
+
+  /** How each player goes now (m/s, over a fifth of a second), and since when they are in the game: what a stone is aimed by. */
+  follow(now, targets) {
+    for (const name of this.went.keys()) if (!targets.some((p) => p.name === name)) this.went.delete(name);
+    for (const p of targets) {
+      const w = this.went.get(p.name);
+      if (!w) {
+        this.went.set(p.name, { since: now, x: p.x, z: p.z, at: now, vx: 0, vz: 0 });
+        continue;
+      }
+      const dt = (now - w.at) / 1000;
+      if (dt < 0.02) continue;
+      const vx = (p.x - w.x) / dt, vz = (p.z - w.z) / dt;
+      const k = Math.hypot(vx, vz) > 15 ? 0 : 1 - Math.exp(-dt / 0.2); // (put somewhere else: no way of theirs)
+      w.vx += (vx - w.vx) * k;
+      w.vz += (vz - w.vz) * k;
+      [w.x, w.z, w.at] = [p.x, p.z, now];
+    }
+  }
+
+  /**
+   * One with a sack of stones (shared/stones.mjs). With its feet planted (z.aim): its arm goes back, the stone leaves it, it comes out
+   * of the throw. Else, a few times a second, it looks whom it can throw at: between STONE.close and STONE.far off, in its sight, one
+   * up on a roof or a rope before the others, nobody a stone is on its way to. In between it keeps off the one it sees and goes a few steps aside.
+   * Returns where it goes for that, as [x, z, share of its pace], or null: nobody in sight at that distance, or someone on top of it, so
+   * it goes on and swipes as the others do.
+   */
+  hurl(z, now, dt, targets, ev) {
+    const nav = this.nav;
+    if (z.aim) {
+      const p = targets.find((q) => q.name === z.aim.name);
+      if (p && !z.struck) {
+        if (nav.sees(z.x, z.y + STONE.hand[1], z.z, p.x, p.y + 1.4, p.z)) Object.assign(z.aim, { x: p.x, y: p.y, z: p.z, seen: true });
+        else z.aim.seen = false; // gone behind something: at where they were
+        z.yaw = turn(z.yaw, Math.atan2(z.aim.x - z.x, z.aim.z - z.z), 5 * dt);
+      }
+      z.speed = 0;
+      if (!z.struck && now >= z.actAt + STONE.wind) {
+        z.struck = true;
+        if (p) this.loose(z, p, now, ev); // (down or gone meanwhile: it lets its arm drop)
+      }
+      if (now >= z.until) Object.assign(z, { act: 'walk', aim: null });
+      return [z.x, z.z, 0];
+    }
+    const far = this.kind === 'fog' ? STONE.fog : STONE.far;
+    if (now >= z.look) {
+      z.look = now + 340 + (z.id % 5) * 25;
+      z.sees = null;
+      const near = [];
+      for (const p of targets) {
+        const d = Math.hypot(p.x - z.x, p.z - z.z), dy = p.y - z.y;
+        if (d < STONE.close && dy > LEVEL_LO && dy < LEVEL_HI) return null; // on top of it
+        if (d <= far && Math.hypot(d, dy) >= STONE.close) near.push([d * (p.y - nav.ground(p.x, p.z) > 2.2 ? STONE.aloft : 1), p]);
+      }
+      near.sort((a, b) => a[0] - b[0]);
+      for (const [, p] of near.slice(0, 3)) {
+        if (!nav.sees(z.x, z.y + STONE.hand[1], z.z, p.x, p.y + 1.4, p.z)) continue;
+        z.sees ??= p.name;
+        if (now < z.stoneAt || !this.mayThrow(p, now)) continue;
+        const k = this.arcTo(z, p);
+        if (!k) continue;
+        const [e0, e1] = STONE.every;
+        Object.assign(z, {
+          aim: { name: p.name, k, x: p.x, y: p.y, z: p.z, seen: true }, act: 'attack', actAt: now, until: now + STONE.wind + STONE.after, struck: false, speed: 0,
+          stoneAt: now + e0 + (e1 - e0) * this.rand(),
+        });
+        return [z.x, z.z, 0];
+      }
+    }
+    const p = z.sees !== null && this.left > STONE.last ? targets.find((q) => q.name === z.sees) : null;
+    if (!p) return null;
+    const dx = p.x - z.x, dz = p.z - z.z, d = Math.hypot(dx, dz);
+    if (d > far * 0.85 || d < 0.1) return null; // nearer first
+    if (d < STONE.near) return [z.x - (dx / d) * 2, z.z - (dz / d) * 2, 0.9]; // off you
+    return [z.x + (dz / d) * 2 * z.side, z.z - (dx / d) * 2 * z.side, 0.6];
+  }
+
+  /** Whether a stone may go at player `p` now: none on its way to them (nor an arm back for one), and they are in the game a while. */
+  mayThrow(p, now) {
+    if (p.safe || now - (this.went.get(p.name)?.since ?? now) < STONE.spare) return false;
+    for (const s of this.stones.values()) if (s.name === p.name && (now - s.at) / 1000 < s.end + 0.6) return false;
+    for (const q of this.zombies.values()) if (q.aim?.name === p.name && !q.struck && q.act !== 'down') return false;
+    return true;
+  }
+
+  /** What stands here for a stone: the place's blocks (made once for all the games there), this game's cars, the shut doors, the roofs, the ground. */
+  get world() {
+    if (!this.solid) {
+      const nav = this.nav;
+      let blocks = BLOCKS.get(nav.prisms);
+      if (!blocks) BLOCKS.set(nav.prisms, (blocks = blocksOf(nav.prisms, nav)));
+      const cars = blocksOf((nav.boxes ?? []).map((b) => {
+        const c = Math.cos(b.yaw), s = Math.sin(b.yaw), y = nav.ground(b.x, b.z);
+        return { m: 'car', y0: y, y1: y + 1.4, p: [[[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([l, w]) => [b.x + s * l * b.halfL + c * w * b.halfW, b.z + c * l * b.halfL - s * w * b.halfW])] };
+      }));
+      this.solid = {
+        blocks: [blocks, cars].filter((b) => b.size), gone: nav.gone, ground: nav.ground, roof: (x, z) => nav.roofTop(x, z),
+        door: this.doors.length ? (ax, az, bx, bz, y) => !!this.doorBetween(ax, az, bx, bz, y, true) : null,
+      };
+    }
+    return this.solid;
+  }
+
+  /** A stone in zombie `z`'s hand as it lets go (over its own shoulder with something in the way of its arm). */
+  held(z) {
+    const [ahead, up, side] = STONE.hand, s = Math.sin(z.yaw), c = Math.cos(z.yaw), y = z.y + up;
+    const x = z.x + s * ahead - c * side, zz = z.z + c * ahead + s * side;
+    const free = !this.world.blocks.some((b) => b.first(z.x, y, z.z, x, y, zz, this.nav.gone));
+    return { x: free ? x : z.x, y, z: free ? zz : z.z, vx: 0, vy: 0, vz: 0 };
+  }
+
+  /** How high an arc gets a stone from `z` to player `p` where they stand (1, or longer in the air over what is between), or 0: none does. */
+  arcTo(z, p) {
+    const s = this.held({ ...z, yaw: Math.atan2(p.x - z.x, p.z - z.z) });
+    const d = Math.hypot(p.x - s.x, p.z - s.z), y = p.y + (p.tall ?? 1.8) * 0.62;
+    for (const k of [1, 1.35]) {
+      const t = airTime(d, y - s.y) * k;
+      if (throwTo(s, p.x, y, p.z, t) && !pathEnd(this.world, s, t - 0.06)) return k;
+    }
+    return 0;
+  }
+
+  /** It lets go: at where `p` will be if they go on so, further off the mark the faster they go across. The arc is told in whole centimetres, so a page draws the same one. */
+  loose(z, p, now, ev) {
+    const s = this.held(z), aim = z.aim, w = aim.seen ? this.went.get(p.name) : null;
+    const dx = aim.x - s.x, dz = aim.z - s.z, d = Math.max(0.5, Math.hypot(dx, dz)), y = aim.y + (p.tall ?? 1.8) * 0.62;
+    const t = airTime(d, y - s.y) * aim.k;
+    const vx = w?.vx ?? 0, vz = w?.vz ?? 0;
+    const r = (STONE.miss[0] + STONE.miss[1] * Math.abs(vx * dz - vz * dx) / d + STONE.miss[2] * Math.abs(vx * dx + vz * dz) / d) * Math.sqrt(this.rand());
+    const a = this.rand() * 2 * Math.PI;
+    if (!throwTo(s, aim.x + vx * t * STONE.lead + Math.cos(a) * r, y, aim.z + vz * t * STONE.lead + Math.sin(a) * r, t)) return;
+    for (const k of ['x', 'y', 'z', 'vx', 'vy', 'vz']) s[k] = Math.round(s[k] * 100) / 100;
+    const end = pathEnd(this.world, s) ?? { t: 6, m: 'ground', glass: -1 };
+    const [d0, d1] = STONE.damage;
+    const n = this.nextStone++;
+    const stone = { ...s, n, by: z.id, name: p.name, at: now, end: Math.round(end.t * 1000) / 1000, m: end.m, glass: end.glass, t: 0, damage: d0 + Math.floor(this.rand() * (d1 - d0 + 1)), landed: false };
+    this.stones.set(n, stone);
+    ev.push({ type: 'stone', ...stone });
+  }
+
+  /**
+   * The stones in the air. A player is hit where their own page shows the stone (`lag` behind this clock, STONE.lag at most): who
+   * stepped aside in time on their own screen is not hit. Another zombie in the way takes it instead, and staggers.
+   */
+  fly(now, targets, ev) {
+    for (const s of this.stones.values()) {
+      const t = (now - s.at) / 1000;
+      let hit = null;
+      for (const p of targets) {
+        if (p.safe) continue;
+        const lag = Math.min(STONE.lag, Math.max(0, p.lag ?? 0)) / 1000;
+        const u = meets(s, Math.max(0, s.t - lag - 0.03), Math.min(t - lag, s.end), p.x, p.y, p.z, p.tall);
+        if (u >= 0 && (!hit || u < hit.u)) hit = { u, name: p.name };
+      }
+      if (hit) {
+        this.stones.delete(s.n);
+        const { x, y, z } = stoneAt(s, hit.u);
+        ev.push({ type: 'stoneHit', n: s.n, id: s.by, name: hit.name, damage: s.damage, x, y, z, from: { x: s.x, z: s.z } });
+        continue;
+      }
+      if (!s.landed) {
+        for (const q of this.zombies.values()) {
+          if (q.id === s.by || q.act === 'down' || Math.hypot(q.x - s.x - s.vx * t, q.z - s.z - s.vz * t) > 1.6) continue;
+          const u = meets(s, Math.max(0.12, s.t), Math.min(t, s.end), q.x, q.y, q.z, q.kind === BIG ? 2.5 : 1.75, q.kind === BIG ? 0.6 : 0.3);
+          if (u < 0) continue;
+          s.end = u;
+          s.landed = true;
+          const { x, y, z } = stoneAt(s, u);
+          if (q.hp > STONE.shove) this.hit(q.id, STONE.shove, '', now);
+          ev.push({ type: 'stoneOn', n: s.n, id: q.id, x, y, z });
+          break;
+        }
+      }
+      if (!s.landed && t >= s.end) {
+        s.landed = true;
+        const { x, y, z } = stoneAt(s, s.end);
+        ev.push({ type: 'stoneEnd', n: s.n, name: s.name, m: s.m, glass: s.glass, x, y, z });
+      }
+      s.t = t;
+      if (t >= s.end + STONE.lag / 1000) this.stones.delete(s.n);
+    }
+  }
+
+  /** A shot broke stone `n`, `lag` ms behind this clock (the page that fired): the stone, now gone, or null when it was not in the air any more. */
+  pop(n, now, lag = 0) {
+    const s = this.stones.get(n);
+    if (!s || (now - s.at - Math.min(STONE.lag, lag)) / 1000 > s.end + 0.1) return null;
+    this.stones.delete(n);
+    return s;
   }
 
   /** A swipe or a pound lands on player `p` (unless they were hit a moment ago, or are just back). */
@@ -3005,7 +3250,7 @@ export class Horde {
     if (!z || z.act === 'down' || !(amount > 0)) return null;
     z.hp = Math.max(0, z.hp - amount);
     if (z.hp <= 0) {
-      Object.assign(z, { act: 'down', downAt: now, speed: 0 });
+      Object.assign(z, { act: 'down', downAt: now, speed: 0, aim: null });
       if (z.on) this.letGo(z, now);
       this.beaten[by] = (this.beaten[by] ?? 0) + 1;
       return 'down';
@@ -3013,7 +3258,8 @@ export class Horde {
     const heavy = amount >= ZOMBIE.heavy;
     const steady = now < (z.steadyUntil ?? 0);
     if (flinch && (z.kind === BIG ? heavy && !steady : heavy || !steady)) {
-      Object.assign(z, { act: 'hurt', actAt: now, until: z.fall ? Infinity : now + ZOMBIE.hurtMs, struck: true, steadyUntil: now + ZOMBIE.hurtMs + (z.kind === BIG ? ZOMBIE.bigSteady : ZOMBIE.steadyMs) });
+      if (z.aim && !z.struck) z.stoneAt = Math.max(now + 1400, z.stoneAt - 2500); // its throw broken off: it starts afresh
+      Object.assign(z, { act: 'hurt', aim: null, actAt: now, until: z.fall ? Infinity : now + ZOMBIE.hurtMs, struck: true, steadyUntil: now + ZOMBIE.hurtMs + (z.kind === BIG ? ZOMBIE.bigSteady : ZOMBIE.steadyMs) });
       // Off a ladder or a wall it falls; on a bridge it holds on to the ropes.
       if (z.on && this.nav.ways[z.on.w].c.spec.kind !== 'bridge') this.letGo(z, now);
     }
@@ -3039,6 +3285,9 @@ export class Horde {
     return out;
   }
 }
+
+/** A place's blocks as a stone meets them, by its list of them (one list for all the games there) */
+const BLOCKS = new WeakMap();
 
 /** Where a zombie is on its climb (Horde.ride), reused */
 const SPOT = { x: 0, y: 0, z: 0, yaw: 0, phase: '', k: 0 };

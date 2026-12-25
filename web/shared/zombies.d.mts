@@ -6,6 +6,8 @@ export const VARIANTS: string[];
 export const BIG: number;
 /** The runners' kind (the teen in the hoodie) */
 export const RUNNER: number;
+/** Whose figure the ones who throw stones have (the overall) */
+export const HURLER: number;
 export const MAX_ADMIN_WAVE: number;
 export const ZOMBIE: {
   cell: number;
@@ -162,6 +164,14 @@ export interface Nav {
   /** The climbs of this game (shared/climbs.mjs), and the way there would be through more than one of them */
   ways: { c: { spec: ClimbSpec }; a: number; b: number; foot: number[]; head: number[]; up: number; down: number; /** s each one before you makes you wait */ each: number }[];
   ground(x: number, z: number): number;
+  /** The place's blocks, this game's cars, whether a pane is out, how high a roof's skin is (or -Infinity): what a stone breaks on */
+  prisms: Prism[];
+  /** How many of them, from the first, may be a pane with a number; the relief those with `d` follow */
+  panes: number;
+  height(x: number, z: number): number;
+  boxes: { x: number; z: number; yaw: number; halfL: number; halfW: number }[];
+  gone(i: number): boolean;
+  roofTop(x: number, z: number): number;
   walkable(x: number, z: number): boolean;
   inHouse(x: number, z: number): boolean;
   clear(ax: number, az: number, bx: number, bz: number, sight?: boolean): boolean;
@@ -237,7 +247,13 @@ export interface Zombie {
   lame?: boolean;
   /** On a way up to a roof or down (its number in nav.ways), so many s along it */
   on?: { w: number; up: boolean; t: number; phase: string } | null;
+  /** It carries stones and throws them (shared/stones.mjs); whom it takes its arm back for now */
+  hurler?: boolean;
+  aim?: { name: string; k: number; x: number; y: number; z: number; seen: boolean } | null;
 }
+
+/** A stone in the air: its number, who threw it and at whom, when it left the hand (ms), where and how fast; after how many s it breaks on what stands there, and what that is */
+export interface Stone { n: number; by: number; name: string; at: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; end: number; m: string; glass: number; damage: number; t: number; landed: boolean }
 
 export interface HordePlayer {
   name: string;
@@ -247,12 +263,20 @@ export interface HordePlayer {
   alive: boolean;
   fighter: boolean;
   safe: boolean;
+  /** ms their own page is behind (a stone hits where that page shows it), and how tall they are now (m) */
+  lag?: number;
+  tall?: number;
 }
 
 export type HordeEvent =
   | { type: 'wave'; wave: number; count: number; big: boolean; bigs: number; runners: number }
   | { type: 'spawn'; id: number }
   | { type: 'runners' }
+  | { type: 'throwers' }
+  | ({ type: 'stone' } & Stone)
+  | { type: 'stoneHit'; n: number; id: number; name: string; damage: number; x: number; y: number; z: number; from: { x: number; z: number } }
+  | { type: 'stoneOn'; n: number; id: number; x: number; y: number; z: number }
+  | { type: 'stoneEnd'; n: number; name: string; m: string; glass: number; x: number; y: number; z: number }
   | { type: 'swipe'; id: number; name: string; damage: number }
   | { type: 'door'; id: string; dir: number }
   | { type: 'perch'; name: string; ms: number }
@@ -274,6 +298,9 @@ export class Horde {
   zombies: Map<number, Zombie>;
   beaten: Record<string, number>;
   readonly left: number;
+  stones: Map<number, Stone>;
+  /** A shot broke stone `n` (`lag` ms behind): the stone, or null when it was not in the air any more */
+  pop(n: number, now: number, lag?: number): Stone | null;
   readonly bigWave: boolean;
   start(now: number, first?: number): void;
   /** The wave the game begins at */

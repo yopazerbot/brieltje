@@ -9,7 +9,7 @@
 //   k   bikes      [id, age, x, y, z, yaw, rider, lie]
 //   e   helicopters [id, age, x, y, z, yaw, pitch, roll, rotor, rest, pilot, seat 1, seat 2, seat 3]  (server/helis.mjs)
 //   b   strongmen  [id, x, z, yaw, speed, act, hp]
-//   z   zombies    [id, x, z, yaw, state, hp, y]  (the Zombies game: state = act + 4 * kind, see zombieEntry)
+//   z   zombies    [id, x, z, yaw, state, hp, y, stones?]  (the Zombies game: state = act + 4 * kind, see zombieEntry)
 //   o   names      players gone out of this page's sight since its last tick: inside a home it has no right to
 //                  (server/homeGate.mjs hides); whatever is inside one is left out of that page's ticks
 //   g   {c, h, k, e, b, z}  things gone out of this page's sight since its last tick, by list (cars, horses, bikes,
@@ -108,10 +108,13 @@ export const ZOMBIE_ACTS = ['walk', 'attack', 'hurt', 'down'];
  * A zombie (shared/zombies.mjs): [id, x, z, yaw, state, hp, y]. `state` is its act (ZOMBIE_ACTS) plus 4
  * times its kind (0 to 3 the regular ones, 4 the big one); its yaw to the centiradian; `y` the floor
  * it walks on (in the houses one of several; last, so a page from before it reads the rest). Its
- * speed the page works out from how it moves.
+ * speed the page works out from how it moves. One who throws stones (shared/stones.mjs) has one more: 1, or 2 while its
+ * arm goes back for a throw.
  */
 export function zombieEntry(z) {
-  return [z.id, r2(z.x), r2(z.z), Math.round(angle(z.yaw) * 100) / 100, Math.max(0, ZOMBIE_ACTS.indexOf(z.act)) + 4 * z.kind, Math.round(z.hp), r2(z.y ?? 0)];
+  const e = [z.id, r2(z.x), r2(z.z), Math.round(angle(z.yaw) * 100) / 100, Math.max(0, ZOMBIE_ACTS.indexOf(z.act)) + 4 * z.kind, Math.round(z.hp), r2(z.y ?? 0)];
+  if (z.hurler) e.push(z.aim ? 2 : 1);
+  return e;
 }
 
 /** A player entry as the page uses it (the shape of the old 'states' list, plus the teleport counter). */
@@ -163,7 +166,7 @@ export function readHeli(e) {
 
 export function readZombie(e) {
   const s = Math.max(0, Math.floor(n(e[4])));
-  return { id: n(e[0]), x: n(e[1]), z: n(e[2]), yaw: n(e[3]), act: ZOMBIE_ACTS[s % 4], kind: Math.min(4, Math.floor(s / 4)), hp: n(e[5]), y: typeof e[6] === 'number' && Number.isFinite(e[6]) ? e[6] : null };
+  return { id: n(e[0]), x: n(e[1]), z: n(e[2]), yaw: n(e[3]), act: ZOMBIE_ACTS[s % 4], kind: Math.min(4, Math.floor(s / 4)), hp: n(e[5]), y: typeof e[6] === 'number' && Number.isFinite(e[6]) ? e[6] : null, stones: e[7] === 1 || e[7] === 2 ? e[7] : 0 };
 }
 
 export function readBrute(e) {
