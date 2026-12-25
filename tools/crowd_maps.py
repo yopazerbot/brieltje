@@ -132,9 +132,27 @@ def put(a, part, x, y, w, h):
     a[y0:y1, x0:x1] = np.dstack(chans)
 
 
-def hairiness(c, ref, n):
+def bald(c, bare, edge, u, off, n):
+    """That scalp for an old man, whose forehead runs on over his head: the photograph's own hairline goes too, and what lies over
+    it begins as light and as lined as the forehead under it. Also how much of the picture it takes."""
+    here = np.clip((0.115 - off) / 0.045, 0, 1)  # the forehead only
+    low = edge + 0.024 * here
+    far = low - u
+    row, seen = np.arange(n)[:, None], lambda at: np.clip((at * n).astype(int), 0, n - 1)
+    tone = np.mean([c[row[:, 0], seen(low[:, 0] + d)] for d in np.linspace(0.008, 0.03, 12)], 0)
+    wide = np.exp(-(np.linspace(-2, 2, 161) ** 2))
+    tone = np.stack([np.convolve(np.pad(tone[:, k], 80, "edge"), wide / wide.sum(), "valid") for k in range(3)], 1)[:, None]
+    lines = c[row, seen(low + np.clip(far, 0, 0.034))] / tone  # its mirror image: pores and lines
+    k = np.clip(far / 0.034, 0, 1)[..., None]
+    skin = bare + (tone * (1 + (lines - 1) * (1 - k * k * (3 - 2 * k))) - bare) * (here * np.exp(-((np.clip(far, 0, 1) / 0.075) ** 2)))[..., None]
+    k = np.clip(far / 0.012, 0, 1) * (u > 0.63) * (here > 0)
+    return skin, k * k * (3 - 2 * k)
+
+
+def hairiness(c, ref, n, old=False):
     """Where hair grows on MakeHuman's skin (its picture `c`, `n` across, linear): the shaved scalp's stubble, and a shade under
-    the brows. That skin without it, and how much of each point is hair, 0 to 1: the page gives it the hair's own colour."""
+    the brows. That skin without it, and how much of each point is hair, 0 to 1: the page gives it the hair's own colour. `old`:
+    a head that may be bald (`bald`)."""
     yy, xx = np.mgrid[0:n, 0:n].astype(np.float32)
     u, v = (xx + 0.5) / n, 1 - (yy + 0.5) / n
     off = np.abs(v - MIDDLE_V)
@@ -144,6 +162,9 @@ def hairiness(c, ref, n):
     dark = np.clip((1.0 - lum(c) / lum(ref)) * 1.7, 0, 1)
     hair = scalp * np.clip(0.5 + dark, 0, 1)
     bare = ref * np.array([1.0, 0.97, 0.94]) * (0.96 + 0.1 * np.clip(lum(c) / lum(ref) - 0.6, 0, 0.6))[..., None]
+    if old:
+        bare, gone = bald(c, bare, edge, u, off, n)
+        scalp = np.maximum(scalp, gone)
     line = np.array(BROW_AT)
     a, b = line[:-1], line[1:]
     p = np.dstack([u, MIDDLE_V + off])[..., None, :]
@@ -263,7 +284,7 @@ def main():
         head = crop(SKIN_RECTS["head"][0])
         h, w = head.shape[:2]
         ref = np.median(head[round(0.32 * h):round(0.68 * h), round(0.52 * w):round(0.8 * w)].reshape(-1, 3), 0)  # the face's own colour: the palette's skin
-        c, hair = hairiness(c, ref, 2048)
+        c, hair = hairiness(c, ref, 2048, name == "old_m")
         c = np.dstack([c / ref * 0.45, 1 - 0.4 * hair])  # in the alpha, 1 for none to 0.6: over the 0.42 where the page cuts
         for src, to in SKIN_RECTS.values():
             put(col[layer], np.clip(crop(src), 0, 1), to[0], to[1], to[2] - to[0], to[3] - to[1])

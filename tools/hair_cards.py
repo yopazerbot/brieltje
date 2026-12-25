@@ -160,8 +160,10 @@ class Head:
         """Places spread evenly over those faces of the figure, `many` of them (a number for each face), until as many locks
         are made: the face, the place, one of its corners."""
         T, rnd = self.tri[faces], self.rnd
-        count, order, end = int(many.sum() * self.share), np.cumsum(many) / many.sum(), self.made
-        end += count
+        count = int(many.sum() * self.share)
+        if not count:
+            return
+        order, end = np.cumsum(many) / many.sum(), self.made + count
         for k in range(count * tries):
             t = min(int(np.searchsorted(order, (k + rnd.random()) / count if k < count else rnd.random())), len(T) - 1)
             u, v = rnd.random(2)
@@ -307,6 +309,7 @@ class Cropped:
     # Of its locks on top: how thick they stand, their points, how far they wave to and fro, how far their ends come down
     # again, how many of them are the outermost, a few strands each, and how thick wide flat ones lie under them all.
     many, rows, curl, settle, loose, lining = 1.0, 6, 0.0, 0.0, 0.16, 0.0
+    down = 0.0  # how thick the short fine ones stand on a bald crown (where `downy` says so)
 
     def __init__(self, h):
         faces = h.tri[h.skin & (h.pos[h.tri].mean(1)[:, 1] > 1.5)]
@@ -412,6 +415,14 @@ def cropped(h, cut=None):
         long, depth = rnd.uniform(0.018, 0.026) * (0.6 + 0.4 * step(0.0, 0.02, d)), rnd.random()
         cell = SHORT + int(np.clip(rnd.normal(6.6 - 6.2 * step(-0.002, 0.009, d) + 1.4 * depth, 0.6), 0, 7))
         strip(hit[0] - f * long / 2, at, long, rnd.uniform(0.009, 0.014) * (1 + (h.wider - 1) * (1 - 0.8 * edge(d))), cell, 0.1 + 0.55 * depth, 0.3 + 0.8 * depth, 3, rnd.normal(0, 0.06), 0.5, depth=depth, full=0.03, end=1.0, root=0.0, tones=(108, 148))
+    if cut.down:  # on a bald crown a few short fine ones all by themselves
+        many = np.array([0 if m is None else a * cut.down * cut.downy(m[0]) / (0.022 * 0.012) for a, m in zip(size, mid)])
+        for _, p, at in h.spots(faces, many):
+            hit = cut.skull(p)
+            if hit is None:
+                continue
+            f, long = cut.way(*hit), rnd.uniform(0.016, 0.026)
+            strip(hit[0] - f * long / 2, at, long, rnd.uniform(0.009, 0.014), SHORT + int(rnd.integers(6, 8)), 0.2, 1.4, 3, rnd.normal(0, 0.06), 1.6, depth=0.9, full=0.1, root=0.0, end=1.0, tones=(120, 200))
     if cut.lining:
         many = np.array([0 if m is None else a * cut.lining * step(0.05, 0.6, cut.top(m[0])) * step(0.0, 0.008, cut.line(m[0])) / (0.024 * 0.036 * h.share) for a, m in zip(size, mid)])
         for _, p, at in h.spots(faces, many):

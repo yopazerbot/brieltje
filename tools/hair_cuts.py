@@ -679,41 +679,55 @@ class Mop(Short):
         return unit(f * math.cos(a) + np.cross(n, f) * math.sin(a))
 
 
-class Thin(Swept):
-    """An old man's: far back at the temples, round the head still, little on top."""
+class Ring:
+    """A hairline round a bald crown: an old man's hair ends at its upper edge as it does at the temples, and more gradually."""
 
-    line = Line([(-0.03, 1.594), (0.02, 1.600), (0.040, 1.612), (0.046, 1.640), (0.052, 1.664), (0.064, 1.669), (0.077, 1.662), (0.083, 1.645), (0.088, 1.636),
-                 (0.098, 1.640), (0.100, 1.690), (0.099, 1.712), (0.097, 1.735), (0.110, 1.752), (0.135, 1.757), (0.150, 1.756)])
-    many, loose, settle, lining, fine = 1.0, 0.8, 0.6, 0.0, 0.2
+    def __init__(self, line):
+        self.line = line
+
+    def crown(self, s):
+        """How high over that edge a place lies (m): it is lower at the back than at the sides."""
+        return s[1] - (1.729 + 0.010 * step(-0.030, 0.030, s[2]) - 0.012 * step(0.060, 0.100, s[2]))
+
+    def __call__(self, s):
+        return min(self.line(s), 0.009 - 0.42 * self.crown(s))
+
+
+class Thin(Swept):
+    """An old man's: a ring of short hair round the head, thinner and thinner up to a bald crown with some down on it."""
+
+    line = Ring(Line([(-0.03, 1.594), (0.02, 1.600), (0.040, 1.612), (0.046, 1.640), (0.052, 1.664), (0.064, 1.669), (0.077, 1.662), (0.083, 1.645), (0.088, 1.636),
+                      (0.097, 1.640), (0.099, 1.668), (0.096, 1.690), (0.088, 1.708), (0.078, 1.724), (0.076, 1.80)]))
+    settle, lining, fine = 0.6, 0.0, 0.35
+    down = 0.6
 
     def top(self, s):
-        return step(1.728, 1.746, s[1]) * step(-0.034, -0.016, s[2])
+        return 0.0
 
     def bare(self, s):
         """1 on the crown, where the skin shows."""
-        return step(1.730, 1.748, s[1]) * step(-0.034, -0.012, s[2])
+        return step(0.004, 0.022, self.line.crown(s))
 
-    def level(self, s):
-        return min(self.line(s) - self.under, 0.004 - 0.05 * self.bare(s))
+    def downy(self, s):
+        up = self.line.crown(s)
+        return step(0.000, 0.010, up) * step(0.032, 0.014, up) * step(0.125, 0.085, s[2])
 
     def thick(self, s):
         d = self.line(s)
-        return 0.0009 + 0.0026 * step(0, 0.025, d) + 0.005 * step(0.012, 0.055, d) * (1 - self.bare(s)) + 0.0025 * self.top(s)
+        return 0.0009 + 0.0022 * step(0, 0.022, d) + 0.0045 * step(0.012, 0.050, d)
 
     def long(self, s):
-        return 0.024 + 0.026 * self.top(s)
-
-    def dense(self, s):
-        return 1.0 - 0.55 * self.bare(s)
+        return 0.024
 
 
 class Set(Mop):
     """An older woman's: short soft curls all over, off the face, with volume."""
 
-    line, many, curl, settle, loose = WOMAN, 1.1, 0.010, 0.35, 0.10
+    line, many, curl, settle, loose, lining = WOMAN, 1.1, 0.010, 0.35, 0.10, 2.2
 
     def top(self, s):
-        return step(1.640, 1.672, s[1])
+        """Short fine hair along the hairline, or the bare cap under the curls shows there."""
+        return step(1.640, 1.672, s[1]) * step(0.004, 0.022, self.line(s))
 
     def thick(self, s):
         d = self.line(s)
@@ -724,8 +738,10 @@ class Set(Mop):
 
     def way(self, s, n, wild=1.0):
         r = s - self.whorl
-        front, low = step(0.03, 0.10, s[2]), 1 - self.top(s)
+        front, low = step(0.03, 0.10, s[2]), 1 - step(1.640, 1.672, s[1])
         f = unit(r - n * (r @ n) + 1e-6) * (1 - front) + np.array([14.0 * (s[0] - 0.02), 0.0, -0.8]) * front + np.array([0.0, -0.7, -0.3]) * low
+        over = step(0.036, 0.052, s[2]) * step(1.700, 1.680, s[1]) * step(0.045, 0.062, abs(s[0]))  # past the ear and over it, not into it
+        f = f * (1 - over) + np.array([0.0, -0.1, -1.0]) * over
         a = wild * (0.7 * self.noise(s, 0.024) + 0.3 * self.noise(s + 7, 0.011))
         f = unit(f - n * (f @ n))
         return unit(f * math.cos(a) + np.cross(n, f) * math.sin(a))
