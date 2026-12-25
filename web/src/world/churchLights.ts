@@ -11,7 +11,9 @@ import * as THREE from 'three';
  * the fall with the distance, the angle it meets the wall at, times the surface's own colour (its texture or its
  * painted colour), added onto what is drawn. A wall turned away from a fitting gets none of it. Four draw calls, one
  * per part of the model (the brick, the stone, the plaster trim, the slate; not the glass, which stays dark as it does
- * on a lit church), only at night, and only the church's pixels pay: one texture read and a short loop. The fittings
+ * on a lit church), only at night, and only the church's pixels pay: one texture read and a short loop. Near a fitting
+ * the light is held back (MOST), as a lamp that throws its light up does it: without that the white stone round the
+ * tower's door, the way in, burnt out to a plain white shape. The fittings
  * themselves are not drawn (Yoshi, 18 Nov 2026, of their lenses glowing in the paving: "I don't want them, they look
  * weird"): the light falls on the church from where they would stand, with no lens or glow on the ground.
  * Every value is far under what half floats hold. The same on every preset: the bloom (Medium and up) only softens it.
@@ -19,6 +21,9 @@ import * as THREE from 'three';
 
 /** Warm white of the floodlights (linear), a little whiter than the street lamps. */
 const FLOOD = new THREE.Color(1.0, 0.8, 0.6);
+/** Where the light would pass this it is held back more and more, to `MOST * GAIN` at most; `GAIN` gives the weak light far up what that takes. */
+const MOST = 3.2;
+const GAIN = 1.45;
 
 /**
  * The fittings in the church model's own frame (tools/church.py's GLB: x along the axis towards the choir, y up, z to
@@ -102,6 +107,7 @@ const floodFragment = /* glsl */ `
       float beam = smoothstep(lampBeam[i].x, lampBeam[i].y, dot(-l, lampDir[i]));
       light += lampBeam[i].z * facing * beam / (d2 + 4.0);
     }
+    light *= ${GAIN.toFixed(2)} / (1.0 + light / ${MOST.toFixed(1)});
     vec3 albedo = tint;
     #ifdef HAS_MAP
       albedo *= texture2D(map, vUv).rgb;
