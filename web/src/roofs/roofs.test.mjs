@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { Balance, BALANCE, DECK, HANG, PACE, WayRope } from './rope.ts';
 import { PACE as CLIMB, WayLadder } from './ladder.ts';
+import { asRope, SLIDE, WAITS, WayCable } from './cable.ts';
 import { course, Ledge, PULL } from './ledge.ts';
 
 /** The ladders and ropes over the roofs round the church: how a ladder is climbed, how a rope hangs, and the balance on it. */
@@ -150,6 +151,36 @@ test('nobody is faster on a rope than on foot, and a rope over the lane leaves r
   r.loads.push({ u: 0.5, w: 1, dip: r.give(0.5) * 2, lat: 0 }); // two people on one spot
   for (let u = 0.1; u <= 0.9; u += 0.05) assert.ok(r.y(u) - 4.8 > 5, `${(r.y(u) - 4.8).toFixed(1)} m over the street`);
   assert.ok(HANG > 1.9 && HANG < 2.15 && DECK > 0.2);
+});
+
+test('a cable: it takes who walks out under it, gathers speed, slows down and sets you on your feet', () => {
+  for (const spec of data.cables) {
+    const c = new WayCable(spec, new WayRope(asRope(spec)));
+    const start = c.at(-0.3);
+    const [wx, wz] = c.rope.way;
+    assert.ok(c.takes(start.x, start.z, spec.deck, wx * 1.4, wz * 1.4));
+    assert.ok(!c.takes(start.x, start.z, spec.deck, -wx * 1.4, -wz * 1.4), 'not when you walk away from it');
+    assert.ok(!c.takes(start.x, start.z, spec.deck, 0, 0), 'not while you stand there and look');
+    for (const dt of [1 / 144, 1 / 60, 1 / 20]) {
+      let [d, v, time, most] = [WAITS, 0.6, 0, 0];
+      let last = c.feet(d);
+      while (d < spec.end && time < 30) {
+        [d, v] = c.step(d, v, dt);
+        time += dt;
+        most = Math.max(most, v);
+        const y = c.feet(d);
+        assert.ok(y < last + 1e-6, 'down all the way');
+        last = y;
+        if (d > 0.5 && d < spec.end - 1) assert.ok(Math.abs(c.other(c.at(d).x, c.at(d).z, y) - d) < 1e-6, 'and others see you on it');
+      }
+      assert.ok(time > 3.5 && time < 9, `${time.toFixed(1)} s down`);
+      assert.ok(most > RUN && most < 6.5, `at most ${most.toFixed(1)} m/s`);
+      assert.ok(v < SLIDE.off + 0.6, `${v.toFixed(1)} m/s as you come off`);
+    }
+    assert.equal(c.other(start.x, start.z, spec.deck), null, 'nobody hangs from it who stands on its floor');
+    const end = c.at(spec.end - 0.5);
+    assert.equal(c.other(end.x, end.z, spec.ground), null, 'nor who walks by below');
+  }
 });
 
 test('an edge to pull yourself up on: only from under it and facing it, up over its rim and onto the floor behind', () => {

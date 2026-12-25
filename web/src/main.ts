@@ -1965,7 +1965,7 @@ avatars.onStep = (_name, at, speed) => {
 };
 avatars.groundAt = (x, z, y) => toys?.floorAt(x, z, y) ?? roofs.floorAt(x, z, y) ?? world.groundAt(x, z, y + 0.3, 0.6).y;
 /** The ladders and ropes over the roofs round the church (src/roofs/), fetched when you come near. */
-const roofs = new Roofs({ world, scene, renderer, phone, prepare: precompile, shots: (o) => void prepareShotRaycasts(o, pace), bulbs: (n) => christmas.bulbsAt(n) });
+const roofs = new Roofs({ world, scene, renderer, phone, prepare: precompile, shots: (o) => void prepareShotRaycasts(o, pace), bulbs: (n) => christmas.bulbsAt(n), stands: () => villagers.lookAgain() });
 player.ways = avatars.ways = roofs;
 // Out of their depth: their feet as low under a pond's level as a swimmer floats (world/water.ts FLOAT); they swim.
 avatars.ladderAt = (x, z, y) => playTower.onLadder(x, z, y); // on the play tower's ladder: facing it, climbing
@@ -5359,7 +5359,7 @@ renderer.setAnimationLoop((now: number) => {
       bench: nearRest && { line: () => t('toy.rest', { use }), use: () => toys!.rest.sit(footCam.facing ?? player.yaw) },
       ladder: onFeet && player.towerHint && { line: () => (player.towerHint ? towerPrompt(player.towerHint, mode) : '') }, // the play tower's
       sip: toys?.treats.telling && { line: () => t(`treat.${toys!.treats.telling ?? 'sip'}`, { fire: key(action ? 'shoot' : 'click', mode) }) },
-      ways: onFeet && roofs.hint && { line: () => roofs.line(mode) },
+      ways: onFeet && roofs.hand(mode, player),
       mat: onFeet && toys && { line: toyLine }, // a trampoline's keys, and what you just did on it or off the swing
     });
     if (hand?.use && (frame.usePressed || (hand.click && frame.clickPressed))) {
@@ -5796,7 +5796,7 @@ renderer.setAnimationLoop((now: number) => {
   const foughtOver = !!games.zombies || games.flagOn; // the swings and trampolines in public places give way
   gardenProps.update(camera, phone || quality === 'low', foughtOver);
   toys?.update(dt, camera.position, quality === 'low', !games.zombies, foughtOver, Math.hypot(player.velocity.x, player.velocity.z)); // after the others' figures: who is on what
-  roofs.update(dt, camera.position, quality === 'low', foughtOver || games.teamsOn, player.motion.strength, footCam.outside);
+  roofs.update(dt, camera.position, quality === 'low', foughtOver || games.teamsOn, player.motion.strength, footCam.outside, mood.night);
   frontPlants?.update(camera.position, quality === 'low');
   schoolYard?.update(camera.position, quality === 'low');
   mapTimer += dt;

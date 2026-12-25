@@ -36,6 +36,19 @@ export interface RopeSpec {
   apart?: number;
 }
 
+/** A cable to slide down, from its gate to the tripod below (its height there); `drop`: from it down to the feet of who hangs from the trolley's bar; the floor you start from; how far along it you are set down, and the ground there. */
+export interface CableSpec {
+  id: string;
+  a: [number, number, number];
+  b: [number, number, number];
+  sag: number;
+  dip: number;
+  drop: number;
+  deck: number;
+  end: number;
+  ground: number;
+}
+
 export interface RoofwayBlock {
   m: string;
   n: string;
@@ -48,6 +61,7 @@ export interface RoofwayData {
   ladders: LadderSpec[];
   ledges: LedgeSpec[];
   ropes: RopeSpec[];
+  cables: CableSpec[];
   blocks: RoofwayBlock[];
 }
 

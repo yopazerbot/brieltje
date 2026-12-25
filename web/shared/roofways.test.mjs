@@ -63,6 +63,41 @@ test('nothing of it stands on the cars’ lanes, and every rope is at least 5 m 
   assert.ok(seen > 60, `${seen} places on the lanes`);
 });
 
+test('the cable: from a floor of its own, past the Christmas stalls, down to free paving', () => {
+  assert.ok(data.cables.length);
+  for (const c of data.cables) {
+    const len = Math.hypot(c.b[0] - c.a[0], c.b[2] - c.a[2]);
+    const way = [(c.b[0] - c.a[0]) / len, (c.b[2] - c.a[2]) / len];
+    const at = (d) => [c.a[0] + way[0] * d, c.a[2] + way[1] * d];
+    const feet = (d) => c.a[1] + ((c.b[1] - c.a[1]) * d) / len - (c.sag + c.dip) * 4 * (d / len) * (1 - d / len) - c.drop;
+    const start = blocks.find((b) => Math.abs(b.y1 - c.deck) < 0.03 && far(b.p[0], ...at(-0.4)) === 0);
+    assert.ok(start && Math.abs(c.a[1] - c.drop - c.deck) < 0.35, 'you reach its bar from the floor it starts from');
+    for (let d = 0; d < c.end - 0.1; d += 0.2) {
+      const [x, z] = at(d);
+      const over = feet(d) - GROUND;
+      if (x > 515 && x < 519.2) assert.ok(over > 3.8, `${over.toFixed(1)} m over the ground beside the stalls`);
+      if (d > 0.6) for (const b of blocks) assert.ok(b.y1 < feet(d) - 0.05 || b.y0 > feet(d) + c.drop || far(b.p[0], x, z) > 0.3, `${b.n} in its way after ${d.toFixed(1)} m`);
+    }
+    assert.ok(feet(c.end) - c.ground < 0.35 && feet(c.end) > c.ground - 0.6, 'your feet are on the ground at its end');
+    const [ex, ez] = at(c.end);
+    for (const b of low) if (b.n !== 'straw bales') assert.ok(far(b.p[0], ex, ez) > 0.9, `${b.n} where you land`);
+  }
+});
+
+test('on the ground it keeps out of the Christmas market and of the way of the cars that park there', () => {
+  // The four stalls, the tables and the people before them (the market's own plan stands at x 516.6 to 523.7, z -770 to -761).
+  const market = [[514.9, -771], [525, -771], [525, -760.4], [514.9, -760.4]];
+  for (const b of low) for (const [x, z] of b.p[0]) assert.ok(far(market, x, z) > 0.4, `${b.n} at ${x}, ${z}`);
+  const { cars } = json('./car.json');
+  for (const id of ['churchY', 'church3']) {
+    const { x, z, yaw } = cars[id].park;
+    for (let d = 0; d < 9; d += 0.25) {
+      const [px, pz] = [x + Math.sin(yaw) * d, z + Math.cos(yaw) * d]; // straight out of its bay, over the square
+      for (const b of low) assert.ok(far(b.p[0], px, pz) > 1.35, `${b.n} in ${id}'s way after ${d} m`);
+    }
+  }
+});
+
 test('the team games’ places on the square stay free', () => {
   let seen = 0;
   for (const f of Object.values(FIELDS)) {

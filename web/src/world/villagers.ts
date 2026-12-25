@@ -1414,6 +1414,12 @@ export class Villagers {
     });
   }
 
+  /** Something came to stand on a busy place: its free spots are looked for again. */
+  lookAgain(): void {
+    this.hubDone.fill(false);
+    this.hubTried.fill(-Infinity);
+  }
+
   /** Who is near enough to draw: those in reach come in, nearest first. */
   private scan(eye: THREE.Vector3): void {
     const set = this.set!;

@@ -1,6 +1,7 @@
 import type * as THREE from 'three';
 import type { Control } from '../shortcuts';
 import type { AtPlay, Held, Rider, ToyInput } from '../toys/held';
+import type { AtHand } from '../useKey';
 import type { World } from '../world/collision';
 import type { LadderHold } from '../world/playground';
 import type { Ways } from './ways';
@@ -26,6 +27,8 @@ export interface RoofDeps {
   shots: (root: THREE.Object3D) => void;
   /** So many of the Christmas lights' glows (world/christmas.ts), null while there are none */
   bulbs: (n: number) => THREE.InstancedMesh | null;
+  /** Their blocks are in: the villagers look again where they can stand */
+  stands: () => void;
 }
 
 export class Roofs {
@@ -50,10 +53,15 @@ export class Roofs {
     scene.add(ways.group);
     shots(look.root);
     this.ways = ways;
+    this.deps.stands();
+    // The cat up there: its fur and its walk are the garden cats' own (world/cats.ts).
+    const { RoofCat } = await import('./roofCat');
+    ways.cat = new RoofCat(world);
+    scene.add(ways.cat.cats.group);
   }
 
   /** Every frame. `shut`: a game in which nobody goes up (Zombies here, one side's base against another's). */
-  update(dt: number, eye: { x: number; y: number; z: number }, low: boolean, shut: boolean, strength: number, outside: boolean): void {
+  update(dt: number, eye: { x: number; y: number; z: number }, low: boolean, shut: boolean, strength: number, outside: boolean, night: number): void {
     if (!this.job && this.ready && Math.hypot(eye.x - SQUARE.x, eye.z - SQUARE.z) < FETCH) {
       this.job = this.fetch(low || this.deps.phone).catch((e) => console.warn('roof ways not loaded', e));
     }
@@ -63,6 +71,7 @@ export class Roofs {
     w.strength = strength;
     w.outside = outside;
     w.update(dt, eye, low || this.deps.phone);
+    w.cat?.update(dt, eye, night, !low && !this.deps.phone);
   }
 
   // As a thing that has the player for a while (toys/held.ts), src/player.ts `ways`.
@@ -85,11 +94,11 @@ export class Roofs {
   get faces(): number | null {
     return this.ways?.faces ?? null;
   }
-  get hint(): boolean {
-    return !!this.ways?.hint;
-  }
-  line(control: Control): string {
-    return this.ways?.line(control) ?? '';
+  /** The line about them at the bottom of the screen, and what E does there (src/useKey.ts); null when there is nothing to say. */
+  hand(control: Control, p: { x: number; z: number; feet: number }): AtHand | null {
+    const w = this.ways;
+    if (!w?.hint) return null;
+    return { line: () => w.line(control), use: w.hint === 'cat' ? () => w.pet(p) : undefined };
   }
 
   // The others (net/avatars.ts `ways`).

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { roofwayPrisms } from '../shared/roofways.mjs';
+import { asRope, WAITS, WayCable } from '../src/roofs/cable.ts';
 import { course, Ledge, PULL } from '../src/roofs/ledge.ts';
 import { PACE as CLIMB, WayLadder } from '../src/roofs/ladder.ts';
 import { HANG, PACE, WayRope } from '../src/roofs/rope.ts';
@@ -74,6 +75,32 @@ test('up every ladder in a hurry, up over every edge, over every rope and hangin
   }
 });
 
+test('down the cable: faster than a runner for a moment, within what the server lets anyone catch up', () => {
+  for (const spec of data.cables) {
+    const c = new WayCable(spec, new WayRope(asRope(spec)));
+    const s = setup();
+    // As it goes in the game: a run up to it over its floor, down it in frames of a 60th, and on over the square at a run.
+    const at = [];
+    let [d, v, t] = [-0.4 - 4.5, 4.5, 0];
+    for (; d < WAITS; d += 4.5 / 60, t += 1 / 60) at.push({ x: c.at(d).x, y: spec.deck, z: c.at(d).z });
+    d = WAITS;
+    v = 0.6;
+    while (d < spec.end) {
+      [d, v] = c.step(d, v, 1 / 60);
+      const q = c.at(d);
+      at.push({ x: q.x, y: q.feet, z: q.z });
+    }
+    const held = s.go((sec) => at[Math.min(at.length - 1, Math.round(sec * 60))], at.length / 60);
+    assert.ok(held < 0.03, `${spec.id}: held back ${held.toFixed(2)} m`);
+    // The same ride forged at three times the pace is held to a runner's.
+    const p = s.player({ x: spec.a[0], y: spec.deck, z: spec.a[2] });
+    for (let k = 0; k < at.length; k += 9) s.state(p, at[k]);
+    const gone = Math.hypot(p.state.x - spec.a[0], p.state.z - spec.a[2]);
+    const secs = Math.ceil(at.length / 9) * 0.05;
+    assert.ok(gone < 4.55 * secs + 3, `went ${gone.toFixed(1)} m in ${secs.toFixed(1)} s`);
+  }
+});
+
 test('the attack: forged states along a rope at 12 m/s, and up beside a ladder at 16: held to a runner’s and a climber’s pace', () => {
   const s = setup();
   const spec = data.ropes.find((r) => r.id === 'church');
@@ -92,5 +119,5 @@ test('what stands there is solid for the server too: its floors, its rails, its 
   const blocks = roofwayPrisms(data);
   const game = readFileSync(new URL('./game.mjs', import.meta.url), 'utf8');
   assert.match(game, /roofwayPrisms\(shared\('roofways\.json'\)\)/, 'the same file, among the solid things');
-  for (const n of ['scaffold', 'roof staging', 'gangway', 'crates']) assert.ok(blocks.some((b) => b.n === n), n);
+  for (const n of ['scaffold', 'roof staging', 'gangway', 'crates', 'cable slide', 'straw bales']) assert.ok(blocks.some((b) => b.n === n), n);
 });

@@ -19,13 +19,15 @@ import type { RoofLook } from './look';
 import { Balance, DECK, HANG, PACE, WayRope, type Load } from './rope';
 import { RopeLook } from './ropeLook';
 import { RopeWalker } from './ropePose';
+import type { RoofCat } from './roofCat';
 import { RopeTrim, type Trim } from './ropeTrim';
+import { Slide } from './slide';
 import { LooseTiles } from './tiles';
 import { HighWind, ropeCreak, ropeTwang, slap } from './waySounds';
 
 /**
  * Up a ladder, over a gutter, over a rope: the ways over the roofs round the church square, as you go over them and as
- * others are seen to (roofs/roofs.ts fetches all this when you come near; the places are shared/roofways.json, from
+ * others are seen to, and down a cable to the square (roofs/roofs.ts fetches all this when you come near; the places are shared/roofways.json, from
  * tools/roofways.py).
  *
  * A ladder and a rope take you when you walk onto them, as the play tower's ladder does, and leave you at their end; where
@@ -89,7 +91,15 @@ interface Pulling {
   k: number;
   along: number;
 }
-type On = Climbing | Crossing | Pulling;
+interface Sliding {
+  on: 'cable';
+  s: Slide;
+}
+/** Crouched beside the cat (roofs/roofCat.ts) */
+interface Stroking {
+  on: 'cat';
+}
+type On = Climbing | Crossing | Pulling | Sliding | Stroking;
 
 interface Rope {
   way: WayRope;
@@ -113,7 +123,7 @@ interface Other {
   seen: boolean;
 }
 
-export type WayHint = 'climb' | 'ladder' | 'ledge' | 'bridge' | 'rope' | 'hang' | null;
+export type WayHint = 'climb' | 'ladder' | 'ledge' | 'bridge' | 'rope' | 'hang' | 'slide' | 'cat' | null;
 
 export class Ways {
   readonly group = new THREE.Group();
@@ -130,7 +140,10 @@ export class Ways {
   readonly ladders: WayLadder[];
   readonly ledges: Ledge[];
   readonly ropes: Rope[];
+  readonly slides: Slide[];
   readonly tiles: LooseTiles;
+  /** Up on a ridge (roofs/roofs.ts brings it) */
+  cat: RoofCat | null = null;
   private trim: Trim | 'none yet' = 'none yet';
   private trimIn = 0;
   private readonly climber = new LedgeClimber();
@@ -163,7 +176,8 @@ export class Ways {
       return { way, look: drawn, trim: null, stirs: false, at: drawn.mesh.geometry.boundingSphere!.center.clone() };
     });
     this.group.name = 'roof ways';
-    this.group.add(look.root, ...this.ropes.map((r) => r.look.mesh));
+    this.slides = data.cables.map((c) => new Slide(c, look));
+    this.group.add(look.root, ...this.ropes.map((r) => r.look.mesh), ...this.slides.map((s) => s.group));
     this.tiles = new LooseTiles(world, low);
     if (this.tiles.mesh) this.group.add(this.tiles.mesh);
     this.dress();
@@ -196,6 +210,7 @@ export class Ways {
   /** Let go at once: put elsewhere, flying, down. */
   drop(): void {
     if (this.on?.on === 'rope') this.leave(this.on);
+    if (this.on?.on === 'cable') this.on.s.stop();
     this.on = null;
     this.ladder = this.play = null;
   }
@@ -211,15 +226,32 @@ export class Ways {
       this.tiles.tread(p, dt);
       if (this.shut || this.clock < this.again) return null;
       this.on = this.take(p, input);
-      if (!this.on) return null;
-      const at = this.on.on === 'ladder' ? this.on.l.at(this.on.s) : this.on.on === 'pull' ? this.on.l.at(0, 0, this.on.along) : this.place(this.on);
+      if (!this.on) {
+        if (!this.hint && this.cat?.near(p)) this.hint = 'cat';
+        return null;
+      }
+      const at = this.on.on === 'ladder' ? this.on.l.at(this.on.s) : this.on.on === 'pull' ? this.on.l.at(0, 0, this.on.along) : this.on.on === 'cable' ? this.on.s.way.at(this.on.s.d) : this.on.on === 'cat' ? p : this.place(this.on);
       this.from = { x: p.x - at.x, y: p.feet - at.feet, z: p.z - at.z };
       this.tells = TELLS;
     }
     this.tells -= dt;
+    if (this.on.on === 'cat') return this.stroke(dt);
     const fade = Math.exp(-dt * 8);
     this.from = { x: this.from.x * fade, y: this.from.y * fade, z: this.from.z * fade };
-    return this.on.on === 'ladder' ? this.climb(this.on, p, dt, input) : this.on.on === 'pull' ? this.pull(this.on, dt) : this.cross(this.on, p, dt, input, down);
+    return this.on.on === 'ladder' ? this.climb(this.on, p, dt, input) : this.on.on === 'pull' ? this.pull(this.on, dt) : this.on.on === 'cable' ? this.slide(this.on.s, dt, input) : this.cross(this.on, p, dt, input, down);
+  }
+
+  /** E beside the cat: you stroke it. */
+  pet(p: { x: number; z: number; feet: number }): boolean {
+    if (this.on || !this.cat?.start(p)) return false;
+    this.on = { on: 'cat' };
+    return true;
+  }
+  private stroke(dt: number): Held {
+    const held = this.cat!.step(dt, !this.outside);
+    this.play = this.cat!.pose;
+    if (held.done) this.on = null;
+    return held;
   }
 
   /** Walking onto a ladder or a rope, a jump under an edge. */
@@ -233,6 +265,12 @@ export class Ways {
       const s = l.grab(p, input.moveY);
       if (s !== null) return { on: 'ladder', l, s };
       if (l.atFoot(p.x, p.z, p.feet, p.yaw)) this.hint = 'climb';
+    }
+    for (const s of this.slides) {
+      if (!s.takes(p)) continue;
+      s.start();
+      slap({ x: p.x, y: p.feet + HANG, z: p.z }, 0.7, 1100);
+      return { on: 'cable', s };
     }
     for (const r of this.ropes) {
       const { way } = r;
@@ -309,6 +347,27 @@ export class Ways {
       this.play = null;
       return { ...held, x: at.x, z: at.z, feet: at.feet, done: true };
     }
+    return held;
+  }
+
+  /** Down a cable by your hands: it takes you along until the end, or until you let go. */
+  private slide(s: Slide, dt: number, input: ToyInput): Held {
+    const ended = s.go(dt);
+    const at = s.way.at(s.d);
+    const [wx, wz] = s.way.rope.way;
+    const held: Held = { x: at.x + this.from.x, z: at.z + this.from.z, feet: at.feet + this.from.y, vx: wx * s.v, vy: 0, vz: wz * s.v, eye: [0, EYE, 0], mat: 'rope', upright: true };
+    if (ended || input.jumpPressed) {
+      if (ended) Object.assign(held, { x: at.x, z: at.z, feet: Math.min(at.feet, s.way.spec.ground + 0.02) });
+      else held.vy = -0.5;
+      held.done = true;
+      s.stop();
+      this.on = null;
+      this.again = this.clock + 0.6;
+      this.play = null;
+      return held;
+    }
+    this.play = s.pose(dt, held.x, held.feet, held.z);
+    this.hint = this.tells > 0 ? 'slide' : null;
     return held;
   }
 
@@ -461,6 +520,7 @@ export class Ways {
   floorAt(x: number, z: number, y: number): number | null {
     const pull = this.edgeAt(x, z, y);
     if (pull && pull.over < 0.3) return y; // by their hands at an edge
+    if (this.slides.some((s) => s.holds(x, z, y))) return y;
     if (!this.others.size && !this.near(x, z)) return null;
     const on = this.find(x, z, y);
     return on ? (on.hang > 0.15 ? y : Math.min(y, on.r.way.y(on.d / on.r.way.length))) : null;
@@ -506,6 +566,10 @@ export class Ways {
   other(name: string, x: number, z: number, y: number, yaw: number, dt: number): AtPlay | null {
     const pull = this.pulling(name, x, z, y, dt);
     if (pull) return pull;
+    for (const s of this.slides) {
+      const down = s.other(name, x, z, y, dt);
+      if (down) return down;
+    }
     const on = this.near(x, z) ? this.find(x, z, y) : null;
     let o = this.others.get(name);
     if (o && (!on || on.r !== o.r)) {
@@ -570,6 +634,7 @@ export class Ways {
     const blows = windAt(eye.x, eye.z).speed / 4.5;
     this.wind.update(dt, here ? this.stands.y - SQUARE.y : 0, Math.min(1, blows));
     for (const r of this.ropes) {
+      if (r.trim) r.trim.mesh.visible = !this.shut; // no little lights over a game of two sides or the Zombies
       const far = Math.hypot(r.at.x - eye.x, r.at.z - eye.z) - r.way.length / 2;
       const wind = !low && far < STIRS;
       if (!r.stirs && !wind) continue;
@@ -581,6 +646,7 @@ export class Ways {
       r.trim?.draw(this.clock, Math.min(1, blows));
       r.look.mesh.castShadow = far < 40;
     }
+    for (const s of this.slides) s.update(dt, Math.hypot(s.way.spec.a[0] - eye.x, s.way.spec.a[2] - eye.z) > STIRS);
     for (const m of this.look.root.children) {
       if (!m.userData.fine) continue;
       const s = (m as THREE.Mesh).geometry.boundingSphere;
@@ -603,6 +669,8 @@ export class Ways {
       case 'bridge': return t(`rope.bridge.${by}`, keys);
       case 'rope': return t(`rope.walk.${by}`, keys);
       case 'hang': return t(`rope.hang.${by}`, keys);
+      case 'slide': return t('rope.slide', keys);
+      case 'cat': return t('prompt.cat', { use: key('use', control) });
       default: return '';
     }
   }

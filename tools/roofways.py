@@ -8,20 +8,21 @@ as our youth movements build them; from the church's roof walk one goes over its
 
 writes
 - web/public/models/roofways.glb: everything that stands still, a mesh for each kind (`ways_wood`, `ways_steel`, `ways_rope`,
-  `ways_cloth`, `ways_jute`) and `ladder_wood`, `ladder_steel`, the ladders that are taken away at times;
+  `ways_cloth`, `ways_jute`, `ways_straw`), `ladder_wood`, `ladder_steel`, the ladders that are taken away at times, and
+  `trolley_*`, what runs down the cable;
 - web/public/models/roofways_fine.glb: lashings, couplers and small things, a mesh per place and kind
   (`<place>_fine_<kind>`), fetched from Medium up and drawn from nearby only;
 - web/shared/roofways.json: the same in numbers, for the page and the server: what is solid (`blocks`), the ladders, the
-  edges you pull yourself up on and the ropes (`ladders`, `ledges`, `ropes`: web/shared/roofways.mjs). Heights are the
-  game's own, x east, z south.
+  edges you pull yourself up on, the ropes and the cable you slide down (`ladders`, `ledges`, `ropes`, `cables`:
+  web/shared/roofways.mjs). Heights are the game's own, x east, z south.
 
 The houses come from tools/town/houses.json; how high their tiles are drawn over those numbers is measured in the game
 (LIFT, RIDGE). The ropes themselves are drawn by the page (web/src/roofs/ropeLook.ts), which bends them under whoever is on
 them. No picture of its own: the page lays its wood grain over the colours here (the places are metres along the grain).
 
 Sizes from what is sold and taught: scaffold tubes of 48 mm, planks of 225 by 38 mm with steel ends, guard rails at half a
-metre and a metre with a toe board; a rope bridge on two frames of crossed poles, the foot rope in the crossing and the
-hand ropes a good metre over it on the poles' ends, square lashings of three turns.
+metre and a metre with a toe board; a rope bridge between two pairs of upright poles, its foot rope over the pole across
+them and the hand ropes a good metre over it round their tops, square lashings of three turns.
 """
 import json
 import math
@@ -168,7 +169,7 @@ def church(u, n, y=0.0):
 
 # ------------------------------------------------------------------------------------------------ meshes
 PARTS = {}
-BLOCKS, LADDERS, LEDGES, ROPES = [], [], [], []
+BLOCKS, LADDERS, LEDGES, ROPES, CABLES = [], [], [], [], []
 rnd = random.Random(25)
 
 
@@ -191,7 +192,7 @@ SITE = "site"
 
 
 def part(kind):
-    place = SITE if kind.startswith("fine_") or SITE == "ladder" else "ways"
+    place = SITE if kind.startswith("fine_") or SITE in ("ladder", "trolley") else "ways"
     return PARTS.setdefault(f"{place}_{kind}", Part())
 
 
@@ -378,7 +379,7 @@ def lashing(at, da, db, ra, rb, r=0.0065, turns=3, tail=True):
         e = (2 * k + 1) * r * 1.05
         Ra, Rb = ra + r, rb + r
         pts = []
-        half = np.linspace(0, math.pi, 6)
+        half = np.linspace(0, math.pi, 5)
         for sx, order in ((-1, 1), (1, -1)):
             for h in half:  # over the front pole
                 pts.append(da * sx * (rb + e) + db * order * math.cos(h) * Ra + n * (ra + math.sin(h) * Ra))
@@ -386,10 +387,10 @@ def lashing(at, da, db, ra, rb, r=0.0065, turns=3, tail=True):
                 pts.append(db * -order * (ra + e) + da * sx * math.cos(h) * Rb - n * (rb + math.sin(h) * Rb))
         loops.append(pts)
     for pts in loops:
-        rope_path([at + q for q in pts], r, closed=True)
+        rope_path([at + q for q in pts], r, sides=4, closed=True)
     for k in range(2):  # the turns between the poles, that draw it tight
         R = max(ra, rb) + r * (2 + 1.6 * k)
-        rope_path([at + (da * math.cos(q) + db * math.sin(q)) * R + n * r * (k - 0.5) * 2 for q in np.linspace(0, 2 * math.pi, 13)[:-1]], r, closed=True)
+        rope_path([at + (da * math.cos(q) + db * math.sin(q)) * R + n * r * (k - 0.5) * 2 for q in np.linspace(0, 2 * math.pi, 11)[:-1]], r, sides=4, closed=True)
     if tail:
         q = at + da * (rb + r * 5) + n * (ra * 2 + r)
         rope_path([q, q + n * 0.012 - UP * 0.05, q + n * 0.004 - UP * 0.13 + da * 0.01, q - UP * 0.2 + da * 0.03], r)
@@ -437,8 +438,8 @@ APART = 0.52  # m: the hand ropes from the middle
 
 
 def staging(site, roof, s, to, half_along=0.82, half_across=0.72, bridge=True):
-    """A small staging astride a ridge at `s` metres along it with a frame towards `to`. Returns the crossing (the rope's
-    end) and the deck's height."""
+    """A small staging astride a ridge at `s` metres along it with a gate towards `to`. Returns the rope's end and the
+    deck's height."""
     return frame_at(site, roof, deck(site, roof, s, half_along, half_across), to, half_along, half_across, bridge)
 
 
@@ -449,19 +450,26 @@ def deck(site, roof, s, half_along, half_across):
     mid = roof.ridge_at(s)
     al, ac = roof.along, unit(cross(UP, roof.along))
     top = roof.ridge + DECK
-    # Cross poles on the ridge, their ends on short legs.
+    # Cross poles, their ends on short upright legs; a pole along the legs under either edge, so it reads as a floor from below.
     n = 1 if half_along < 1 else 2
+    out = half_across - 0.13  # the legs from the ridge
     for k in np.linspace(-1, 1, 2 * n + 1):
-        c = mid + al * k * (half_along - 0.16) + UP * 0.055
-        pole(c - ac * (half_across + 0.04), c + ac * (half_across + 0.04), 0.045, 0.042, tone=0.92)
+        c = mid + al * k * (half_along - 0.16) + UP * (DECK - 0.083)
+        pole(c - ac * (half_across + 0.05), c + ac * (half_across + 0.05), 0.045, 0.042, tone=0.92)
         for sg in (-1, 1):
-            f = c + ac * sg * (half_across - 0.13) + al * 0.085
+            f = c + ac * sg * out + al * 0.085
             foot = v3(f[0], roof.y(f), f[2])
-            pole(foot + UP * 0.02, f + UP * 0.05, 0.04, 0.038, tone=0.95, sides=8)
-            lashing(f - al * 0.043, ac * -sg, UP, 0.043, 0.04, turns=2, tail=abs(k) < 0.1)
-            n = roof.slope(foot)  # a bit of board under it, on the tiles
-            down = unit(cross(cross(UP, n), n))
-            section("wood", foot + n * 0.018 - down * 0.14, foot + n * 0.018 + down * 0.14, n, 0.09, 0.017, 0.004, lin("#8d7f6a", rnd.uniform(0.8, 1.05)))
+            pole(foot + UP * 0.02, f + UP * 0.03, 0.04, 0.038, tone=0.95, sides=8)
+            lashing(f - al * 0.043, ac * -sg, UP, 0.043, 0.04, r=0.008, turns=3, tail=False)
+            nrm = roof.slope(foot)  # a bit of board under it, on the tiles
+            down = unit(cross(cross(UP, nrm), nrm))
+            section("wood", foot + nrm * 0.018 - down * 0.14, foot + nrm * 0.018 + down * 0.14, nrm, 0.09, 0.017, 0.004, lin("#8d7f6a", rnd.uniform(0.8, 1.05)))
+    for sg in (-1, 1):
+        e = mid + ac * sg * (out + 0.076) + UP * (DECK - 0.166)
+        pole(e - al * (half_along + 0.03), e + al * (half_along + 0.03), 0.038, 0.036, tone=0.98)
+        for k in np.linspace(-1, 1, 2 * n + 1):
+            q = e + al * (k * (half_along - 0.16) + 0.085) - ac * sg * 0.037
+            lashing(q, al * sg, UP, 0.037, 0.039, r=0.008, turns=3, tail=k == 0)
     # The boards along the ridge.
     n = 6
     wide = (2 * half_across) / n
@@ -473,9 +481,34 @@ def deck(site, roof, s, half_along, half_across):
     return mid
 
 
+def gate(x, way, foot, high, floor):
+    """Two upright poles either side of a rope's end `x`, a cross pole lashed to them for the foot rope to lie over and a
+    strut behind each. `foot(p)`: how high the ground of the one at p is; `floor`: the boards' height. A bridge's hand ropes
+    go round their tops."""
+    side = unit(cross(way, UP))
+    sill = x + way * 0.1 - UP * 0.062
+    pole(sill - side * (APART + 0.17), sill + side * (APART + 0.17), 0.046, 0.044, tone=0.95)
+    for sg in (-1, 1):
+        p = x + side * sg * APART
+        f = foot(p)
+        pole(v3(p[0], f, p[2]), p + UP * high, 0.052, 0.047)
+        lashing(p + way * 0.052 - UP * 0.062, -side, UP, 0.046, 0.051, r=0.009, turns=4, tail=sg > 0)
+        if f < floor - 0.3:  # on the tiles, on a bit of board
+            section("wood", v3(p[0], f, p[2]) - side * 0.15, v3(p[0], f, p[2]) + side * 0.15, UP, 0.09, 0.018, 0.004, lin("#8d7f6a"))
+        o = side * sg * 0.084
+        a = p + o + way * 0.05 + UP * 0.72
+        b = p + o - way * 0.5
+        b[1] = floor + 0.005
+        pole(b, a, 0.035, 0.033, tone=0.97, sides=8)
+        d = unit(b - a)
+        k = 0.05 / max(1e-3, abs(float(d @ way)))
+        lashing(a + d * k - side * sg * 0.034, d * -sg, UP, 0.034, 0.05, r=0.008, turns=3, tail=False)
+        block("pole", "roof staging", floor, floor + high, rect(p, side, way, 0.05, 0.05))
+
+
 def frame_at(site, roof, mid, to, half_along, half_across, bridge):
-    """At a staging's edge towards `to` (a point) two crossed poles: the foot rope lies in the crossing, a bridge's hand
-    ropes on the poles' ends; all of it goes on down the far side of the roof to a log."""
+    """At a staging's edge towards `to` (a point) two upright poles: the foot rope lies over the pole across them, a bridge's
+    hand ropes go round their tops; all of it goes on down the far side of the roof to a log."""
     global SITE
     SITE = site
     al, ac = roof.along, unit(cross(UP, roof.along))
@@ -486,34 +519,15 @@ def frame_at(site, roof, mid, to, half_along, half_across, bridge):
     x = mid + way * (out + 0.09)
     x = v3(x[0], top + 0.03, x[2])
     side = unit(cross(way, UP))
-    rise = (HAND + 0.1) / APART  # the poles' slope over the crossing
-    legs = []
-    for sg, front in ((-1, 1), (1, -1)):
-        w1 = 0.4
-        for _ in range(30):
-            q = x + side * sg * w1
-            w1 = (x[1] - roof.y(q) - 0.03) / rise
-        foot = x + side * sg * w1
-        foot = v3(foot[0], roof.y(foot) + 0.03, foot[2])
-        head = x - side * sg * (APART + 0.05) + UP * (HAND + 0.2)
-        o = way * front * 0.052
-        pole(foot + o, head + o, 0.054, 0.047)
-        legs.append((foot + o, head + o))
-        nrm = roof.slope(foot)
-        down = unit(cross(cross(UP, nrm), nrm))
-        section("wood", foot + nrm * 0.0 - down * 0.16, foot + nrm * 0.0 + down * 0.16, nrm, 0.1, 0.018, 0.004, lin("#8d7f6a"))
-    d0, d1 = unit(legs[0][1] - legs[0][0]), unit(legs[1][1] - legs[1][0])
-    lashing(x + v3(0, -0.03, 0), d0, d1, 0.052, 0.052, r=0.0075, turns=4)
-    # A ledger under the boards' edge ties the two legs together.
-    low = x - UP * 0.36
-    k = 0.36 / rise
-    pole(low - side * (k + 0.22) - way * 0.1, low + side * (k + 0.22) - way * 0.1, 0.04, 0.037, tone=0.95)
-    lashing(low - side * k - way * 0.03, side, d0, 0.04, 0.052, turns=2, tail=False)
-    lashing(low + side * k - way * 0.08, side, d1, 0.04, 0.052, turns=2, tail=True)
+
+    def foot(p):  # on the boards where it stands over them, else on the tiles
+        q = p - mid
+        return top if abs(float(q @ al)) < half_along + 0.03 and abs(float(q @ ac)) < half_across + 0.03 else roof.y(p) + 0.03
+
+    gate(x, way, foot, HAND + 0.12 if bridge else 0.98, top)
     if bridge:
-        for sg in (-1, 1):  # the hand ropes' turns round the poles' ends
-            q = x + side * sg * APART + UP * HAND + way * (0.052 if sg > 0 else -0.052)
-            coil(q, d0 if sg > 0 else d1, 0.049, 0.012, 3)
+        for sg in (-1, 1):  # the hand ropes' turns round the poles' tops
+            coil(x + side * sg * APART + UP * HAND, UP, 0.048, 0.012, 3)
     # The foot rope goes on over the boards' edge and down the far side of the roof to a log behind the ridge.
     back = -way
     over = mid + back * (out + 0.22)
@@ -536,7 +550,7 @@ def frame_at(site, roof, mid, to, half_along, half_across, bridge):
 
 
 def rope(rid, kind, a, b, sag, dip, decks, **more):
-    """A rope between two stagings' crossings."""
+    """A rope between two stagings."""
     ROPES.append({"id": rid, "kind": kind, "a": r3(a), "b": r3(b), "sag": sag, "dip": dip, "decks": [round(float(q), 3) for q in decks], **({"hand": HAND, "apart": APART} if kind == "bridge" else {}), **more})
 
 
@@ -734,8 +748,8 @@ def flat_roofs():
 
 def stile():
     """Over the rail of the church's roof walk, in its bay on the square's side: three steps and a floor at the rail's height,
-    a frame of crossed poles on it, stayed to the rail's foot. Nothing is cut or screwed: it stands there and is tied.
-    Returns the crossing's place given the way the rope goes, and the floor's height."""
+    two upright poles at its edge, stayed to the rail's foot. Nothing is cut or screwed: it stands there and is tied.
+    Returns, given where the rope goes, its end and the floor's height."""
     global SITE
     SITE = "stile"
     au, an = unit(church(1, 0) - church(0, 0)), unit(church(0, 1) - church(0, 0))
@@ -767,39 +781,29 @@ def stile():
             section("wood", church(u + q, N0 - 0.02, h - 0.016), church(u + q, N1 + 0.02, h - 0.016), UP, 0.07, 0.016, 0.004, lin("#9b8d7a", rnd.uniform(0.85, 1.08)))
         block("oak", "roof staging", WALK + h - 0.1, WALK + h, rect(church(u, (N0 + N1) / 2), au, an, tread / 2, (N1 - N0) / 2))
 
-    def cross_poles(to):
+    def gate_to(to):
         mid = church((U0 + U1) / 2, (N0 + N1) / 2)
         way = np.asarray(to, float) - mid
         way = unit(v3(way[0], 0, way[2]))
-        x = mid + way * ((N1 - N0) / 2 / abs(float(way @ an)) + 0.05)
+        x = mid + way * ((N1 - N0) / 2 / abs(float(way @ an)) + 0.09)
         x = v3(x[0], WALK + top + 0.03, x[2])
         side = unit(cross(way, UP))
-        rise = (HAND + 0.1) / APART
-        low = 0.6
-        ends = []
-        for sg, front in ((-1, 1), (1, -1)):
-            o = way * front * 0.05
-            a, b = x + side * sg * low / rise - UP * low, x - side * sg * (APART + 0.05) + UP * (HAND + 0.2)
-            pole(a + o, b + o, 0.05, 0.045)
-            ends.append(unit(b - a))
-        lashing(x - UP * 0.03, ends[0], ends[1], 0.05, 0.05, r=0.0075, turns=4)
-        for y, k in ((0.3, 0.42), (0.55, 0.42)):
-            q = x - UP * y - way * 0.1
-            pole(q - side * k, q + side * k, 0.036, 0.034, tone=0.95)
-            for sg, e in ((-1, ends[0]), (1, ends[1])):
-                lashing(x - UP * y + side * sg * y / rise - way * 0.055, side, e, 0.036, 0.05, turns=2, tail=y > 0.4)
+        gate(x, way, lambda p: WALK + 0.01, HAND + 0.12, WALK + top)
+        low = x + way * 0.1 - UP * 0.78
+        pole(low - side * (APART + 0.14), low + side * (APART + 0.14), 0.04, 0.038, tone=0.95)
         for sg in (-1, 1):
-            q = x + side * sg * APART + UP * HAND + way * (0.05 if sg > 0 else -0.05)
-            coil(q, ends[0 if sg > 0 else 1], 0.047, 0.012, 3)
+            lashing(low - way * 0.044 + side * sg * APART, -side, UP, 0.04, 0.051, r=0.008, turns=3, tail=False)
+            q = x + side * sg * APART + UP * HAND
+            coil(q, UP, 0.048, 0.012, 3)
             # Stayed along the rail to the foot of its posts.
             u = -5.62 if float(side @ au) * sg > 0 else -8.36
             e = church(u, -1.5, 0.12)
             rope_path([q, q + (e - q) * 0.5 - UP * 0.04, e], 0.0115, kind="rope", sides=6)
             coil(church(u, -1.52, 0.12), UP, 0.05, 0.0115, 2)
-        for off in (-0.03, 0.03):  # the foot ropes, down to the floor behind the crossing
+        for off in (-0.03, 0.03):  # the foot ropes, down to the floor behind the gate
             rope_path([x + UP * 0.02 - way * 0.02 + side * off * 0.3, x - way * 0.12 + UP * 0.01 + side * off, x - way * 0.2 - UP * 0.1 + side * off, church(-6.3, -1.2, 0.1) + side * off], 0.013, kind="rope", sides=7)
         return x, WALK + top
-    return cross_poles
+    return gate_to
 
 
 # ------------------------------------------------------------------------------------------------ the scaffold
@@ -967,18 +971,166 @@ def places():
     # the street to the grey house.
     along, across = 1.55, 0.72
     mid = deck("cafe", CAFE, CAFE.L / 2, along, across)
-    cross_poles = stile()
+    gate_to = stile()
     xb, tb = frame_at("cafe", CAFE, mid, church(-6.3, -0.95), along, across, True)
-    xa, ta = cross_poles(mid)
+    xa, ta = gate_to(mid)
     rope("church", "bridge", xa, xb, 1.15, 0.85, (ta, tb))
     ge = GREY.ridge_at(3.9)
     xa, ta = staging("grey", GREY, 3.9, mid, half_along=0.8, half_across=0.68, bridge=False)
     xb, tb = frame_at("cafe", CAFE, mid, ge, along, across, False)
     rope("square", "single", xa, xb, 0.75, 0.85, (ta, tb))
     gangway()
+    cable()
     ladders()
     flat_roofs()
     scaffold()
+
+
+def bale(c, a, y, turn=0.0, long=0.92):
+    """A bale of straw, two strings round it: its middle at c on the plan, along a, lying at height y."""
+    a = unit(a * math.cos(turn) + cross(UP, a) * math.sin(turn))
+    b = unit(cross(UP, a))
+    m = v3(c[0], y + 0.18, c[2])
+    section("straw", m - a * long / 2, m + a * long / 2, UP, 0.215, 0.175, 0.05, lin("#b39a5c", rnd.uniform(0.85, 1.1)), cap=lin("#a58b50"), rings=3)
+    for k in (-0.21, 0.21):  # its strings pull it in a little
+        rope_path([m + a * k + b * p + UP * q for p, q in ((-0.16, 0.176), (0.16, 0.176), (0.205, 0.165), (0.217, 0.12), (0.217, -0.12), (0.205, -0.165), (0.0, -0.17), (-0.205, -0.165), (-0.217, -0.12), (-0.217, 0.12), (-0.205, 0.165), (-0.16, 0.176))], 0.0035, sides=4, colour="#c96a3a")
+    return a, b
+
+
+DROP = 2.28  # m: from the cable to the feet of who hangs from the trolley's bar
+HANGS = 0.7   # m the cable hangs under a straight line halfway
+
+
+def cable():
+    """A slide down a cable, as youth movements hang one: from a floor on the long house's ridge at its gable on the
+    square, past its chimney by a walk of boards, to the end of the parking bays by the church, clear of the way out of the
+    cars that stand there. A gate of poles carries it, stayed back along both slopes; at the bottom it goes over a tripod to
+    a block of concrete, bales of straw before it. The trolley (parts of its own, it moves) waits at the top."""
+    global SITE
+    SITE = "cable"
+    r = LONG
+    al, ac = r.along, r.back  # along the ridge away from the gable, and across it to the street's side
+    top = r.ridge + DECK
+    deck("cable", r, 0.67, 0.78, 0.72)
+    SITE = "cable"
+    at = lambda s, t, h=0.0: v3(*(r.ridge_at(s) + ac * t + UP * (DECK + h)))  # noqa: E731  (on the floor)
+
+    def tiles(s, t):
+        q = r.ridge_at(s) + ac * t
+        return v3(q[0], r.y(q), q[2])
+
+    # The walk past the chimney on the street's side: three boards, and a landing behind it over the ridge.
+    for s, t0, t1 in ((1.62, 0.36, 1.06), (2.66, -0.38, 1.06), (3.42, -0.38, 1.06)):
+        a, b = at(s, t0 - 0.05, -0.085), at(s, t1 + 0.05, -0.085)
+        pole(a, b, 0.045, 0.042, tone=0.92)
+        for t in ((0.98,) if t0 > 0 else (0.98, -0.3)):
+            foot = tiles(s + 0.085, t)
+            pole(foot + UP * 0.02, at(s + 0.085, t, -0.05), 0.04, 0.038, tone=0.95, sides=8)
+            lashing(at(s + 0.043, t, -0.085), ac, UP, 0.043, 0.04, turns=2, tail=t > 0)
+            n = r.slope(foot)
+            down = unit(cross(cross(UP, n), n))
+            section("wood", foot + n * 0.018 - down * 0.14, foot + n * 0.018 + down * 0.14, n, 0.09, 0.017, 0.004, lin("#8d7f6a", rnd.uniform(0.8, 1.05)))
+    for i in range(3):
+        plank(at(1.36 + rnd.uniform(-0.02, 0.02), 0.52 + i * 0.217, -0.018), at(3.56 + rnd.uniform(-0.03, 0.03), 0.52 + i * 0.217, -0.018), UP, 0.205, 0.036, bands=False, colour="#9b8d7a")
+    for i in range(4):
+        plank(at(2.52 + rnd.uniform(-0.02, 0.02), -0.28 + i * 0.19, -0.018), at(3.56 + rnd.uniform(-0.03, 0.03), -0.28 + i * 0.19, -0.018), UP, 0.18, 0.036, bands=False, colour="#9b8d7a")
+    block("oak", "cable slide", top - 0.22, top, rect(at(2.0, 0.735), al, ac, 0.64, 0.33))
+    block("oak", "cable slide", top - 0.22, top, rect(at(3.04, 0.345), al, ac, 0.53, 0.72))
+    # The gate: two poles, a bar over them, braces in its corners.
+    gate, high, half = -0.12, 2.4, 0.79
+    feet = []
+    for sg in (-1, 1):
+        foot = tiles(0.1, sg * half)
+        pole(foot + UP * 0.02, at(gate, sg * half, high + 0.16), 0.058, 0.05)
+        feet.append(at(gate, sg * half, 0))
+        lashing(at(gate + 0.05, sg * half, -0.1), al, UP, 0.04, 0.055, turns=2, tail=False)
+    bar = high + 0.02
+    pole(at(gate - 0.1, -half - 0.26, bar), at(gate - 0.1, half + 0.26, bar), 0.056, 0.053, tone=0.95)
+    for sg in (-1, 1):
+        lashing(at(gate - 0.05, sg * half, bar), ac, UP, 0.054, 0.051, r=0.0075, turns=4, tail=sg > 0)
+        a, b = at(gate + 0.075, sg * half * 1.0, high - 0.62), at(gate - 0.02, sg * half * 0.24, bar + 0.04)
+        pole(a, b, 0.036, 0.034, tone=0.95, sides=8)
+        lashing(a + (b - a) * 0.06, b - a, UP, 0.036, 0.052, turns=2, tail=False)
+        lashing(a + (b - a) * 0.94, b - a, ac, 0.036, 0.054, turns=2, tail=False)
+    # Where it goes: the end of the bays before the church; the ground at its landing, the bales, the tripod and the block.
+    A = at(gate - 0.1, 0, bar - 0.075)
+    g0, g1, g2, g3 = 5.23, 5.25, 5.27, 5.295
+    land = v3(527.0, g0, -757.4)
+    way = unit(v3(land[0] - A[0], 0, land[2] - A[2]))
+    side = unit(cross(way, UP))
+    run = float((land - A) @ way)
+    B = v3(land[0] + way[0] * 2.55, g2 + 1.5, land[2] + way[2] * 2.55)
+    CABLES.append({"id": "slide", "a": r3(A), "b": r3(B), "sag": HANGS, "dip": 0.4, "drop": DROP, "deck": round(top, 3), "end": round(run, 3), "ground": g0})
+    length = float((B - A) @ way)
+    coil(A + UP * 0.075, ac, 0.057, 0.0075, 4, kind="fine_steel")
+    # Stayed back along both slopes to a log across each, clear of the chimney.
+    for sg in (-1, 1):
+        q = at(gate - 0.1, sg * (half + 0.12), bar)
+        log = tiles(4.7, sg * 1.35)
+        n = r.slope(log)
+        down = unit(cross(cross(UP, n), n))
+        pole(log + n * 0.055 - down * 0.5, log + n * 0.055 + down * 0.5, 0.05, 0.048, tone=0.85)
+        e = log + n * 0.06
+        rope_path([q, q + (e - q) * 0.33 - UP * 0.03, q + (e - q) * 0.66 - UP * 0.03, e + n * 0.05], 0.0125, kind="rope", sides=6)
+        coil(q, ac, 0.056, 0.0125, 3)
+        coil(e, down, 0.05, 0.0125, 3)
+    a, b = tiles(4.7, -1.2), tiles(4.7, 1.2)  # the two logs hold each other over the ridge
+    ridge = v3(*(r.ridge_at(4.7) + UP * 0.05))
+    rope_path([a + UP * 0.12, a + (ridge - a) * 0.5 + UP * 0.05, ridge, b + (ridge - b) * 0.5 + UP * 0.05, b + UP * 0.12], 0.0125, kind="rope", sides=6)
+    # Below: a tripod with the cable over its crossing, and on down to the block.
+    legs = [unit(way * math.cos(t) + side * math.sin(t)) for t in (math.radians(8), math.radians(128), math.radians(248))]
+    for i, d in enumerate(legs):
+        foot = B + d * 1.02
+        foot[1] = g2 + 0.02
+        o = unit(cross(UP, d)) * 0.055
+        head = B - d * 0.3 + UP * ((B[1] - g2 - 0.02) * 0.3)
+        pole(foot + o, head + o - UP * 0.055, 0.058, 0.05)
+        block("pole", "cable slide", 5.1, g2 + 1.1, rect(foot - d * 0.2, d, unit(cross(UP, d)), 0.22, 0.07))
+    lashing(B - UP * 0.07, unit(legs[0] * -1 + UP * 1.6), unit(legs[1] * -1 + UP * 1.6), 0.055, 0.055, r=0.008, turns=5)
+    lashing(B - UP * 0.1, unit(legs[2] * -1 + UP * 1.6), side, 0.055, 0.05, r=0.008, turns=3, tail=False)
+    for i in range(3):  # its feet are tied together, a hand over the ground
+        p, q = B + legs[i] * 0.93, B + legs[(i + 1) % 3] * 0.93
+        rope_path([v3(p[0], g2 + 0.23, p[2]), v3((p[0] + q[0]) / 2, g2 + 0.18, (p[2] + q[2]) / 2), v3(q[0], g2 + 0.23, q[2])], 0.0115, kind="rope", sides=6)
+        coil(v3(p[0], g2 + 0.23, p[2]), UP, 0.057, 0.0115, 2)
+    c = B + way * 2.05
+    gy = g3
+    f = v3(c[0], gy + 0.3, c[2])
+    section("paint", f - side * 0.6, f + side * 0.6, UP, 0.3, 0.3, 0.035, lin("#8f8d88"), rings=3)
+    for s_ in (-0.3, 0.3):  # its two knobs, and the lifting eye the cable is shackled to
+        q = v3(c[0], gy + 0.6, c[2]) + side * s_
+        loft("paint", [(q - UP * 0.01, way, side, np.full(12, 0.12)), (q + UP * 0.07, way, side, np.full(12, 0.1))], [lin("#8f8d88")] * 2, closed_caps=lin("#96948f"))
+    eye = v3(c[0], gy + 0.62, c[2])
+    coil(eye + UP * 0.05, side, 0.045, 0.009, 1.0, kind="fine_steel")
+    rope_path([B, B + (eye + UP * 0.09 - B) * 0.5 - UP * 0.015, eye + UP * 0.09], 0.007, kind="steel", sides=6, colour="#8d9296")
+    block("cement", "cable slide", 5.1, gy + 0.6, rect(c, side, way, 0.6, 0.3))
+    # The bales you run into: two before the tripod, one over them.
+    front = B - way * 1.28
+    for sg in (-1, 1):
+        bale(front + side * sg * 0.475, side, g1, turn=rnd.uniform(-0.05, 0.05))
+    bale(front + way * 0.05, side, g1 + 0.36, turn=rnd.uniform(-0.09, 0.09))
+    block("hedge", "straw bales", 5.1, g1 + 0.355, rect(front, side, way, 0.95, 0.23))
+    block("hedge", "straw bales", g1 + 0.3, g1 + 0.715, rect(front + way * 0.05, side, way, 0.46, 0.22))
+    # The trolley: two wheels between plates, a rope either side down to a bar of ash. It hangs where it waits.
+    SITE = "trolley"
+    d0 = 0.3
+    t = d0 / length
+    w = v3(A[0] + way[0] * d0, A[1] + (B[1] - A[1]) * t - 4 * HANGS * t * (1 - t), A[2] + way[2] * d0)
+    slope = unit(way + UP * ((B[1] - A[1]) / length - 4 * HANGS * (1 - 2 * t) / length))
+    square = unit(cross(side, slope)) if float(cross(side, slope)[1]) > 0 else -unit(cross(side, slope))
+    for k in (-0.06, 0.06):  # the wheels run on it
+        q = w + slope * k + square * 0.026
+        rings = [(q + side * o, slope, square, np.full(14, rad)) for o, rad in ((-0.013, 0.03), (-0.009, 0.03), (-0.004, 0.021), (0.004, 0.021), (0.009, 0.03), (0.013, 0.03))]
+        loft("steel", rings, [lin("#c9a24a")] * 6, closed_caps=lin("#b8933f"))
+    for sg in (-1, 1):
+        section("steel", w + side * sg * 0.018 - slope * 0.1 - square * 0.004, w + side * sg * 0.018 + slope * 0.1 - square * 0.004, side, 0.052, 0.0025, 0.001, lin("#b4483a"))
+    ring_ = w - square * 0.075
+    tube(ring_ - side * 0.028, ring_ + side * 0.028, 0.007, "steel", "#c4c7c9", sides=8)
+    grip = v3(w[0], w[1] - (DROP - 2.02), w[2])
+    pole(grip - side * 0.27, grip + side * 0.27, 0.0175, 0.0175, tone=1.15, sides=10, colour="#c0a375")
+    for sg in (-1, 1):
+        rope_path([ring_ + side * sg * 0.006, grip + side * sg * 0.17 + UP * 0.03, grip + side * sg * 0.2 + UP * 0.018], 0.007, kind="rope", sides=6)
+        coil(grip + side * sg * 0.2, side, 0.0185, 0.007, 3, kind="rope")
+    SITE = "site"
 
 
 def gangway():
@@ -1049,6 +1201,7 @@ def occluders():
         for i in range(4):
             a, b = flat[i], flat[(i + 1) % 4]
             quad(v3(a[0], 4.8, a[2]), v3(b[0], 4.8, b[2]), b + UP * EDGE, a + UP * EDGE)
+    quad(v3(525, 5.23, -759.6), v3(533.5, 5.26, -759.6), v3(533.5, 5.31, -753.8), v3(525, 5.27, -753.8))
     quad(v3(546, 5.65, -748), v3(549.8, 5.65, -748), v3(549.8, 5.65, -740), v3(546, 5.65, -740))
     quad(church(-13, -1.6), church(0, -1.6), church(0, 1.6), church(-13, 1.6))
     quad(church(-8.5, -1.62), church(-5.5, -1.62), church(-5.5, -1.62, 0.6), church(-8.5, -1.62, 0.6))
@@ -1108,11 +1261,11 @@ for name in sorted(DONE):
     parts.append(dict(name=name, P=P, N=N, T=T, C=np.round(col * 255).astype(int), F=F))
 data = {
     "_source": "tools/roofways.py (its docstring says what is what); heights are the game's own",
-    "ladders": LADDERS, "ledges": LEDGES, "ropes": ROPES, "blocks": BLOCKS,
+    "ladders": LADDERS, "ledges": LEDGES, "ropes": ROPES, "cables": CABLES, "blocks": BLOCKS,
 }
-text = json.dumps(data, separators=(",", ":")).replace('{"id"', '\n {"id"').replace('{"m"', '\n {"m"').replace('"ladders"', '\n"ladders"').replace('"ledges"', '\n"ledges"').replace('"ropes"', '\n"ropes"').replace('"blocks"', '\n"blocks"') + "\n"
+text = json.dumps(data, separators=(",", ":")).replace('{"id"', '\n {"id"').replace('{"m"', '\n {"m"').replace('"ladders"', '\n"ladders"').replace('"ledges"', '\n"ledges"').replace('"ropes"', '\n"ropes"').replace('"cables"', '\n"cables"').replace('"blocks"', '\n"blocks"') + "\n"
 if CHECK:
-    for q in LADDERS + LEDGES + ROPES:
+    for q in LADDERS + LEDGES + ROPES + CABLES:
         print(json.dumps(q))
 tris, size = glb_out.write(str(ROOT / "web/public/models/roofways.glb"), [p for p in parts if "_fine_" not in p["name"]])
 more, fine = glb_out.write(str(ROOT / "web/public/models/roofways_fine.glb"), [p for p in parts if "_fine_" in p["name"]])

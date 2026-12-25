@@ -39,7 +39,8 @@ export class RopeLook {
   private readonly normal: THREE.BufferAttribute;
   private readonly out: THREE.BufferAttribute;
 
-  constructor(readonly rope: WayRope, material: THREE.Material) {
+  /** `thick`: half as thick as a single one is (m). */
+  constructor(readonly rope: WayRope, material: THREE.Material, thick = SIZE.foot) {
     const { spec, length } = rope;
     const n = Math.max(12, Math.round(length / PIECE));
     let corners = 0;
@@ -65,18 +66,20 @@ export class RopeLook {
           });
         }
       }
-    } else strand(n + 1, 8, SIZE.foot, (i, p) => rope.point(i / n, p));
+    } else strand(n + 1, 8, thick, (i, p) => rope.point(i / n, p));
 
     const uv = new Float32Array(corners * 2);
     const index: number[] = [];
     for (const s of this.strands) {
-      const lay = s.r === SIZE.tie ? 0.02 : 1 / (LAY * s.r);
-      const long = s.r === SIZE.tie ? 0.4 : length / (s.rings - 1);
+      let long = 0; // m along it
       for (let i = 0; i < s.rings; i++) {
+        s.at(i, P);
+        if (i) long += Math.hypot(P.x - A.x, P.y - A.y, P.z - A.z);
+        A.set(P.x, P.y, P.z);
         for (let j = 0; j <= s.sides; j++) {
           const v = s.first + i * (s.sides + 1) + j;
           uv[v * 2] = j / s.sides;
-          uv[v * 2 + 1] = i * long * lay;
+          uv[v * 2 + 1] = long / (LAY * s.r);
           if (i + 1 < s.rings && j < s.sides) {
             const w = v + s.sides + 1;
             index.push(v, w + 1, v + 1, v, w, w + 1);

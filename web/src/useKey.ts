@@ -39,7 +39,7 @@ export const ORDER = [
   // Only a line, about other keys.
   'ladder',
   'sip',
-  'ways', // a ladder to a roof, a rope between two
+  'ways', // a ladder to a roof, a rope between two; the cat up there
   'mat',
 ] as const;
 export type Thing = (typeof ORDER)[number];

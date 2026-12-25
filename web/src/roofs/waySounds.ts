@@ -1,5 +1,6 @@
 import { sound } from '../sound';
-import { noiseOf, type At } from '../toys/tones';
+import { noiseOf, puff, type At } from '../toys/tones';
+import { Rush } from '../toys/toySound';
 
 /** What the ways over the roofs sound like, made in code: a rope taking a step, a rope let go, a hand or a foot slapping round it. */
 
@@ -70,6 +71,59 @@ export function slap(at: At, loud: number, high = 1100): void {
   n.connect(band).connect(g).connect(dest);
   n.start(t, Math.random());
   n.stop(t + 0.1);
+}
+
+/** One turn of a trolley's wheels over a cable, for someone else's: at `v` m/s. */
+export const trolleyTick = (at: At, v: number): void => puff(at, 1300 + 260 * v, 3.5, Math.min(0.24, 0.05 * v), 0.008, 0.075);
+
+/** The trolley over your head: its wheels hum up as it gathers speed, and the air goes by. */
+export class Whirr {
+  private gain: GainNode | null = null;
+  private hum: OscillatorNode | null = null;
+  private hiss: AudioBufferSourceNode | null = null;
+  private band: BiquadFilterNode | null = null;
+  private readonly air = new Rush();
+
+  /** `v` m/s; 0: it runs out. */
+  set(v: number): void {
+    this.air.set(v * 0.8);
+    const ctx = sound.context();
+    const out = sound.out();
+    if (!ctx || !out) return;
+    if (!this.gain) {
+      if (v <= 0) return;
+      this.gain = ctx.createGain();
+      this.gain.gain.value = 0;
+      this.hum = ctx.createOscillator();
+      this.hum.type = 'sawtooth';
+      this.hum.frequency.value = 40;
+      const low = ctx.createBiquadFilter();
+      low.type = 'lowpass';
+      low.frequency.value = 520;
+      const less = ctx.createGain();
+      less.gain.value = 0.35;
+      this.hiss = ctx.createBufferSource();
+      this.hiss.buffer = noiseOf(ctx);
+      this.hiss.loop = true;
+      this.band = ctx.createBiquadFilter();
+      this.band.type = 'bandpass';
+      this.band.Q.value = 4;
+      this.hum.connect(low).connect(less).connect(this.gain);
+      this.hiss.connect(this.band).connect(this.gain);
+      this.gain.connect(out);
+      this.hum.start();
+      this.hiss.start();
+    }
+    const t = ctx.currentTime;
+    this.gain.gain.setTargetAtTime(Math.min(0.13, 0.028 * v), t, 0.06);
+    this.hum!.frequency.setTargetAtTime(38 + 31 * v, t, 0.05);
+    this.band!.frequency.setTargetAtTime(900 + 420 * v, t, 0.05);
+    if (v <= 0) {
+      this.hum!.stop(t + 0.5);
+      this.hiss!.stop(t + 0.5);
+      this.gain = this.hum = this.hiss = this.band = null;
+    }
+  }
 }
 
 /** The wind up on the roofs: more of it the higher you stand, rushing past your ears and singing a little in the gusts. */
