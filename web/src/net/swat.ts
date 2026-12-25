@@ -1560,6 +1560,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let bendRate = 0; // LEAN: how fast the way they go turns, as it goes on (rad/s, to the left)
   let headingWas = NaN; // LEAN: the way they went last frame
   let swimW = 0; // SWIM: in the water out of their depth
+  let swimIn = 0; // SWIM: what swimW follows, so that the body goes over and up again without a jerk
   let swimGo = 0; // SWIM: swimming along (0: treading water)
   let stroke = 0; // SWIM: where in the stroke, 0..1
   let lie = 0; // SWIM: how far the body lies forward now (rad)
@@ -1748,7 +1749,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       const riding = p.seat !== null && alive;
       const flying = p.flying && alive && !riding;
       const swimming = !!p.swim && alive && !flying && !riding;
-      swimW += ((swimming ? 1 : 0) - swimW) * k(swimming ? 5 : 8);
+      swimIn += ((swimming ? 1 : 0) - swimIn) * k(swimming ? 9 : 14);
+      swimW += (swimIn - swimW) * k(swimming ? 9 : 14);
       swimGo += ((swimming ? smooth(0.15, 0.6, p.speed) : 0) - swimGo) * k(3);
       if (swimW > 0.001) stroke = (stroke + dt * (swimGo > 0.3 ? SWIM.rate[0] + SWIM.rate[1] * p.speed : SWIM.scull)) % 1;
       const lad = alive && !flying && !riding ? p.ladder ?? null : null;
@@ -1756,6 +1758,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       const deep = alive && !flying && !riding && !p.swim ? smooth(WADE.from, WADE.full, p.wade ?? 0) : 0;
       wadeW += (deep - wadeW) * k(6);
       if (deep > 0) wadeLine = p.wade ?? 0;
+      const wet = swimming ? Infinity : p.wade ?? 0; // how deep they stand (m)
       sitW += ((sit ? 1 : 0) - sitW) * k(12);
       const round = Math.abs(p.flip ?? 0) / (Math.PI * 2);
       const over = round - Math.floor(round);
@@ -2231,7 +2234,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         }
       }
       // STAIRS (net/stairs.ts): the treads ahead looked for, and each landing moved so that the foot lies on one.
-      const climbs = ikLegs && !!p.ground && lockW > 0.5 && go > 0.6 && !halt && p.speed > 0.4 && airW < 0.05 && crouchW < 0.4 && swimW < 0.05 && !pivot.on && !flying && !riding && (p.wade ?? 0) < 0.3;
+      const climbs = ikLegs && !!p.ground && lockW > 0.5 && go > 0.6 && !halt && p.speed > 0.4 && airW < 0.05 && crouchW < 0.4 && swimW < 0.05 && !pivot.on && !flying && !riding && wet < 0.3;
       if (climbs) {
         const e = root.matrixWorld.elements;
         footWay.copy(fwd).multiplyScalar(p.forward).addScaledVector(right, p.side).setY(0).normalize();
@@ -2304,9 +2307,10 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       const fold = foldY;
       foldY = Infinity; // none, until the legs are placed again (below)
       // Not in water over half a metre deep: past the bed you see a pond goes on down unseen (world/water.ts), so the bed
-      // under a foot is over the floor they walk on and would bend the knees.
-      if (ikLegs && p.ground && alive && !riding && !flying && airW < 0.5 && swimW < 0.5 && ladW < 0.5 && sitW < 0.5 && (p.wade ?? 0) < 0.5) {
+      // under a foot is over the floor they walk on and would bend the knees. Bit by bit, from a third of a metre.
+      if (ikLegs && p.ground && alive && !riding && !flying && airW < 0.5 && swimW < 0.5 && ladW < 0.5 && sitW < 0.5 && wet < 0.5) {
         const floor = root.matrixWorld.elements[13];
+        const bed = 1 - smooth(0.3, 0.5, wet);
         treads = true;
         // The figure a stair lower or higher than a frame ago: each foot starts from where it was in the world, not
         // from as far over the floor as it was.
@@ -2391,12 +2395,16 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
             // STAIRS: standing, on the tread it came down on.
             if (stairW > 0.5 && !Number.isNaN(l.treadY) && Math.abs(l.treadY - floor) < FOOTING.most + FOOTING.keep) (want = l.treadY - floor), (l.stood = l.treadY), (ease = 40);
           }
-          l.off += (want - l.off) * k(ease);
+          l.off += (want * bed - l.off) * k(ease);
           if (Math.abs(l.off) > 0.005) footing = true;
         }
       } else {
         floorWas = NaN;
-        for (const l of legs) (l.off += (0 - l.off) * k(FOOTING.ease)), (l.stood = NaN);
+        for (const l of legs) {
+          l.off += (0 - l.off) * k(FOOTING.ease);
+          l.stood = NaN;
+          if (wet >= 0.5 && Math.abs(l.off) > 0.005) footing = true;
+        }
       }
       if (ikLegs && deathW < 0.99 && (crouchW > 0.005 || airW > 0.005 || flyW > 0.005 || swimW > 0.005 || ladW > 0.005 || sitW > 0.005 || riding || dip > 0 || footing || lockW > 0.01 || playW > 0.005 || kick)) {
         const live = 1 - deathW;
