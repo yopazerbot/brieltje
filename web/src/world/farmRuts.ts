@@ -17,6 +17,8 @@ const SLANT = 3;
 const LIFT = 0.018;
 /** Metres a square of them is wide. */
 const SQUARE = 200;
+/** Metres between two ruts' ends that are one rut, cut in two at a border of the data's tiles. */
+const MEET = 0.9;
 
 type P = [number, number];
 
@@ -162,14 +164,28 @@ export function rutGeometry(ruts: P[][], height: (x: number, z: number) => numbe
   const idx: number[] = [];
   const lines = ruts.map(sidesOf);
   // The middle of every strip's two ends: where two meet, at a border of the data's tiles, the rut goes on.
-  const endsOf = (two: ReturnType<typeof sides>) => [Math.min, Math.max].map((pick) => {
-    const tips = two.map((line) => line.find((q) => q[4] === pick(...line.map((o) => o[4])))!);
+  const endsOf = (two: ReturnType<typeof sides>) => [-1, 1].map((way) => {
+    const tips = two.map((line) => line.reduce((best, q) => (q[4] * way > best[4] * way ? q : best)));
     return [(tips[0][0] + tips[1][0]) / 2, (tips[0][1] + tips[1][1]) / 2] as P;
   });
   const ends = lines.map(endsOf);
-  const others = all === ruts ? ends : all.map((ring) => endsOf(sidesOf(ring)));
+  // Every rut's ends in squares as wide as two ends may lie apart: each asks the nine round it, not all there are.
+  const tips = new Map<string, { q: P; ring: P[] }[]>();
+  const square = (x: number, z: number, dx = 0, dz = 0) => `${Math.floor(x / MEET) + dx},${Math.floor(z / MEET) + dz}`;
+  all.forEach((ring, o) => {
+    for (const q of all === ruts ? ends[o] : endsOf(sidesOf(ring))) {
+      const key = square(q[0], q[1]);
+      tips.get(key)?.push({ q, ring }) ?? tips.set(key, [{ q, ring }]);
+    }
+  });
+  const meets = (x: number, z: number, own: P[]): boolean => {
+    for (let dx = -1; dx < 2; dx++) for (let dz = -1; dz < 2; dz++) {
+      if (tips.get(square(x, z, dx, dz))?.some(({ q, ring }) => ring !== own && Math.hypot(q[0] - x, q[1] - z) < MEET)) return true;
+    }
+    return false;
+  };
   ruts.forEach((ring, r) => {
-    const goesOn = ends[r].map(([x, z]) => others.some((own, o) => all[o] !== ring && own.some((q) => Math.hypot(q[0] - x, q[1] - z) < 0.9)));
+    const goesOn = ends[r].map(([x, z]) => meets(x, z, ring));
     for (const line of lines[r]) {
       const end = Math.max(...line.map((q) => q[4]));
       line.forEach(([x, z, nx, nz, s], k) => {

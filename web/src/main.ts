@@ -796,8 +796,8 @@ for (const one of splitTiles(ringDrawn)) {
   ring.push(ringTile(one));
 }
 await breathe();
-tiles.addSet(ring, true);
-tiles.addSet(ringRoads.tiles, true);
+await tiles.addSetSoon(ring, true, breathe);
+await tiles.addSetSoon(ringRoads.tiles, true, breathe);
 const homeStreet = new HomeStreet(tiles, renderer, house.ground, ringData.removed, (s) => tiles.addSet(ringTiles(s), true));
 /**
  * The houses at home's baked light and wear (world/bakedLight.ts), part of loading as the sky and the textures: their
@@ -6155,8 +6155,11 @@ async function buildVillage(): Promise<void> {
     void playing.then(() => setTimeout(r, STREET_BAKES_AFTER * 1000));
   });
   streetBakes = due.then(() => Promise.all(models.filter(later).map((m) => bakeLight(m, renderer, Infinity, precompile))));
+  await between();
   for (const m of models) clearOpenGround(data, m.userData.clear as [number, number][][] | undefined); // their forecourts free of trees
+  await between();
   for (const m of models) clearFences(data, m.userData.fencesGone as [number, number][][] | undefined); // the cemetery's hedges in place of the data's fences
+  await between();
   for (const m of models) clearCovers(data, m.userData.coversGone as [number, number][][] | undefined); // home 6 draws its own drive and terrace
   for (const m of models) data.trees.push(...((m.userData.trees as VillageData['trees'] | undefined) ?? [])); // their own trees (home 4's young birches), drawn as the village's
   for (const m of models) {
@@ -6176,6 +6179,7 @@ async function buildVillage(): Promise<void> {
   if (home6Model && !phone) fineParts.push(new FineParts(home6Model, [1279.0, -409.7], '/models/molenhoek_home_fine.glb', (o, shadow) => (shadow ? precompileShadows(o) : precompile(o)), (own) => weather.lamps.addOwn(own), (id) => doors.leaf(id, 0)));
   void precompile(uplights.ready()); // not as the first night falls
   const kept = withoutLandmarks(data, models.map((m) => m.userData.landmark as string), models.flatMap((m) => (m.userData.replaces as Ring[] | undefined) ?? []));
+  await between();
   kept.unfiltered = data; // the roofs look behind them in the whole village, with the houses our models stand in for (world/roofPlan.ts)
   const drawn = withRoadDetail(kept);
   const ruts = trackMod?.takeRuts(drawn) ?? []; // the farm tracks as worn ruts

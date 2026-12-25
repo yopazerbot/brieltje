@@ -36,6 +36,8 @@ const TOUCH = 0.2;
 const DEEP = 4;
 /** Houses whose ridge is worked out in one go. */
 const EACH = 2;
+/** Metres a square of the map is wide in which an upper part looks for what it stands on. */
+const SQUARE = 16;
 
 const WALLS = /^nb_(red|brown|yellow|white|grey|dark)$/;
 
@@ -104,23 +106,37 @@ export class Hidden {
    * a model of ours stands for; `not`: homes you look into.
    */
   add(prisms: Prism[], modelled: (p: Prism) => boolean = () => false, not: (p: Prism) => boolean = () => false, all = false): void {
-    const blocks = prisms.filter((p) => (all || WALLS.test(p.m)) && !p.d);
-    const standing: { p: Prism; low: number }[] = blocks.map((p) => ({ p, low: Math.min(...p.p[0].map(([x, z]) => this.ground(x, z))) }));
-    const under = (one: { p: Prism; low: number }): boolean => one.p.y0 <= one.low + FOOT;
+    const standing = prisms.filter((p) => (all || WALLS.test(p.m)) && !p.d).map((p) => {
+      const heights = p.p[0].map(([x, z]) => this.ground(x, z));
+      return { p, high: Math.max(...heights), under: p.y0 <= Math.min(...heights) + FOOT };
+    });
+    /** The blocks closed down to the ground, in squares of the map: an upper part asks those round it, not the whole village. */
+    const down = new Map<string, { p: Prism; ring: number[] }[]>();
+    const squares = (ring: number[], each: (key: string) => void): void => {
+      const [xs, zs] = [0, 1].map((k) => ring.filter((_, i) => i % 2 === k).map((v) => Math.floor(v / SQUARE)));
+      for (let x = Math.min(...xs); x <= Math.max(...xs); x++) for (let z = Math.min(...zs); z <= Math.max(...zs); z++) each(`${x},${z}`);
+    };
+    for (const { p, under } of standing) {
+      if (!under) continue;
+      const one = { p, ring: p.p[0].flat() };
+      squares(one.ring, (key) => down.get(key)?.push(one) ?? down.set(key, [one]));
+    }
     for (const one of standing) {
       if (not(one.p)) continue;
       const own = modelled(one.p);
       const p = own ? solidBlock(one.p) : one.p;
       const ring = p.p[0].flatMap(([x, z]) => [x, z]);
-      const high = Math.max(...p.p[0].map(([x, z]) => this.ground(x, z)));
+      const high = own ? Math.max(...p.p[0].map(([x, z]) => this.ground(x, z))) : one.high;
       if (p.y1 < high + TALL || p.p[0].length < 3) continue;
-      if (!under(one)) {
+      if (!one.under) {
         // An upper part: only over another block that is closed down to the ground all the way under it.
-        const on = standing.filter((o) => o !== one && under(o) && o.p.y1 >= p.y0 - 0.1);
+        const on = new Set<{ p: Prism; ring: number[] }>();
+        squares(ring, (key) => down.get(key)?.forEach((o) => o.p.y1 >= p.y0 - 0.1 && on.add(o)));
+        const below = [...on];
         const [cx, cz] = [ring.filter((_, i) => i % 2 === 0), ring.filter((_, i) => i % 2)].map((v) => v.reduce((s, n) => s + n, 0) / v.length);
         if (![0.97, 0.5, 0].every((k) => p.p[0].every(([x, z]) => {
           const [sx, sz] = [cx + (x - cx) * k, cz + (z - cz) * k];
-          return !inRing(sx, sz, ring) || on.some((o) => inRing(sx, sz, o.p.p[0].flat()));
+          return !inRing(sx, sz, ring) || below.some((o) => inRing(sx, sz, o.ring));
         }))) continue;
       }
       let [x0, z0, x1, z1, area] = [Infinity, Infinity, -Infinity, -Infinity, 0];

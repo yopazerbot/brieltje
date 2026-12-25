@@ -44,6 +44,8 @@ import { type Cells, drawInCells, drawInView, drawRest, LEAST, mergeInCells, pla
  * and shadow work only moves the draw range. Static, plain (not instanced, not interleaved) attributes only.
  */
 const FREE_AFTER_UPLOAD = phone;
+/** Milliseconds of merging in one go before the page gets a turn (addSetSoon, on a computer). */
+const PIECE_MS = 40;
 const KEEP_ON_CPU = new Set(['position', 'normal', 'uv', 'uv1']);
 function dropArray(this: { array: unknown }): void {
   this.array = null;
@@ -276,15 +278,19 @@ export class Tiles {
   }
 
   /**
-   * addSet a material at a time, `between` awaited after each (the village's start): each material's tile pieces are
-   * merged and let go before the next is, so the pieces and their merged copies are not all held at once, and the
-   * collector can keep up (a phone's start ran out of memory with the village's sets merged in one go).
+   * addSet a material at a time, `between` awaited after each on a phone: each material's tile pieces are merged and let
+   * go before the next is, so the pieces and their merged copies are not all held at once, and the collector can keep up
+   * (a phone's start ran out of memory with the village's sets merged in one go). On a computer after every PIECE_MS of
+   * it, so the page answers while the village loads.
    */
   async addSetSoon(tiles: { key: string; pieces: Piece[] }[], near: boolean, between: () => Promise<unknown>, detailReach = DETAIL, reach = Infinity): Promise<void> {
     const steps = this.steps(tiles, near, detailReach, reach);
-    // The frames between only on a phone (they make the start some 2 s longer); everywhere each material's pieces go
-    // as soon as they are merged.
-    while (!steps.next().done) if (FREE_AFTER_UPLOAD) await between();
+    let since = performance.now();
+    while (!steps.next().done) {
+      if (!FREE_AFTER_UPLOAD && performance.now() - since < PIECE_MS) continue;
+      await between();
+      since = performance.now();
+    }
   }
 
   private *steps(tiles: { key: string; pieces: Piece[] }[], near: boolean, detailReach: number, reach: number): Generator<void, void> {
