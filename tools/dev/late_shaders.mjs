@@ -7,16 +7,17 @@
 // shader inside that first draw, some 100 ms in which nothing at all is drawn. Drawn once ahead (src/world/drawAhead.ts) or
 // given as floats, it costs nothing in play.
 //
-//   node tools/dev/late_shaders.mjs [--url http://localhost:5200/] [--port 9447] [--preset high] [--parts home,ride,guns,hits,places,sky,zombies]
+//   node tools/dev/late_shaders.mjs [--url http://localhost:5200/] [--port 9447] [--preset high] [--parts home,ride,guns,hits,places,toys,sky,zombies]
 //
 // Needs a page with window.briel (the dev server, or a build made with NODE_ENV=development), about 5 minutes for all of it.
 // Exits 1 when anything was built or made in play, 2 when the start's time ran out before all was ready (a very busy PC:
 // src/main.ts START_WAIT): then play began without it, and the walk says nothing. "nearest": the program most like it that was there, and where their keys differ
 // (three's own order; the last numbers but a few are sets of bits: normals, copies, shadow maps, both sides, ...).
 import { readFileSync } from 'node:fs';
+import { BOARDS, DRUMS, KEYBOARDS, KICKERS, POOLS, SWITCHES, throwSpot } from '../../web/shared/toyPlaces.mjs';
 import { launch, options, startGame } from './cdp.mjs';
 
-const o = options({ url: 'http://localhost:5200/', port: '9447', preset: 'high', parts: 'home,ride,guns,hits,places,sky,zombies' });
+const o = options({ url: 'http://localhost:5200/', port: '9447', preset: 'high', parts: 'home,ride,guns,hits,places,toys,sky,zombies' });
 const parts = o.parts.split(',');
 
 /** In the page, as soon as the renderer is there: __late, what was drawn with a program linked in that very draw. */
@@ -155,6 +156,29 @@ try {
     for (const id of ['church', 'school', 'sparrenhof', 'molenhoek', 'house']) {
       await step(`arriving: ${id}`, `briel.travel('${id}');`, 9000);
       await step(`looking round: ${id}`, round, 4500);
+    }
+  }
+  if (parts.includes('toys')) {
+    // What there is to play in the cafés: walked up to, played a moment, and the party in the Sparrenhof's hall looked round in.
+    const beside = (b, u, v) => [b.x + u * Math.cos(b.yaw) + v * Math.sin(b.yaw), b.z - u * Math.sin(b.yaw) + v * Math.cos(b.yaw)];
+    const games = [
+      ...BOARDS.map((b) => ['the darts', b, throwSpot(b)]), ...POOLS.map((b) => ['the pool table', b, beside(b, 0.4, 1.2)]), ...KICKERS.map((b) => ['the table football', b, beside(b, -0.2, 1.25)]),
+      ...DRUMS.map((b) => ['the drums', b, beside(b, 0.75, -1.1)]), ...KEYBOARDS.map((b) => ['the keyboard', b, beside(b, 0.3, -0.75)]), ...SWITCHES.map((b) => ['the party', b, beside(b, 0.1, 0.95)]),
+    ].sort((p, q) => p[1].z - q[1].z);
+    let last = null;
+    for (const [name, b, [x, z]] of games) {
+      const yaw = name === 'the darts' || name === 'the party' ? b.yaw : Math.atan2(x - b.x, z - b.z);
+      const far = !last || Math.hypot(last.x - b.x, last.z - b.z) > 60;
+      last = b;
+      if (far) await step(`near ${name}`, `briel.teleport(${x}, ${z}, ${b.floor}, ${yaw}, -0.2);`, 12000);
+      await step(`at ${name}`, `briel.teleport(${x}, ${z}, ${b.floor}, ${yaw}, -0.2);`, 5000);
+      const offered = await js('return !!briel.toys()?.play.near');
+      await step(`playing ${name}`, use, 4500);
+      console.log(`${offered ? '     ' : 'FAIL '}${name}: ${offered ? 'played' : 'not offered'}`);
+      if (!offered) versions++;
+      if (name === 'the party') await step('the party round you', `briel.teleport(${beside(b, -6, 5.6)}, ${b.floor}, ${yaw}, 0.1); ${round}`, 6000);
+      else await step(`a go at ${name}`, 'briel.hold({ fireHeld: true }); setTimeout(() => briel.hold({}), 700);', 3000);
+      await step(`away from ${name}`, `briel.teleport(${x}, ${z}, ${b.floor}, ${yaw + Math.PI}, 0);`, 1500);
     }
   }
   if (parts.includes('sky')) {
