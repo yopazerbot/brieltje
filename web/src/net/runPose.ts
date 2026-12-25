@@ -36,13 +36,15 @@ export function heelMore(h: number): number {
  * lies along the trigger and whose thumb stands off: on the run that was an open claw, and at the wheel a loose hook.
  * `ease`: how fast they change (1/s); past `far` m nobody sees it. (The people in everyday clothes have their last joint
  * some 10 degrees straighter than its bone.) `clear`: how much further out from the hips an arm hangs (rad; the man, the
- * woman): as the clips have it, the fingers were 4 to 5 cm inside the thigh.
+ * woman): as the clips have it, the fingers were 4 to 5 cm inside the thigh. `play`: the half open hand, from the thumb on, that
+ * the games' curls count from (toys/held.ts; how far from the strides' flat hand to the fist round a gun): their fingertips are
+ * set by it.
  */
 export const HANDS = {
   rest: { Index: [30, 35, 20], Middle: [35, 38, 22], Ring: [39, 42, 24], Pinky: [43, 45, 26] },
   run: { Index: [62, 82, 42], Middle: [66, 84, 44], Ring: [69, 85, 45], Pinky: [72, 84, 45] },
   bar: { Index: [56, 84, 24], Middle: [65, 85, 27], Ring: [53, 80, 28], Pinky: [31, 69, 27] },
-  ease: 5, far: 30, clear: [0.07, 0.085],
+  ease: 5, far: 30, clear: [0.07, 0.085], play: [0.15, 0.24, 0.32, 0.38, 0.42],
 };
 export type Finger = keyof typeof HANDS.rest;
 /**

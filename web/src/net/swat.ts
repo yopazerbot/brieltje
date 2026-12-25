@@ -1129,7 +1129,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   // writes a bone whose value changed (and never one no clip moves, like the abdomen), so each
   // frame they are put back to the clips' pose first: what is done here never adds up.
   // (The bone over the pelvis with them: a recorded gait holds it still, and the lean setting off added up in it.)
-  const fingers = [...t.grip.fingers].map(([name, q]) => ({ bone: bone(name), q, joint: Number(name.at(-2)) - 1, cup: name.endsWith('L') ? t.grip.cupped.get(name)! : q, left: name.endsWith('L'), of: name.replace(/\d[LR]$/, '') as Finger | 'Thumb', body: shape, n: FINGERS.findIndex((f) => name.startsWith(f)) })).filter((f) => !!f.bone);
+  const fingers = [...t.grip.fingers].map(([name, q]) => ({ bone: bone(name), q, free: new THREE.Quaternion(), joint: Number(name.at(-2)) - 1, cup: name.endsWith('L') ? t.grip.cupped.get(name)! : q, left: name.endsWith('L'), of: name.replace(/\d[LR]$/, '') as Finger | 'Thumb', body: shape, n: FINGERS.findIndex((f) => name.startsWith(f)) })).filter((f) => !!f.bone);
   const armOut = HANDS.clear[shape];
   /** The tip of a finger or a thumb, from its last two joints. */
   const tipOf = (finger: 'Thumb' | 'Index', s: number, out: THREE.Vector3): THREE.Vector3 => {
@@ -2580,7 +2580,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       // The hands loosely closed, as they hang or on the run (what they hold closes them all the way, below).
       handRun += (smooth(1.5, 3, p.speed) * go - handRun) * k(HANDS.ease);
       handOpen += ((alive && (p.handsUp || p.gesture || swimW > 0.5 || fallW > 0.5) ? 1 : 0) - handOpen) * k(HANDS.ease);
-      if (p.far < HANDS.far && handOpen < 0.99) for (const f of fingers) bendFinger(f, handRun, 1 - handOpen);
+      if (p.far < HANDS.far && handOpen < 0.99) for (const f of fingers) f.free.copy(f.bone.quaternion), bendFinger(f, handRun, 1 - handOpen);
       spine[0].updateMatrixWorld(true); // the upper body (arms and head with it) as turned
       if (p.far < FAR_ARMS && handOpen < 0.99) for (const [arm, way] of [[arms.r, -1], [arms.l, 1]] as const) {
         // An arm that hangs hangs clear of the leg (net/runPose.ts).
@@ -2842,7 +2842,10 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         for (const [arm, hand, s] of [[arms.l, playOf.hands[0], -1], [arms.r, playOf.hands[1], 1]] as const) {
           const w = hand ? hand.w * playW : 0;
           if (!hand || w < 0.01) continue;
-          for (const f of fingers) if (f.left === s < 0) closeFinger(f, w * hand.curl[f.n]);
+          for (const f of fingers) if (f.left === s < 0) {
+            if (p.far < HANDS.far && handOpen < 0.99) f.bone.quaternion.slerp(_p.copy(f.free).slerp(f.q, HANDS.play[f.n]), w);
+            closeFinger(f, w * hand.curl[f.n]);
+          }
           t.grip.onBar(s < 0 ? 'left' : 'right', hand, target, barTurn);
           target.lerp(worldPos(arm.wrist, swimT), 1 - w);
           reach(arm.upper, arm.lower, arm.wrist, target, hand.elbow);

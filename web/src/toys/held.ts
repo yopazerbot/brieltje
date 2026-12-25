@@ -92,7 +92,7 @@ export interface PlayHand {
   along: Vector3;
   palm: Vector3;
   elbow: Vector3;
-  /** The fingers from as they hang (0) to round a gun's grip (1) and on, round something thinner: the thumb, then the four */
+  /** The fingers from half open (0: HANDS.play in net/runPose.ts) to round a gun's grip (1) and on, round something thinner: the thumb, then the four */
   curl: readonly [number, number, number, number, number];
   /** Held between the thumb and the first finger: put there each frame, turned as it is */
   prop?: Object3D | null;
