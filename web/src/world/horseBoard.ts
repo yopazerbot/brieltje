@@ -32,8 +32,9 @@ const SADDLE = 1.64;
 /** Beside the horse, m out from its middle and ahead of the saddle: the hips, the foot for the stirrup, and the one that goes over. */
 const BESIDE = { hips: [0.6, -0.25], stirrup: [0.5, -0.08], over: [0.56, -0.36] } as const;
 
-/** Walking off at once, as from a bike (world/bikeBoard.ts LEAVE). */
+/** Walking off at once, as from a bike (world/bikeBoard.ts LEAVE); and another player's place on its way from the saddle's to beside the horse (COMES there). */
 const LEAVE = { more: 10, leg: 3.5, step: 2, far: 4.5 };
+const COMES = { seat: 0.3, runs: 7, most: 0.8 };
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const smooth = (a: number, b: number, x: number) => {
@@ -136,7 +137,7 @@ export class Mounting {
   private leg = NaN; // getting off: s of the way down still to go, and which part of the step there is left (1..0)
   private step = 1;
   private readonly spot = { x: 0, z: 0 }; // where they got off
-  private since = 0; // s
+  private late = 0; // s since another player got off, as long as their place isn't there yet
   private t: number;
   /** On their feet: the last frame of getting off is drawn. */
   ends = false;
@@ -172,20 +173,21 @@ export class Mounting {
   on(dt: number, seat: HorseSeat): Mounted {
     keep(this.seat, seat);
     this.leg = NaN;
+    this.late = 0;
     if (!this.sits && (this.t += dt * (1 + Math.min(1, 0.25 * Math.abs(seat.horse.speed)))) >= mountTime(seat, this.from)) this.t = Infinity;
     return this.sits ? this.ridden(seat) : mounted(this.out, this.seat, this.from, this.t);
   }
 
   /** A frame off it, to where they stand now: what to draw, the last time once it `ends`. */
-  off(dt: number, stood: Stood, arrives = 0): Mounted {
+  off(dt: number, stood: Stood, other = false): Mounted {
+    if (other && Number.isNaN(this.leg) && this.comes(dt, stood)) return this.sits ? this.ridden(this.seat) : mounted(this.out, this.seat, this.from, this.t);
     Object.assign(this.from, { feet: undefined, hands: undefined }, stood); // (not where their feet were as they got on)
     const starts = Number.isNaN(this.leg);
-    if (starts || this.leg > 0.85 * UP_S) this.side = sideOf(this.seat, this.from); // still in the saddle: another player's place may get to its side only now
+    if (starts) this.side = sideOf(this.seat, this.from);
     const walk = walkTime(this.seat, this.from, this.side);
     if (starts) (this.leg = clamp(this.t - walk, 0, UP_S)), (this.step = walk > 0 ? clamp(this.t / walk, 0, 1) : 0);
     // Walking off at once: quicker (LEAVE).
-    this.since = starts ? 0 : this.since + dt;
-    if (starts || this.since < arrives) Object.assign(this.spot, { x: stood.x, z: stood.z });
+    if (starts) Object.assign(this.spot, { x: stood.x, z: stood.z });
     const quick = 1 + LEAVE.more * Math.hypot(stood.x - this.spot.x, stood.z - this.spot.z);
     if (this.leg > 0) this.leg = Math.max(0, this.leg - dt * DOWN * Math.min(LEAVE.leg, quick));
     else this.step = walk > 0 ? this.step - (dt * DOWN * Math.min(LEAVE.step, quick)) / walk : 0;
@@ -193,5 +195,13 @@ export class Mounting {
     Object.assign(this.seat.horse, { trot: 0, gallop: 0, speed: 0, bounce: 0, jump: 0 });
     if ((this.leg <= 0 && this.step <= 0) || Math.hypot(stood.x - this.seat.x, stood.z - this.seat.z) > LEAVE.far) (this.t = 0), (this.ends = true);
     return mounted(this.out, this.seat, this.from, this.t, this.side);
+  }
+
+  /** COMES: another player's place is still the horse's, or on its way from there. */
+  private comes(dt: number, stood: Stood): boolean {
+    const step = this.late > 0 ? Math.hypot(stood.x - this.spot.x, stood.z - this.spot.z) : Infinity;
+    Object.assign(this.spot, { x: stood.x, z: stood.z });
+    this.late += dt;
+    return this.late < COMES.most && (step > COMES.runs * dt || Math.hypot(stood.x - this.seat.x, stood.z - this.seat.z) < COMES.seat);
   }
 }

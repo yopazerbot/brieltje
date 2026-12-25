@@ -37,8 +37,12 @@ const OVER = { at: [0, 0.24, 0.47, 0.7, 1], out: [0.25, 0.3, 0, -0.28], up: [0, 
  * Further than `far` m from the bike they are on their feet at once.
  */
 const LEAVE = { more: 10, leg: 4, step: 1.8, far: 4.5 };
-/** Another player's place goes from the bike (or horse) itself to beside it in this time (s): no walking off yet. */
-export const ARRIVES = 0.25;
+/**
+ * Another player's place goes from the bike's own to beside it between two states, as late as the network is. Until it is
+ * there (over `seat` m from the bike's and no faster than `runs` m/s) they sit on, `most` s at most: then they get off at the
+ * side they stand on, and nothing hurries them.
+ */
+const COMES = { seat: 0.3, runs: 7, most: 0.8 };
 /** Standing at ease: the balls of the feet out to their sides and ahead of the middle, left then right (m). */
 const EASE = [[-0.17, 0.18], [0.08, 0.075]] as const;
 /** Leaning over the bars (rad): as it rides, and so much further as the leg goes over. How far up on the toes (m). */
@@ -174,7 +178,7 @@ export class Saddling {
   private leg = NaN; // getting off: s the leg still has to go, and which part of the step there is left (1..0)
   private step = 1;
   private readonly spot = { x: 0, z: 0 }; // where they got off
-  private since = 0; // s
+  private late = 0; // s since another player got off, as long as their place isn't there yet
   private t: number;
 
   /** Onto `seat` from where they stand; `sits`: on it already (just seen, or about to get off). */
@@ -198,6 +202,7 @@ export class Saddling {
   on(dt: number, seat: BikeSeat): BikeSeat {
     keep(this.seat, seat);
     this.leg = NaN;
+    this.late = 0;
     if (this.sits) return seat;
     this.t += dt * (1 + Math.min(1, 0.4 * Math.abs(seat.bike.at!.v)));
     if (this.t >= saddleTime(seat, this.from)) this.t = Infinity;
@@ -205,16 +210,16 @@ export class Saddling {
   }
 
   /** A frame off it, to where they stand now: the seat to draw, the last one once it `ends`. */
-  off(dt: number, stood: Stood, arrives = 0): BikeSeat {
+  off(dt: number, stood: Stood, other = false): BikeSeat {
+    if (other && Number.isNaN(this.leg) && this.comes(dt, stood)) return this.sits ? this.seat : saddled(this.out, this.seat, this.from, this.t);
     Object.assign(this.from, { feet: undefined, hands: undefined }, stood); // (not where their feet were as they got on)
     const starts = Number.isNaN(this.leg), was = this.side < 0 ? SWING.left : SWING.right;
-    if (starts || this.leg > 0.8 * was) this.side = sideOf(this.seat, this.from); // still in the saddle: another player's place may get to its side only now
+    if (starts) this.side = sideOf(this.seat, this.from);
     const swing = this.side < 0 ? SWING.left : SWING.right, walk = walkTime(this.seat, this.from, this.side);
     this.leg = starts ? clamp(this.t - walk, 0, swing) : (this.leg * swing) / was;
     if (starts) this.step = walk > 0 ? clamp(this.t / walk, 0, 1) : 0;
     // Walking off at once: quicker (LEAVE).
-    this.since = starts ? 0 : this.since + dt;
-    if (starts || this.since < arrives) Object.assign(this.spot, { x: stood.x, z: stood.z });
+    if (starts) Object.assign(this.spot, { x: stood.x, z: stood.z });
     const quick = 1 + LEAVE.more * Math.hypot(stood.x - this.spot.x, stood.z - this.spot.z);
     if (this.leg > 0) this.leg = Math.max(0, this.leg - dt * Math.min(LEAVE.leg, quick));
     else this.step = walk > 0 ? this.step - (dt * Math.min(LEAVE.step, quick)) / walk : 0;
@@ -224,5 +229,13 @@ export class Saddling {
     const gone = Math.hypot(b.grips[0].x - b.at!.x, b.grips[0].z - b.at!.z) > 1.2;
     this.ends = (this.leg <= 0 && this.step <= 0) || gone || Math.hypot(stood.x - b.at!.x, stood.z - b.at!.z) > LEAVE.far;
     return saddled(this.out, this.seat, this.from, this.ends ? 0 : this.t, this.side);
+  }
+
+  /** COMES: another player's place is still the bike's, or on its way from there. */
+  private comes(dt: number, stood: Stood): boolean {
+    const at = this.seat.bike.at!, step = this.late > 0 ? Math.hypot(stood.x - this.spot.x, stood.z - this.spot.z) : Infinity;
+    Object.assign(this.spot, { x: stood.x, z: stood.z });
+    this.late += dt;
+    return this.late < COMES.most && (step > COMES.runs * dt || Math.hypot(stood.x - at.x, stood.z - at.z) < COMES.seat);
   }
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
-import { ARRIVES, BESIDE, SADDLE_NEAR, saddleTime, Saddling, sideOf, through } from './bikeBoard.ts';
+import { BESIDE, SADDLE_NEAR, saddleTime, Saddling, sideOf, through } from './bikeBoard.ts';
 import { STAND } from './bikeStand.ts';
 
 // Getting on a bike and off it (world/bikeBoard.ts): a step to its side, the leg over the rack, the hips onto the saddle;
@@ -86,24 +86,28 @@ test('riding off at once the foot they stand on is on its pedal, and it goes qui
 });
 
 for (const [name, there] of [['left', LEFT], ['right', RIGHT]]) {
-  test(`as others see it, off at the ${name}: their place goes from the bike to beside it, and that is no walking off`, () => {
-    const s = seat(), way = new Saddling(s, LEFT, true), rows = [copy(way.on(dt, s))];
-    for (let i = 0; !way.ends && i < 200; i++) {
-      const k = Math.min(1, (i * dt) / 0.15);
-      rows.push(copy(way.off(dt, { ...there, x: there.x * k, z: there.z * k }, ARRIVES)));
-    }
-    assert.ok(Math.abs(rows.length * dt - saddleTime(s, there)) < 0.15, `${(rows.length * dt).toFixed(2)} s`);
-    assert.ok(fastest(rows, (r) => r.root) < 4, `hips ${fastest(rows, (r) => r.root).toFixed(1)} m/s`);
-    for (const i of [0, 1]) assert.ok(fastest(rows, (r) => r.feet[i]) < 9, `foot ${i} ${fastest(rows, (r) => r.feet[i]).toFixed(1)} m/s`);
-    assert.ok(Math.hypot(rows.at(-1).root.x - there.x, rows.at(-1).root.z - there.z) < 0.02, 'and they stand where they are');
-  });
+  // (0.35 s late, a jumpy network, it was taken for walking off: the last half of getting off in 0.2 s)
+  for (const late of [0.02, 0.12, 0.35, 0.5]) {
+    test(`as others see it, off at the ${name}: their place comes beside the bike ${late} s later, and that is no walking off`, () => {
+      const s = seat(), way = new Saddling(s, LEFT, true), rows = [copy(way.on(dt, s))];
+      for (let i = 0; !way.ends && i < 200; i++) {
+        const k = Math.min(1, Math.max(0, (i * dt - late) / 0.05));
+        rows.push(copy(way.off(dt, { ...there, x: there.x * k, z: there.z * k }, true)));
+      }
+      assert.ok(Math.abs(rows.length * dt - late - 0.05 - saddleTime(s, there)) < 0.15, `${(rows.length * dt).toFixed(2)} s`);
+      assert.ok(fastest(rows, (r) => r.root) < 4, `hips ${fastest(rows, (r) => r.root).toFixed(1)} m/s`);
+      for (const i of [0, 1]) assert.ok(fastest(rows, (r) => r.feet[i]) < 9, `foot ${i} ${fastest(rows, (r) => r.feet[i]).toFixed(1)} m/s`);
+      assert.ok(Math.hypot(rows.at(-1).root.x - there.x, rows.at(-1).root.z - there.z) < 0.02, 'and they stand where they are');
+      assert.ok(rows.every((r) => r.root.x * Math.sign(there.x) > -0.21), 'on their own side of the bike all the way'); // (it leans on its rider's left foot: 0.2 m)
+    });
+  }
 }
 
 test('off it their feet and hands go to where they stand now, not back to where they were as they got on', () => {
   const s = seat(), there = { x: -0.75, y: 0, z: -0.1, yaw: 0 }; // others give no feet of their own as they get off
   const way = new Saddling(s, { ...LEFT, feet: [v3(-1.05, 0, 0.6), v3(-0.85, 0, 0.6)], hands: [v3(-1.2, 0.8, 0.6), v3(-0.7, 0.8, 0.6)] }, true);
   let last = null;
-  for (let i = 0; !way.ends && i < 200; i++) last = copy(way.off(dt, there, ARRIVES));
+  for (let i = 0; !way.ends && i < 200; i++) last = copy(way.off(dt, there, true));
   for (const i of [0, 1]) {
     const foot = last.feet[i], hand = last.hands[i];
     assert.ok(Math.hypot(foot.x - there.x, foot.z - there.z) < 0.25, `foot ${i} ${Math.hypot(foot.x - there.x, foot.z - there.z).toFixed(2)} m from where they stand`);
@@ -121,6 +125,9 @@ test('walking off, away from it, or the bike ridden off by someone else: on thei
   const far = new Saddling(seat(), LEFT, true);
   far.off(dt, { ...LEFT, x: -SADDLE_NEAR - 3 }); // a teleport
   assert.ok(far.ends);
+  const stays = new Saddling(seat(), LEFT, true); // another player whose place never leaves the bike's: off it all the same
+  for (n = 0; !stays.ends && n < 200; n++) stays.off(dt, { x: 0, y: 0, z: 0, yaw: 0 }, true);
+  assert.ok(n * dt > 0.8 && n * dt < 2.4, `${(n * dt).toFixed(2)} s`);
   const s = seat(), gone = new Saddling(s, LEFT, true);
   gone.off(dt, LEFT);
   assert.ok(!gone.ends);

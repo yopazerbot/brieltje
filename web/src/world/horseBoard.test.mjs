@@ -45,18 +45,20 @@ for (const [name, out, ahead] of [['left', 1.1, 0.2], ['right', -1.2, -0.1], ['b
 }
 
 for (const [name, out] of [['left', 0.9], ['right', -0.9]]) {
-  test(`off at the ${name}, as others see it (their place goes there from the horse), or walking off at once: no leap`, () => {
-    for (const walks of [0, 2.4]) {
+  test(`off at the ${name}, as others see it (their place comes there from the horse's, sooner or later), or walking off at once: no leap`, () => {
+    // (0.35 s late, a jumpy network, it was taken for walking off: hips 11 m/s, feet 23)
+    for (const [walks, late] of [[0, 0.02], [0, 0.12], [0, 0.35], [0, 0.5], [2.4, 0]]) {
       const s = saddle(), ride = new Mounting(s, by(s, 1, 0), true);
       let was = snap(ride.on(dt, s)), n = 0, hips = 0, feet = 0;
       while (!ride.ends && n < 200) {
-        const now = snap(ride.off(dt, by(s, out * Math.min(1, walks ? 1 : (n * dt) / 0.15) + Math.sign(out) * walks * n * dt, 0), walks ? 0 : 0.25));
+        const now = snap(ride.off(dt, by(s, out * (walks ? 1 : Math.min(1, Math.max(0, (n * dt - late) / 0.05))) + Math.sign(out) * walks * n * dt, 0), !walks));
+        assert.ok(own(s, now[0])[0] * Math.sign(out) > -0.05, `on their own side of the horse all the way: ${own(s, now[0])[0].toFixed(2)} at ${n}`);
         if (n) (hips = Math.max(hips, now[0].distanceTo(was[0]) / dt)), (feet = Math.max(feet, now[1].distanceTo(was[1]) / dt, now[2].distanceTo(was[2]) / dt));
         was = now;
         n++;
       }
-      assert.ok(hips < (walks ? 14 : 4) && feet < (walks ? 27 : 12), `${walks} m/s: hips ${hips.toFixed(1)}, feet ${feet.toFixed(1)} m/s`);
-      assert.ok(walks ? n * dt < 0.9 : n * dt > 0.85 * mountTime(s, by(s, out, 0)) / 1.15, `${walks} m/s: ${(n * dt).toFixed(2)} s`);
+      assert.ok(hips < (walks ? 14 : 4) && feet < (walks ? 27 : 9), `${walks} m/s, ${late} s: hips ${hips.toFixed(1)}, feet ${feet.toFixed(1)} m/s`);
+      assert.ok(walks ? n * dt < 0.9 : Math.abs(n * dt - late - 0.05 - mountTime(s, by(s, out, 0)) / 1.15) < 0.2, `${walks} m/s, ${late} s: ${(n * dt).toFixed(2)} s`);
     }
   });
 }
@@ -65,7 +67,7 @@ test('off it their feet go to where they stand now, not back to where they were 
   const s = saddle(), old = by(s, 1, 0.6), there = by(s, 0.9, 0), p = (x) => new THREE.Vector3(old.x + x, 0, old.z);
   const ride = new Mounting(s, { ...old, feet: [p(-0.1), p(0.1)], hands: [p(-0.2), p(0.2)] }, true);
   let last = snap(ride.on(dt, s));
-  for (let n = 0; !ride.ends && n < 200; n++) last = snap(ride.off(dt, there, 0.25)); // others give no feet of their own
+  for (let n = 0; !ride.ends && n < 200; n++) last = snap(ride.off(dt, there, true)); // others give no feet of their own
   for (const i of [1, 2]) {
     const far = Math.hypot(last[i].x - there.x, last[i].z - there.z);
     assert.ok(far < 0.25, `foot ${i} ${far.toFixed(2)} m from where they stand`);
