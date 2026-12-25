@@ -1,6 +1,6 @@
 // The way from a front door to the road, on foot, past the cars parked there: for tools/drive_cars.mjs, which parks them,
 // and web/src/world/parkedCars.test.mjs, which checks them.
-import { boxDistance } from '../web/shared/parking.mjs';
+import { boxDistance, boxesOverlap } from '../web/shared/parking.mjs';
 
 /** m: half a body with a little to spare, a step of the search, and from this far off one is out in the open */
 const BODY = 0.3;
@@ -9,6 +9,8 @@ const OPEN = 24;
 /** m before a door that stay free of a car, and how far beside the door's middle */
 const BEFORE = [0.5, 1, 1.5];
 const BESIDE = 0.7;
+/** m before a garage door that opens */
+const DRIVE_IN = 2.6;
 
 const inRing = (x, z, ring) => {
   let hit = false;
@@ -41,6 +43,22 @@ export function frontDoors({ village, shell, models, drawn, height }) {
 
 /** Whether a car (x, z, yaw, halfL, halfW) stands right before a door. */
 export const beforeDoor = ([x, z, nx, nz], car) => BEFORE.some((d) => boxDistance(car, x + nx * d, z + nz * d) < BESIDE);
+
+/**
+ * What stays free of a car before the garage doors that open: a box ({ x, z, yaw, halfL, halfW }) before each. `shells`: the homes'
+ * one can enter (web/src/data/*_shell.json); a garage door is a leaf that lifts.
+ */
+export const garageWays = (shells) => shells.flatMap(({ frame, centre, doors }) => doors.flatMap((d) => d.panels.filter((p) => p.lift).map(({ a, b }) => {
+  const [cos, sin] = [Math.cos(frame.a), Math.sin(frame.a)];
+  const [[ax, az], [bx, bz]] = [a, b].map(([x, z]) => [frame.o[0] + x * cos + z * sin, frame.o[1] - x * sin + z * cos]);
+  const [x, z, wide] = [(ax + bx) / 2, (az + bz) / 2, Math.hypot(bx - ax, bz - az)];
+  let [nx, nz] = [(bz - az) / wide, (ax - bx) / wide]; // out: away from the home's middle
+  if (nx * (x - centre[0]) + nz * (z - centre[1]) < 0) [nx, nz] = [-nx, -nz];
+  return { x: x + (nx * DRIVE_IN) / 2, z: z + (nz * DRIVE_IN) / 2, yaw: Math.atan2(-nx, -nz), halfL: DRIVE_IN / 2, halfW: wide / 2 };
+})));
+
+/** Whether a car stands in the way of one of them. */
+export const beforeGarage = (ways, car) => ways.some((w) => boxesOverlap(w, car));
 
 /**
  * Whether one can walk from a door to the road, or 24 m off into the open, with those cars there. `solids`:

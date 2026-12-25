@@ -12,10 +12,10 @@
 // The server's own test for a car's room decides (shared/parking.mjs). Which car stands where is made up from the place.
 //
 // No car stands within a metre and a half of a front door or shuts one in: one can walk from every door past it to the
-// road (tools/door_ways.mjs). A car of tools/roads.py that does goes to the nearest free place on the same paving; it
-// keeps its number, its kind and its paint.
+// road (tools/door_ways.mjs). And none stands before the garage of a home one can enter, whose doors open. A car of
+// tools/roads.py that does goes to the nearest free place on the same paving; it keeps its number, its kind and its paint.
 import { createHash } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { FIELDS } from '../web/shared/flagFields.mjs';
 import { boxDistance, boxesOverlap, boxPoints, clearOfPortals, makeSolids } from '../web/shared/parking.mjs';
 import { CAR_REACH, PORTALS } from '../web/shared/portals.mjs';
@@ -24,7 +24,7 @@ import { STALL_SPOTS } from '../web/shared/stall.mjs';
 import { STREET_KINDS, STREET_ORDER } from '../web/shared/streetCars.mjs';
 import { makeTerrain } from '../web/shared/terrain.mjs';
 import { TOY_PLACES } from '../web/src/toys/places.ts';
-import { beforeDoor, frontDoors, wayOut as doorWay } from './door_ways.mjs';
+import { beforeDoor, beforeGarage, frontDoors, garageWays, wayOut as doorWay } from './door_ways.mjs';
 
 const WEB = new URL('../web/', import.meta.url);
 const ROADS = new URL('src/data/roads.json', WEB);
@@ -118,6 +118,7 @@ for (const f of Object.values(FIELDS)) {
   for (const { cars, bikes } of Object.values(f.vehicles ?? {})) things.push(...cars.map((c) => [c.x, c.z, 3.2]), ...bikes.map((b) => [b.x, b.z, 1.2]));
 }
 const doors = frontDoors({ village, shell, models: read('src/data/modelDoors.json'), drawn: read('src/world/drawnWalls.json'), height: (x, z) => terrain.height(x, z) });
+const garages = garageWays(readdirSync(new URL('src/data/', WEB)).filter((f) => /_shell\.json$/.test(f)).map((f) => read(`src/data/${f}`)).filter((s) => s.frame && s.centre));
 /** Lines something goes along: [points x, z, x, z…, m from the car to the line] */
 const lines = [
   ...villagers.walks.map((p) => [p, 0.4]), ...villagers.bikes.map((p) => [p, 0.5]), ...roads.routes.flatMap((r) => r.legs.map((l) => [l.p, 1.3])),
@@ -174,23 +175,30 @@ const wayOut = (x, z) => ways.get(`${Math.round(x)},${Math.round(z)}`)?.m ?? nul
 const site = { solids, height: (x, z) => terrain.height(x, z), road: (x, z) => road.has(x, z) };
 /** Whether a car there would stand before a door, or shut one in that has a way to the road past the `others`. */
 const inTheWay = (box, others) => {
+  if (beforeGarage(garages, box)) return true;
   const close = near(doors, box.x, box.z, 16);
   return close.some((d) => beforeDoor(d, box)) || close.some((d) => doorWay(d, others, site) && !doorWay(d, [...others, box], site));
 };
 
-/** A car of kind `k` on the paving at (x, z): the place, or null. `ends`, `sides`: m kept free round it. */
-function fits(x, z, yaw, k, round, ends = ENDS, sides = SIDES) {
+/** How much the ground under a car's tyres differs in height. */
+const slopeAt = (at) => {
+  const heights = at.map(([px, pz]) => terrain.height(px, pz));
+  return Math.max(...heights) - Math.min(...heights);
+};
+const tyres = (x, z, yaw, k) => boxPoints(x, z, yaw, size(k).halfL, size(k).halfW, 0.6, 0.2); // a tyre by the edge, the bumper just over it
+
+/** A car of kind `k` on the paving at (x, z): the place, or null. `ends`, `sides`: m kept free round it; `slope`, `trips`: see below. */
+function fits(x, z, yaw, k, round, ends = ENDS, sides = SIDES, slope = SLOPE, trips = 3) {
   const { halfL, halfW } = size(k);
   const box = { x, z, yaw, halfL, halfW };
-  const at = boxPoints(x, z, yaw, halfL, halfW, 0.6, 0.2); // a tyre by the edge, the bumper just over it
+  const at = tyres(x, z, yaw, k);
   if (!at.every(([px, pz]) => paving.has(px, pz) && !road.has(px, pz))) return null;
-  const heights = at.map(([px, pz]) => terrain.height(px, pz));
-  if (Math.max(...heights) - Math.min(...heights) > SLOPE) return null;
+  if (slopeAt(at) > slope) return null;
   const y = terrain.height(x, z);
   if (!solids.boxFree(x, z, yaw, halfL + ends, halfW + sides, y + 0.25, y + 2.2)) return null;
   if (round.things.some(([tx, tz, keep]) => boxDistance(box, tx, tz) < keep) || round.along.some(([tx, tz, keep]) => boxDistance(box, tx, tz) < keep)) return null;
   if (cars.some((c) => c !== round.self && Math.hypot(c.x - x, c.z - z) < 9 && boxesOverlap(box, c, 0.9))) return null;
-  if (!clearOfPortals({ ...box, halfL: halfL + 3, halfW: halfW + 3 }, PORTALS, CAR_REACH)) return null;
+  if (!clearOfPortals({ ...box, halfL: halfL + trips, halfW: halfW + trips }, PORTALS, CAR_REACH)) return null;
   return box;
 }
 
@@ -209,10 +217,12 @@ kept.forEach((was, n) => {
   const spots = [];
   for (let i = -40; i <= 40; i++) for (let j = -40; j <= 40; j++) for (const [turn, m] of TURNS) spots.push([Math.hypot(i, j) / 5 + m, i / 5, j / 5, turn]);
   spots.sort((a, b) => a[0] - b[0]);
-  const place = spots.find(([, dx, dz, turn]) => {
-    const box = fits(x0 + dx, z0 + dz, yaw0 + turn, k, round, ends, sides);
+  const find = (...more) => spots.find(([, dx, dz, turn]) => {
+    const box = fits(x0 + dx, z0 + dz, yaw0 + turn, k, round, ends, sides, ...more);
     return box && !inTheWay(box, others);
   });
+  // On a drive that slopes, or with a teleport at its mouth: no steeper than it stood, and a metre more than one needs there.
+  const place = find() ?? find(Math.max(SLOPE, slopeAt(tyres(x0, z0, yaw0, k))), 1);
   if (!place) {
     console.log(`  no other place for the car at (${x0}, ${z0}): it stays before a door`);
     return;

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { beforeDoor, frontDoors, wayOut } from '../../../tools/door_ways.mjs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { beforeDoor, beforeGarage, frontDoors, garageWays, wayOut } from '../../../tools/door_ways.mjs';
 import { boxDistance, makeSolids } from '../../shared/parking.mjs';
 import { solidBlocks } from '../../shared/solidBlocks.mjs';
 import { makeTerrain } from '../../shared/terrain.mjs';
@@ -77,6 +77,14 @@ test('the cars on the drives round our home (tools/drive_cars.mjs): last in the 
     const box = { x, z, yaw, halfL: length / 2, halfW: width / 2 };
     for (const w of walks) for (let i = 0; i < w.length; i += 2) assert.ok(boxDistance(box, w[i], w[i + 1]) > 0.35, `${car}: on a pavement`);
   }
+});
+
+test('no parked car stands before the garage of a home one can enter (else run tools/drive_cars.mjs)', () => {
+  const data = new URL('../data/', import.meta.url);
+  const shells = readdirSync(data).filter((f) => f.endsWith('_shell.json')).map((f) => JSON.parse(readFileSync(new URL(f, data), 'utf8'))).filter((s) => s.frame && s.centre);
+  const ways = garageWays(shells);
+  assert.ok(ways.length > 0);
+  for (const [x, z, yaw, kind] of roads.parked) assert.ok(!beforeGarage(ways, { x, z, yaw, halfL: sizes[kind][0] / 2, halfW: sizes[kind][1] / 2 }), `the car at ${x}, ${z}`);
 });
 
 test('no parked car stands before a front door or shuts one in (else run tools/drive_cars.mjs)', () => {
