@@ -4746,6 +4746,8 @@ function findIndoors(): void {
   const floors = [...house.prisms, ...insides.prisms(), ...keetFloors, ...(house.surroundings?.prisms ?? [])];
   indoorsAt = makeIndoors(floors, [...roomNames]);
   grassTufts.setIndoors('homes', indoorRings(floors, [...roomNames], (x, z) => house.ground + terrain.height(x, z)));
+  // The street lamps' light stays out of the rooms (a covered terrace is open to it), of those over a cellar or up steps too.
+  weather.lamps.setIndoors('rooms', indoorRings(floors.filter((p) => p.n !== 'covered terrace'), [...roomNames], (x, z) => house.ground + terrain.height(x, z), 1.6));
 }
 /** A home's inside has been installed (world/insides.ts): its rooms count as indoors, its starting furniture goes in alone. */
 function insideInstalled(pack: InsidePack): void {
@@ -6199,7 +6201,11 @@ async function buildVillage(): Promise<void> {
     scene.add(home6House.group);
     insides.walkInReady('molenhoek_home');
   }
-  for (const [i, h] of [endHouse, brickHouse, friendsHouse, home6House, keet].entries()) if (h) grassTufts.setIndoors(`walkIn${i}`, [h.outline]);
+  for (const [i, h] of [endHouse, brickHouse, friendsHouse, home6House, keet].entries()) {
+    if (!h) continue;
+    grassTufts.setIndoors(`walkIn${i}`, [h.outline]);
+    weather.lamps.setIndoors(`walkIn${i}`, [h.outline]);
+  }
   if (keet) { // the café at the church: its shell's lump stands in until its rooms come, in idle time once playing
     keet.install(world, doors, glass);
     scene.add(keet.group);

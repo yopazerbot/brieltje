@@ -192,12 +192,13 @@ export function makeIndoors(prisms, rooms) {
  * The outlines of the indoor floors (indoorName) that lie on the ground, whose height `ground(x, z)` gives: where no
  * blade of grass grows and no fallen leaf lies (src/world/grassTufts.ts). The floors above are left out: what they
  * reach over (a carport) is out of doors. Of a covered terrace the middle counts: leaves blow in along its edges only.
+ * `most`: m over the ground a floor may lie and still count.
  */
 const BLOWN_IN = 0.4; // m
-export function indoorRings(prisms, rooms, ground) {
+export function indoorRings(prisms, rooms, ground, most = 0.7) {
   const names = new Set(rooms);
   const middle = (r, k) => r.reduce((sum, v) => sum + v[k], 0) / r.length;
-  const low = (p) => p.y1 - ground(middle(p.p[0], 0), middle(p.p[0], 1)) < 0.7;
+  const low = (p) => p.y1 - ground(middle(p.p[0], 0), middle(p.p[0], 1)) < most;
   const inner = (r) => {
     const [cx, cz] = [middle(r, 0), middle(r, 1)];
     const pull = (v, c) => c + Math.sign(v - c) * Math.max(0, Math.abs(v - c) - BLOWN_IN);

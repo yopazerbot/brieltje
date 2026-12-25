@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Surroundings } from './houseData';
 import { terrain } from './terrain';
 import { LAMP_FALL, LAMP_SHARE, lampSpots, patchLampLight, POOL_REACH, setLampSpots, SLOTS, type LampSpot } from './lampLight';
+import { outside } from './roomHoles';
 
 /**
  * The street lamps lit at night (world/weather.ts): a warm glow at each lamp's head and a pool of its light on the
@@ -23,6 +24,7 @@ import { LAMP_FALL, LAMP_SHARE, lampSpots, patchLampLight, POOL_REACH, setLampSp
  * all of it under the head, a third at the head's height out), with a wider share that carries it on along the street
  * and fades to nothing at 2.6 times the height, with no edge to be seen (19 Nov 2026: the pools ended in a rim). How
  * much it brightens is the lamp's light over the light already there (LAMP_GROUND), not a fixed factor.
+ * The sheet has holes where rooms stand (`setIndoors`): no street lamp shines through a wall onto a floor.
  * The lamps' places come from the same list as the lamps (main.ts `poles`: the ring's at the start, the village's
  * added when it comes), read again when it grows. The same list feeds their light on walls, cars and people near
  * them (world/lampLight.ts) on Medium and up.
@@ -47,8 +49,11 @@ const POOL_TINT = new THREE.Color(LAMP.r / NIGHT_LIGHT.r, LAMP.g / NIGHT_LIGHT.g
  * factor of 18 did, a pool 15 m across with no joints or texture left in it).
  */
 const LAMP_GROUND = 1.8;
-/** The sheet's squares (m): the relief's own spacing. */
+/** The sheet's squares (m): the relief's own spacing; how far over the relief it lies. */
 const CELL = 4;
+const OVER = 0.04;
+/** The three lamps a square carries */
+const LAMPS = ['lampA', 'lampB', 'lampC'] as const;
 
 /** The lamp's head (where it shines from) for each kind of pole, as world/surroundings.ts builds them. */
 function headOf(p: Pole, ground: number): THREE.Vector3 {
@@ -140,6 +145,14 @@ export class StreetLights {
   private lampOn = { value: 0 };
   private glows: THREE.InstancedMesh | null = null;
   private pools: THREE.Mesh | null = null;
+  /** The sheet's squares by their grid numbers, in the order they lie in it */
+  private squares = new Map<string, number>();
+  /** The rooms' floors, a list for each house (outlines: x and z of each corner) */
+  private rooms = new Map<string, number[][][]>();
+  /** The squares a room stands on: taken out of the sheet, and what is left of them */
+  private holed: number[] = [];
+  private rest: THREE.Mesh | null = null;
+  private fits = false;
   private built = -1;
   private on = 0;
   /** The ground's light from the sky and the moon (or the sun), as a luminance */
@@ -177,6 +190,7 @@ export class StreetLights {
     // Built as soon as the list grows, by day too: laying the pools takes some 40 ms, which goes unseen while the
     // village comes in and would stall the game a moment at dusk.
     if (this.built !== this.poles.length) this.build();
+    if (!this.fits) this.cutRooms();
     this.inside += ((indoors ? 1 : 0) - this.inside) * (1 - Math.exp(-dt * 1.5));
     this.group.visible = this.on > 0.01;
     const near = this.group.visible && this.slots ? this.on * LAMP_GROUND * (1 - this.inside) : 0;
@@ -185,6 +199,12 @@ export class StreetLights {
     if (!this.group.visible) return;
     this.uniforms.strength.value = this.on;
     this.poolStrength.value = (this.on * LAMP_GROUND) / this.fill;
+  }
+
+  /** The rooms of `house`, the outlines of their floors (world x, z): no pool lies in them. */
+  setIndoors(house: string, rings: number[][][]): void {
+    this.rooms.set(house, rings);
+    this.fits = false;
   }
 
   /** A house's own lamps from now on: no glow and no pool, only their light on what comes near. */
@@ -232,6 +252,69 @@ export class StreetLights {
       mesh.renderOrder = 60;
       this.group.add(mesh);
     }
+    this.fits = false;
+  }
+
+  /** Take the squares that rooms stand on out of the sheet, and lay what is left of them. */
+  private cutRooms(): void {
+    this.fits = true;
+    const sheet = this.pools!.geometry;
+    const index = sheet.index!;
+    const lay = (square: number, on: boolean) => {
+      const v = square * 4;
+      [v, v + 2, v + 1, v + 1, v + 2, v + 3].forEach((c, k) => index.setX(square * 6 + k, on ? c : v));
+    };
+    for (const square of this.holed) lay(square, true);
+    this.holed.length = 0;
+    // The rooms over each square of the sheet.
+    const over = new Map<string, number[][][]>();
+    for (const ring of [...this.rooms.values()].flat()) {
+      const [xs, zs] = [ring.map((c) => c[0]), ring.map((c) => c[1])];
+      for (let i = Math.floor((Math.min(...xs) - 0.5) / CELL); i <= Math.floor((Math.max(...xs) + 0.5) / CELL); i++) {
+        for (let j = Math.floor((Math.min(...zs) - 0.5) / CELL); j <= Math.floor((Math.max(...zs) + 0.5) / CELL); j++) {
+          const key = `${i},${j}`;
+          if (!this.squares.has(key)) continue;
+          if (!over.has(key)) over.set(key, []);
+          over.get(key)!.push(ring);
+        }
+      }
+    }
+    const pos: number[] = [];
+    const lamps: number[][] = [[], [], []];
+    const corners: number[] = [];
+    for (const [key, rings] of over) {
+      const [i, j] = key.split(',').map(Number);
+      const strips = outside(i * CELL, j * CELL, CELL, rings);
+      if (!strips) continue;
+      const square = this.squares.get(key)!;
+      lay(square, false);
+      this.holed.push(square);
+      for (const [x0, z0, x1, z1] of strips) {
+        const v = pos.length / 3;
+        for (const [x, z] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1]]) {
+          pos.push(x, this.ground + terrain.height(x, z) + OVER, z);
+          LAMPS.forEach((name, n) => {
+            const a = sheet.getAttribute(name);
+            lamps[n].push(a.getX(square * 4), a.getY(square * 4), a.getZ(square * 4));
+          });
+        }
+        corners.push(v, v + 2, v + 1, v + 1, v + 2, v + 3);
+      }
+    }
+    index.needsUpdate = true;
+    this.rest?.geometry.dispose();
+    this.rest?.removeFromParent();
+    this.rest = null;
+    if (!corners.length) return;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    LAMPS.forEach((name, n) => g.setAttribute(name, new THREE.Float32BufferAttribute(lamps[n], 3)));
+    g.setIndex(corners);
+    this.rest = new THREE.Mesh(g, this.pools!.material);
+    this.rest.raycast = () => {};
+    this.rest.userData.noAO = true;
+    this.rest.renderOrder = 60;
+    this.group.add(this.rest);
   }
 
   /**
@@ -267,7 +350,10 @@ export class StreetLights {
       const l = lamps[k];
       return (1 + ((x - l.x) ** 2 + (z - l.z) ** 2) / (l.h * l.h)) ** -1.5;
     };
+    this.squares.clear();
+    this.holed.length = 0;
     for (const [key, list] of cells) {
+      this.squares.set(key, this.squares.size);
       const [i, j] = key.split(',').map(Number);
       const cx = (i + 0.5) * CELL;
       const cz = (j + 0.5) * CELL;
@@ -276,7 +362,7 @@ export class StreetLights {
       for (const [di, dj] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
         const x = (i + di) * CELL;
         const z = (j + dj) * CELL;
-        pos.push(x, this.ground + terrain.height(x, z) + 0.04, z);
+        pos.push(x, this.ground + terrain.height(x, z) + OVER, z);
         for (let n = 0; n < 3; n++) {
           const l = lamps[most[n]];
           attrs[n].push(...(l ? [l.x, l.z, l.h] : [0, 0, 0]));
@@ -286,7 +372,7 @@ export class StreetLights {
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    ['lampA', 'lampB', 'lampC'].forEach((name, n) => g.setAttribute(name, new THREE.Float32BufferAttribute(attrs[n], 3)));
+    LAMPS.forEach((name, n) => g.setAttribute(name, new THREE.Float32BufferAttribute(attrs[n], 3)));
     g.setIndex(index);
     return g;
   }
