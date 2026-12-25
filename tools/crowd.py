@@ -730,6 +730,36 @@ def sunk(co, faces, over, deep=0.009):
     return out
 
 
+def tucked(co, faces, under, over=0.004, deep=0.012):
+    """A jacket's own layers kept apart: what is left of the shirt lies `deep` further in wherever the jacket covers it, and the
+    cloth under a lapel or a pocket's flap `over`. In the figure as it is they only just clear each other; thinned, or with an
+    arm up, the shirt came through as white flecks and the front's edge as dark ones. `under`: which faces are the shirt's."""
+    outer = [f for f, u in zip(faces, under) if not u]
+    tree = BVHTree.FromPolygons([v[:] for v in co], outer)
+    mid_y = sum(v.y for v in co) / len(co)
+    out = [p.copy() for p in co]
+    held = {i for f in outer for i in f}
+    for mine, by, far in ((False, over, 0.014), (True, deep, 0.045)):
+        nrm = {}
+        for f, u in zip(faces, under):
+            if u != mine:
+                continue
+            n = (co[f[1]] - co[f[0]]).cross(co[f[2]] - co[f[0]])
+            mid = sum((co[i] for i in f), Vector()) / len(f)
+            if n.dot(Vector((mid.x, mid.y - mid_y, 0))) < 0:  # a garment's faces may look inward
+                n = -n
+            for i in f:
+                nrm[i] = nrm.get(i, Vector()) + n
+        for i, n in nrm.items():
+            if n.length < 1e-12 or (mine and i in held):
+                continue
+            n.normalize()
+            hit = tree.ray_cast(co[i] + n * 0.0006, n, far)
+            if hit[0] and i not in outer[hit[2]]:
+                out[i] = co[i] - n * by
+    return out
+
+
 def picture(pack, asset, n=256):
     """A garment's own picture, small: rows up, red, green and blue."""
     d = os.path.join(pack, "clothes", asset)
@@ -961,7 +991,7 @@ def dress(look, got, pack, T, fine=1, socks=False):
         outer = [x[0] for x in keep if x[2] != FIXED]
         under = covered(p["co"], [x[0] for x in keep], (p["co"], outer), lambda z: 0.06, 0.4)
         keep = [x for x, u in zip(keep, under) if not (x[2] == FIXED and u)]
-        F.add(p["co"], p["w"], [x[0] for x in keep], [x[1] for x in keep], [x[2] for x in keep], layer)
+        F.add(tucked(p["co"], [x[0] for x in keep], [x[2] == FIXED for x in keep]) if suit == "jacket" else p["co"], p["w"], [x[0] for x in keep], [x[1] for x in keep], [x[2] for x in keep], layer)
         if turned:
             F.add(*turned, BOTTOM, layer)
     shod.add(F, shoes, fine, SHOE_AT[style], SHOES, FIXED, (got["cloth"]["co"], got["cloth"]["faces"]) if turned and not fine else None)

@@ -35,6 +35,7 @@ EYE_MIDDLES = ((0.293, 0.297), (0.706, 0.7))  # the pupils in MakeHuman's pictur
 MIDDLE_V = 0.4832
 BROW_AT = ((0.8285, 0.4961), (0.8268, 0.5034), (0.8247, 0.5097), (0.8242, 0.5165), (0.8248, 0.5233), (0.8274, 0.5354), (0.8312, 0.5480))
 SCALP_AT = ((0.0, 0.767), (0.04, 0.773), (0.06, 0.78), (0.08, 0.798), (0.10, 0.83), (0.12, 0.838), (0.16, 0.839), (0.18, 0.855), (0.20, 0.876), (0.22, 0.892), (0.36, 0.888))
+DEEP = 0.4  # the darkest the jacket's own picture gets, against its middle: the rest of a shade is the figure's (tools/crowd.py `shade`)
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "web/public/models/crowd"
 
@@ -213,15 +214,16 @@ def main():
         d = pack / "clothes" / asset
         c = load(only(d, "diffuse"), N)
         if name == "jumper":
-            # The emblem on the front: the back's cloth in its place. The orange stripes: the cloth beside them.
+            # The emblem on the front: the back's cloth in its place. The orange stripes: the cloth beside them, along the hem that above it.
             back = np.roll(c, round(0.392 * N), 1)
             r = np.hypot(xx - 0.558, yy - 0.168)
             k = np.clip((0.082 - r) / 0.012, 0, 1)[..., None]
             c = c * (1 - k) + back * k
+            hem = ((yy > 0.36) & (yy < 0.45) & (xx < 0.7))[..., None]
             for _ in range(12):
                 odd = (c[..., 0] > c[..., 2] * 0.62) & (rule(xx, yy, c) == TOP)
                 odd = np.asarray(Image.fromarray((odd * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(5))) > 0
-                c = np.where(odd[..., None], np.roll(c, 9, 1), c)
+                c = np.where(odd[..., None], np.where(hem, np.roll(c, 9, 0), np.roll(c, 9, 1)), c)
         soft = np.dstack([np.asarray(Image.fromarray((c[..., i] * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(N / 100)), np.float32) / 255 for i in range(3)])
         slot = rule(xx, yy, c if name == "suit" else soft)
         mask = used(d / f"{asset}.obj", N)
@@ -234,6 +236,8 @@ def main():
             if s == -1 or not m.any() or (s == FIXED and name != "jacket"):
                 continue
             rel = np.clip(L[slot == s] / L[m].mean(), 0, 4)
+            if s == TOP and name == "jacket":  # what lies under the lapels and in the sleeves is pitch black in its picture: a deep shade
+                rel = (rel**4 + DEEP**4) ** 0.25  # now, for an edge of it does come to light, on a thinned copy or as the figure moves
             if s == FIXED:  # the shirt under the jacket: off-white with soft grey stripes, whatever the jacket's colour
                 out[slot == s] = (0.36 * rel[:, None] ** 0.4) * np.array([1.0, 0.97, 0.9])
                 continue

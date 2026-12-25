@@ -54,10 +54,14 @@ class Shoe:
         q = np.asarray(p, float) - self.at
         return np.stack([q @ self.o, q @ self.d, q[..., 2]], -1) / self.k
 
+    def shaft(self, P):
+        """How much a point of it goes with the leg."""
+        return smooth(self.foot[2] + 12, self.foot[2] + 62, P[:, 2]) * 0.85 * (P[:, 1] < 150)
+
     def weights(self, P):
         """By the form's millimetres: it bends at the ball, and a boot's shaft goes with the leg."""
         toe = smooth(self.ball[1] - 24, self.ball[1] + 24, P[:, 1])
-        leg = smooth(self.foot[2] + 12, self.foot[2] + 62, P[:, 2]) * 0.85 * (P[:, 1] < 150)
+        leg = self.shaft(P)
         out = []
         for t, l in zip(toe, leg):
             w = {"Foot" + self.s: (1 - t) * (1 - l)}
@@ -67,6 +71,15 @@ class Shoe:
                 w["LowerLeg" + self.s] = float(l)
             out.append({b: float(x) for b, x in w.items()})
         return out
+
+    def turned(self, P, a, foot):
+        """Its points with the foot `a` degrees down at the toes, each going along with the foot for its share `foot`."""
+        P, a = np.asarray(P, float), math.radians(a)
+        y, z = P[..., 1] - self.foot[1], P[..., 2] - self.foot[2]
+        Q = P.copy()
+        Q[..., 1] += foot * (y * math.cos(a) + z * math.sin(a) - y)
+        Q[..., 2] += foot * (z * math.cos(a) - y * math.sin(a) - z)
+        return Q
 
     def top(self):
         """How high its opening is, at the back and the sides (the form's millimetres)."""
@@ -147,7 +160,8 @@ def socks(got, shoes, faces):
     return out
 
 
-HEM = ((1.6, -1.2), (3.4, 0.6), (3.6, 22.0))  # the turned-in edge: how far in and how far up, mm
+BENDS = (40, 20, -22)  # degrees the toes go down (or up) at a step
+HEM = ((1.6, -1.2), (3.4, 0.6), (4.6, 18.0))  # the turned-in edge: how far in and how far up, mm
 
 
 def hems(got, T, shoes):
@@ -182,36 +196,63 @@ def hems(got, T, shoes):
         a, way = r[:, 1] / far, r / far[:, None]
         t = np.clip((z1 - P[:, 2]) / (z1 - z0), 0, 1)
         P[:, 2] += (50 - (5 if s.style == "sneaker" else 12) * smooth(0.1, -0.9, a) + 38 * smooth(0.15, 0.95, a) - z0) * t**1.6
-        P[:, :2] = M + r * (1 + (0.2 if s.style == "boot" else 0.11) * smooth(0.35, 0.95, t)[:, None])
+        P[:, :2] = M + r * (1 + (0.13 if s.style == "boot" else 0.1) * smooth(0.35, 0.95, t)[:, None])
+        # Straight down from the calf: MakeHuman's go in with the leg above the ankle, and over a boot that was a bell.
+        turn = np.arctan2(*(P[:, :2] - M).T)
+        wide = np.hypot(*(P[:, :2] - M).T)
+        ends = [_round(turn[k], wide[k]) for k in (t > 0.93, (t > 0.02) & (t < 0.2))]
+        low, high = (np.interp(turn, _WAYS, e, period=2 * math.pi) for e in ends)
+        want = low + (high - low) * (1 - t)
+        P[:, :2] = M + (P[:, :2] - M) * (1 + 0.8 * np.maximum(0, want / np.maximum(1e-6, wide) - 1) * smooth(0, 0.15, t))[:, None]
         # The break: in front the cloth is longer than its way down, so it folds over the instep; softer folds behind.
         x, z = r[:, 0] / 50, P[:, 2]
         fold = 7.5 * np.exp(-(((z - 128 - 6 * x) / 15) ** 2)) - 4.0 * np.exp(-(((z - 162) / 15) ** 2)) + 2.6 * np.exp(-(((z - 200 + 8 * x) / 17) ** 2))
         behind = 3.2 * np.exp(-(((z - 95 + 10 * x) / 14) ** 2)) - 2.0 * np.exp(-(((z - 128) / 14) ** 2))
         P[:, :2] += way * (fold * smooth(-0.1, 0.7, a) + behind * smooth(0.1, -0.7, a))[:, None]
         # Clear of the shoe by a few millimetres; what moves takes its neighbours along.
-        solid, links = _solid(s.style), [[index[j] for j in near[i] if j in index] for i in ids]
+        # Also with the toes down, as the heel comes up behind at every step (it stuck out through the cloth), and with them up.
+        pts, sides = _form(s.style)
+        solid, links = BVHTree.FromPolygons(pts, sides), [[index[j] for j in near[i] if j in index] for i in ids]
+        bends = [(x, BVHTree.FromPolygons(s.turned(pts, x, 1 - s.shaft(pts)).tolist(), sides)) for x in BENDS]
         P0, low = P.copy(), np.flatnonzero(P[:, 2] < 190)
+        spans = [q for q in [[index[i] for i in f] for f in c["faces"] if all(i in index for i in f)] + [[index[e[0]], index[e[1]]] for e in edge] if P[q, 2].min() < 150 and a[q].max() < 0.2]
         for turn in range(9):
             if turn:
                 D = P - P0
                 P = P0 + np.array([D[n] * 0.55 + D[l].mean(0) * 0.45 if l else D[n] for n, l in enumerate(links)])
             for n in low:
                 P[n] = _clear(solid, P[n], 4.5)
+                for tilt, tree in bends:
+                    q = s.turned(P[n], tilt, _along(P[n, 2], a[n]))
+                    P[n, :2] += np.clip(_clear(tree, q, 1.5) - q, -9, 9)[:2]
+            for f in spans:  # between its points it is flat, and the heel is round
+                m = P[f].mean(0)
+                P[f, :2] += (_clear(solid, m, 3.4) - m)[:2]
         for n, i in enumerate(ids):
             c["co"][i] = Vector(s.out(P[n]))
-            if P[n, 2] < s.foot[2] + 70:  # it hangs from the leg; the foot takes only its lowest part along
-                f = 0.3 * float(smooth(120, 60, P[n, 2]))
+            if P[n, 2] < 135:
+                f = float(_along(P[n, 2], a[n]))
                 c["w"][i] = {"LowerLeg" + s.s: 1 - f, "Foot" + s.s: f}
-        # The edge.
+        # The edge, its turned-in part along the cloth as that goes up from there (not along the edge, which climbs too), no
+        # higher than the next points: above those the cloth may go another way, and the edge came out through it.
+        at_edge = [index[i] for i in sorted(ring)]
+        up = [[j for j in links[n] if j not in at_edge and P[j, 2] > P[n, 2]] for n in at_edge]
+        rise = np.array([[*(np.clip((P[k, :2] - P[n, :2]) / np.maximum(6.0, P[k, 2:] - P[n, 2]), -0.6, 0.6).mean(0) if k else (0, 0)), 1.0] for n, k in zip(at_edge, up)])
+        room = np.array([0.85 * min(P[j, 2] for j in k) - 0.85 * P[n, 2] if k else 3.0 for n, k in zip(at_edge, up)])
         ids = sorted(ring)
         at, base, n = {i: k for k, i in enumerate(ids)}, len(co), len(ids)
         P = s.back(np.array([c["co"][i][:] for i in ids]))
-        d = P[:, :2] - P[:, :2].mean(0)
+        # Outward from the edge as it runs there, dents and all.
+        way = np.array([[at[e[0]], at[e[1]]] for e in edge])
+        go = P[way[:, 1], :2] - P[way[:, 0], :2]
+        round_ = np.sign((P[way[:, 0], 0] * P[way[:, 1], 1] - P[way[:, 1], 0] * P[way[:, 0], 1]).sum())
+        d = np.zeros((n, 2))
+        for k in (0, 1):
+            np.add.at(d, way[:, k], np.stack([go[:, 1], -go[:, 0]], 1) * round_)
         d /= np.maximum(1e-6, np.hypot(*d.T))[:, None]
-        for deep, up in ((0.0, 0.0),) + HEM:
-            Q = P.copy()
+        for deep, high in ((0.0, 0.0),) + HEM:
+            Q = P + rise * np.minimum(high, room)[:, None]
             Q[:, :2] -= d * deep
-            Q[:, 2] += up
             co += [Vector(p) for p in s.out(Q)]
             w += [dict(c["w"][i]) for i in ids]
         for k in range(len(HEM)):
@@ -221,10 +262,26 @@ def hems(got, T, shoes):
     return (co, w, faces, uv) if faces else None
 
 
+_WAYS = np.linspace(-math.pi, math.pi, 24, endpoint=False)
+
+
+def _round(turn, wide):
+    """How wide a leg of the trousers is each way round (`_WAYS`), from some of its points."""
+    d = np.angle(np.exp(1j * (turn[None] - _WAYS[:, None])))
+    w = np.exp(-((d / 0.28) ** 2)) + 1e-9
+    return (w * wide).sum(1) / w.sum(1)
+
+
+def _along(z, a):
+    """How much of the foot's turn the trousers take along `z` mm up, `a` ahead (1) or behind (-1): they hang from the leg, but
+    their edge lies on the shoe, and behind it goes up with the heel."""
+    return 0.3 * smooth(120, 60, z) + 0.5 * smooth(0.1, -0.7, a) * smooth(132, 66, z)
+
+
 _made = {}
 
 
-def _solid(style):
+def _form(style):
     """The left form as one closed thing for the cloth to lie on: its upper, its sole's side and a leg that fills its opening."""
     if style not in _made:
         f = shoe_form.Form(style)
@@ -245,7 +302,7 @@ def _solid(style):
         pts = [tuple(p) for p in G.reshape(-1, 3)]
         pts.append((0, 100, 300.0 if style == "boot" else float(rim[:, 2].mean())))
         faces += [(i * k + k - 1, ((i + 1) % n) * k + k - 1, len(pts) - 1) for i in range(n)]
-        _made[style] = BVHTree.FromPolygons(pts, faces)
+        _made[style] = np.array(pts, float), faces
     return _made[style]
 
 
