@@ -105,6 +105,7 @@ interface Horse {
   footfall: number[]; // last stride phase of each leg, to hear it land
   fidget: number; // seconds to the next ear flick, head shake or snort
   track: Track<null>; // someone else rides it: x, z, yaw, speed, jump from the ticks
+  sat?: boolean; // whether someone sat on it as it was last drawn: getting on and off is heard
 }
 
 /** Where a horse is at time t on its walk: walking between spots, or grazing at one (and how far into it). */
@@ -273,10 +274,7 @@ export class Horses {
       const was = h.state;
       h.state = { ...s, i: index };
       if (!was.parked && !was.rider && (s.parked || s.rider)) Object.assign(h, { x: s.x, z: s.z, yaw: s.yaw }); // from its walk: no slide
-      if (s.rider !== was.rider) {
-        h.track.clear();
-        this.onSaddle(h.group.position, !!s.rider, false);
-      }
+      if (s.rider !== was.rider) h.track.clear();
     }
   }
 
@@ -331,6 +329,7 @@ export class Horses {
     h.speed = 0;
     this.look = { yaw: 0, pitch: 0 };
     this.jumpT = -1;
+    h.sat = true;
     this.onSaddle(h.group.position, true, true);
   }
 
@@ -342,6 +341,7 @@ export class Horses {
     h.jump = 0;
     h.state = { ...h.state, rider: null, parked: true, x: h.x, z: h.z, yaw: h.yaw, speed: 0, jump: 0 };
     h.speed = 0;
+    h.sat = false;
     this.onSaddle(h.group.position, false, true);
     const sx = Math.cos(h.yaw);
     const sz = -Math.sin(h.yaw);
@@ -469,6 +469,10 @@ export class Horses {
       let grazing = 0;
       let run: { x: number; z: number; heading: number; speed: number } | null = null;
       const yawBefore = h.yaw;
+      if (h.sat !== !!s.rider) {
+        if (h.sat !== undefined && i !== this.mounted) this.onSaddle(h.group.position, !!s.rider, false);
+        h.sat = !!s.rider;
+      }
       if (i === this.mounted) {
         // Yours: ride() moves it.
       } else if (!s.rider && (run = this.called(i, now * 1000))) {
