@@ -939,6 +939,11 @@ export class Avatars {
     this.avatars.get(name)?.body.throwNade?.();
   }
 
+  /** A player kicked a football, `hard` 0 to 1: their figure kicks (net/kickPose.ts). */
+  kickedBall(name: string, hard: number): void {
+    this.avatars.get(name)?.body.kickBall?.(hard);
+  }
+
   /** Can this player be shot right now (fighting, alive, not just respawned, not in the car)? */
   canBeHit(name: string): boolean {
     const a = this.avatars.get(name);

@@ -1472,6 +1472,7 @@ const life = new HomeLife(world, groundY, () => !phone && quality !== 'low', pho
 scene.add(life.group);
 // The footballs on the school's playground and the back lawn (world/football.ts); a goal says so near it.
 const football = new Football(scene, (x, z) => house.ground + terrain.height(x, z));
+football.onKick = (who, hard) => (who === null ? footCam.kickBall(hard) : avatars.kickedBall(who, hard));
 football.onGoal = (g) => {
   const pitch = football.views.find((v) => v.id === g.pitch)!.pitch;
   if (g.pitch === 'fc') fcGround.goal(pitch.goals[g.goal]?.id ?? ''); // the net swells

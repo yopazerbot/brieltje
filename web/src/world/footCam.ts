@@ -516,6 +516,11 @@ export class FootCam {
     this.body?.throwNade?.();
   }
 
+  /** You kicked a football, `hard` 0 to 1: your figure's leg goes through it (net/kickPose.ts). */
+  kickBall(hard: number): void {
+    this.body?.kickBall?.(hard);
+  }
+
   /** The gun in your figure's hands while filmed from outside (world/effects.ts casing), else null. */
   gun(): THREE.Object3D | null {
     return this.outside ? (this.body?.gun?.() ?? null) : null;

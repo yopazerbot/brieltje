@@ -54,6 +54,8 @@ export class Football {
   readonly views: View[] = [];
   /** A goal: main.ts shows the note. */
   onGoal: (note: GoalNote) => void = () => {};
+  /** A kick: `who` (null: you), and 0 a soft one to 1 a hard one: that figure's leg goes with it (net/kickPose.ts) */
+  onKick: (who: string | null, hard: number) => void = () => {};
   private q = 0;
   private trail: { x: number; z: number; t: number }[] = [];
   private tmp = new THREE.Vector3();
@@ -107,6 +109,7 @@ export class Football {
     const vel = kickFrom(yaw, pitch, this.pace() >= KICK.run ? KICK.hard : KICK.soft);
     if (!kickBall(v.ball, vel, me)) return false;
     thump(v.ball, Math.hypot(...vel) / KICK.hard);
+    this.onKick(null, howHard(Math.hypot(...vel)));
     if (send) {
       v.pendingQ = ++this.q;
       v.pendingUntil = performance.now() + WAIT_ACK;
@@ -164,8 +167,10 @@ export class Football {
     const shown = new THREE.Vector3(v.ball.x, v.ball.y, v.ball.z).add(v.corr);
     const [x, y, z, vx, vy, vz] = m.p as number[];
     Object.assign(v.ball, { x, y, z, vx, vy, vz, asleep: m.s === 1, still: 0, netted: m.n === 1 ? 10 : 0 });
-    // Someone else's kick: heard here.
-    if (!again && Array.isArray(m.k) && m.k.some((e) => Array.isArray(e) && e[0] !== me)) thump(v.ball, Math.hypot(vx, vy, vz) / KICK.hard);
+    // Someone else's kick: heard here, and seen.
+    const others = again || !Array.isArray(m.k) ? [] : m.k.filter((e) => Array.isArray(e) && e[0] !== me);
+    if (others.length) thump(v.ball, Math.hypot(vx, vy, vz) / KICK.hard);
+    for (const [who] of others) if (typeof who === 'string') this.onKick(who, howHard(Math.hypot(vx, vy, vz)));
     // On to now: the state is as old as the server's clock says (the drawing clock runs `delay` behind it).
     const st = typeof m.st === 'number' ? m.st : NaN;
     const age = Number.isNaN(netClock.time) ? 0 : Math.min(0.3, Math.max(0, (netClock.time + netClock.delay - st) / 1000));
@@ -364,6 +369,9 @@ function noise(c: AudioContext, s: number): AudioBuffer {
   for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
   return buf;
 }
+
+/** A ball kicked away at `speed` m/s: 0 a soft kick, 1 a hard one. */
+const howHard = (speed: number): number => Math.max(0, Math.min(1, (speed - KICK.soft) / (KICK.hard - KICK.soft)));
 
 /** The kick: a low thump and the slap of the ball, louder for a harder kick (0 to 1). */
 function thump(b: Ball, hard: number): void {

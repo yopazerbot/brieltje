@@ -13,6 +13,7 @@ import { Jolt, limping, type Blow } from './limp';
 import { Pivot, PIVOT } from './pivot';
 import { Recoil } from './recoil';
 import { curl, ELBOW, elbowMore, HANDS, HEEL, heelMore, UPRIGHT, type Finger } from './runPose';
+import { kickAt, type Kick } from './kickPose';
 import type { AtPlay, OnBench, OnSwing } from '../toys/held';
 import type { RiderFeel } from '../world/horses';
 
@@ -141,6 +142,8 @@ export interface Body {
   lies?: { x: number; y: number; z: number } | null;
   /** Throwing a grenade (THROW) */
   throwNade?(): void;
+  /** Kicking a football (KICK: net/kickPose.ts), `hard` 0 standing to 1 at a run */
+  kickBall?(hard: number): void;
   /** Down from a glide (a parachute): the knees give `depth` m and are straight again `time` s later */
   land?(depth: number, time: number): void;
   /** How hard the wind tears at the suit (0 none, 1 a free fall): it flaps, on Medium and up (net/figureLook.ts) */
@@ -1372,6 +1375,10 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   const footWay = new THREE.Vector3(); // FOOTING: the way they move, flat
   let reloadR = 0; // RELOAD: how far it has got
   let throwT: number = THROW.time; // THROW: s since a throw began
+  // KICK: s since it began, how hard, at a run, with which leg (LEFT -1, right 1), and what it asks of the figure now
+  let kickT = Infinity, kickHard = 0, kickRuns = false, kickLeg = 1, kicked = false;
+  const kickNow: Kick = { w: 0, ahead: 0, up: 0, toes: 0, lean: 0, turn: 0, sink: 0 };
+  const kickWay = new THREE.Vector3(); // KICK: the way they look, flat
   const throwPts = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]; // THROW: on the gun, wound up, thrown, through, out to the side
   const throwPoles = throwPts.map(() => new THREE.Vector3()); // THROW: where the elbow points at each
   const throwF = new THREE.Vector3(); // THROW: ahead, flat
@@ -1532,6 +1539,10 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     },
     throwNade() {
       throwT = 0;
+    },
+    kickBall(hard) {
+      kickT = 0;
+      kickHard = hard;
     },
     dispose() {
       paint.map!.dispose(); // the baked pictures stay: every figure shares them
@@ -1941,6 +1952,16 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         seatRight.copy(right);
         seatUp.copy(UP);
       }
+      // KICK: standing with the right leg, on the run with the one that is off the ground.
+      if (kickT === 0) {
+        kickRuns = p.speed > LOCK.still;
+        kickLeg = kickRuns && legs[0].planted.y > legs[1].planted.y ? -1 : 1;
+      }
+      const kick = ikLegs && alive && !riding && !flying && airW < 0.5 && swimW < 0.2 && sitW < 0.2 ? kickAt(kickT, kickHard, kickRuns, kickNow) : null;
+      if (kick) kickWay.copy(fwd).applyAxisAngle(UP, Math.max(-0.9, Math.min(0.9, twist)));
+      else if (kicked && !kickRuns && p.speed < LOCK.still) body.footfall = true; // and the foot is down again
+      kicked = !!kick;
+      kickT += dt;
       // LOCK: on its feet, alive and on the ground, the feet hold their places. Every figure posed each frame: it went
       // with the lighter mesh (16 m off, 5 m on a phone), and from there another player's feet slid 0,3 to 0,5 m/s as they
       // walked and as they stood still after a stop (measured at 22 m, 19 Dec 2026). It costs nothing to measure (0,145 ms a
@@ -2011,7 +2032,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         floorWas = NaN;
         for (const l of legs) (l.off += (0 - l.off) * k(FOOTING.ease)), (l.stood = NaN);
       }
-      if (ikLegs && deathW < 0.99 && (crouchW > 0.005 || airW > 0.005 || flyW > 0.005 || swimW > 0.005 || ladW > 0.005 || sitW > 0.005 || riding || dip > 0 || footing || lockW > 0.01 || playW > 0.005)) {
+      if (ikLegs && deathW < 0.99 && (crouchW > 0.005 || airW > 0.005 || flyW > 0.005 || swimW > 0.005 || ladW > 0.005 || sitW > 0.005 || riding || dip > 0 || footing || lockW > 0.01 || playW > 0.005 || kick)) {
         const live = 1 - deathW;
         for (const l of legs) {
           worldPos(l.ankle, l.planted);
@@ -2034,7 +2055,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           going ? Math.max(0, l.planted.y - e0[13] - l.rest) * (1 - crouchW) * smooth(0, FOOTING.behind, (e0[12] - l.planted.x) * footWay.x + (e0[14] - l.planted.z) * footWay.z) : 0;
         let step = footing ? Math.max(0, -legs[0].off - lift(legs[0]), -legs[1].off - lift(legs[1])) : 0;
         if (crouchW > 0.01 && kneeMost < step) step += (kneeMost - step) * crouchW;
-        const drop = (CROUCH_DROP * crouchW * ownCrouch + dip + sitDrop + step + PIVOT.drop * pivot.size * roundW + recoil.sink + jolt.sink + (playOf?.drop ?? 0) * playW) * live;
+        const drop = (CROUCH_DROP * crouchW * ownCrouch + dip + sitDrop + step + PIVOT.drop * pivot.size * roundW + recoil.sink + jolt.sink + (playOf?.drop ?? 0) * playW + (kick?.sink ?? 0)) * live;
         const ride = riding ? 1 : 0;
         const bob = flyW * Math.sin(clock * 1.7) * 0.04;
         // IDLE: the weight from one leg to the other, the hips a little lower over the one that takes it.
@@ -2069,6 +2090,10 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         const seatLean = saddle ? seatOnHorse(saddle, rideW) : 0; // on a horse, as its gait asks
         lean += seatLean;
         rotateWorld(spine[0], seatRight, -lean);
+        if (kick) {
+          rotateWorld(spine[0], right, kick.lean * live);
+          rotateWorld(spine[0], UP, -kickLeg * kick.turn * live);
+        }
         if (seatLean > 0) {
           // Leaning over the horse the head stays up, looking ahead.
           rotateWorld(neck, right, seatLean * 0.4);
@@ -2328,6 +2353,11 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
               swimT.copy(worldPos(l.upper, v)).addScaledVector(fwd, ROLL.ahead).addScaledVector(UP, -ROLL.below).addScaledVector(right, l.sign * 0.03);
               l.target.lerp(swimT, rollW * live);
             }
+            if (kick && l.sign === kickLeg) {
+              // KICK: from the hip through the ball, the way they look.
+              swimT.copy(worldPos(l.upper, v)).addScaledVector(kickWay, kick.ahead).setY(floorY + l.rest + l.off + kick.up);
+              l.target.lerp(swimT, kick.w * live);
+            }
           }
           // The knees forward and out (in the stirrups wide; on a bike forward and up, over the pedals; in a car as wide as the seat says).
           if (saddle) worldPos(l.upper, pole).addScaledVector(fwd, 0.7).addScaledVector(right, l.sign * (0.04 + 0.2 * rideW)).addScaledVector(UP, -0.25); // along the saddle's flap
@@ -2388,6 +2418,10 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
               if (heel > 1e-3) rotateWorld(l.toe, right, heel);
               l.foot.updateMatrixWorld(true);
             }
+          }
+          if (kick && l.sign === kickLeg) {
+            rotateWorld(l.foot, right, -kick.toes * kick.w * live);
+            l.foot.updateMatrixWorld(true);
           }
           if (saddle) {
             // In the stirrup: the heel down, the toes a little out.
