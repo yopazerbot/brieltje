@@ -5,7 +5,9 @@ All our own design, from the sizes such things have: no brand, no lettering, nob
 its middle with its front to -z; what stands or hangs against a wall has the wall at z 0 and reaches to -z. Metres.
 The shapes: tools/sparrenhof_kit.py, and the few below; the materials: MATS of tools/home_rooms.py.
 """
+import functools
 import math
+from pathlib import Path
 
 import numpy as np
 
@@ -872,6 +874,7 @@ def herbs(k, seed=2, mat="terracotta", tone="leaf"):
     rnd = np.random.default_rng(seed)
     for i in range(26):
         a, r, y = rnd.uniform(0, 6.3), 0.05 * math.sqrt(rnd.random()), 0.07 + rnd.uniform(0.02, 0.12)
+        k.sweep([(0.35 * r * math.cos(a), 0.08, 0.35 * r * math.sin(a)), (r * math.cos(a), y, r * math.sin(a))], 0.0011, tone, sides=3)
         k.leaf((r * math.cos(a), y, r * math.sin(a)), (math.cos(a), rnd.uniform(0.2, 1.2), math.sin(a)), rnd.uniform(0.03, 0.05), tone, 0.35, 0.55)
 
 
@@ -1258,16 +1261,22 @@ def basket(k, w=0.36, d=0.26, h=0.2, mat="wicker", fill=None):
     """A woven basket with two grips, washing in it if `fill`."""
     rings = [soft_ring(w * a, d * a, 0.05, 0, 0, 4, y) for a, y in ((0.88, 0.0), (0.95, h * 0.4), (1.0, h))]
     loft(k, rings, mat, ends=(True, False))
-    loft(k, [[(x * 0.94, y, z * 0.92) for x, y, z in r] for r in rings[::-1]], mat, ends=(False, True), inside=True)
+    loft(k, [[(x * 0.94, max(y, 0.006), z * 0.92) for x, y, z in r] for r in rings[::-1]], mat, ends=(False, True), inside=True)
     k.sweep([(x, h, z) for x, _, z in rings[-1]], 0.009, mat, sides=7, closed=True)
     for s in (-1, 1):
         bent(k, [(s * w / 2, h, -0.05), (s * (w / 2 + 0.02), h + 0.035, -0.03), (s * (w / 2 + 0.02), h + 0.035, 0.03), (s * w / 2, h, 0.05)], 0.007, mat, 4, 7)
     if fill:
         f = ripple(5, 0.09, 0.3)
         for i, m in enumerate(fill):
-            q = i * 2.4
-            with k.at(0.05 * w * math.cos(q), h * (0.8 + 0.06 * i), 0.05 * d * math.sin(q), turn=i * 50):
-                k.sheet(lambda a, b, i=i: ((a - 0.5) * w * 0.8, 0.05 * (1 - (2 * a - 1) ** 4) * (1 - (2 * b - 1) ** 4) + 0.03 * f(a * w + i, b * d) - 0.03 * ((2 * a - 1) ** 4 + (2 * b - 1) ** 4), (b - 0.5) * d * 0.85), 12, 10, m, out=(0, -5, 0))
+            c, s, q = math.cos(math.radians(50 * i)), math.sin(math.radians(50 * i)), i * 2.4
+
+            def heap(a, b, i=i, c=c, s=s, q=q):
+                x, z, e, g = (a - 0.5) * w * 0.8, (b - 0.5) * d * 0.85, (2 * a - 1) ** 4, (2 * b - 1) ** 4
+                y = h * (0.8 + 0.06 * i) + 0.05 * (1 - e) * (1 - g) + 0.03 * f(a * w + i, b * d) - 0.03 * (e + g)
+                x, z = 0.05 * w * math.cos(q) + c * x - s * z, 0.05 * d * math.sin(q) + s * x + c * z
+                over = max(1.0, ((x / (0.43 * w)) ** 4 + (z / (0.42 * d)) ** 4) ** 0.25)          # against the basket's side it goes down
+                return x / over, y - 0.3 * min(w, d) * (over - 1), z / over
+            k.sheet(heap, 14, 12, m, out=(0, -5, 0))
 
 
 def washing_machine(k, dryer=False, h=0.85, w=0.6, d=0.6):
@@ -1306,13 +1315,16 @@ def crate(k, w=0.4, d=0.3, h=0.24, mat="oak_light", color=None):
             y = 0.012 + i * (h - 0.012) / 3
             k.box(-w / 2, w / 2, y, y + (h - 0.012) / 3 - 0.012, s * (d / 2) - t / 2, s * (d / 2) + t / 2, mat, r=0.002, color=color)
             k.box(s * (w / 2 - t / 2) - t / 2, s * (w / 2 - t / 2) + t / 2, y, y + (h - 0.012) / 3 - 0.012, -d / 2 + t / 2, d / 2 - t / 2, mat, r=0.002, color=color)
+        for q in (-1, 1):                                                    # nailed to a post in each corner
+            x, z = s * (w / 2 - t), q * (d / 2 - t / 2)
+            k.box(min(x, x - s * 0.018), max(x, x - s * 0.018), 0.012, h - 0.008, min(z, z - q * 0.018), max(z, z - q * 0.018), mat, r=0, grain="y", color=color)
     k.box(-w / 2 + 0.006, w / 2 - 0.006, 0, 0.012, -d / 2 + 0.006, d / 2 - 0.006, mat, r=0.001, color=color)
 
 
 def carton(k, w=0.4, d=0.3, h=0.26, color="#b58d5e"):
     """A cardboard box, taped shut."""
     k.box(-w / 2, w / 2, 0, h, -d / 2, d / 2, "matt_sand", r=0.002, color=color)
-    k.box(-w / 2 - 0.0004, w / 2 + 0.0004, h - 0.05, h + 0.0006, -0.025, 0.025, "matt_sand", r=0, color="#a37a49")
+    k.box(-w / 2 - 0.0008, w / 2 + 0.0008, h - 0.05, h + 0.0008, -0.025, 0.025, "matt_sand", r=0, color="#a37a49")
 
 
 def shelving(k, w=0.9, h=1.9, d=0.28, levels=5, mat="oak_light", seed=1, full=0.75, metal=True):
@@ -1375,54 +1387,109 @@ def shelf_fill(k, x0, x1, y, z, deep, room, seed, full=0.75):
             x += 0.05
 
 
-def garment(k, x, kind, L, half, t, mat, color, seed=1):
-    """One thing on a hanger, seen from its edge: its hook, sloping shoulders, folds that run down it, a sleeve at its front."""
-    rnd = np.random.default_rng(seed)
-    k.sweep([(x, 0.0165, -0.006), (x, 0.019, 0.004), (x, 0.012, 0.014), (x, -0.012, 0.01), (x, -0.03, 0.0), (x, -0.07, 0)], 0.0017, "steel", sides=5)
-    ph, fold = rnd.uniform(0, 6.28, 3), rnd.uniform(26, 38)
-    folded = kind == "trousers"
-    wave = lambda z, q: (0.0015 + 0.0075 * q) * math.sin(z * fold + ph[0]) + 0.004 * q * math.sin(z * 11 + ph[1])
-    if folded:                                                    # over the hanger's bar: no shoulders, a straight fold
-        at, wide, thick = (0, 0.03, 0.5, 1), (0.96, 1, 1, 1), (0.35, 1, 0.9, 0.95)
+RAIL = 0.0125                                                      # a clothes rail's radius (tools/cloth_hang.py has the same)
+_clothes = {}
+
+
+def clothes(kind, size):
+    """A garment of tools/clothes.npz, as tools/cloth_hang.py let it hang from a hanger: from the rail's middle, its width along
+    x, its front to -z."""
+    if not _clothes:
+        with np.load(Path(__file__).resolve().parent / "clothes.npz") as f:
+            _clothes.update({k: f[k] for k in f.files})
+    return {k: _clothes[f"{kind}.{size}.{k}"] for k in "PNTFM"}
+
+
+def _hook(k, foot):
+    """A hanger's hook over the rail, down to `foot`."""
+    r = RAIL + 0.0017
+    k.sweep([(r * math.cos(a), r * math.sin(a), 0) for a in np.linspace(3.75, -0.62, 12)] + [(0.0062, -0.0225, 0), (0.0008, -0.035, 0), (0, -0.05, 0), (0, foot, 0)], 0.0017, "steel", sides=6)
+
+
+def hanger(k, x, turn=0.0, y=0.0, half=0.212, mat="oak_light", bar=True, shown=1.0):
+    """A wooden hanger over a rail along x: its hook, its two arms (as far as they are `shown`: the rest is in a garment) and, with
+    `bar`, the rod between them."""
+    with k.at(x, y, 0, turn=90 + turn):
+        _hook(k, -0.078)
+        arms = [(s * half * t, -0.082 + 0.012 - 0.2 * half * t - 0.55 * (half * t) ** 2 - 0.016 * max(0.0, (t - 0.86) / 0.14) ** 2, -0.012 * t * t) for s, t in [(-1, v) for v in np.linspace(shown, 0, 8 if shown == 1 else 4)] + [(1, v) for v in np.linspace(0, shown, 8 if shown == 1 else 4)[1:]]]
+        k.sweep(arms, (0.0055, 0.0062), mat, sides=8)
+        if bar:
+            a, b = np.array(arms[1]), np.array(arms[-2])
+            dowel(k, a - (0, 0.004, 0), a - (-0.012, 0.032, 0), 0.0016, "steel", 6)
+            dowel(k, b - (0, 0.004, 0), b - (0.012, 0.032, 0), 0.0016, "steel", 6)
+            dowel(k, a - (-0.012, 0.032, 0), b - (0.012, 0.032, 0), 0.0042, mat, 8)
+
+
+def clip_hanger(k, x, turn=0.0, y=0.0, half=0.165):
+    """A steel hanger with two clips, for trousers and skirts."""
+    with k.at(x, y, 0, turn=90 + turn):
+        _hook(k, -0.088)
+        dowel(k, (-half - 0.03, -0.09, 0), (half + 0.03, -0.09, 0), 0.0032, "steel", 8)
+        for s in (-1, 1):
+            k.box(s * half - 0.013, s * half + 0.013, -0.13, -0.088, -0.0075, 0.0075, "plastic_black", r=0.002)
+
+
+def garment(k, x, kind, mat, color, turn=0.0, y=0.0, size="fine", button=None, bar=False):
+    """One thing on its hanger, over a rail along x (y, z 0): `kind` as tools/cloth_hang.py CLOTHES, its front to where x grows less;
+    `turn`: how far it is turned on the rail."""
+    g = clothes(kind, size)
+    if kind == "trousers":
+        clip_hanger(k, x, turn, y)
     else:
-        a = 0.105 / L
-        at, wide, thick = (0, a * 0.25, a * 0.6, a, 0.5, 1), (0.2, 0.34, 0.74, 1, 0.97, 1.06 if kind == "long" else 1.0), (0.7, 0.9, 0.85, 0.8, 1, 1.15)
-    top = -0.075 if folded else -0.052
-    rings = []
-    for q in (0, 0.03, 0.4, 0.75, 1) if folded else (0, a * 0.25, a * 0.6, a, 0.32, 0.55, 0.8, 1):
-        hw, th = half * float(np.interp(q, at, wide)), t / 2 * float(np.interp(q, at, thick))
-        ring = []
-        for u in np.linspace(0, 2 * math.pi, 19)[:-1]:
-            z = hw * math.copysign(abs(math.sin(u)) ** 0.8, math.sin(u))
-            ring.append((x + wave(z, q) + th * math.cos(u), top - L * q - 0.008 * q * q * math.sin(z * 13 + ph[2]), z))
-        rings.append(ring)
-    loft(k, rings, mat, color)
-    if kind in ("shirt", "jacket", "knit"):
-        S = min(0.6, L * 0.82)
-        sleeve = []
-        for q in (0, 0.12, 0.4, 0.7, 0.94, 1):
-            z = -half - 0.012 + 0.03 * (1 - smooth(0, 0.15, q)) + 0.012 * math.sin(3 * q)
-            wide_, th = (0.05, 0.062, 0.055, 0.047, 0.04, 0.04)[(0, 0.12, 0.4, 0.7, 0.94, 1).index(q)], t * (0.3 if q == 0 else 0.42)
-            sleeve.append([(x + 0.004 * math.sin(5 * q + ph[1]) + th * math.cos(u), top - 0.1 - S * q, z + wide_ * math.sin(u)) for u in np.linspace(0, 2 * math.pi, 11)[:-1]])
-        loft(k, sleeve, mat, color)
+        half, neck = dict(shirt=(0.212, 0.074), blouse=(0.198, 0.078), tee=(0.206, 0.085), child=(0.14, 0.068), jumper=(0.212, 0.092), dress=(0.185, 0.095)).get(kind, (0.222, 0.084))
+        hanger(k, x, turn, y, half, bar=bar, shown=(neck + 0.008) / half)
+    with k.at(x, y, 0, turn=90 + turn):
+        for what in np.unique(g["M"]):
+            F = g["F"][g["M"] == what].astype(int)
+            used, at = np.unique(F, return_inverse=True)
+            k.add(g["P"][used], g["N"][used] / 127.0, g["T"][used], at.reshape(-1, 3), "plastic_white" if what else mat, (button or ("#2b2723" if "wool" in mat else "#d9d4c8")) if what else color)
+
+
+@functools.lru_cache(None)
+def _room_on_rail(kind, size, turn):
+    """How far a garment reaches along its rail, to both sides of its hook, in every 2 cm of its width and its height."""
+    g = clothes(kind, size)
+    P, F = g["P"], g["F"].astype(int)
+    a, b = (np.array(q) for q in zip(*[(i / 7, j / 7) for i in range(8) for j in range(8 - i)]))
+    P = (P[F[:, 0]][:, None] * (1 - a - b)[None, :, None] + P[F[:, 1]][:, None] * a[None, :, None] + P[F[:, 2]][:, None] * b[None, :, None]).reshape(-1, 3)
+    t = math.radians(90 + turn)                                            # as Kit.at turns it
+    along, across = P[:, 0] * math.cos(t) - P[:, 2] * math.sin(t), P[:, 0] * math.sin(t) + P[:, 2] * math.cos(t)
+    lo, hi = np.full((40, 80), 9.0), np.full((40, 80), -9.0)
+    at = (np.clip((across / 0.02 + 20).astype(int), 0, 39), np.clip((-P[:, 1] / 0.02).astype(int), 0, 79))
+    np.minimum.at(lo, at, along)
+    np.maximum.at(hi, at, along)
+    return lo, hi
+
+
+def side_by_side(things, size="far"):
+    """How far apart two hooks have to be on a rail for (kind, turn) and the next one just to touch."""
+    (a, s), (b, t) = things
+    return max(0.03, float((_room_on_rail(a, size, round(s, 1))[1] - _room_on_rail(b, size, round(t, 1))[0]).max()))
 
 
 def rail_of_clothes(k, w=1.0, seed=1, long=0.95):
-    """Clothes on hangers under a rail along x, sorted as people sort them: what is light, what is warm, trousers, what is long."""
+    """Clothes on hangers under a rail along x, sorted as people sort them: what is light, what is warm, trousers, what is long
+    (`long` under one: a rail too low for dresses and coats). Each hangs a little turned and where it just touches the one beside
+    it, or a little off it."""
     rnd = np.random.default_rng(seed)
-    dowel(k, (-w / 2, 0, 0), (w / 2, 0, 0), 0.0125, "black_metal", 10)
-    sorts = (("shirt", 0.34, 0.74, 0.205, 0.024, "linen_natural", ("#e9e6df", "#c5d0da", "#f0ede6", "#8d9dac", "#dcdfe0", "#b4beb0")),
-             ("knit", 0.5, 0.68, 0.21, 0.034, "knit_cream", ("#b7a68f", "#6f7468", "#dcd4c6", "#4c525b")),
-             ("jacket", 0.64, 0.78, 0.225, 0.046, "wool_grey", ("#3a424d", "#5a5750", "#2b2f36")),
-             ("trousers", 0.8, 0.62, 0.15, 0.03, "linen_natural", ("#3a4657", "#8f856f", "#33353a", "#5d6470")),
-             ("long", 1.0, 1.0, 0.205, 0.028, "linen_natural", ("#7d8b84", "#303a49", "#a98e80", "#cfc6b8")))
-    x = -w / 2 + 0.05
-    while x < w / 2 - 0.045:
-        q = (x + w / 2) / w
-        kind, _, L, half, t, mat, tones = next(z for z in sorts if q <= z[1])
-        t *= rnd.uniform(0.85, 1.2)
-        garment(k, x + t / 2, kind, min(long, 1.1) * L * rnd.uniform(0.93, 1.06), half * rnd.uniform(0.95, 1.03), t, mat, tones[int(rnd.integers(len(tones)))], seed=int(rnd.integers(9999)))
-        x += t + rnd.uniform(0.012, 0.03)
+    dowel(k, (-w / 2, 0, 0), (w / 2, 0, 0), RAIL, "black_metal", 10)
+    sorts = [(("shirt", "blouse", "tee"), 0.36, "linen_natural", ("#e9e6df", "#c5d0da", "#f0ede6", "#8d9dac", "#dcdfe0", "#b4beb0")),
+             (("jumper",), 0.56, "knit_cream", ("#b7a68f", "#6f7468", "#dcd4c6", "#4c525b")),
+             (("jacket",), 0.7, "wool_grey", ("#3a424d", "#5a5750", "#2b2f36")),
+             (("trousers",), 0.84, "linen_natural", ("#3a4657", "#8f856f", "#33353a", "#5d6470")),
+             (("dress", "coat"), 1.0, "linen_natural", ("#7d8b84", "#303a49", "#a98e80", "#cfc6b8"))]
+    if long < 0.95:
+        sorts = [s if s[1] < 0.8 else (("trousers", "tee"), 1.0, *s[2:]) for s in sorts[:4]]
+    x, was, tone = -w / 2 + 0.07, None, None
+    while True:
+        kinds, _, mat, tones = next(s for s in sorts if (x + w / 2) / w <= s[1])
+        kind, turn = kinds[int(rnd.integers(len(kinds)))], round(float(rnd.uniform(-5, 5)), 1)
+        x += side_by_side((was, (kind, turn))) + rnd.choice((0.0, 0.004, 0.02)) if was else 0.0
+        if x > w / 2 - 0.07:
+            break
+        tone = [t for t in tones if t != tone][int(rnd.integers(len(tones) - (tone in tones)))]
+        garment(k, x, kind, "wool_grey" if kind == "coat" else mat, tone, turn, size="far")
+        was = kind, turn
 
 
 # ---------------------------------------------------------------- doors, windows
