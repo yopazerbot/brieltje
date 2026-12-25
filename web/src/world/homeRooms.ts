@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { seatHeaders } from '../seat';
+import { idle } from '../startWarm';
 import { bunchGeometry, CafeRoomsLook, shellGeometry } from './cafeRoomsLook';
 import type { Bunch } from './cafeRoomsPack';
 import type { Outlook } from './behindWalls';
@@ -125,8 +126,6 @@ interface Drawn {
   boxes: number[][][];
   into: BakedRooms;
 }
-
-const idle = () => new Promise<void>((r) => ('requestIdleCallback' in window ? requestIdleCallback(() => r(), { timeout: 400 }) : setTimeout(r, 30)));
 
 function pictureOf(map: ImageBitmap): THREE.Texture {
   const t = new THREE.Texture(map);
