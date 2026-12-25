@@ -206,7 +206,7 @@ export class Saddling {
 
   /** A frame off it, to where they stand now: the seat to draw, the last one once it `ends`. */
   off(dt: number, stood: Stood, arrives = 0): BikeSeat {
-    Object.assign(this.from, stood);
+    Object.assign(this.from, { feet: undefined, hands: undefined }, stood); // (not where their feet were as they got on)
     const starts = Number.isNaN(this.leg), was = this.side < 0 ? SWING.left : SWING.right;
     if (starts || this.leg > 0.8 * was) this.side = sideOf(this.seat, this.from); // still in the saddle: another player's place may get to its side only now
     const swing = this.side < 0 ? SWING.left : SWING.right, walk = walkTime(this.seat, this.from, this.side);

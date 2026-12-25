@@ -99,6 +99,18 @@ for (const [name, there] of [['left', LEFT], ['right', RIGHT]]) {
   });
 }
 
+test('off it their feet and hands go to where they stand now, not back to where they were as they got on', () => {
+  const s = seat(), there = { x: -0.75, y: 0, z: -0.1, yaw: 0 }; // others give no feet of their own as they get off
+  const way = new Saddling(s, { ...LEFT, feet: [v3(-1.05, 0, 0.6), v3(-0.85, 0, 0.6)], hands: [v3(-1.2, 0.8, 0.6), v3(-0.7, 0.8, 0.6)] }, true);
+  let last = null;
+  for (let i = 0; !way.ends && i < 200; i++) last = copy(way.off(dt, there, ARRIVES));
+  for (const i of [0, 1]) {
+    const foot = last.feet[i], hand = last.hands[i];
+    assert.ok(Math.hypot(foot.x - there.x, foot.z - there.z) < 0.25, `foot ${i} ${Math.hypot(foot.x - there.x, foot.z - there.z).toFixed(2)} m from where they stand`);
+    assert.ok(Math.hypot(hand.x - there.x, hand.z - there.z) < 0.35, `hand ${i} ${Math.hypot(hand.x - there.x, hand.z - there.z).toFixed(2)} m from them`);
+  }
+});
+
 test('walking off, away from it, or the bike ridden off by someone else: on their feet at once or nearly', () => {
   const walk = new Saddling(seat(), LEFT, true);
   let n = 0;

@@ -61,6 +61,17 @@ for (const [name, out] of [['left', 0.9], ['right', -0.9]]) {
   });
 }
 
+test('off it their feet go to where they stand now, not back to where they were as they got on', () => {
+  const s = saddle(), old = by(s, 1, 0.6), there = by(s, 0.9, 0), p = (x) => new THREE.Vector3(old.x + x, 0, old.z);
+  const ride = new Mounting(s, { ...old, feet: [p(-0.1), p(0.1)], hands: [p(-0.2), p(0.2)] }, true);
+  let last = snap(ride.on(dt, s));
+  for (let n = 0; !ride.ends && n < 200; n++) last = snap(ride.off(dt, there, 0.25)); // others give no feet of their own
+  for (const i of [1, 2]) {
+    const far = Math.hypot(last[i].x - there.x, last[i].z - there.z);
+    assert.ok(far < 0.25, `foot ${i} ${far.toFixed(2)} m from where they stand`);
+  }
+});
+
 test('seen in the saddle already, or from too far away: there at once; off a galloping horse at once', () => {
   const s = saddle();
   assert.ok(new Mounting(s, by(s, 1, 0), true).sits);

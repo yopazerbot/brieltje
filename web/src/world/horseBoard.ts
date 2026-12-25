@@ -178,7 +178,7 @@ export class Mounting {
 
   /** A frame off it, to where they stand now: what to draw, the last time once it `ends`. */
   off(dt: number, stood: Stood, arrives = 0): Mounted {
-    Object.assign(this.from, stood);
+    Object.assign(this.from, { feet: undefined, hands: undefined }, stood); // (not where their feet were as they got on)
     const starts = Number.isNaN(this.leg);
     if (starts || this.leg > 0.85 * UP_S) this.side = sideOf(this.seat, this.from); // still in the saddle: another player's place may get to its side only now
     const walk = walkTime(this.seat, this.from, this.side);
