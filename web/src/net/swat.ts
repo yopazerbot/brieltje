@@ -14,6 +14,7 @@ import { brought, Level, foothold, footOver, onGround, STAIR, Stairs, swungOn, s
 import { Jolt, limping, type Blow } from './limp';
 import { Pivot, PIVOT } from './pivot';
 import { Recoil } from './recoil';
+import { evenArms } from './armSwing';
 import { Inertia } from './inertia';
 import { bendOf, bent, ELBOW, elbowMore, HANDS, HEEL, heelMore, offThigh, THIGH, thumbAt, UPRIGHT, wrapped, type Finger } from './runPose';
 import { kickAt, type Kick } from './kickPose';
@@ -693,6 +694,7 @@ export function bodyReady(i: number): Promise<boolean> {
   return (bodyLoads[i] ??= new GLTFLoader().loadAsync(`/models/${BODY_FILES[i]}.glb`).then(
   (gltf) => {
     const clips = new Map(gltf.animations.map((c) => [c.name, c]));
+    evenArms(clips, gltf.scene);
     // The hit reaction, played on top of whatever the body is doing (rotations only, so it doesn't slide).
     const hit = clips.get('HitRecieve');
     let flinch: THREE.AnimationClip | null = null;
