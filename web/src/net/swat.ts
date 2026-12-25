@@ -401,8 +401,8 @@ const STROKE_LEG: readonly (readonly [number, number, number, number])[] = [
  */
 const FOOTING = { most: 0.5, ease: 18, ahead: 0.12, up: 2.5, rise: 0.25, keep: 0.3, fold: 0.22, knee: 0, stay: 0.03, settle: 0.6, behind: 0.15 };
 const MAX_TWIST = 1.4;
-/** How far short of straight a leg starts to stretch more slowly (m: `reach`'s `soft`) */
-const LEG_SOFT = 0.025;
+/** How far short of straight a leg starts to stretch more slowly (m: `reach`'s `soft`; at 0.025 a walking foot stood up to 1.6 cm over the ground as the body passed over it) */
+const LEG_SOFT = 0.012;
 /** The same for the arms on the gun (changing guns it goes down and out: an arm met its full stretch in one frame, 12 to 14 rad/s). */
 const ARM_SOFT = 0.03;
 /** The knee bends to the front of the line from the hip to the ankle: the point it bends towards at least this far (m) over that line, where the foot is ahead of the hip. */
