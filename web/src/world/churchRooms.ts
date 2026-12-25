@@ -8,7 +8,7 @@ import { prismGeometry, surfaceMaterial } from './houseMeshes';
 import { fetchRooms, picture } from './cafeRooms';
 import type { ChurchLife, MovingPart } from './churchLife';
 import type { ChurchHead, ChurchLook } from './churchLook';
-import { ChurchSight, empty } from './churchSight';
+import { ChurchSight, empty, roomOf } from './churchSight';
 import type { IndoorLight } from './indoorLight';
 import { addDoorways } from './keet';
 import { dayNow, seasonOn } from './season';
@@ -52,8 +52,6 @@ const CLOCK = 1, BELLS = 3;
 /** Metres from the front door the sun comes in by it; and how far apart the sun's maps, else at rest, are drawn as one walks in there */
 const BEAM = 14;
 const AFRESH = 8;
-/** Metres: an eye this far outside the room it was in still counts as in it (it stands in a doorway, in the wall) */
-const DOORWAY = 0.5;
 /** Seconds before rooms that could not be fetched are asked for again, and how often */
 const AGAIN = 15;
 const TRIES = 3;
@@ -439,19 +437,6 @@ export class ChurchRooms {
     return out.set(dx * head.u[0] + dz * head.u[1], y - this.corner.y, dx * head.d[0] + dz * head.d[1]);
   }
 
-  /** The room p (in plan) is in, or the last one when it stands in a doorway; −1 outside. */
-  private roomAt(p: THREE.Vector3, head: ChurchHead): number {
-    const off = (i: number) => {
-      const [, , , u0, u1, d0, d1, high] = head.seen[i];
-      return p.y < (head.floors?.[i] ?? 0) - 0.3 || p.y > high ? Infinity : Math.hypot(Math.max(u0 - p.x, 0, p.x - u1), Math.max(d0 - p.z, 0, p.z - d1));
-    };
-    const porch = head.rooms.indexOf('porch');
-    if (off(porch) === 0) return porch; // it lies in the tower's own square
-    const at = head.seen.findIndex((_, i) => off(i) === 0);
-    if (at >= 0) return at;
-    return this.last >= 0 && off(this.last) < DOORWAY ? this.last : -1;
-  }
-
   /**
    * Each frame: where you look from, how much night it is, whether this preset has the full rooms; `fill`: the light its
    * people stand in, set after the church café's (world/keet.ts KeetLife.update), which sets a home's back.
@@ -487,7 +472,7 @@ export class ChurchRooms {
     }
     const { head, look, sight } = d;
     const { x: u, y, z: n } = this.inPlan(eye.x, eye.y, eye.z, head, this.at);
-    const here = (this.last = this.roomAt(this.at, head));
+    const here = (this.last = roomOf(head, this.last, u, y, n));
     this.room = here < 0 ? '' : head.rooms[here];
     this.inside = here >= 0;
     d.group.renderOrder = this.inside ? -1 : 2; // from outside after the walls that hide it, from inside before all else

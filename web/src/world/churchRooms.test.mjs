@@ -7,7 +7,7 @@ import { gunzipSync } from 'node:zlib';
 import test from 'node:test';
 import * as THREE from 'three';
 import { unpack } from './cafeRoomsPack.ts';
-import { ChurchSight, empty } from './churchSight.ts';
+import { ChurchSight, empty, roomOf } from './churchSight.ts';
 import { makeChurch } from '../../shared/church.mjs';
 
 const file = (name) => new Uint8Array(gunzipSync(readFileSync(new URL(`../../public/models/church_inside${name}.bin`, import.meta.url))));
@@ -125,6 +125,18 @@ test('from the ground with the doors shut nothing of the inside shows but the be
   assert.deepEqual(shut.rooms, ['tower']);
   assert.ok(shut.of('tower')[2] > 0.3, 'only over the ground, where its openings are');
   for (const [u, n] of [[-60, 0], [-45, -20], [-30, 20], [0, 30], [0, -30], [40, 0]]) assert.deepEqual(look([u, 1.95, n], [-16, 6, 0], '').rooms.filter((r) => r !== 'tower'), [], `${u}, ${n}`);
+});
+
+test('in by the front door and out again: at every centimetre of the way the porch shows', () => {
+  let last = -1;
+  for (const way of [1, -1])
+    for (let k = 0; k <= 400; k++) {
+      const u = way > 0 ? -20 + k / 100 : -16 - k / 100;
+      last = roomOf(head, last, u, 1.95, 0);
+      const got = look([u, 1.95, 0], [-10, 1.95, 0], last < 0 ? '' : head.rooms[last], ['church-front', 'church-porch']);
+      assert.ok(got.rooms.includes('porch'), `${way > 0 ? 'in' : 'out'} at ${u}`);
+      if (u < -18.6 || u > -17.9) assert.equal(last < 0 ? '' : head.rooms[last], u < -18 ? '' : 'porch');
+    }
 });
 
 test('through the front door one sees only what stands behind it', () => {

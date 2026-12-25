@@ -29,6 +29,25 @@ export const BESIDE = 2;
 
 export const empty = (p: Readonly<Part>): boolean => !(p[0] < p[1] && p[2] < p[3]);
 
+/** Metres: this near to a room's floor, in a doorway, you are still in the room you came from */
+const DOORWAY = 0.5;
+/** Metres between the front door's leaves and the floor behind them: past the first and not yet on the second */
+const SILL = 0.07;
+
+/** The room (u, y, n) of the plan is in, or `last`, the one before, when it stands in a doorway; −1 outside. */
+export function roomOf(head: { rooms: readonly string[]; seen: readonly (readonly number[])[]; floors?: readonly number[] }, last: number, u: number, y: number, n: number): number {
+  const off = (i: number) => {
+    const [, , , u0, u1, n0, n1, high] = head.seen[i];
+    return y < (head.floors?.[i] ?? 0) - 0.3 || y > high ? Infinity : Math.hypot(Math.max(u0 - u, 0, u - u1), Math.max(n0 - n, 0, n - n1));
+  };
+  const porch = head.rooms.indexOf('porch');
+  if (off(porch) === 0) return porch; // it lies in the tower's own square
+  const at = head.seen.findIndex((_, i) => off(i) === 0);
+  if (at >= 0) return at;
+  if (last >= 0 && off(last) < DOORWAY) return last;
+  return off(porch) < SILL ? porch : -1;
+}
+
 interface Step { room: number; part: Part; came: number; path: number; depth: number }
 
 export class ChurchSight {
