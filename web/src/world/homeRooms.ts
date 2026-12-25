@@ -16,7 +16,8 @@ import type { IndoorLight } from './indoorLight';
 import { roomEyes } from './roomEyes';
 import { mirrorUniforms, RoomMirror, type HomeMirrors, type RoomMirrorDeps } from './roomMirror';
 import { dayNow, seasonOn } from './season';
-import { drawInCells, drawInView, LEAST, mergeInCells } from './viewCells';
+import { sunlit, type Opening } from './sunlitCells';
+import { drawInCells, drawInView, LEAST, mergeInCells, type Cells } from './viewCells';
 
 /**
  * A home's rooms with their light worked out beforehand, for any home that opens with a code (Medium and up; never on a phone
@@ -86,7 +87,7 @@ const AGAIN = 20;
 const SATIN = 9;
 const STEP = 1.5;
 
-/** One of its rooms, whether what stands in it is drawn now, and whether it keeps the sun out: only for an eye that is in the home */
+/** One of its rooms, whether what stands in it is drawn now, and whether it throws a shadow: only for an eye that is in the home while the sun shines in */
 export interface Sight {
   room: number;
   seen: boolean;
@@ -99,7 +100,8 @@ interface Drawn {
   group: THREE.Group;
   /** Drawn last of all that is see-through in there */
   glassware: THREE.Group;
-  rooms: { all: THREE.Mesh[]; small: THREE.Mesh[] }[];
+  /** Of each room its walls and what stands in it, its small things, and what of it the sun reaches, for the shadow alone */
+  rooms: { all: THREE.Mesh[]; small: THREE.Mesh[]; shade: THREE.Mesh | null }[];
   /** The drawn leaves, and what puts the door system's own back as they were */
   leaves: THREE.Mesh[];
   /** What the windows mirror of the rooms */
@@ -151,6 +153,18 @@ async function unroll(bytes: Uint8Array<ArrayBuffer>, home: string, christmas: b
 function thickened(g: THREE.BufferGeometry): THREE.BufferGeometry {
   const { at, index } = shadowWalls(g.attributes.position.array, g.attributes.normal.array, g.index!.array);
   return new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(at, 3)).setIndex(new THREE.BufferAttribute(index, 1));
+}
+
+const unseen = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+/** A mesh for the sun's shadow map alone: nothing of it goes into a picture. */
+function forShadow(g: THREE.BufferGeometry, name: string): THREE.Mesh {
+  const m = new THREE.Mesh(g, unseen);
+  m.name = name;
+  m.castShadow = true;
+  m.userData.ignoreRay = true;
+  m.onBeforeRender = () => void g.setDrawRange(0, -1);
+  m.onBeforeShadow = () => void g.setDrawRange(0, Infinity);
+  return m;
 }
 
 function within(ring: number[], u: number, d: number): boolean {
@@ -290,9 +304,8 @@ export class HomeRooms {
     glassware.position.copy(home);
     glassware.renderOrder = -1; // before the windows' panes, whichever side you look from
     group.userData.indoors = glassware.userData.indoors = true; // in the picture of a mirror that sees no window too (main.ts)
-    const mesh = (g: THREE.BufferGeometry, use: Parameters<CafeRoomsLook['material']>[0], hit: string | null, shade: boolean) => {
+    const mesh = (g: THREE.BufferGeometry, use: Parameters<CafeRoomsLook['material']>[0], hit: string | null) => {
       const m = new THREE.Mesh(g, look.material(use));
-      m.castShadow = m.userData.shade = shade;
       m.receiveShadow = true;
       if (hit) m.userData.material = hit;
       else m.userData.ignoreRay = true;
@@ -302,43 +315,51 @@ export class HomeRooms {
     // What stands in a room, in cells: only those in the picture are drawn (world/viewCells.ts), and of those only what shows
     // through the windows and doors the room is seen through (world/roomGlimpse.ts).
     const glimpses = new Glimpses(head.through, head.seen, this.corner, head.u, head.d, this.spec.ajar);
-    const things = (b: Bunch, shade: boolean, room: number) => {
+    const things = (b: Bunch, room: number) => {
       const g = bunchGeometry(b);
-      if (b.index.length < LEAST * 3) return mesh(g, 'things', 'wood', shade);
       const { geometry, cells } = mergeInCells([[g]]);
       geometry.boundingBox = g.boundingBox;
       geometry.boundingSphere = g.boundingSphere;
-      const m = mesh(geometry, 'things', 'wood', shade);
+      const m = mesh(geometry, 'things', 'wood');
+      if (b.index.length < LEAST * 3) return { m, cells };
       drawInCells(m, cells);
       m.onBeforeRender = (r, _scene, camera) => drawInView(m, cells, glimpses.through(room, camera, r.info.render.frame));
-      return m;
+      return { m, cells };
+    };
+    // Of what stands there, the sun's shadow map gets only what the sun can reach through a window (world/sunlitCells.ts).
+    const { u: U, d: D, corner: C } = head;
+    const flat = (u: number, d: number): [number, number] => [C[0] + u * U[0] + d * D[0], C[1] + u * U[1] + d * D[1]];
+    const openings = head.through.filter((t) => t[0] < 0 || t[1] < 0).map((t): Opening => [...flat(t[2], t[3]), ...flat(t[4], t[5]), t[6], t[7]]);
+    const shaded = ({ geometry: g }: THREE.Mesh, cells: Cells) => {
+      const index = sunlit(g.index!.array as Uint16Array | Uint32Array, cells, SUN, openings);
+      if (!index) return null;
+      const part = new THREE.BufferGeometry().setAttribute('position', g.attributes.position).setIndex(new THREE.BufferAttribute(index, 1));
+      part.boundingBox = g.boundingBox;
+      part.boundingSphere = g.boundingSphere;
+      return forShadow(part, `${id} things for the sun`);
     };
     const shells = head.shell.map((s, i) => shellGeometry(s, i));
     const rooms: Drawn['rooms'] = [];
     const silver = head.kinds.indexOf('mirror');
     for (const [i, r] of got.rooms.entries()) {
       for (const b of [r.big, r.small]) if (b) mirrors.list.push(...mirrorsIn(b, i, (k) => head.palette[k]?.[1] === silver, home));
-      const all = [mesh(shells[i], 'shell', 'plaster', false)];
+      const all = [mesh(shells[i], 'shell', 'plaster')];
       const small: THREE.Mesh[] = [];
-      if (r.big) all.push(things(r.big, true, i));
-      if (r.cut) all.push(mesh(bunchGeometry(r.cut), 'cut', null, false));
-      if (r.small) small.push(things(r.small, false, i));
-      if (r.glass) small.push(mesh(bunchGeometry(r.glass), 'glass', null, false));
+      const big = r.big && things(r.big, i);
+      const shade = big && shaded(big.m, big.cells);
+      if (big) all.push(big.m);
+      if (r.cut) all.push(mesh(bunchGeometry(r.cut), 'cut', null));
+      if (r.small) small.push(things(r.small, i).m);
+      if (r.glass) small.push(mesh(bunchGeometry(r.glass), 'glass', null));
       for (const m of [...all, ...small]) (m.material === look.material('glass') ? glassware : group).add(m);
-      rooms.push({ all, small });
+      if (shade) group.add(shade);
+      rooms.push({ all, small, shade });
       await idle(); // a room's cells a frame
     }
     // The walls, floors and ceilings of every room keep the sun out of the others, drawn or not: once more, for the shadow alone.
-    const walls = new THREE.Mesh(mergeGeometries(shells.map(thickened)), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
-    walls.castShadow = true;
-    walls.userData.ignoreRay = true;
-    walls.name = `${id} walls for the sun`;
-    // Nothing of them for the picture itself, all of them for the shadow map.
-    walls.onBeforeRender = () => void walls.geometry.setDrawRange(0, -1);
-    walls.onBeforeShadow = () => void walls.geometry.setDrawRange(0, Infinity);
-    group.add(walls);
+    group.add(forShadow(mergeGeometries(shells.map(thickened)), `${id} walls for the sun`));
     const leaves = got.leaves.map((l) => {
-      const m = mesh(bunchGeometry(l.bunch), 'things', null, true);
+      const m = mesh(bunchGeometry(l.bunch), 'things', null);
       m.raycast = () => {}; // the leaf's own block is found (world/doors.ts)
       // Drawn while a room beside it is seen; an outer door's always.
       const beside = head.through.filter((t) => t[8] === l.door).flatMap((t) => [t[0], t[1]]);
@@ -497,14 +518,18 @@ export class HomeRooms {
     const inside = here >= 0;
     d.glimpses.stand(eye, p.x, p.z, here);
     const seen = roomsSeen(head.through, head.seen.map((s) => [s[0], s[2]]), here, p.x, p.z, this.spec.ajar, p.y);
+    const { sun } = this.deps;
+    const way = this.way.copy(sun.position).sub(sun.target.position).normalize();
+    const share = Math.min(1, sun.intensity / WINTER_SUN) * (1 - night) * Math.max(0, way.dot(SUN)) ** 3;
+    const shade = inside && share > 0.01; // from outside nobody sees the shadow of a chair on the floor
     d.rooms.forEach((r, i) => {
       const order = seen.indexOf(i);
       const [, , , u0, u1, d0, d1] = head.seen[i];
       const off = Math.hypot(Math.max(u0 - p.x, 0, p.x - u1), Math.max(d0 - p.z, 0, p.z - d1));
       const stands = (this.sights[i].seen = order >= 0 && off < THINGS);
-      this.sights[i].shade = inside;
+      this.sights[i].shade = shade;
+      if (r.shade) r.shade.visible = shade && stands;
       r.all.forEach((m, k) => {
-        if (m.userData.shade) m.castShadow = inside; // from outside nobody sees the shadow of a chair on the floor
         m.visible = k ? stands : order >= 0;
         m.renderOrder = order * 2 + (k ? 0 : 1); // the nearest room first, what stands in it before its walls
       });
@@ -517,12 +542,9 @@ export class HomeRooms {
     for (const l of d.leaves) {
       const beside = l.userData.beside as number[] | null;
       l.visible = !beside || beside.some((i) => seen.includes(i));
-      l.castShadow = inside;
+      l.castShadow = shade;
     }
     this.mirrored(d, inside);
-    const { sun } = this.deps;
-    const way = this.way.copy(sun.position).sub(sun.target.position).normalize();
-    const share = Math.min(1, sun.intensity / WINTER_SUN) * (1 - night) * Math.max(0, way.dot(SUN)) ** 3;
     const evening = THREE.MathUtils.smoothstep(night, 0.05, 0.5);
     const lit = head.byDay ? evening : LAMPS_DAY + (1 - LAMPS_DAY) * evening;
     d.look.day(night, share, inside ? 1 : 1 - THREE.MathUtils.smoothstep(far, SUN_NEAR, SUN_FAR), lit, head.open);

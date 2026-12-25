@@ -2,9 +2,10 @@ import type * as THREE from 'three';
 
 /**
  * Left out of the far map: the flat ground's own covers (paving, roads, gravel, kerbs: their shadow is a kerb's, a few
- * centimetres, under a texel that far out) and the parked bikes' spoked wheels. A third of what the map would draw.
+ * centimetres, under a texel that far out) and the parked bikes' spoked wheels. A third of what the map would draw. And what
+ * stands in a home's rooms (world/homeRooms.ts): it throws a shadow only while you are in there, and the near map holds all of it.
  */
-const NOT_FAR = /^(pave_|rd_|road|gravel|field_soil|paving|kerb)|^bike-Wheel/;
+const NOT_FAR = /^(pave_|rd_|road|gravel|field_soil|paving|kerb)|^bike-Wheel| things for the sun$/;
 /** Milliseconds between two searches for those: tiles and things come and go. */
 const SEARCH = 3000;
 
