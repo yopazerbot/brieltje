@@ -9,8 +9,7 @@
 //
 // --mode: compact, village (Steal the flag), assault (Attack and defend), teams (the team deathmatch), zombies (one
 //   group at --place, from --wave; --final: nobody comes back, as in the duel's final).
-// --set: a what-if: numbers of the rules changed in this process only (shared/zombies.mjs ZOMBIE; `BACK_MS` and others
-//   named in match_game.mjs WHATIF).
+// --set: a what-if: rules changed in this process only (the list is in match_whatif.mjs).
 // --mix: the share of beginners, average and good players, dealt evenly over the two teams. --split: a team's size each
 //   (else as the game deals them). --better: one player of that team is a good one more (its opposite number average).
 // --quit: so many leave for good in the match, --late: so many join later (the game puts them in).
@@ -50,7 +49,7 @@ async function main() {
   const t0 = performance.now();
   await Promise.all(Array.from({ length: jobs }, (_, j) => new Promise((done, fail) => {
     const mine = list.filter((_, i) => i % jobs === j);
-    const c = fork(fileURLToPath(import.meta.url), ['--child'], { serialization: 'advanced', stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
+    const c = fork(fileURLToPath(import.meta.url), ['--child', ...(cfg.set ? ['--set', cfg.set] : [])], { serialization: 'advanced', stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
     c.on('message', (m) => {
       if (m.ready) c.send({ cfg, seeds: mine });
       if (m.match) results.push(m.match);
@@ -62,14 +61,16 @@ async function main() {
   if (cfg.mode === 'zombies') {
     const z = zombieSummary(results);
     z.took = Math.round((performance.now() - t0) / 1000);
-    if (!flag('quiet')) printZombies(z, cfg);
+    if (flag('brief')) briefZombies(z, cfg);
+    else if (!flag('quiet')) printZombies(z, cfg);
     if (opt('json', null)) writeFileSync(opt('json'), JSON.stringify({ cfg, summary: z }, null, 1));
     if (opt('heat', null)) writeFileSync(opt('heat'), JSON.stringify(heatOf(results)));
     return;
   }
   const s = summary(results, cfg);
   s.took = Math.round((performance.now() - t0) / 1000);
-  if (!flag('quiet')) print(s, cfg);
+  if (flag('brief')) brief(s, cfg);
+  else if (!flag('quiet')) print(s, cfg);
   if (opt('json', null)) writeFileSync(opt('json'), JSON.stringify({ cfg, summary: s, matches: results.map(({ heat, ...r }) => r) }, null, 1));
   if (opt('heat', null)) writeFileSync(opt('heat'), JSON.stringify(heatOf(results)));
 }
@@ -77,6 +78,7 @@ async function main() {
 async function child() {
   const { installClock, readWorld } = await import('./match_world.mjs');
   const clock = installClock(1);
+  if (opt('set', null)) await (await import('./match_whatif.mjs')).before(opt('set'));
   const world = await readWorld();
   const { Match } = await import('./match_game.mjs');
   process.on('message', async ({ cfg, seeds }) => {
@@ -112,13 +114,13 @@ function summary(ms, cfg) {
   const lives = all.flatMap((p) => p.lives);
   const kills = ms.flatMap((m) => m.kills);
   const share = (n, d) => (d ? n / d : NaN);
-  const time = (list, k) => share(list.reduce((s, p) => s + p[k], 0), list.reduce((s, p) => s + p.alive + p.down, 0));
+  const time = (list, k) => share(list.reduce((s, p) => s + p[k], 0), list.reduce((s, p) => s + p.alive + p.down + p.air, 0));
   const one = (list) => ({
-    players: list.length, tags: mean(list.map((p) => p.tags)), tagged: mean(list.map((p) => p.tagged)), assists: mean(list.map((p) => p.assists)),
+    players: list.length, tags: mean(list.map((p) => p.tags)), tagged: mean(list.map((p) => p.tagged)), assists: mean(list.map((p) => p.assists)), helped: mean(list.map((p) => p.helped)), noHelp: share(list.filter((p) => !p.tags && !p.helped).length, list.length),
     none: share(list.filter((p) => !p.tags).length, list.length), noneAtAll: share(list.filter((p) => !p.tags && !p.assists && !p.points).length, list.length),
-    life: median(list.flatMap((p) => p.lives.filter((l) => l.beaten).map((l) => l.s))), aliveShare: share(list.reduce((s, p) => s + p.alive, 0), list.reduce((s, p) => s + p.alive + p.down, 0)),
+    life: median(list.flatMap((p) => p.lives.filter((l) => l.beaten).map((l) => l.s))), aliveShare: share(list.reduce((s, p) => s + p.alive, 0), list.reduce((s, p) => s + p.alive + p.down + p.air, 0)),
     accuracy: share(list.reduce((s, p) => s + p.hits, 0), list.reduce((s, p) => s + p.shots, 0)),
-    fight: time(list, 'fight'), flag: time(list, 'flag'), walk: time(list, 'walk'), wait: time(list, 'wait'), down: time(list, 'down'),
+    fight: time(list, 'fight'), flag: time(list, 'flag'), walk: time(list, 'walk'), wait: time(list, 'wait'), down: time(list, 'down'), air: time(list, 'air'),
     first: median(list.flatMap((p) => p.lives.filter((l) => l.first !== null).map((l) => l.first))), gap: median(list.flatMap((p) => p.contacts)), gap90: part(list.flatMap((p) => p.contacts), 0.9),
   });
   const won = { blue: ms.filter((m) => m.winner === 'blue').length, red: ms.filter((m) => m.winner === 'red').length, draw: ms.filter((m) => !m.winner).length };
@@ -142,6 +144,7 @@ function summary(ms, cfg) {
     nearBase: share(kills.filter((k) => k.base < 30).length, kills.length), range: { median: median(kills.map((k) => k.d)), p90: part(kills.map((k) => k.d), 0.9) },
     shared: ms.reduce((s, m) => s + m.shared, 0), closest: Math.min(...ms.map((m) => m.closest)), guns: byGun, spread, claims: refused,
     goodKills: share(kills.filter((k) => k.kk === 'good').length, kills.length), seat: count(kills.map((k) => k.seat ?? 'foot')),
+    lead: ms[0]?.lead ? Array.from({ length: Math.max(...ms.map((m) => m.lead.length)) }, (_, i) => mean(ms.map((m) => m.lead[i]).filter((v) => v !== undefined))) : undefined,
     messages: messages(ms), extra: mergeExtra(ms), rounds: rounds(ms), roles: roles(ms),
   };
   return out;
@@ -213,8 +216,28 @@ function zombieSummary(ms) {
   return {
     games: zs.length, minutes: mean(zs.map((z) => z.s)) / 60, caught: zs.filter((z) => z.caught).length, caughtAt: zs.filter((z) => z.caught).map((z) => [z.wave, Math.round(z.s)]), waves: { 10: mean(zs.map((z) => at(z, 10))), 15: mean(zs.map((z) => at(z, 15))), 20: mean(zs.map((z) => at(z, 20))) },
     idle: share(waves, (w) => w.idle, (w) => w.person), breakShare: share(people, (p) => p.break, (p) => p.break + p.up + p.downS), tailShare: share(waves, (w) => w.tailS ?? 0, (w) => w.s ?? 0), tailIdle: share(people, (p) => p.tailIdle, (p) => p.tail),
+    outAt: [0.1, 0.5, 0.9].map((q) => part(people.map((p) => p.firstDown).filter((v) => v !== null), q)), watch: [0.1, 0.5, 0.9].map((q) => part(people.filter((p) => p.firstDown !== null).map((p) => p.downS), q)),
     per, everyone: kind(null), kinds: Object.fromEntries(['beginner', 'average', 'good'].map((k) => [k, kind(k)])), buys: sum(people.map((p) => p.buys)), helped: mean(zs.map((z) => z.helped)), claims: refused, messages: messages(ms),
   };
+}
+/** A match of the team games in one line, to put what-ifs under each other. */
+function brief(s, cfg) {
+  const p = (v) => (Number.isFinite(v) ? `${Math.round(v * 100)}%` : '-');
+  const n = (v, d = 1) => (Number.isFinite(v) ? v.toFixed(d) : '-');
+  const k = s.kinds;
+  const what = `${cfg.mode}${cfg.starts ? ` ${cfg.starts.join('-')}` : ''} ${cfg.split ? cfg.split.join('v') : cfg.players}${cfg.better ? ` ${cfg.better}` : ''}${cfg.quit ? ` ${cfg.quit} quit` : ''}${cfg.late ? ` ${cfg.late} late` : ''}${cfg.goal ? ` goal ${cfg.goal}` : ''}${cfg.aim !== 1 ? ` aim ${cfg.aim}` : ''} ${cfg.set ?? ''}`;
+  const rounds = s.rounds ? ` brought in ${s.rounds.map((r) => `${r.place} ${r.taken}/${r.rounds}${r.taken ? ` after ${n(r.s, 0)} s` : ''}`).join(', ')};` : ` captures ${n(s.captures)}, taken ${n(s.takes)};`;
+  console.log(`${what.padEnd(50)} ${n(s.seconds / 60)} min, blue ${s.won.blue} red ${s.won.red} draw ${s.won.draw};${cfg.mode === 'teams' ? ` ${s.lead ? `leader after 2,4..: ${s.lead.filter((_, i) => i % 2 === 1).map((v) => n(v, 0)).join(' ')};` : ''}` : rounds} ${n(s.tagsPerMin)} tags a min; contact ${n(s.first.start, 0)} s, back ${n(s.first.median, 0)} (${n(s.first.p90, 0)}); on the way ${p(s.everyone.walk)}, fighting ${p(s.everyone.fight)}, waiting ${p(s.everyone.wait)}, down ${p(s.everyone.down)}, in the air ${p(s.everyone.air)}; none b ${p(k.beginner.none)} a ${p(k.average.none)}, nor helped b ${p(k.beginner.noHelp)}; tags b ${n(k.beginner.tags)} a ${n(k.average.tags)} g ${n(k.good.tags)}; soon ${p(s.soon)}; lead changes ${n(s.leadChanges)}, early ${p(s.early)}`);
+}
+/** One line, to put what-ifs under each other. */
+function briefZombies(s, cfg) {
+  const p = (v) => `${Math.round(v * 100)}`.padStart(3);
+  const w = Object.values(s.per);
+  const all = w.reduce((q, r) => q + r.n, 0);
+  const m = (k) => w.reduce((q, r) => q + (Number.isFinite(r[k]) ? r[k] : 0) * r.n, 0) / all;
+  const from = (n) => Object.entries(s.per).filter(([k]) => Number(k) >= n).map(([, r]) => r);
+  const downs = (rows) => rows.reduce((q, r) => q + r.downs * r.n, 0) / Math.max(1, rows.reduce((q, r) => q + r.n, 0));
+  console.log(`${`${cfg.place} ${cfg.players} ${cfg.set ?? 'as it is'}`.padEnd(58)} no sight ${p(s.idle)}% (w1 ${p(s.per[1]?.idle ?? NaN)}, b ${p(s.kinds.beginner.idle)}, a ${p(s.kinds.average.idle)}, g ${p(s.kinds.good.idle)}) first ${m('saw').toFixed(0).padStart(2)}/${m('saw90').toFixed(0).padStart(2)} s, wave ${m('s').toFixed(0).padStart(3)} s, last 3 ${p(s.tailShare)}%, up ${m('up').toFixed(0)}, at 10 min ${s.waves[10].toFixed(1)}, 20 ${s.waves[20].toFixed(1)}; downs ${downs(from(1)).toFixed(2)} a wave, from 5 ${downs(from(5)).toFixed(2)}; caught ${s.caught}/${s.games}; beaten b ${s.kinds.beginner.beaten.toFixed(1)} (none ${p(s.kinds.beginner.none)}%) a ${s.kinds.average.beaten.toFixed(0)} g ${s.kinds.good.beaten.toFixed(0)}`);
 }
 function printZombies(s, cfg) {
   const p = (v) => (Number.isFinite(v) ? `${Math.round(v * 100)}%` : '-');
@@ -227,6 +250,7 @@ function printZombies(s, cfg) {
   const cols = [['n', 0], ['idle', '%'], ['acc', '%'], ['beaten', 1], ['least', 0], ['mid', 0], ['most', 0], ['none', '%'], ['downs', 1], ['downS', 0], ['helps', 1], ['coins', 0], ['spent', 0], ['gun', '%'], ['items', 1], ['laid', 1]];
   console.log(`  ${''.padEnd(10)}${cols.map(([c]) => c.padStart(8)).join('')}`);
   for (const [k, r] of [['everyone', s.everyone], ...Object.entries(s.kinds)]) console.log(`  ${k.padEnd(10)}${cols.map(([c, d]) => (d === '%' ? p(r[c]) : n(r[c], d)).padStart(8)).join('')}`);
+  if (cfg.final) console.log(`  out for good after ${s.outAt.map((v) => Math.round(v / 60)).join(', ')} min (1 in 10, the middle one, 9 in 10); they watch ${s.watch.map((v) => n(v / 60)).join(', ')} min`);
   console.log(`  bought ${JSON.stringify(s.buys)}; claims ${JSON.stringify(s.claims)}`);
   console.log(`  a page hears (messages a second, bytes a second): ${Object.entries(s.messages).slice(0, 8).map(([k, [a, b]]) => `${k} ${a}/${b}`).join(', ')}`);
 }

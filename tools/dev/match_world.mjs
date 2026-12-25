@@ -172,6 +172,7 @@ export class Ground {
       const [cx, cz] = this.middle(k);
       if (car) c = this.kind[k] === 2 ? 60 : 1 + Math.max(0, (this.road?.(cx, cz) ?? 0) - 2.5) * 3; // keeps to the road
       if (way === 0 && this.road) c *= Math.min(2.2, 1 + Math.max(0, this.road(cx, cz) - 5) * 0.12);
+      if (way === 5 && this.road) c *= this.road(cx, cz) < 11 ? 2.4 : 1; // behind the houses, where there is a way
       if (way >= 2) c *= 0.6 + 2.6 * taste(cx, cz) ** 1.5;
       cost[k] = c;
     }

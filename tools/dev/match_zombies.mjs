@@ -425,6 +425,7 @@ export class ZombieMode {
       if (b.gone || !b.p) continue;
       if (!b.p.alive) {
         b.z.downS++;
+        b.z.firstDown ??= (t - m.start) / 1000;
         continue;
       }
       if (!wave) {
@@ -461,7 +462,7 @@ export class ZombieMode {
       score: [z.horde.wave, 0], tags: [beaten.reduce((s, v) => s + v, 0), 0], code: this.over() ? 'caught' : 'time', winner: null, leadChanges: 0, decided: null,
       zombies: {
         wave: z.horde.wave, caught: this.over(), s: (m.clock.now() - m.start) / 1000, waves: this.waves.map((w) => ({ ...w, saw: [...(w.saw?.values() ?? [])], up: w.up.length ? w.up.reduce((s, v) => s + v, 0) / w.up.length : 0 })), helped: this.reasons.helped,
-        players: m.bots.map((b) => ({ kind: b.kind, beaten: z.horde.beaten[b.name] ?? 0, downs: z.downs[b.name] ?? 0, helps: z.helps[b.name] ?? 0, coins: z.stall.of(b.name), guns: [...(b.p?.weapons ?? [])], shots: b.stats.shots, hits: b.stats.hits, first: b.stats.contacts.length, ...b.z })),
+        players: m.bots.map((b) => ({ kind: b.kind, beaten: z.horde.beaten[b.name] ?? 0, downs: z.downs[b.name] ?? 0, helps: z.helps[b.name] ?? 0, coins: z.stall.of(b.name), guns: [...(b.p?.weapons ?? [])], shots: b.stats.shots, hits: b.stats.hits, firstDown: null, ...b.z })),
       },
     };
   }

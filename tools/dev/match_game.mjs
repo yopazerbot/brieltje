@@ -5,18 +5,10 @@ import { Bot } from './match_bots.mjs';
 import { Rides } from './match_rides.mjs';
 import { assaultMode } from './match_assault.mjs';
 import { ZombieMode } from './match_zombies.mjs';
+import { each, once } from './match_whatif.mjs';
 
 const TICK = 50;
 const other = (t) => (t === 'blue' ? 'red' : 'blue');
-/** The rules' numbers `--set` may change, for a what-if (in this process only): by name, where they live. */
-async function whatIf(world, set) {
-  const { ZOMBIE } = await world.from('shared/zombies.mjs');
-  for (const pair of set.split(',')) {
-    const [k, v] = pair.split('=');
-    if (!(k in ZOMBIE)) throw new Error(`--set ${k}: no such number`);
-    ZOMBIE[k] = Array.isArray(ZOMBIE[k]) ? v.split('/').map(Number) : Number(v);
-  }
-}
 const GROUNDS = new Map(); // a field's ground, ways and posts, kept for the next match in this process
 let WORLD = null;
 
@@ -60,8 +52,9 @@ export class Match {
     WORLD ??= await shared(world, game);
     if (cfg.set && !this.constructor.set) {
       this.constructor.set = true;
-      await whatIf(world, cfg.set);
+      await once(world, cfg.set);
     }
+    if (cfg.set) each(this, cfg.set);
     Object.assign(this, WORLD);
     this.shots = game.hitCheck.sight;
     this.claims = {};
@@ -71,6 +64,7 @@ export class Match {
     this.messages = {};
     this.kills = [];
     this.lastHit = new Map();
+    this.touched = new Map();
     this.heat = {};
     this.sharedSpots = 0;
     this.closest = Infinity;
@@ -83,6 +77,15 @@ export class Match {
       damage(name, shooter, target, tp, amount, head, w, now, tell);
       const a = this.byName.get(name), b = this.byName.get(target);
       if (a && b) this.lastHit.set(target, a);
+      if (a && b && was) {
+        // Who hurt someone a teammate beats within five seconds helped (more often than the server's own assist).
+        const t = this.touched.get(target) ?? new Map();
+        this.touched.set(target, t);
+        if (!tp.alive) {
+          for (const [who, at] of t) if (who !== name && now - at < 5000) this.byName.get(who).stats.helped++;
+          t.clear();
+        } else t.set(name, now);
+      }
       if (was && !tp.alive && a && b) this.killed(a, b, w, head, st, now);
     };
     const { [cfg.mode]: Mode } = MODES;
@@ -301,7 +304,7 @@ export class Match {
         if (b.life) b.ended(now);
         const s = b.stats;
         return {
-          name: b.name, kind: b.kind, side: b.side, tags: s.tags, tagged: s.tagged, assists: s.assists, shots: s.shots, hits: s.hits, alive: s.alive, fight: s.fight, flag: s.flag, walk: s.walk, wait: s.wait, down: s.down,
+          name: b.name, kind: b.kind, side: b.side, tags: s.tags, tagged: s.tagged, assists: s.assists, helped: s.helped, shots: s.shots, hits: s.hits, alive: s.alive, fight: s.fight, flag: s.flag, walk: s.walk, wait: s.wait, down: s.down,
           bike: s.bike, heli: s.heli, air: s.air, far: Math.round(s.far), points: this.mode.pointsOf?.(b.name) ?? 0,
           contacts: s.contacts.map(([, g]) => g).filter((g) => g > QUIET_S),
           lives: s.lives.map((l) => ({ s: (l.end - l.land) / 1000, air: (l.land - l.t) / 1000, first: l.first === null ? null : (l.first - l.t) / 1000, beaten: l.end < now })),
@@ -748,7 +751,7 @@ class TeamsMode {
     const seconds = (this.m.clock.now() - this.m.start) / 1000;
     const { house, bungalow } = s.score;
     const winner = house > bungalow ? 'blue' : bungalow > house ? 'red' : null;
-    return { score: [house, bungalow], tags: [house, bungalow], code: s.resultCode ?? 'none', winner, ...leads(this.line, seconds, winner), extra: { apart: Math.round(this.apart), walkM: Math.round(this.walk) } };
+    return { score: [house, bungalow], tags: [house, bungalow], code: s.resultCode ?? 'none', winner, lead: Array.from({ length: Math.ceil(seconds / 60) }, (_, i) => Math.max(0, ...this.line.filter(([t]) => t <= (i + 1) * 60).map(([, a, b]) => Math.max(a, b)))), ...leads(this.line, seconds, winner), extra: { apart: Math.round(this.apart), walkM: Math.round(this.walk) } };
   }
   places() {
     return this.at;

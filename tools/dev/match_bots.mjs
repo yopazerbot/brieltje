@@ -71,7 +71,7 @@ export class Bot {
     this.err = [0, 0];
     this.nades = [0, 0];
     this.booms = [];
-    this.stats = { shots: 0, hits: 0, tags: 0, tagged: 0, assists: 0, alive: 0, fight: 0, flag: 0, walk: 0, wait: 0, down: 0, contacts: [], lives: [], bike: 0, heli: 0, car: 0, far: 0, air: 0 };
+    this.stats = { shots: 0, hits: 0, tags: 0, tagged: 0, assists: 0, helped: 0, alive: 0, fight: 0, flag: 0, walk: 0, wait: 0, down: 0, contacts: [], lives: [], bike: 0, heli: 0, car: 0, far: 0, air: 0 };
     /** This one's own distance for opening fire (a factor), and whether they are in a fight now. */
     this.steady = 0.8 + 0.4 * this.rng();
     this.engaged = false;
@@ -154,6 +154,7 @@ export class Bot {
     }
     if (!p.alive) {
       if (this.life) this.ended(now);
+      if (p.pingN) this.send({ t: 'pong', n: p.pingN }); // a page that is down still answers: silent for 30 s, it is let go
       this.stats.down += dt;
       this.target = null;
       this.engaged = false;
