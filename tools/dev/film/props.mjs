@@ -74,11 +74,18 @@ export function props(S, B) {
       S.back(() => A.remove(p.name));
       made[p.name] = {
         now,
-        /** A ball of paint to a place, from the gun as it is held. */
+        /** A ball of paint towards a place, from the gun as it is held: it bursts on what is first in its way. */
         shoot: (at, colour, size = 0.4) => {
-          const Colour = scene.fog.color.constructor, muzzle = A.flash(p.name);
-          const from = muzzle?.clone() ?? eye.position.clone().set(now.x, now.y + 1.4, now.z), [x, y1, z] = S.place(at);
-          B.effects.paintShot(from, from.clone().set(x, y1, z), { color: new Colour(colour), size });
+          const { splats, ray } = B.effects, muzzle = A.flash(p.name);
+          const from = muzzle?.clone() ?? eye.position.clone().set(now.x, now.y + 1.4, now.z), to = from.clone().set(...S.place(at));
+          ray.set(from, to.clone().sub(from).normalize());
+          const hit = struck(ray);
+          B.effects.paintShot(from, hit?.point ?? to, { color: new scene.fog.color.constructor(colour), size });
+          if (hit) splats.landing(hit.point, (paint, way) => {
+            if (hit.who) splats.stick(hit.point, hit.out, hit.who, paint.color, size * 0.6);
+            else splats.add(hit.point, hit.out, paint.color, size, undefined, way);
+            B.effects.splash?.(hit.point, hit.out, paint.color, size);
+          });
         },
       };
     }
@@ -248,29 +255,34 @@ export function props(S, B) {
   /** Paint left by a paintball fight: [across, down (0 to 1 of the shot's first picture), colour, size (m)], on whatever is seen there. */
   S.paint = (list) => {
     const { splats, ray } = B.effects, Colour = scene.fog.color.constructor;
+    for (const [across, down, colour, size = 0.35] of list) {
+      ray.setFromCamera({ x: across * 2 - 1, y: 1 - down * 2 }, eye);
+      const hit = struck(ray);
+      if (hit?.who) splats.stick(hit.point, hit.out, hit.who, new Colour(colour), size * 0.6);
+      else if (hit) splats.add(hit.point, hit.out, new Colour(colour), size, undefined, ray.ray.direction);
+    }
+  };
+  /** What a ray meets first of all that is drawn: where, which way that faces, and the player it is on (or none). */
+  function struck(ray) {
     const drawn = (o) => {
       for (let k = o; k; k = k.parent) if (!k.visible || k.userData.ignoreRay) return false;
       return o.material?.visible !== false && !!o.material?.colorWrite;
     };
-    for (const [across, down, colour, size = 0.35] of list) {
-      ray.setFromCamera({ x: across * 2 - 1, y: 1 - down * 2 }, eye);
-      ray.far = 60;
-      const hit = ray.intersectObjects(scene.children, true).find((h) => h.face && drawn(h.object));
-      if (!hit) continue;
-      const turn = hit.object.matrixWorld.clone();
-      if (hit.instanceId !== undefined) {
-        const own = turn.clone();
-        hit.object.getMatrixAt(hit.instanceId, own);
-        turn.multiply(own);
-      }
-      const out = hit.face.normal.clone().transformDirection(turn);
-      if (out.dot(ray.ray.direction) > 0) out.negate();
-      let who = hit.object;
-      while (who && who.userData.player === undefined) who = who.parent;
-      if (who) splats.stick(hit.point, out, who, new Colour(colour), size * 0.6);
-      else splats.add(hit.point, out, new Colour(colour), size, undefined, ray.ray.direction);
+    ray.far = 60;
+    const hit = ray.intersectObjects(scene.children, true).find((h) => h.face && drawn(h.object));
+    if (!hit) return null;
+    const turn = hit.object.matrixWorld.clone();
+    if (hit.instanceId !== undefined) {
+      const own = turn.clone();
+      hit.object.getMatrixAt(hit.instanceId, own);
+      turn.multiply(own);
     }
-  };
+    const out = hit.face.normal.clone().transformDirection(turn);
+    if (out.dot(ray.ray.direction) > 0) out.negate();
+    let who = hit.object;
+    while (who && who.userData.player === undefined) who = who.parent;
+    return { point: hit.point, out, who };
+  }
 
   /** A door on its way open or shut (its own time), by the id world/doors.ts has. */
   S.door = (id, open = true) => {

@@ -126,7 +126,7 @@ function encoder(args, how) {
 }
 const TO709 = 'scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int';
 const TAGS = ['-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709', '-color_range', 'tv'];
-const master = (f, how) => encoder(['-vf', `${TO709},format=${o.draft ? 'yuv420p' : 'yuv444p'}`, ...TAGS, '-c:v', 'libx264', '-preset', o.draft ? 'veryfast' : 'fast', '-crf', o.draft ? '20' : o.crf, '-threads', '6', '-movflags', '+faststart', f], how);
+const master = (f, how) => encoder(['-vf', `${TO709},format=${o.draft ? 'yuv420p' : 'yuv444p'},setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709`, ...TAGS, '-c:v', 'libx264', '-preset', o.draft ? 'veryfast' : 'fast', '-crf', o.draft ? '20' : o.crf, '-threads', '6', '-movflags', '+faststart', f], how);
 const pictures = (f, how) => encoder(['-q:v', '2', '-pix_fmt', 'yuvj444p', f], how);
 
 const server = await serve(o.dist, Number(o.serve));

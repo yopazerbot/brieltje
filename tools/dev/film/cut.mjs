@@ -50,6 +50,7 @@ async function page() {
   return { b, shoot };
 }
 const IN = 'scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,format=yuva444p';
+const AS709 = 'setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709'; // on the pictures: ffmpeg goes by them, not by the tags asked for
 const TAGS = ['-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709', '-color_range', 'tv'];
 const run = (args) => { const r = spawnSync(o.ffmpeg, ['-v', 'error', '-y', ...args], { stdio: ['pipe', 'inherit', 'inherit'], input: args.input, maxBuffer: 1 << 28 }); if (r.status) throw new Error(`ffmpeg ended with ${r.status}`); };
 
@@ -90,7 +91,7 @@ const [up = 0, down = 0] = (film.fade ?? []).map((v) => v * unit);
 const fades = [up && `fade=t=in:st=0:d=${up}`, down && `fade=t=out:st=${(seconds - down).toFixed(3)}:d=${down}`].filter(Boolean);
 const k = cuts.length;
 graph.push(words.length ? `[${k}:v]${IN},setpts=PTS-STARTPTS[w];[${film0}][w]overlay=format=yuv444:shortest=0:eof_action=pass[t]` : `[${film0}]null[t]`);
-graph.push(`[t]${fades.length ? `${fades.join(',')},` : ''}trim=end_frame=${total},scale=flags=lanczos+accurate_rnd,format=yuv420p[v]`);
+graph.push(`[t]${fades.length ? `${fades.join(',')},` : ''}trim=end_frame=${total},scale=flags=lanczos+accurate_rnd,format=yuv420p,${AS709}[v]`);
 const s = k + (words.length ? 1 : 0);
 const args = ['-v', 'error', '-y', ...cuts.flatMap((c) => ['-i', c.file]), ...(words.length ? ['-f', 'image2pipe', '-framerate', String(fps), '-c:v', 'png', '-i', '-'] : []), ...(o.sound ? ['-i', resolve(o.sound)] : []),
   '-filter_complex', graph.join(';'), '-map', '[v]', ...(o.sound ? ['-map', `${s}:a`, '-c:a', 'aac', '-b:a', '256k', '-ar', '48000'] : []), '-t', seconds.toFixed(4),
