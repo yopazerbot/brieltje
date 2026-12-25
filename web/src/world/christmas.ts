@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { buildMarket, type Market } from './christmasMarket';
-import { CHALETS, chaletRing, TABLES, tableRing } from '../../shared/christmasMarket.mjs';
+import { binRing, BINS, CHALETS, chaletRing, TABLES, tableRing } from '../../shared/christmasMarket.mjs';
 import type { World } from './collision';
 import { buildFir, FIR_H, firRadius, paintFir, seeded, type Fir } from './firTree';
 import { mood } from './mood';
@@ -298,8 +298,8 @@ export class Christmas {
     if (this.market) this.market.group.visible = this.market.shots.visible = market; // a ray asks the mesh itself (world/rayShown.ts)
     if (market !== this.marketSolid) {
       this.marketSolid = market;
-      const keys = [...CHALETS.map((_, i) => `${MARKET_KEY}-${i}`), ...TABLES.map((_, i) => `${MARKET_KEY}-t${i}`)];
-      const rings = [...CHALETS.map(chaletRing), ...TABLES.map(tableRing)];
+      const keys = [...CHALETS.map((_, i) => `${MARKET_KEY}-${i}`), ...TABLES.map((_, i) => `${MARKET_KEY}-t${i}`), ...BINS.map((_, i) => `${MARKET_KEY}-b${i}`)];
+      const rings = [...CHALETS.map(chaletRing), ...TABLES.map((t) => tableRing(t)), ...BINS.map(binRing)];
       keys.forEach((key, i) => {
         const ring = market ? rings[i] : null;
         const ground = ring ? Math.min(...ring.map(([rx, rz]) => this.groundAt(rx, rz))) : 0;

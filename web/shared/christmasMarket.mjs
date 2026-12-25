@@ -1,8 +1,9 @@
 /**
  * Where the small Christmas market on the church square stands (src/world/christmasMarket.ts builds it): four wooden
- * chalets in a row along the long house's gable on the square's west side, their counters to the tree, and three
- * standing tables between them and the tree. The page draws them and makes them solid; the server's officers walk round
- * them (server/police.mjs). When it stands: shared/calendar.mjs. A test checks the spots (src/world/christmasMarket.test.mjs).
+ * chalets in a row along the long house's gable on the square's west side, their counters to the tree, three standing
+ * tables between them and the tree, and two bins. The page draws them and makes them solid; the
+ * server's officers walk round them (server/police.mjs). When it stands: shared/calendar.mjs. Who is there:
+ * shared/marketPeople.mjs. A test checks the spots (src/world/christmasMarket.test.mjs).
  *
  * The square is mostly spoken for: the cars' way through it (the traffic's lanes, web/src/data/roads.json), the
  * parking bays in front of the church and in the column by the shop, the tree, Sinterklaas's (and after him Santa's)
@@ -36,6 +37,13 @@ export const TABLES = [
 ];
 export const TABLE_R = 0.42;
 
+/** The bins, one by the south end of the row and one between the tables and the tree, and how wide round they are. */
+export const BINS = [
+  { x: 519.0, z: -760.45 },
+  { x: 524.6, z: -767.7 },
+];
+export const BIN_R = 0.25;
+
 /** A chalet's outline on the plan (its walls and its counter), corners in order. */
 export function chaletRing(c) {
   const fx = Math.sin(c.face);
@@ -53,12 +61,13 @@ export function chaletRing(c) {
   return corners.map(([u, v]) => [c.x + ax * u + fx * v, c.z + az * u + fz * v]);
 }
 
-/** A table's outline on the plan: an octagon round its cover. */
-export function tableRing(t) {
+/** A table's outline on the plan: an octagon round its cover; and a bin's. */
+export function tableRing(t, r = TABLE_R) {
   const ring = [];
-  for (let i = 0; i < 8; i++) ring.push([t.x + Math.sin((i / 8) * Math.PI * 2) * TABLE_R, t.z + Math.cos((i / 8) * Math.PI * 2) * TABLE_R]);
+  for (let i = 0; i < 8; i++) ring.push([t.x + Math.sin((i / 8) * Math.PI * 2) * r, t.z + Math.cos((i / 8) * Math.PI * 2) * r]);
   return ring;
 }
+export const binRing = (b) => tableRing(b, BIN_R);
 
 /** The row of chalets as one box on the plan (they all face the same way, square to the map). */
 const ROW = CHALETS.map(chaletRing).flat().reduce(
@@ -66,10 +75,10 @@ const ROW = CHALETS.map(chaletRing).flat().reduce(
   { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity },
 );
 
-/** Whether (x, z) lies in the row of chalets (the hand's breadth between two of them too) or in a table, `room` m round them included. */
+/** Whether (x, z) lies in the row of chalets (the hand's breadth between two of them too), in a table or a bin, `room` m round them included. */
 export function inMarket(x, z, room = 0) {
   if (x > ROW.x0 - room && x < ROW.x1 + room && z > ROW.z0 - room && z < ROW.z1 + room) return true;
-  return TABLES.some((t) => Math.hypot(x - t.x, z - t.z) < TABLE_R + room);
+  return TABLES.some((t) => Math.hypot(x - t.x, z - t.z) < TABLE_R + room) || BINS.some((b) => Math.hypot(x - b.x, z - b.z) < BIN_R + room);
 }
 
 /** Whether (x, z) lies behind the chalets, in the gap between their backs and the long house's gable: no place to stand about. */

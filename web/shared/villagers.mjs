@@ -7,10 +7,13 @@
 // A walker goes up and down a way of its own along the pavements (turning round at its ends, stopping now and
 // then), with a dog, a child or a friend beside it; a cyclist rides a way one way and comes round again; a
 // sitter is on its bench for a while and away for a while; a few stand about on each busy place; in the cafés
-// (tools/cafe_people.py) some sit at table and one stands behind the bar, there all the time.
+// (tools/cafe_people.py) some sit at table and one stands behind the bar, there all the time; at the Christmas market
+// (marketPeople.mjs) someone sells in each chalet and guests go round, on the days it stands.
 //
 // Only whole numbers go into the dice and only + - * / and square roots into the places, so two machines get
 // the same answer.
+import { marketAt } from './calendar.mjs';
+import { MARKET_PEOPLE, roundOf } from './marketPeople.mjs';
 import { noShoot } from './zones.mjs';
 
 export const VKIND = { man: 0, woman: 1, elder: 2, teen: 3, child: 4, cyclist: 5, dog: 6 };
@@ -394,6 +397,26 @@ export function buildVillagers(data) {
     d.cx = x;
     d.cz = z;
   });
+  // ---- the Christmas market's people: last, so that nobody else's number changes with them
+  MARKET_PEOPLE.forEach((m, i) => {
+    const d = add(m.kind, m.with ? 'follow' : m.stops.length > 1 ? 'round' : 'stand', 'market', m.few ? 0 : 0.9, 1.15);
+    d.market = i;
+    d.talks = !!m.talks;
+    // Someone with a child is no target, as on the street.
+    if (m.guards) (d.guards = true), (d.shootable = false);
+    if (m.with) {
+      d.leader = d.id - m.with;
+      d.side = m.side;
+      return;
+    }
+    d.pts = [m.stops[0].x, m.stops[0].z];
+    d.face = m.stops[0].face;
+    [d.cx, d.cz] = d.pts;
+    if (m.stops.length < 2) return;
+    const { pts, pause } = roundOf(m, d.pace);
+    timed(d, pts, pause, pause.map(() => false));
+    d.phase = m.at;
+  });
   // Whoever walks beside someone is where that one is.
   for (const d of list) {
     if (d.role !== 'follow') continue;
@@ -453,7 +476,7 @@ const mod = (a, n) => ((a % n) + n) % n;
 /**
  * Where villager `i` is at time `t` (s on the shared clock), into `out`:
  * x, z, yaw (the way it faces), hx and hz (the way it goes), speed (m/s; 0 standing), here (false: away for now), road (on a carriageway),
- * sit, talk (standing with its friend).
+ * sit, talk (standing with its friend); of someone on a round (the Christmas market): stop, the one it came to last, and since, how long ago (s).
  */
 export function villagerPose(set, i, t, out) {
   const d = set.list[i];
@@ -466,6 +489,8 @@ export function villagerPose(set, i, t, out) {
   out.hz = 1;
   if (d.role === 'follow') {
     villagerPose(set, d.leader, t, out);
+    // At the market they go after the other one through the narrow places, and stand beside them.
+    if (d.what === 'market' && out.speed > 0) return villagerPose(set, d.leader, t - AFTER, out);
     const fx = out.hx, fz = out.hz;
     out.x += -fz * d.side + fx * d.ahead;
     out.z += fx * d.side + fz * d.ahead;
@@ -487,6 +512,9 @@ export function villagerPose(set, i, t, out) {
     out.x = d.pts[0];
     out.z = d.pts[1];
     out.yaw = d.face;
+    out.talk = d.talks;
+    out.stop = 0;
+    out.since = t;
     return out;
   }
   if (d.gone) {
@@ -504,6 +532,8 @@ export function villagerPose(set, i, t, out) {
       out.here = false;
       u = d.span;
     }
+  } else if (d.role === 'round') {
+    u = mod(t + d.phase, d.span);
   } else {
     u = mod(t + d.phase, 2 * d.span);
     if (u > d.span) {
@@ -544,6 +574,19 @@ export function villagerPose(set, i, t, out) {
   out.yaw = Math.atan2(dx, dz);
   out.hx = dx;
   out.hz = dz;
+  if (d.role === 'round') {
+    const m = MARKET_PEOPLE[d.market], stop = m.stops[a];
+    out.stop = a;
+    out.since = u - d.ta[a];
+    if (!moving && stop.face !== undefined) {
+      out.yaw = stop.face;
+      out.hx = Math.sin(stop.face);
+      out.hz = Math.cos(stop.face);
+      out.talk = stop.act === 'talk';
+      if (out.talk) out.yaw = Math.atan2(-out.hz * m.mate, out.hx * m.mate); // to the friend beside it
+    }
+    return out;
+  }
   // A little to the right of its way.
   out.x += -dz * d.lat;
   out.z += dx * d.lat;
@@ -551,18 +594,20 @@ export function villagerPose(set, i, t, out) {
   return out;
 }
 
+const AFTER = 0.6; // s
+
 const _pose = { x: 0, z: 0, yaw: 0, hx: 0, hz: 1, speed: 0, here: true, road: false, sit: false, talk: false };
 
 /**
  * For the server: whether villager `i` can be hit at time `t` (s) by someone at (px, pz) reaching `reach`
  * metres. Its number must be one of the list, it must be a kind that can be hit (never a child, a dog or
- * someone with a child), out now, outside the places where nobody shoots, and near enough. `slack` covers
- * what a page may show differently: a villager that stopped to wave, the delay of the network.
+ * someone with a child), out now (the Christmas market's people on its days), outside the places where nobody shoots, and
+ * near enough. `slack` covers what a page may show differently: a villager that stopped to wave, the delay of the network.
  */
 export function villagerHittable(set, i, t, px, pz, reach) {
   if (!Number.isInteger(i) || i < 0 || i >= set.list.length) return false;
   const d = set.list[i];
-  if (!d.shootable || d.gone) return false;
+  if (!d.shootable || d.gone || (d.what === 'market' && !marketAt(t * 1000))) return false;
   const p = villagerPose(set, i, t, _pose);
   if (!p.here) return false;
   if (d.role === 'hub') {

@@ -28,13 +28,18 @@ export interface VillagerPaths {
 export interface VillagerDef {
   id: number;
   kind: number;
-  role: 'walk' | 'ride' | 'sit' | 'hub' | 'follow' | 'stand';
-  /** What it is out for: walker, elder, teen, jog, family, dog, chat, cyclist, sit, hub, cafe (in a café) */
+  role: 'walk' | 'ride' | 'sit' | 'hub' | 'follow' | 'stand' | 'round';
+  /** What it is out for: walker, elder, teen, jog, family, dog, chat, cyclist, sit, hub, cafe (in a café), market (at the Christmas market) */
   what: string;
   /** The café it is in, by its number */
   cafe?: number;
   /** A cook, in white */
   cook?: boolean;
+  /** Its place in shared/marketPeople.mjs MARKET_PEOPLE */
+  market?: number;
+  /** Arriving at and leaving each corner of its way (s) */
+  ta: number[];
+  td: number[];
   /** 0 to 1: when fewer are out (night, rain, a slow device), those with the lowest stay */
   rank: number;
   pace: number;
@@ -77,6 +82,9 @@ export interface VillagerPose {
   road: boolean;
   sit: boolean;
   talk: boolean;
+  /** On a round: the stop it came to last, and how long ago (s) */
+  stop?: number;
+  since?: number;
 }
 
 export function dice(seed: number): () => number;

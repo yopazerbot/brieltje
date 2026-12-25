@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { behindMarket, CHALETS, chaletRing, inMarket, TABLES, TABLE_R, tableRing } from '../../shared/christmasMarket.mjs';
+import { behindMarket, binRing, BINS, CHALETS, chaletRing, inMarket, TABLES, TABLE_R, tableRing } from '../../shared/christmasMarket.mjs';
 import { PORTALS } from '../../shared/portals.mjs';
 
 const json = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
@@ -13,8 +13,8 @@ const source = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const treeAt = /TREE_AT = \{ x: ([\d.-]+), z: ([\d.-]+) \}/.exec(source('./christmas.ts')).slice(1).map(Number);
 const loop = /loop: \{ x: ([\d.-]+), z: ([\d.-]+), r: ([\d.]+) \}/.exec(source('./sinterklaas.ts')).slice(1).map(Number);
 
-/** Every outline of the market: the chalets' and the tables'. */
-const outlines = [...CHALETS.map(chaletRing), ...TABLES.map(tableRing)];
+/** Every outline of the market: the chalets', the tables' and the bins'. */
+const outlines = [...CHALETS.map(chaletRing), ...TABLES.map((t) => tableRing(t)), ...BINS.map(binRing)];
 
 /** The distance from a point to a segment. */
 function toSegment([px, pz], [ax, az], [bx, bz]) {
@@ -110,7 +110,8 @@ test('inMarket: every chalet and every table, the hand’s breadth between two c
 
 test('the chalets and the tables stand apart, with room to walk to every counter', () => {
   for (let i = 0; i < outlines.length; i++) {
-    for (let j = i + 1; j < outlines.length; j++) assert.ok(ringToRing(outlines[i], outlines[j]) >= (i < CHALETS.length && j < CHALETS.length ? 0.15 : 0.9), `${i} and ${j}`);
+    // (A bin may stand by a chalet's side wall.)
+    for (let j = i + 1; j < outlines.length; j++) assert.ok(ringToRing(outlines[i], outlines[j]) >= (i < CHALETS.length && (j < CHALETS.length || j >= CHALETS.length + TABLES.length) ? 0.15 : 0.9), `${i} and ${j}`);
   }
   assert.ok(CHALETS.length >= 4 && CHALETS.length <= 6);
   assert.equal(new Set(CHALETS.map((c) => c.goods)).size, CHALETS.length);
