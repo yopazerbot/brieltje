@@ -524,6 +524,7 @@ export async function loadWalkIn(renderer: THREE.WebGLRenderer, spec: WalkInSpec
   lod.addLevel(near, 0);
   lod.addLevel(new THREE.Object3D(), NEAR);
   lod.name = 'walk-in';
+  lod.userData.indoors = true; // its doors' leaves stand in a mirror that sees no window too (main.ts outdoorsAside)
 
   // Blocks and shapes of the inside: one mesh, coloured per vertex, its patterns drawn in the shader (empty until the inside comes).
   const solid: THREE.BufferGeometry[] = [];
