@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { World } from './collision';
-import type { Doors } from './doors';
+import type { DoorInSight, Doors } from './doors';
 import type { Glass } from './glass';
 import { groundLayers, RANK } from './groundLayers';
 import type { CafeLook } from './cafeLook';
@@ -119,7 +119,7 @@ const ahead = new THREE.Vector3();
  * against its reveal), so the doorway itself stands for it and Use shuts it, as world/doors.ts's own toggle would. Then
  * the door's prompt, not the timed route's offer, has the prompt line in the doorway (main.ts). Null otherwise.
  */
-export function keetDoorway(camera: THREE.Camera, doors: Doors): { id: string; name: string; open: boolean; locked: boolean; home: string | null; toggle: () => void } | null {
+export function keetDoorway(camera: THREE.Camera, doors: Doors): DoorInSight | null {
   camera.getWorldPosition(eye);
   camera.getWorldDirection(ahead);
   let best: { d: KeetDoor; t: number } | null = null;
@@ -138,7 +138,7 @@ export function keetDoorway(camera: THREE.Camera, doors: Doors): { id: string; n
   }
   if (!best) return null;
   const { id, name } = best.d;
-  return { id, name, open: true, locked: false, home: null, toggle: () => { doors.set(id, false); doors.onToggle(id, false, 1); } };
+  return { id, name, open: true, locked: false, home: null, toggle: () => { doors.set(id, false, undefined, 'you'); doors.onToggle(id, false, 1); } };
 }
 
 /** The café's fill light indoors: warmer than a home's, and dimmer (world/indoorLight.ts setPlace). */

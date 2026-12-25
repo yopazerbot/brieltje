@@ -2,11 +2,13 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { World } from './collision';
 import { curtainNight } from './curtains';
+import { type DoorDoes, type DoorKind, kindOf } from './doorSound';
 import type { DoorPanel, DoorSpec } from './houseData';
 import { clearGlass } from './glassLook';
 import { slatLeaf } from './slats';
 
 const SPEED = 1.3;  // open/close per second (full travel)
+const SHOVED = 3.4; // the same, thrown open by a zombie: against the wall in 0.3 s (world/doorSound.ts)
 const REACH = 2.6;  // m, how far away you can open a door
 const CENTRE = new THREE.Vector2(0, 0);
 /** Whether an object and everything it hangs in are shown (the end house's doors only near it). */
@@ -32,6 +34,9 @@ interface Panel {
   broken: boolean;
 }
 
+/** A door you look at within reach, and how to open or shut it. */
+export interface DoorInSight { id: string; name: string; open: boolean; locked: boolean; home: string | null; kind?: DoorKind; toggle: () => void }
+
 interface Door {
   spec: DoorSpec;
   panels: Panel[];
@@ -39,6 +44,11 @@ interface Door {
   target: number;
   /** Which way it swings this time (1 or -1; double-action doors) */
   dir: number;
+  kind: DoorKind;
+  /** Where it was going as it was last heard (-1: it stands) */
+  to: number;
+  /** Who set it going: you, someone else, a zombie, or nobody (how it stands as you come in: not heard) */
+  by: 'you' | 'other' | 'zombie' | 'quiet';
 }
 
 const frameMat = new THREE.MeshStandardMaterial({ color: '#4d4a46', roughness: 0.45, metalness: 0.6 }); // grey/brown aluminium
@@ -193,6 +203,8 @@ export class Doors {
   readonly group = new THREE.Group();
   /** Called when you open or close a door yourself (to tell other players); `dir`: which way it swings. */
   onToggle: (id: string, open: boolean, dir: number) => void = () => {};
+  /** A door sets off or is where it goes, for its sound (world/doorSound.ts): the middle of its leaf, `from` how far open it was, `mine` you did it. */
+  onMove: (door: { id: string; kind: DoorKind; at: THREE.Vector3; from: number; mine: boolean }, does: DoorDoes) => void = () => {};
   /** The glass in the leaves, by its number (see DOOR_GLASS), for breaking it */
   readonly panes = new Map<number, THREE.Mesh>();
   private glassPanels = new Map<number, { door: Door; panel: Panel }>();
@@ -223,7 +235,7 @@ export class Doors {
     for (const spec of specs) {
       const door = this.build(spec, parent, look, panes);
       const was = this.pending.get(spec.id);
-      if (was) this.set(spec.id, was.open, was.dir);
+      if (was) this.set(spec.id, was.open, was.dir, 'quiet');
       this.pending.delete(spec.id);
       if (this.lockedHome(spec.id) && spec.panels.some((p) => p.outside)) {
         door.target = door.open = 0;
@@ -235,7 +247,7 @@ export class Doors {
 
   private build(spec: DoorSpec, parent: THREE.Object3D, look: (m: THREE.Material) => THREE.Material, panes: Map<number, THREE.Mesh>): Door {
     const start = spec.open ? 1 : 0;
-    const door: Door = { spec, panels: [], open: start, target: start, dir: 1 };
+    const door: Door = { spec, panels: [], open: start, target: start, dir: 1, kind: kindOf(spec), to: -1, by: 'quiet' };
     spec.panels.forEach((p, i) => {
       const a = new THREE.Vector2(...p.a);
       const b = new THREE.Vector2(...p.b);
@@ -300,10 +312,27 @@ export class Doors {
   update(dt: number): void {
     for (const door of this.doors) {
       if (door.open === door.target) continue;
-      const step = dt * SPEED;
+      const shoved = door.by === 'zombie' && door.target === 1;
+      if (door.to !== door.target) {
+        door.to = door.target;
+        this.heard(door, shoved ? 'shoved' : door.target ? 'opens' : 'shuts');
+      }
+      const step = dt * (shoved ? SHOVED : SPEED);
       door.open = door.target > door.open ? Math.min(door.target, door.open + step) : Math.max(door.target, door.open - step);
       this.place(door);
+      if (door.open !== door.target) continue;
+      door.to = -1;
+      if (!shoved) this.heard(door, door.target ? 'open' : 'shut');
     }
+  }
+
+  private heard(door: Door, does: DoorDoes): void {
+    if (door.by === 'quiet') return;
+    const leaf = door.panels.find((p) => p.swing || p.lift || p.slide.lengthSq() > 0) ?? door.panels[0];
+    if (!leaf || !shown(leaf.mesh)) return;
+    leaf.mesh.updateWorldMatrix(true, false);
+    const at = leaf.mesh.localToWorld(new THREE.Vector3(leaf.width / 2, Math.min(1.1, (door.spec.y1 - door.spec.y0) / 2), 0));
+    this.onMove({ id: door.spec.id, kind: door.kind, at, from: door.open, mine: door.by === 'you' }, does);
   }
 
   /**
@@ -311,7 +340,7 @@ export class Doors {
    * you, and the collision plan says whether a wall or a window stands in front (every 2 cm). It went
    * through every triangle in view before: 15 to 20 ms a frame at the house, far more at Molenhoek.
    */
-  lookedAt(camera: THREE.Camera): { id: string; name: string; open: boolean; locked: boolean; home: string | null; toggle: () => void } | null {
+  lookedAt(camera: THREE.Camera): DoorInSight | null {
     camera.updateMatrixWorld();
     const eye = camera.getWorldPosition(this.eye);
     const leaves: THREE.Object3D[] = [];
@@ -335,9 +364,11 @@ export class Doors {
       open: door.target === 1,
       locked: !!this.lockedHome(door.spec.id),
       home: this.lockedHome(door.spec.id),
+      kind: door.kind,
       toggle: () => {
         if (this.lockedHome(door.spec.id)) return;
         door.target = door.target === 1 ? 0 : 1;
+        door.by = 'you';
         const p = door.panels[0];
         if (door.spec.both && door.target === 1 && door.open === 0 && p) {
           // Double-action: away from you. A positive swing turns the leaf towards its normal's side.
@@ -373,13 +404,17 @@ export class Doors {
     return this.doors.find((d) => d.spec.id === id)?.panels[panel]?.mesh ?? null;
   }
 
-  /** Open or close a door because another player did (`dir`: the way a double-action door swings). */
-  set(id: string, open: boolean, dir?: number): void {
+  /**
+   * Open or close a door because another player did (`dir`: the way a double-action door swings), or a zombie; `quiet`: as
+   * it stands already, without a sound.
+   */
+  set(id: string, open: boolean, dir?: number, by: 'you' | 'other' | 'zombie' | 'quiet' = 'other'): void {
     const door = this.doors.find((d) => d.spec.id === id);
     if (!door) {
       this.pending.set(id, { open, dir });
       return;
     }
+    if (door.target !== (open ? 1 : 0)) door.by = by === 'zombie' && door.open > 0.02 ? 'other' : by;
     door.target = open ? 1 : 0;
     if (door.spec.both && (dir === 1 || dir === -1) && (open || door.open === 0)) door.dir = dir;
   }
@@ -394,6 +429,6 @@ export class Doors {
   }
 
   setAll(states: Record<string, boolean>, dirs: Record<string, number> = {}): void {
-    for (const [id, open] of Object.entries(states)) this.set(id, open, dirs[id]);
+    for (const [id, open] of Object.entries(states)) this.set(id, open, dirs[id], 'quiet');
   }
 }

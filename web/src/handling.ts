@@ -4,6 +4,8 @@
  * let go, slid or pushed home is struck: a burst of a millisecond or two into the tones of what it is made of, a little
  * bounce after it, and the weight of it under it. The hands and the clothes are heard as well.
  *
+ * A door is made of the same things (world/doorSound.ts).
+ *
  * Pure numbers in here (handling.test.mjs); how they are kept and played: handlingSound.ts.
  */
 export const RATE = 32000;
@@ -20,6 +22,10 @@ const STUFF = {
   tube: [[205, 0.05, 1], [436, 0.04, 0.8], [905, 0.026, 0.5], [1790, 0.014, 0.3]],
   /** A body coming down: dull and short */
   soft: [[94, 0.03, 1], [167, 0.022, 0.6], [318, 0.012, 0.3]],
+  /** A door's leaf, wood or panel; a pane of glass in its frame; a garage door's steel */
+  leaf: [[92, 0.05, 1], [171, 0.042, 0.8], [286, 0.03, 0.5], [520, 0.018, 0.32], [1040, 0.009, 0.16]],
+  pane: [[118, 0.045, 1], [237, 0.035, 0.6], [690, 0.02, 0.3], [1720, 0.014, 0.2], [3350, 0.009, 0.1]],
+  sheet: [[146, 0.05, 1], [322, 0.042, 0.8], [611, 0.034, 0.55], [1230, 0.022, 0.34], [2460, 0.013, 0.2]],
   /** A shell's brass and plastic */
   shell: [[1240, 0.008, 0.8], [2390, 0.011, 0.7], [3870, 0.009, 0.5], [5940, 0.006, 0.3]],
 } as const satisfies Record<string, readonly (readonly [number, number, number])[]>;
@@ -31,7 +37,9 @@ interface Hit { at: number; hit: Stuff; loud: number; low?: number }
 interface Slide { at: number; slide: number; from: number; to: number; loud: number; rough?: number }
 /** Clothes and a strap, for `len` s. */
 interface Cloth { at: number; cloth: number; loud: number }
-type Made = Hit | Slide | Cloth;
+/** A hinge or wood that sticks and slips for `len` s, `from` to `to` times a second, ringing at `hz` */
+interface Creak { at: number; creak: number; from: number; to: number; hz: number; loud: number }
+type Made = Hit | Slide | Cloth | Creak;
 
 /** Each thing the hands do to a gun: what sounds, from when it begins. `home`: s in at which it is where it goes. */
 export const PARTS = {
@@ -88,6 +96,25 @@ export const PARTS = {
   /** A car door's handle, its latch, and the rubber letting go; the belt pulled over and clicked in */
   handle: { home: 0.045, made: [{ at: 0, hit: 'hard', loud: 0.5, low: 210 }, { at: 0.045, hit: 'heavy', loud: 0.34 }, { at: 0.07, slide: 0.12, from: 380, to: 700, loud: 0.26 }] },
   belt: { home: 0.35, made: [{ at: 0, slide: 0.3, from: 2200, to: 3000, loud: 0.14, rough: 0.2 }, { at: 0.34, hit: 'hard', loud: 0.5 }, { at: 0.352, hit: 'steel', loud: 0.36 }] },
+  // Doors (world/doorSound.ts). One inside: its lever and the latch let go, a dry hinge, and shut again.
+  lever: { home: 0.052, made: [{ at: 0, hit: 'hard', loud: 0.34 }, { at: 0.012, slide: 0.04, from: 1500, to: 2100, loud: 0.12, rough: 0.4 }, { at: 0.052, hit: 'steel', loud: 0.34, low: 300 }, { at: 0.075, slide: 0.1, from: 260, to: 420, loud: 0.24 }] },
+  hinge: { home: 0.2, made: [{ at: 0, creak: 0.46, from: 30, to: 64, hz: 610, loud: 0.4 }] },
+  hingeBack: { home: 0.2, made: [{ at: 0, creak: 0.4, from: 60, to: 34, hz: 570, loud: 0.34 }] },
+  leafShut: { home: 0, made: [{ at: 0, hit: 'leaf', loud: 0.95, low: 82 }, { at: 0.011, hit: 'steel', loud: 0.42 }, { at: 0.03, hit: 'hard', loud: 0.2 }, { at: 0.055, hit: 'steel', loud: 0.14 }] },
+  /** One to the street: heavier, its bolts drawn, the rubber round it letting go; and falling into it again */
+  bolts: { home: 0.075, made: [{ at: 0, hit: 'heavy', loud: 0.4, low: 230 }, { at: 0.05, hit: 'steel', loud: 0.4 }, { at: 0.075, hit: 'heavy', loud: 0.34 }, { at: 0.11, slide: 0.17, from: 300, to: 620, loud: 0.36 }] },
+  frontShut: { home: 0.035, made: [{ at: 0, slide: 0.05, from: 520, to: 300, loud: 0.26 }, { at: 0.035, hit: 'leaf', loud: 1.05, low: 64 }, { at: 0.05, hit: 'heavy', loud: 0.5, low: 120 }, { at: 0.085, hit: 'steel', loud: 0.3 }] },
+  /** A glass door on its rollers, for as long as it goes; against its stop */
+  glide: { home: 0.03, made: [{ at: 0, hit: 'heavy', loud: 0.34, low: 180 }, { at: 0.03, slide: 0.68, from: 210, to: 330, loud: 0.6, rough: 0.45 }, { at: 0.05, slide: 0.62, from: 1250, to: 1700, loud: 0.12, rough: 0.8 }] },
+  glideEnd: { home: 0, made: [{ at: 0, hit: 'pane', loud: 0.72, low: 88 }, { at: 0.02, hit: 'hard', loud: 0.25 }, { at: 0.055, hit: 'pane', loud: 0.18 }] },
+  /** A garage door: its sheets over the rollers one by one */
+  sheets: { home: 0.04, made: [{ at: 0, hit: 'heavy', loud: 0.4, low: 150 }, { at: 0.02, slide: 0.74, from: 380, to: 640, loud: 0.42, rough: 0.9 }, ...[0.1, 0.2, 0.3, 0.4, 0.49, 0.58, 0.67].map((at, i) => ({ at, hit: 'sheet' as const, loud: 0.3 + 0.05 * (i % 3) }))] },
+  sheetsEnd: { home: 0, made: [{ at: 0, hit: 'sheet', loud: 0.85, low: 70 }, { at: 0.03, hit: 'heavy', loud: 0.35 }, { at: 0.075, hit: 'sheet', loud: 0.28 }] },
+  /** A low gate that swings both ways: a push, and it flaps still */
+  flap: { home: 0, made: [{ at: 0, hit: 'leaf', loud: 0.4 }, { at: 0.03, creak: 0.24, from: 48, to: 80, hz: 820, loud: 0.26 }] },
+  flapEnd: { home: 0, made: [{ at: 0, hit: 'leaf', loud: 0.42 }, { at: 0.15, hit: 'leaf', loud: 0.22 }, { at: 0.29, hit: 'leaf', loud: 0.11 }] },
+  /** Thrown open by a zombie: its weight against the leaf, the latch torn out, the leaf against the wall */
+  shoved: { home: 0, made: [{ at: 0, hit: 'soft', loud: 0.7, low: 58 }, { at: 0.004, hit: 'leaf', loud: 1, low: 74 }, { at: 0.012, hit: 'heavy', loud: 0.7 }, { at: 0.03, hit: 'steel', loud: 0.5 }, { at: 0.3, hit: 'leaf', loud: 0.85, low: 96 }, { at: 0.33, hit: 'steel', loud: 0.25 }, { at: 0.39, hit: 'hard', loud: 0.3 }, { at: 0.46, hit: 'steel', loud: 0.16 }] },
 } as const satisfies Record<string, { home: number; made: readonly Made[] }>;
 export type Part = keyof typeof PARTS;
 
@@ -158,17 +185,32 @@ function strike(out: Float32Array, h: Hit, tune: number, rand: () => number): vo
   }
 }
 
+/** It sticks and slips: a row of small ticks into three tones of the wood, never quite evenly. */
+function creaking(out: Float32Array, c: Creak, tune: number, rand: () => number): void {
+  for (let t = 0; t < c.creak;) {
+    const k = t / c.creak;
+    const e = c.loud * Math.sin(Math.PI * Math.min(1, k + 0.04)) ** 0.7 * (0.55 + 0.45 * rand());
+    const from = Math.round((c.at + t) * RATE);
+    for (const [x, rings, level] of [[1, 0.0075, 1], [1.63, 0.006, 0.7], [2.74, 0.0035, 0.45]]) {
+      const w = (2 * Math.PI * c.hz * x * tune * (1 + 0.12 * k)) / RATE, n = Math.min(out.length - from, Math.round(rings * 5 * RATE));
+      for (let i = 0; i < n; i++) out[from + i] += Math.sin(w * i) * e * level * 0.3 * Math.min(1, i / 6) * Math.exp(-i / (rings * RATE));
+    }
+    t += (0.75 + 0.5 * rand()) / (c.from + (c.to - c.from) * k);
+  }
+}
+
 /** One part, `RATE` samples a second, -1..1; `seed`: another take of it, a shade higher or lower. */
 export function noise(part: Part, seed: number): Float32Array<ArrayBuffer> {
   const made: readonly Made[] = PARTS[part].made;
   const rand = row(seed + 1);
   for (let i = 0; i < 4; i++) rand();
   const tune = 0.95 + rand() * 0.1;
-  const len = Math.max(...made.map((m) => m.at + ('slide' in m ? m.slide + 0.01 : 'cloth' in m ? m.cloth + 0.01 : m.hit === 'tube' ? 0.24 : 0.14)));
+  const len = Math.max(...made.map((m) => m.at + ('slide' in m ? m.slide + 0.01 : 'cloth' in m ? m.cloth + 0.01 : 'creak' in m ? m.creak + 0.05 : m.hit === 'tube' || m.hit === 'leaf' || m.hit === 'pane' || m.hit === 'sheet' ? 0.24 : 0.14)));
   const out = new Float32Array(Math.ceil(len * RATE));
   for (const m of made) {
     const from = Math.round(m.at * RATE);
     if ('hit' in m) strike(out, m, tune, rand);
+    else if ('creak' in m) creaking(out, m, tune, rand);
     else if ('slide' in m) {
       // Faster towards its end; in teeth, it goes by jerks.
       let jerk = 1;

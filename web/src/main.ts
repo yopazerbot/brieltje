@@ -117,8 +117,9 @@ import { PROTO, readBike, readBrute, readCar, readHeli, readHorse, readPlayer, r
 import { sound } from './sound';
 import { music } from './music';
 import { act, readyBody, saddled, setOff, takeOff, touchDown } from './bodySound';
+import { hands, prepare, ready } from './handlingSound';
+import { creaks, doorFar, doorLoud, doorParts, doorWorks } from './world/doorSound';
 import { footstep, handhold, surfaceOf } from './footsteps';
-import { prepare } from './handlingSound';
 import { PlayTower, TOWER } from './world/playground';
 import { creak, SlideSound } from './world/playgroundSound';
 import { DropSound } from './world/dropSound';
@@ -2840,7 +2841,7 @@ function soloTick(dt: number): void {
       soloZombieHurt(combat.hp, false, undefined, true);
     }
     else if (e.type === 'swipe') soloZombieHurt(e.damage, h.zombies.get(e.id)?.kind === BIG_ZOMBIE, h.zombies.get(e.id));
-    else if (e.type === 'door') doors.set(e.id, true, e.dir); // a zombie shoved a café door open (as the server's 'door')
+    else if (e.type === 'door') doors.set(e.id, true, e.dir, 'zombie'); // a zombie shoved a café door open (as the server's 'door')
     else if (e.type === 'over') {
       solo.endAt = now + 15000;
       solo.record = soloRecord(solo, e.wave); // never with a chosen wave
@@ -3539,6 +3540,14 @@ $('repair-btn').addEventListener('click', () => {
   net.send({ t: 'repair' });
 });
 doors.onToggle = (id, open, dir) => net.send({ t: 'door', id, open, dir });
+doors.onMove = (door, does) => {
+  const { at } = door, [dx, dz] = [player.x - at.x, player.z - at.z], far = Math.hypot(dx, dz);
+  if (far > doorFar(does)) return;
+  const works = doorWorks(door.kind, does, door.kind === 'inside' && creaks(door.id), door.from);
+  const k = Math.min(1, 0.3 / Math.max(0.01, far)); // on your side of its leaf, which else muffles it
+  const near = door.mine && far < 2;
+  hands(works, doorLoud(does, near), near ? undefined : { x: at.x + dx * k, y: at.y, z: at.z + dz * k });
+};
 /** The connection's state at the top (drawn again in another language). */
 let netText: () => string = () => '';
 /** The connection unstable for a few seconds (src/net/link.ts): a small note on the map's lower edge, not over the game. */
@@ -3944,7 +3953,7 @@ net.onMessage = (m: ServerMsg) => {
       chat.add(m.from, m.color, m.text);
       break;
     case 'door':
-      doors.set(m.id, m.open, m.dir);
+      doors.set(m.id, m.open, m.dir, m.open && !m.by && games.zombies ? 'zombie' : 'other');
       break;
     case 'crack':
       glass.crack(m.i, new THREE.Vector3(m.x, m.y, m.z), true); // another player's first bullet in a pane
@@ -5109,6 +5118,7 @@ renderer.setAnimationLoop((now: number) => {
       helping = null;
     }
     const target = inCar || onHorse || tagWho || downed ? null : doors.lookedAt(sight) ?? keetDoorway(sight, doors); // an open café door: its doorway (world/keet.ts)
+    if (target?.kind) ready(doorParts(target.kind, target.kind === 'inside' && creaks(target.id)));
     // A football within reach (world/football.ts): Use kicks it where you look, harder on the run; a click too where it
     // doesn't shoot (Explore, the school grounds). Before the cars and horses; a door you look at goes first.
     const ball = inCar || onHorse || tagWho || downed || target || dead || player.flying || player.chute !== null ? null : football.near(player.x, player.feet, player.z);
