@@ -6,7 +6,7 @@ import { followBrickDetail } from './brickSurface';
  * Molenhoek: tools/molenhoek_home.py says so in its slabs' extras, `laid`). One flat surface with its places in metres: each
  * pixel works out the slab it lies on. Every slab takes its look from a place of its own in the stone's picture and is a
  * shade lighter or darker than the next, the joints are dark, and thin out evenly with the distance instead of coming and
- * going. From Medium up its edges are rounded, clouds and small pits lie in the stone and some moss in the joints. Not on
+ * going. From Medium up its edges are rounded, clouds and small pits lie in the stone, sand and grit in the joints. Not on
  * phones: they have the picture of a terrace that is loaded anyway. Fetched only where a model asks for it (main.ts gameTextures).
  */
 
@@ -93,10 +93,13 @@ const MAP = (size: number) => /* glsl */ `
     lsStone *= 1.0 - 0.10 * (1.0 - smoothstep(0.004, 0.03, lsEdge)) * (1.0 - lsFar);
     float lsOld = lsNoise(lsM * 0.55 + 4.0);
     lsStone *= mix(0.93, 1.03, lsOld);
-    // Moss in the joints, in small cushions a little wider than the joint, along some stretches of it.
-    float lsMoss = smoothstep(0.52, 0.74, lsNoise(lsM * 0.9 + 21.0)) * smoothstep(0.3, 0.62, lsNoise(lsM * 34.0 + 5.0)) * lsNear;
-    lsHalf += 0.0045 * lsMoss;
-    lsDirt = mix(lsDirt, mix(vec3(0.050, 0.066, 0.020), vec3(0.085, 0.100, 0.030), lsNoise(lsM * 90.0)), lsMoss);
+    // Damp sand swept into the joints, a little of it on the slabs' edges, with grit in it; blown out along some stretches.
+    float lsFull = smoothstep(0.30, 0.62, 0.65 * lsNoise(lsM * 0.9 + 21.0) + 0.35 * lsNoise(lsM * 6.0 + 5.0));
+    lsHalf += 0.0030 * lsFull * smoothstep(0.35, 0.75, lsNoise(lsM * 38.0 + 5.0)) * lsNear;
+    vec3 lsSand = vec3(0.128, 0.106, 0.078) * mix(1.0, mix(0.70, 1.30, lsNoise(lsM * 170.0)), lsNear);
+    float lsGrit = lsHash(floor(lsM * 380.0) + 0.5), lsTiny = 1.0 - smoothstep(0.0007, 0.0020, max(lsPx.x, lsPx.y));
+    lsSand = mix(lsSand, lsGrit > 0.90 ? vec3(0.300, 0.290, 0.270) : lsGrit < 0.10 ? vec3(0.040, 0.039, 0.038) : lsSand, lsTiny);
+    lsDirt = mix(lsDirt, lsSand, lsFull);
   }
 #endif
   diffuseColor.rgb = min(diffuseColor.rgb * lsStone * 1.2, 0.86); // the picture is a floor's: this stone is paler

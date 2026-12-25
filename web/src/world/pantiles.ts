@@ -11,7 +11,7 @@ import { followRoofDetail } from './roofRelief';
  * Here each pixel follows the eye's ray down into the tiles: their rolls and troughs, and each course lying a tile's thickness
  * over the one below it. So the rolls hide what lies behind them, the courses' edges stand up as one looks along them, the sky
  * reaches less far under an edge, and the sun throws the edges' and the rolls' shadows. No two tiles are alike: a shade of
- * their own, laid a few millimetres out of line, greyer where the weather had them longest, moss in some troughs.
+ * their own, laid a few millimetres out of line, greyer where the weather had them longest. No moss.
  *
  * Further off four rays a pixel, so the thin edges don't come and go; from about 40 m on it fades into the roof's own even
  * shade. No geometry and no picture (one read of the shared noise). Medium and up, not on phones: there the roof keeps its
@@ -122,8 +122,6 @@ const SURFACE = (size: number) => /* glsl */ `
         float ptOwn = ptHash(ptT.xy + 5.3), ptHue = ptHash(ptT.xy + 41.7);
         vec3 ptC3 = ptClay * mix(0.80, 1.17, ptOwn) * mix(vec3(1.05, 0.98, 0.94), vec3(0.96, 1.01, 1.05), ptHue);
         ptC3 *= 1.0 - 0.25 * step(0.965, fract(ptHue * 7.13)); // here and there one burnt darker
-        float ptMoss = smoothstep(0.66, 0.9, texture2D(ptNoise, ptQ * PT_TILE * 0.6 + 0.11).r) * (1.0 - ptW) * (1.0 - ptHit.y);
-        ptC3 = mix(ptC3, vec3(0.105, 0.108, 0.062), 0.5 * ptMoss);
         ptSum += ptC3 * ptSky;
         ptNormal += ptFace;
         ptSunSum += ptTo.z > 0.02 ? ptSunAt(ptQ, ptH + 0.002, ptTo.xy / max(ptTo.z, 0.1) * max(PT_TOP - ptH, 0.004) / PT_TILE) : 1.0;

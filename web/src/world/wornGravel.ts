@@ -5,7 +5,7 @@ import { STONES_GLSL } from './stones';
 /**
  * A drive of crushed stone as it lies after some winters (tools/molenhoek_home.py): blue-grey chips of two or three
  * centimetres, pale ones and dark ones side by side, each with its own flat faces; two tracks where the car's wheels run, the
- * chips pressed in one by one, dark and damp; moss where nobody walks, dirt and small leaves along the bed. The gravel's
+ * chips pressed in one by one, dark and damp; thin places with the sandy grit under them, dirt and small leaves along the bed. The gravel's
  * picture, a warm pea gravel, made it an even sandy sheet.
  *
  * In the shader only: every chip is worked out where it lies (world/stones.ts), twice a pixel, until it is smaller than one;
@@ -17,8 +17,8 @@ export interface Worn {
   size: number;
   /** The wheels' tracks: from (u, v) to (u, v), half its width, how far worn (0 to 1) */
   tracks: [u0: number, v0: number, u1: number, v1: number, half: number, worn: number][];
-  /** Moss: round places, (u, v) and how far it reaches */
-  moss: [u: number, v: number, r: number][];
+  /** Where the chips lie thin and the grit under them shows: round places, (u, v) and how far it reaches */
+  thin: [u: number, v: number, r: number][];
   /** Fresh, dry chippings along a line: (u, v) to (u, v), how far from it, how much lighter */
   pale?: [u0: number, v0: number, u1: number, v1: number, far: number, gain: number][];
   /** Dirt and leaves along a line: (u, v) to (u, v), how far from it */
@@ -44,8 +44,8 @@ export function wornGravel(m: THREE.MeshStandardMaterial, w: Worn): void {
           vec2 q = b - a;
           return length(p - a - q * clamp(dot(p - a, q) / dot(q, q), 0.0, 1.0));
         }
-        // The chip at m: its colour, its lean; how much of it wheels, moss and dirt have taken here. Chip by chip: each goes under at a share of its own.
-        vec3 wgChipAt(vec2 m, float track, float moss, float dirt, float slow, out vec2 lean) {
+        // The chip at m: its colour, its lean; how much of it wheels, grit and dirt have taken here. Chip by chip: each goes under at a share of its own.
+        vec3 wgChipAt(vec2 m, float track, float thin, float dirt, float slow, out vec2 lean) {
           vec2 q = m / WG_CHIP;
           vec4 s = stoneAt(q + 0.16 * sin(q.yx * 2.9 + vec2(1.7, 4.1))); // crushed: no straight outlines
           float a = s.z, b = fract(a * 57.31), c = fract(a * 113.7);
@@ -57,9 +57,9 @@ export function wornGravel(m: THREE.MeshStandardMaterial, w: Worn): void {
           chip = mix(chip, vec3(0.050, 0.049, 0.049) * (0.4 + 1.2 * c) * mix(0.7, 1.25, face), gone);
           float under = smoothstep(c - 0.10, c + 0.10, dirt);
           chip = mix(chip, vec3(0.085, 0.061, 0.042) * (0.4 + 1.3 * b), under * 0.92);
-          float green = smoothstep(b - 0.10, b + 0.10, moss);
-          chip = mix(chip, mix(vec3(0.082, 0.066, 0.030), vec3(0.128, 0.140, 0.032), slow) * (0.5 + 1.0 * c), green * 0.9);
-          float soft = max(gone * 0.5, max(under * 0.6, green * 0.8)); // no deep gaps left there
+          float grit = smoothstep(b - 0.10, b + 0.10, thin);
+          chip = mix(chip, mix(vec3(0.112, 0.097, 0.077), vec3(0.165, 0.146, 0.118), slow) * (0.55 + 0.9 * c), grit * 0.88);
+          float soft = max(gone * 0.5, max(under * 0.6, grit * 0.75)); // no deep gaps left there
           chip *= mix(mix(0.35, 1.0, smoothstep(0.0, 0.10 + 0.25 * c, s.w)), 1.0, soft);
           lean = ((vec2(b, c) - 0.5) * (3.0 * face - 1.5) + s.xy * 1.6 * smoothstep(0.45, 0.05, s.w)) * (1.0 - 0.7 * soft);
           return chip;
@@ -81,17 +81,17 @@ export function wornGravel(m: THREE.MeshStandardMaterial, w: Worn): void {
           // The wheels' tracks; their edges wander.
           float wgTrack = 0.0;
           ${w.tracks.map((t) => `{ float d = ${line(t)} + (wgA - 0.5) * 2.4 + (wgB - 0.5) * 1.5 + (wgD - 0.5) * 0.7; wgTrack = max(wgTrack, ${n(t[5])} * (1.0 - smoothstep(${n(t[4] - 0.7)}, ${n(t[4] + 0.7)}, d))); }`).join('\n          ')}
-          float wgMoss = 0.0;
-          ${w.moss.map((t) => `{ float d = distance(wgM, vec2(${n(t[0])}, ${n(t[1])})) / ${n(t[2])}; wgMoss = max(wgMoss, smoothstep(1.0, 0.35, d + (wgA - 0.5) * 1.3 + (wgB - 0.5) * 1.3 + (wgD - 0.5) * 0.9)); }`).join('\n          ')}
+          float wgThin = 0.0;
+          ${w.thin.map((t) => `{ float d = distance(wgM, vec2(${n(t[0])}, ${n(t[1])})) / ${n(t[2])}; wgThin = max(wgThin, smoothstep(1.0, 0.35, d + (wgA - 0.5) * 1.3 + (wgB - 0.5) * 1.3 + (wgD - 0.5) * 0.9)); }`).join('\n          ')}
           float wgDirt = 0.0;
           ${w.dirt.map((t) => `wgDirt = max(wgDirt, smoothstep(${n(t[4])}, 0.0, ${line(t)} + (wgA - 0.45) * ${n(t[4] * 1.4)} + (wgB - 0.5) * ${n(t[4] * 0.5)}));`).join('\n          ')}
           // Their mean, for where a chip is smaller than a pixel.
           vec3 wgChip = mix(vec3(0.206, 0.207, 0.207), vec3(0.052, 0.051, 0.050), wgTrack);
           wgChip = mix(wgChip, vec3(0.085, 0.063, 0.044), wgDirt * 0.92);
-          wgChip = mix(wgChip, mix(vec3(0.082, 0.066, 0.030), vec3(0.128, 0.140, 0.032), wgD), wgMoss * 0.9);
+          wgChip = mix(wgChip, mix(vec3(0.112, 0.097, 0.077), vec3(0.165, 0.146, 0.118), wgD), wgThin * 0.88);
           if (wgFar < 1.0) {
             vec2 wgOne, wgTwo;
-            vec3 wgNear = 0.5 * (wgChipAt(wgM - wgWay * 0.25, wgTrack, wgMoss, wgDirt, wgD, wgOne) + wgChipAt(wgM + wgWay * 0.25, wgTrack, wgMoss, wgDirt, wgD, wgTwo));
+            vec3 wgNear = 0.5 * (wgChipAt(wgM - wgWay * 0.25, wgTrack, wgThin, wgDirt, wgD, wgOne) + wgChipAt(wgM + wgWay * 0.25, wgTrack, wgThin, wgDirt, wgD, wgTwo));
             wgChip = mix(wgNear, wgChip, wgFar);
             wgLean = 0.5 * (wgOne + wgTwo) * (1.0 - wgFar);
           }

@@ -58,7 +58,7 @@ BOND = json.loads((ROOT / "web/src/data/moulded_bond.json").read_text(encoding="
 BRICK = "#fcfbf6"  # the brick's own picture, as it is
 BRICK_PHONE = "#b78d7f"  # on a phone the neighbours' brick, tinted (one texture less to load)
 ROOF = "#7f736a"  # weathered clay pantiles, a greyed brown
-RIDGE_C = "#6f685c"  # the ridge and hip tiles, greyer, moss on them
+RIDGE_C = "#6d655c"  # the ridge and hip tiles, greyer. No moss anywhere on or round this house
 VERGE = "#6d6058"  # the edge tiles along the gables
 UNDER = "#2b2725"  # the roof's underside in the shadow of the eaves
 LEAD = "#918e87"  # lead at the dormers' and chimneys' feet, in the valley beside the garage
@@ -403,12 +403,12 @@ class House(Home):
         bar("vh_stone", c - 1.245, c + 1.245, LEVEL - .1, 0, -.20, r, STONE)
 
 
-# Where the drive is worn (world/wornGravel.ts): the wheels' tracks from the street to the two garage doors, moss before the first
-# of them and in the corner by the front, dirt and leaves along the bed and the walls. Places in the house's frame.
+# Where the drive is worn (world/wornGravel.ts): the wheels' tracks from the street to the two garage doors, thin places with the
+# grit under the chips, dirt and leaves along the bed and the walls. Places in the house's frame.
 COARSE = 1.6  # the picture's pebbles drawn this much larger: chippings of two or three centimetres
 WORN = {"size": 2.25 * COARSE, "tracks": [[15.5, -16.8, 15.6, -4.6, .4, .5], [19.2, -16.8, 19.6, -2.7, 1.75, .95]],
         "pale": [[0, -.7, 12.4, -.7, .95, 1.2]],
-        "moss": [[14.9, -3.4, .95], [15.6, -2.35, .55], [13.6, -1.2, .7], [21.3, -6.5, .9], [14.75, -11.5, .8], [2.2, -1.1, .6], [18.0, -14.6, .5]],
+        "thin": [[15.0, -3.3, .8], [21.2, -6.5, .7], [16.9, -9.4, .6], [14.9, -11.5, .7], [18.0, -14.6, .5]],
         "dirt": [[12.5, -1.9, 14.2, -3.6, .55], [14.2, -3.6, 14.5, -7.0, .6], [14.4, -7.0, 14.35, -16.8, .45], [21.8, -2.0, 21.8, -16.8, .5], [14.5, -1.6, 21.4, -1.6, .22], [0, -1.3, 11.2, -1.3, .16]]}
 
 # ======================================================================================================================

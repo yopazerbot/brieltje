@@ -14,13 +14,13 @@ from garden_things import *  # noqa: F403 (the kit `k` and what goes with it)
 from garden_things import MATS, TAU, k, math, np, unit
 
 MATS.update({
-    "tile": ("#796b62", "stone", .86, 0), "tile_dark": ("#685a52", "stone", .88, 0), "tile_pale": ("#86776c", "stone", .86, 0), "tile_moss": ("#665f53", "stone", .92, 0),
-    "ridge": ("#6d6359", "stone", .9, 0), "ridge_moss": ("#645d4d", "stone", .95, 0), "ridge_dark": ("#5a5048", "stone", .9, 0), "bedding": ("#4c4938", "stone", 1, 0),
+    "tile": ("#796b62", "stone", .86, 0), "tile_dark": ("#685a52", "stone", .88, 0), "tile_pale": ("#86776c", "stone", .86, 0),
+    "ridge": ("#6d6359", "stone", .9, 0), "ridge_old": ("#655d55", "stone", .95, 0), "ridge_dark": ("#5a5048", "stone", .9, 0), "bedding": ("#57514a", "stone", 1, 0),
     "edge": ("#7f6c64", "stone", .85, 0), "edge_dark": ("#6b5a53", "stone", .85, 0), "edge_pale": ("#8e7c73", "stone", .85, 0),
     "zinc": ("#3d3c3a", "plain", .5, 0), "hook": ("#1c1c1c", "plain", .55, 0), "lead": ("#918e87", "stone", .7, 0), "lead_pale": ("#a5a29b", "stone", .66, 0), "dark": ("#15120f", "plain", 1, 0),
     "brick": ("#7d6a60", "stone", .9, 0), "brick_dark": ("#64544d", "stone", .9, 0), "brick_pale": ("#928074", "stone", .92, 0), "brick_white": ("#b0a594", "stone", .92, 0),
 })
-TILES, RIDGE, EDGE, BRICKS = ("tile", "tile", "tile_dark", "tile_pale", "tile"), ("ridge", "ridge", "ridge_moss", "ridge_dark"), ("edge", "edge", "edge_dark", "edge_pale"), ("brick", "brick", "brick_dark", "brick_pale", "brick_white")
+TILES, RIDGE, EDGE, BRICKS = ("tile", "tile", "tile_dark", "tile_pale", "tile"), ("ridge", "ridge", "ridge_old", "ridge_dark"), ("edge", "edge", "edge_dark", "edge_pale"), ("brick", "brick", "brick_dark", "brick_pale", "brick_white")
 own = np.random.default_rng(17)  # numbers of its own: a tile more here changes nothing in the garden
 pick = lambda mats: mats[own.integers(len(mats))]
 near = lambda s: float(own.uniform(-s, s))

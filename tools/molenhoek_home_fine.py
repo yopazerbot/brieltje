@@ -14,7 +14,6 @@ from plain shapes; nothing personal, no names, numbers or brands.
 import json
 import math
 import random
-import re
 import sys
 from pathlib import Path
 
@@ -527,15 +526,6 @@ def tuft(u, v, y, n, tall, mats=("weed", "weed", "weed_dry"), off=.02):
         k.leaf(np.array([u + off * math.cos(a), y, v + off * math.sin(a)]), (math.cos(a) * .7, .5 + q.random(), math.sin(a) * .7), tall * (.6 + .7 * q.random()), q.choice(mats), droop=.7, wide=.13)
 
 
-SLABS = [tuple(map(int, s)) for s in re.findall(r"\[(\d), (\d), (\d), (\d)\]", (ROOT / "web/src/world/laidSlabs.ts").read_text(encoding="utf-8"))]
-for i in range(36):  # in the terrace's joints, most of them along two lines; the slabs lie as laidSlabs.ts draws them
-    a, b = ((12.93, 15.7)[i % 2] + .16 * (q.random() - .5) - 10.4) / .1545, (11.9 + 3.6 * q.random() - 12.407) / .1545
-    row = math.floor(b / 5)
-    x, y = (a - 6 * row) % 10, b - 5 * row
-    near_ = [abs(x - e - s) for sx, sy, sw, sd in SLABS for s in (-10, 0, 10) for e in (sx, sx + sw) if sy - (sy + sd > 5) * 5 * (y < sy + sd - 5) <= y <= sy + sd] or [0]
-    off = min(near_)
-    side = 1 if any(abs(x + off - e - s) < 1e-6 for sx, _, sw, _ in SLABS for s in (-10, 0, 10) for e in (sx, sx + sw)) else -1
-    tuft(10.4 + (a + side * off) * .1545, 12.407 + b * .1545, TER - .005, 6, .022, ("weed", "weed", "leaf_ivy", "weed_dry"), .006)
 for i in range(46):  # along the terrace's edge and the foot of the walls
     t = q.random()
     u, v, y = (.4 + 17 * t, 15.86, TER) if i % 2 else (14.6 + 6.7 * t, VF + .02 - .05 * q.random(), LEVEL)
