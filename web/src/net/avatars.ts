@@ -13,7 +13,7 @@ import { muzzleFlash } from '../world/effects';
 import { hitBoxMaterial } from '../world/hitBox';
 import { figureShadowMesh } from '../world/figureShadows';
 import { handsUp } from './handsUp';
-import { solid, view } from './seeThrough';
+import { signShare, solid, view } from './seeThrough';
 import type { Blow } from './limp';
 import { bodyReady, buildSwat, figureRenderer, figuresPlain, hasBody, hasSwat, previewMaps, restSkeleton, SEAT_HIP, swatReady, tinted, type Body, type Clothes, type Outfit as SwatOutfit, type Pose, type TeamLook } from './swat';
 import { FLAG_COLORS } from '../../shared/flagFields.mjs';
@@ -497,7 +497,6 @@ interface Avatar {
 const ANGLES = [false, false, false, true, true, true] as const; // x, y, z, yaw, pitch, the way the figure faces
 const JUMP = 60; // m between two states: a teleport (the admin's turbo covers 12 m in one)
 const APART = 0.6; // m: two figures closer than this are drawn nudged apart
-const TAG_NEAR = 1.3; // m from the camera: a name nearer than this isn't drawn
 const MAX_PUSH = 0.35; // m the most a figure is drawn aside
 const STAIR = 0.6; // m: the most a figure is over the ground on its way from one stair to the next (player.ts STEP_UP is 0.5)
 
@@ -611,14 +610,13 @@ export class Avatars {
   setRole(name: string, role: Role | null): void {
     const a = this.avatars.get(name);
     if (!a || a.role === role) return;
-    for (const m of a.marks) m.removeFromParent();
-    a.marks = [];
+    this.unmark(a);
     a.role = role;
     if (!role) return;
     const ring = new THREE.Mesh(ringGeo, ringMat[role]);
     ring.position.y = 0.04;
     ring.renderOrder = 2;
-    const label = new THREE.Sprite(roleLabel(role));
+    const label = new THREE.Sprite(roleLabel(role).clone()); // its own: it fades by itself
     label.position.y = 2.32;
     label.scale.set(0.8 * label.material.userData.width, 0.2, 1);
     for (const m of [ring, label]) {
@@ -626,6 +624,22 @@ export class Avatars {
       a.root.add(m);
     }
     a.marks = [ring, label];
+  }
+
+  /** Their part in a party game off again: the ring and the label's picture are shared, the label's material is theirs. */
+  private unmark(a: Avatar): void {
+    for (const m of a.marks) m.removeFromParent();
+    (a.marks[1] as THREE.Sprite | undefined)?.material.dispose();
+    a.marks = [];
+  }
+
+  /** What floats over their head (the name, their part) goes as the camera comes near (net/seeThrough.ts). */
+  private fade(a: Avatar, share: number): void {
+    for (const s of [a.tag, a.marks[1] as THREE.Sprite | undefined]) {
+      if (!s) continue;
+      s.material.opacity = share;
+      s.material.visible = share > 0.02;
+    }
   }
 
   /** The game is a walk, not a fight (Explore): a player whose outfit goes by the game wears everyday clothes (main.ts). */
@@ -835,7 +849,7 @@ export class Avatars {
     if (!a) return;
     this.remakes.delete(name);
     this.boxes = null;
-    for (const m of a.marks) m.removeFromParent(); // their ring shape is shared: not disposed below
+    this.unmark(a);
     a.root.removeFromParent();
     a.body.dispose?.();
     // The name tag's own canvas texture and material (nameTag makes one per player): freed with it, or every
@@ -1058,7 +1072,8 @@ export class Avatars {
       // its full model shows, else only their name, above it.
       a.body.root.visible = (!t.d || !!sitting) && (!(t.safe && alive && !t.chute) || Math.floor(now / 120) % 2 === 0) && name !== this.hidden;
       // Not at a game with you: right by you, and the line says who.
-      a.tag.visible = alive && this.showNames && name !== this.hidden && name !== this.tagless && !(play && this.toy?.play.busy) && (!eye || Math.hypot(x - eye.x, y + 2 - eye.y, z - eye.z) > TAG_NEAR);
+      a.tag.visible = alive && this.showNames && name !== this.hidden && name !== this.tagless && !(play && this.toy?.play.busy);
+      this.fade(a, eye ? signShare(Math.hypot(x - eye.x, y + 2 - eye.y, z - eye.z)) : 1);
       a.body.see?.(eye && far < 6 && !seat ? solid(eye, view.you, a.root.position) : 1); // between the camera and you: a thin screen
       // A sniper rifle aimed your way: its scope catches the light, a fair warning from 12 m out. It
       // is drawn in the world, so a wall between you hides it.

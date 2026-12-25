@@ -1,7 +1,7 @@
 // Who is drawn as a thin screen, for a camera behind you (src/net/seeThrough.ts).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SEE, solid } from './seeThrough.ts';
+import { SEE, signShare, solid } from './seeThrough.ts';
 
 // The camera 2.4 m behind you and 1.9 m up, looking along -z; your chest at 1.3 m.
 const eye = { x: 0, y: 1.9, z: 2.4 };
@@ -37,4 +37,12 @@ test('walking through the line nobody pops: at most a tenth of them goes in 2 cm
       was = now;
     }
   }
+});
+
+test('a name over a head is gone by the camera and whole from 2.5 m, without a jump', () => {
+  assert.equal(signShare(0.4), 0);
+  assert.equal(signShare(1.5), 0);
+  assert.equal(signShare(2.5), 1);
+  assert.equal(signShare(40), 1);
+  for (let m = 0; m < 4; m += 0.02) assert.ok(signShare(m + 0.02) - signShare(m) < 0.04, String(m));
 });

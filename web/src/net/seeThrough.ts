@@ -9,7 +9,7 @@ import type * as THREE from 'three';
  * you where that begins, so one beside you is whole. Nearer to the camera than `near` too (in your own eyes `eyes`). What
  * stays of them, `faint`, is still enough to see that someone is there.
  */
-export const SEE = { line: [0.32, 0.62], end: [0.25, 0.7], near: [0.6, 1.25], eyes: [0.25, 0.5], faint: 0.2, tall: 1.95 } as const;
+export const SEE = { line: [0.32, 0.62], end: [0.25, 0.7], near: [0.6, 1.25], eyes: [0.25, 0.5], faint: 0.2, tall: 1.95, sign: [1.5, 2.5] } as const;
 
 interface At {
   x: number;
@@ -49,6 +49,9 @@ export function solid(eye: At, you: At | null, at: At): number {
   }
   return 1 - (1 - SEE.faint) * gone;
 }
+
+/** A name over a head `m` from the camera: gone by you, whole past `sign`. Beside the camera one filled a third of the picture. */
+export const signShare = (m: number): number => smooth(SEE.sign[0], SEE.sign[1], m);
 
 /** The screen in a figure's shader: an even one (interleaved gradient noise), so no sorting is needed and it doesn't swarm. */
 export const SCREEN = (share: string) => `
