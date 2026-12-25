@@ -10,13 +10,21 @@
 // A drive is paving a car can get to: over paving from the road, or a short stretch of grass before it, with nothing in
 // the way (so not a terrace behind a house). About three in four have a car, one in six of the big ones two. It stands on the paving some way in, clear of walls, hedges, fences, trees, front doors, the villagers' walks and the traffic, on ground that is nearly flat.
 // The server's own test for a car's room decides (shared/parking.mjs). Which car stands where is made up from the place.
+//
+// No car stands within a metre and a half of a front door or shuts one in: one can walk from every door past it to the
+// road (tools/door_ways.mjs). A car of tools/roads.py that does goes to the nearest free place on the same paving; it
+// keeps its number, its kind and its paint.
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { FIELDS } from '../web/shared/flagFields.mjs';
 import { boxDistance, boxesOverlap, boxPoints, clearOfPortals, makeSolids } from '../web/shared/parking.mjs';
 import { CAR_REACH, PORTALS } from '../web/shared/portals.mjs';
 import { solidBlocks } from '../web/shared/solidBlocks.mjs';
+import { STALL_SPOTS } from '../web/shared/stall.mjs';
 import { STREET_KINDS, STREET_ORDER } from '../web/shared/streetCars.mjs';
 import { makeTerrain } from '../web/shared/terrain.mjs';
+import { TOY_PLACES } from '../web/src/toys/places.ts';
+import { beforeDoor, frontDoors, wayOut as doorWay } from './door_ways.mjs';
 
 const WEB = new URL('../web/', import.meta.url);
 const ROADS = new URL('src/data/roads.json', WEB);
@@ -32,12 +40,13 @@ const TWO = 0.17;
 /** Of ten cars: hatchbacks, estates, vans; and the paints as tools/roads.py has them */
 const KIND_SHARE = [50, 40, 10];
 const PAINT_SHARE = [18, 17, 14, 12, 9, 9, 6, 4, 6, 5];
-/** m kept free: before and behind a car, beside it; a car's middle to the road: at least, at most, best; a door's way out */
+/** m kept free: before and behind a car, beside it; a car's middle to the road: at least, at most, best */
 const ENDS = 0.5;
 const SIDES = 0.45;
+/** The box round a car's middle in which tools/tidy_fences.mjs takes a fence away (half its length, half its width) */
+const FENCED = [2.5, 1.15];
 const ROAD = [4, 44, 10];
 const GRASS = 4;
-const DOOR = 1.4;
 /** m of difference in the ground under a car, at most: it stands level */
 const SLOPE = 0.22;
 
@@ -100,11 +109,15 @@ const things = [
 const trunks = village.trees.map((t) => [t.x, t.z]);
 for (const file of ['spawns', 'pickups']) for (const q of read(`shared/${file}.json`)) things.push([q.x, q.z, 1.5]);
 for (const q of read('shared/gnomes.json').gnomes) things.push([q.x, q.z, 1]);
-// The way out of a front door: a point before it, clear of the car.
-for (const o of village.openings) if (o.k === 'd') things.push([(o.a[0] + o.b[0]) / 2 + o.n[0] * 0.8, (o.a[1] + o.b[1]) / 2 + o.n[1] * 0.8, DOOR - 0.6]);
-for (const m of Object.values(read('src/data/modelDoors.json').models)) {
-  for (const [ax, az, bx, bz, nx, nz, k] of m.doors.flat()) if (k === 'd') things.push([(ax + bx) / 2 + nx * 0.8, (az + bz) / 2 + nz * 0.8, DOOR - 0.6]);
+for (const q of read('shared/places.json').places) things.push([q.x, q.z, 1.5], [q.car[0], q.car[1], 3.2]); // where /location sets one down, and one's car
+for (const [x, z, yaw] of read('src/data/seats.json').seats) things.push([x - Math.sin(yaw) * 0.5, z - Math.cos(yaw) * 0.5, 0.8]);
+for (const q of TOY_PLACES) things.push([q.x, q.z, 2.5]);
+for (const [, x, z] of STALL_SPOTS) things.push([x, z, 2.5]);
+for (const f of Object.values(FIELDS)) {
+  for (const { stand, spawns } of Object.values(f.bases)) things.push([stand[0], stand[1], 2], ...spawns.map(([x, z]) => [x, z, 1.5]));
+  for (const { cars, bikes } of Object.values(f.vehicles ?? {})) things.push(...cars.map((c) => [c.x, c.z, 3.2]), ...bikes.map((b) => [b.x, b.z, 1.2]));
 }
+const doors = frontDoors({ village, shell, models: read('src/data/modelDoors.json'), drawn: read('src/world/drawnWalls.json'), height: (x, z) => terrain.height(x, z) });
 /** Lines something goes along: [points x, z, x, z…, m from the car to the line] */
 const lines = [
   ...villagers.walks.map((p) => [p, 0.4]), ...villagers.bikes.map((p) => [p, 0.5]), ...roads.routes.flatMap((r) => r.legs.map((l) => [l.p, 1.3])),
@@ -158,8 +171,15 @@ const ways = new Map();
 }
 const wayOut = (x, z) => ways.get(`${Math.round(x)},${Math.round(z)}`)?.m ?? null;
 
-/** A car of kind `k` on the paving at (x, z): the place, or null. */
-function fits(x, z, yaw, k, round) {
+const site = { solids, height: (x, z) => terrain.height(x, z), road: (x, z) => road.has(x, z) };
+/** Whether a car there would stand before a door, or shut one in that has a way to the road past the `others`. */
+const inTheWay = (box, others) => {
+  const close = near(doors, box.x, box.z, 16);
+  return close.some((d) => beforeDoor(d, box)) || close.some((d) => doorWay(d, others, site) && !doorWay(d, [...others, box], site));
+};
+
+/** A car of kind `k` on the paving at (x, z): the place, or null. `ends`, `sides`: m kept free round it. */
+function fits(x, z, yaw, k, round, ends = ENDS, sides = SIDES) {
   const { halfL, halfW } = size(k);
   const box = { x, z, yaw, halfL, halfW };
   const at = boxPoints(x, z, yaw, halfL, halfW, 0.6, 0.2); // a tyre by the edge, the bumper just over it
@@ -167,12 +187,42 @@ function fits(x, z, yaw, k, round) {
   const heights = at.map(([px, pz]) => terrain.height(px, pz));
   if (Math.max(...heights) - Math.min(...heights) > SLOPE) return null;
   const y = terrain.height(x, z);
-  if (!solids.boxFree(x, z, yaw, halfL + ENDS, halfW + SIDES, y + 0.25, y + 2.2)) return null;
+  if (!solids.boxFree(x, z, yaw, halfL + ends, halfW + sides, y + 0.25, y + 2.2)) return null;
   if (round.things.some(([tx, tz, keep]) => boxDistance(box, tx, tz) < keep) || round.along.some(([tx, tz, keep]) => boxDistance(box, tx, tz) < keep)) return null;
-  if (cars.some((c) => Math.hypot(c.x - x, c.z - z) < 9 && boxesOverlap(box, c, 0.9))) return null;
+  if (cars.some((c) => c !== round.self && Math.hypot(c.x - x, c.z - z) < 9 && boxesOverlap(box, c, 0.9))) return null;
   if (!clearOfPortals({ ...box, halfL: halfL + 3, halfW: halfW + 3 }, PORTALS, CAR_REACH)) return null;
   return box;
 }
+
+// The cars that were there and stand in a door's way: to the nearest place that fits, as it stood, a little turned or a
+// quarter.
+const TURNS = [[0, 0], [0.2, 0.5], [-0.2, 0.5], [0.45, 1], [-0.45, 1], [Math.PI / 2, 2]]; // yaw, what it counts for in metres
+const moved = [];
+kept.forEach((was, n) => {
+  const car = cars[n];
+  const others = cars.filter((c) => c !== car);
+  if (!inTheWay(car, others)) return;
+  const [x0, z0, yaw0, k, ...paint] = was;
+  const round = { things: near(things, x0, z0, 14), along: near(along, x0, z0, 14), self: car };
+  const { halfL, halfW } = size(k);
+  const [ends, sides] = [Math.max(0.3, FENCED[0] + 0.03 - halfL), Math.max(0.3, FENCED[1] + 0.03 - halfW)];
+  const spots = [];
+  for (let i = -40; i <= 40; i++) for (let j = -40; j <= 40; j++) for (const [turn, m] of TURNS) spots.push([Math.hypot(i, j) / 5 + m, i / 5, j / 5, turn]);
+  spots.sort((a, b) => a[0] - b[0]);
+  const place = spots.find(([, dx, dz, turn]) => {
+    const box = fits(x0 + dx, z0 + dz, yaw0 + turn, k, round, ends, sides);
+    return box && !inTheWay(box, others);
+  });
+  if (!place) {
+    console.log(`  no other place for the car at (${x0}, ${z0}): it stays before a door`);
+    return;
+  }
+  const yaw = yaw0 + place[3];
+  kept[n] = [+(x0 + place[1]).toFixed(2), +(z0 + place[2]).toFixed(2), place[3] ? +Math.atan2(Math.sin(yaw), Math.cos(yaw)).toFixed(3) : yaw0, k, ...paint];
+  Object.assign(car, { x: kept[n][0], z: kept[n][1], yaw: kept[n][2] });
+  moved.push(`(${x0}, ${z0}) -> (${kept[n].slice(0, 2).join(', ')})${place[3] ? ', turned' : ''}`);
+});
+if (moved.length) console.log(`${moved.length} cars out of a door's way:\n  ${moved.join('\n  ')}`);
 
 const added = [];
 let looked = 0;
@@ -198,6 +248,7 @@ for (const p of drives) {
     const kind = pick(KIND_SHARE, hashed('kind', mx, mz, n));
     let best = null;
     for (const k of kind ? [kind, 0] : [0]) {
+      const spots = [];
       for (let x = Math.min(...xs); x <= Math.max(...xs); x += 0.5) {
         for (let z = Math.min(...zs); z <= Math.max(...zs); z += 0.5) {
           for (const yaw of [turn, turn + Math.PI / 2]) {
@@ -206,11 +257,11 @@ for (const p of drives) {
             const s = wayOut(x, z);
             if (s === null || s < ROAD[0]) continue;
             // Along the drive rather than across it, some way in.
-            const off = Math.abs(s - ROAD[2]) + (yaw === turn ? 0 : 3);
-            if (!best || off < best.off) best = { ...box, off, k };
+            spots.push({ ...box, off: Math.abs(s - ROAD[2]) + (yaw === turn ? 0 : 3), k });
           }
         }
       }
+      best = spots.sort((a, b) => a.off - b.off).find((box) => !inTheWay(box, cars)) ?? null;
       if (best) break;
     }
     if (!best) break;

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { beforeDoor, frontDoors, wayOut } from '../../../tools/door_ways.mjs';
 import { boxDistance, makeSolids } from '../../shared/parking.mjs';
 import { solidBlocks } from '../../shared/solidBlocks.mjs';
 import { makeTerrain } from '../../shared/terrain.mjs';
@@ -76,4 +77,30 @@ test('the cars on the drives round our home (tools/drive_cars.mjs): last in the 
     const box = { x, z, yaw, halfL: length / 2, halfW: width / 2 };
     for (const w of walks) for (let i = 0; i < w.length; i += 2) assert.ok(boxDistance(box, w[i], w[i + 1]) > 0.35, `${car}: on a pavement`);
   }
+});
+
+test('no parked car stands before a front door or shuts one in (else run tools/drive_cars.mjs)', () => {
+  const read = (file) => JSON.parse(readFileSync(new URL(file, import.meta.url), 'utf8'));
+  const village = read('../data/village.json'), shell = read('../data/house_shell.json');
+  const terrain = makeTerrain(read('../../shared/terrain.json'));
+  const height = (x, z) => terrain.height(x, z);
+  const prisms = [...solidBlocks(village.prisms, village.walls), ...solidBlocks(shell.surroundings.prisms), ...Object.values(read('../data/homestreet.json').clusters).flatMap((c) => c.blocks ?? [])];
+  const roadRings = prisms.filter((p) => p.m === 'road').map((p) => ({ p: p.p, x: p.p[0].map((q) => q[0]), z: p.p[0].map((q) => q[1]) })).map((r) => ({ p: r.p, box: [Math.min(...r.x), Math.min(...r.z), Math.max(...r.x), Math.max(...r.z)] }));
+  const inside = (x, z, ring) => ring.reduce((hit, [xi, zi], i) => { const [xj, zj] = ring.at(i - 1); return zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi ? !hit : hit; }, false);
+  const road = (x, z) => roadRings.some(({ p, box: [x0, z0, x1, z1] }) => x > x0 && x < x1 && z > z0 && z < z1 && p.reduce((hit, ring) => (inside(x, z, ring) ? !hit : hit), false));
+  const site = { solids: makeSolids(prisms, height), height, road };
+  const doors = frontDoors({ village, shell, models: read('../data/modelDoors.json'), drawn: read('./drawnWalls.json'), height });
+  assert.ok(doors.length > 900, `${doors.length} doors`);
+  const cars = [
+    ...roads.parked.map(([x, z, yaw, kind]) => ({ x, z, yaw, halfL: sizes[kind][0] / 2, halfW: sizes[kind][1] / 2 })),
+    ...Object.values(read('../../shared/car.json').cars).map((c) => ({ ...c.park, halfL: 2.4, halfW: 1 })),
+  ];
+  const bad = [];
+  for (const d of doors) {
+    const by = cars.filter((c) => Math.hypot(d[0] - c.x, d[1] - c.z) < 8);
+    const at = `the door at (${d[0].toFixed(1)}, ${d[1].toFixed(1)}), the car at ${by.map((c) => `(${c.x}, ${c.z})`).join(' or ')}`;
+    if (by.some((c) => beforeDoor(d, c))) bad.push(`${at}: right before it`);
+    else if (by.length && wayOut(d, by, site) === false && wayOut(d, [], site)) bad.push(`${at}: shut in`);
+  }
+  assert.deepEqual(bad, []);
 });
