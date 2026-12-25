@@ -512,7 +512,7 @@ function covered(all, shell) {
  * the home, looks every way through the drawn walls themselves: whatever gets out has to be past one of those openings, and
  * what it meets indoors has to be in a room that is drawn. Doors shut, and open.
  */
-async function sight(all, shell, head) {
+async function sight(all, shell, head, doors) {
   console.log('\n== seen out of doors where nothing is said to be ==');
   const { roomsSeen, wider } = await import(new URL('../../web/src/world/cafeRoomsSight.ts', HERE).href), { Horizon } = await import(new URL('../../web/src/world/behindWalls.ts', HERE).href);
   const { u: U, d: D, corner } = head, [ox, oy, oz] = [head.origin[0] + corner[0] - O[0], head.ground - O[1], head.origin[1] + corner[1] - O[2]];
@@ -530,6 +530,13 @@ async function sight(all, shell, head) {
     const [x, y, z] = [0, 1, 2].map((a) => (P[f * 9 + a] + P[f * 9 + 3 + a] + P[f * 9 + 6 + a]) / 3);
     if (misty.some(([ax, az, bx, bz, y0, y1]) => { const t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / ((bx - ax) ** 2 + (bz - az) ** 2))); return y > y0 - 0.1 && y < y1 + 0.1 && Math.hypot(x - ax - t * (bx - ax), z - az - t * (bz - az)) < 0.4; })) satin[f] = 1;
   }
+  // A door's own pane isn't among what was read: where it hangs, shut.
+  const sheets = doors.filter((d) => head.through.some((o) => o[10] && o[8] === d.id)).flatMap((d) => d.panels.map((p) => ({ ...leafAt(p, 0), y0: d.y0, y1: d.y1 })));
+  const pane = (eye, way, far = Infinity) => sheets.some(({ o, d, n, w, y0, y1 }) => {
+    const t = ((o[0] - eye[0]) * n[0] + (o[1] - eye[2]) * n[1]) / (way[0] * n[0] + way[2] * n[1]), [x, y, z] = way.map((v, i) => eye[i] + v * t);
+    const s = (x - o[0]) * d[0] + (z - o[1]) * d[1];
+    return t > 0 && t < far && s >= 0 && s <= w && y >= y0 && y <= y1;
+  });
   const roomOf = looks.map((l) => +(/ wall (\d+)$/.exec(l)?.[1] ?? -1));
   let [met, unseen] = [0, 0];
   /** A line as --rays takes it: to a tenth of a millimetre, or it misses the slit it went through. */
@@ -548,11 +555,11 @@ async function sight(all, shell, head) {
       met++;
       if (seen.has(r)) continue;
       // Something that is drawn right behind it closes the slit: a door's lining is in both rooms, a hair apart.
-      const past = h.t + 0.012, next = all.ray(eye.map((v, i) => v + way[i] * (h.t + 1e-4)), way, 0.012, (f) => {
+      const next = all.ray(eye.map((v, i) => v + way[i] * (h.far + 1e-4)), way, 0.012, (f) => {
         const T = things[W[f]], of = T.from === 'shell' ? roomOf[R[f]] : T.from === 'room' ? T.room : -1;
         return (of >= 0 && !seen.has(of)) || (glass[R[f]] && !satin[f]) || (open && leaf[W[f]]);
       });
-      if (next && h.t + next.t < past) continue;
+      if (next || (!open && pane(eye, way, h.far))) continue;
       unseen++;
       const key = `${room} ${r}`, was = left.get(key) ?? left.set(key, { n: 0, open: 0, eyes: new Set(), at: '' }).get(key);
       was.n++;
@@ -588,7 +595,7 @@ async function sight(all, shell, head) {
             const l = Math.hypot(1, rise), way = [dir[0] / l, rise / l, dir[2] / l], [px, pz] = [x + dir[0] * 60, z + dir[2] * 60];
             if (!horizon.hides(px - 0.01, pz - 0.01, px + 0.01, pz + 0.01, y + oy + rise * 60)) continue;
             rays++;
-            if (all.ray(eye, way, end * l, (f) => (glass[R[f]] && !satin[f]) || (open && leaf[W[f]]))) continue;
+            if (all.ray(eye, way, end * l, (f) => (glass[R[f]] && !satin[f]) || (open && leaf[W[f]])) || (!open && pane(eye, way))) continue;
             out++;
             // Past which opening it went, and by how much beside it, under it or over it.
             const past = head.through.map((o) => {
@@ -1039,6 +1046,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (only.includes('slits')) bad += slits(all, doors, shell, lit.panes);
   if (only.includes('tight') && lit.head) bad += await tight(all, doors, shell, lit.head);
   if (only.includes('flicker')) bad += flicker(all);
-  if (only.includes('sight') && lit.head) bad += await sight(all, shell, lit.head);
+  if (only.includes('sight') && lit.head) bad += await sight(all, shell, lit.head, doors);
   console.log(`\n${bad ? `${bad} to look at` : 'nothing to look at'} (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
 }

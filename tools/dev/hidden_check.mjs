@@ -1,5 +1,5 @@
 /**
- * What the houses hide isn't drawn (web/src/world/hidden.ts): is it really out of sight?
+ * What the houses hide isn't drawn (web/src/world/hidden.ts), nor what stands beside the picture: is it really out of sight?
  *
  * Goes round the village's roads, and at each place draws the scene twice in one go, with and without the hiding, eight
  * ways round from an eye on foot and one behind and above it. The two pictures have to be the same. Prints the places
@@ -16,7 +16,7 @@
  *   round quickly, `step` metres a frame (0.12), first with your own eyes and then from behind you. Every frame as the game
  *   draws it is held against the same one with all of it drawn, its rooms chosen for that very eye: nothing may be missing
  *   for a frame either.
- *   MOOD=night (or rain, snow, sunny ...) for another weather than a cloudy day.
+ *   MOOD=night (or rain, snow, sunny ...) for another weather than a sunny day.
  *
  * A development build (`window.briel`): the dev server, or a build made with NODE_ENV=development.
  */
@@ -58,7 +58,11 @@ try {
   await b.waitFor('!!window.briel', 90000);
   await b.sleep(9000);
   // Your own eyes: in third person your head stands where the pictures are taken from.
-  await b.evaluate(`briel.three.holdQuality(true); briel.three.weather.setServer(null); briel.three.weather.setSolo('${process.env.MOOD ?? 'cloudy'}'); if (briel.footCam.third) briel.footCam.press(false)`);
+  await b.evaluate(`briel.three.holdQuality(true); if (briel.footCam.third) briel.footCam.press(false)`);
+  // The weather asked for, held: the settings (the step before changed one) and the server would put their own back.
+  const mood = process.env.MOOD ?? 'sunny';
+  await b.evaluate(`{ const W = briel.three.weather; W.setServer(null); W.setSolo('${mood}'); W.setServer = W.setSolo = () => {}; }`);
+  await b.waitFor(`briel.three.weather.shownMood === '${mood}'`, 180000);
   await b.waitFor('briel.three.hidden && !briel.three.hidden.off && briel.three.hidden.roofed', 60000);
   await b.evaluate(`(() => {
     const T = briel.three, R = T.renderer, cam = T.composer.passes.map((p) => p.camera).find((c) => c?.isPerspectiveCamera), scene = T.scene;
@@ -69,8 +73,18 @@ try {
     const [a, c] = [new Uint8Array(W * H * 4), new Uint8Array(W * H * 4)];
     const canvas = document.createElement('canvas'); canvas.width = W + H; canvas.height = H * 2;
     const g = canvas.getContext('2d');
+    // Everything: also what is left out for standing beside the picture (viewCells.ts, scatterCells.ts, inSight.ts), chosen for
+    // a view twenty times as wide.
+    let whole = false;
+    const before = scene.onBeforeRender;
+    scene.onBeforeRender = function (r, s, through, ...rest) {
+      const e = through.projectionMatrix.elements, [x, y] = [e[0], e[5]];
+      if (whole && through === cam) { e[0] /= 20; e[5] /= 20; }
+      before.call(this, r, s, through, ...rest);
+      [e[0], e[5]] = [x, y];
+    };
     const draw = (off, into) => {
-      T.hidden.off = off;
+      T.hidden.off = whole = off;
       const t0 = { t: 0, n: 0 };
       const real = R.renderBufferDirect;
       R.renderBufferDirect = function (camera, ...rest) { const i = R.info.render, [t, n] = [i.triangles, i.calls]; const r = real.call(this, camera, ...rest); if (camera === cam) { t0.t += R.info.render.triangles - t; t0.n += R.info.render.calls - n; } return r; };
@@ -79,6 +93,7 @@ try {
       R.readRenderTargetPixels(target, 0, 0, W, H, into);
       R.setRenderTarget(was);
       R.renderBufferDirect = real;
+      whole = false;
       return t0;
     };
     const crossed = (ex, ez, dx, dz) => T.hidden.houses.map((h) => {
