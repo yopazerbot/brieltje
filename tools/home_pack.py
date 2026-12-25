@@ -197,6 +197,31 @@ def sides_of(head, p, x):
     return out
 
 
+def uncovered(rows, at, n, leaves, near=0.03):
+    """What a shut leaf covers (its frame, the strip it closes against) got no light, and stood black round the open doorway: it
+    takes that of the nearest corners in sight. `at`, `n`: a piece's corners in the home (u, height, d); `leaves`: the doors'
+    places, each with its leaf's own size."""
+    hid = np.zeros(len(at), bool)
+    for p in leaves:
+        a = math.radians(p["turn"])
+        turn = np.array([[math.cos(a), 0, math.sin(a)], [0, 1, 0], [-math.sin(a), 0, math.cos(a)]])
+        x0, x1, y0, y1, half = p["shut"]
+        lo, hi = np.array([x0, y0, -half]) - 0.002, np.array([x1, y1, half]) + 0.002
+        q, m = (at - np.array([p["u"], p["y"], p["d"]])) @ turn.T, n @ turn.T
+        if (q.min(axis=0) > hi + near).any() or (q.max(axis=0) < lo - near).any():
+            continue
+        for e in (0.004, 0.008, 0.016, near):
+            v = q + m * e
+            hid |= ((v > lo) & (v < hi)).all(axis=1)
+    if not hid.any() or hid.all():
+        return rows
+    out, see = rows.copy(), np.flatnonzero(~hid)
+    for i in np.flatnonzero(hid):
+        far = np.linalg.norm(at[see] - at[i], axis=1)
+        out[i] = rows[see[far < far.min() + 0.02]].mean(axis=0)
+    return out
+
+
 def by_side(n, own, sides):
     """The room each corner of a door's leaf gets its light from: its front (z), its back (-z) and its edge (`own`)."""
     return np.where(n[:, 2] > 0.35, sides[1], np.where(n[:, 2] < -0.35, sides[0], own))
@@ -634,7 +659,7 @@ def pack(work, path):
     lit = np.concatenate([light["things_lamps"].astype(float), *[light[f"things_{k}"].astype(float).mean(axis=1, keepdims=True) for k in LIGHTS[1:]]], axis=1)
     air, air_rooms = air_of(light, head_, more)
     own = own_colours(head_)
-    at, every = 0, []
+    at, every, leaves = 0, [], [p for p in head_["places"] if "shut" in p]
     for p in head_["places"]:
         for kind, P, N, T, M, F in blobs[p["piece"]]:
             if kind == 2:
@@ -650,6 +675,10 @@ def pack(work, path):
             for r in np.unique(here):
                 rows[here == r, 3] *= help_at(head_, more, r, places_in(head_, pts[here == r]))
             at += n
+            if "door" not in p:
+                a = math.radians(p["turn"])
+                turn = np.array([[math.cos(a), 0, -math.sin(a)], [0, 1, 0], [math.sin(a), 0, math.cos(a)]])
+                rows = uncovered(rows, P @ turn.T + np.array([p["u"], p["y"], p["d"]]), N @ turn.T, leaves)
             rows = evened(eased(rows, F), pts, N, F)
             thing = head_["pieces"][p["piece"]]
             if thing.get("slim"):

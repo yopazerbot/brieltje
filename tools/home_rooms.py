@@ -119,7 +119,7 @@ class Home:
         self.solids, self.rooms, self.windows, self.doors = [], [], [], []
         self.faces, self.charts, self.blocks, self.tops = [], [], [], []
         self.pieces, self.places = {}, []
-        self.covered = []
+        self.covered, self.leaves = [], []
         self.seed = seed
         # What stands round it while it is lit: models of the repository, dict(glb=, lift= (its floor's height in the model, turned
         # round), drop= (meshes left out), grey= (how pale)), boxes, dict(box=[u0, u1, y0, y1, d0, d1], grey=), open ground, dict(ground= (its height), grey=).
@@ -225,6 +225,9 @@ class Home:
         ys = sorted({y for _, a, b in self.solids for y in (a, b)} | {y for r in self.rooms for y in (r.y0, r.y1)} | {y for r in self.rooms for _, a, b in r.recess for y in (max(a, r.y0), min(b, r.y1))})
         bands = [(a, b) for a, b in zip(ys, ys[1:]) if b - a > EPS]
         full = [tidy(unary_union([p for p, a, b in self.solids if a <= lo + EPS and b >= hi - EPS] or [Polygon()])) for lo, hi in bands]
+        # Under, over and beside a shut leaf no light came, and round the open doorway that stood as a black line.
+        self.leaves = self.shut_on(0.018)
+        beside = lambda y, end: unary_union([q for q, *ends in self.leaves if abs(ends[end] - y) < 0.06] or [Polygon()])
         for r in self.rooms:
             mine = [i for i, (lo, hi) in enumerate(bands) if lo >= r.y0 - EPS and hi <= r.y1 + EPS]
             air = []
@@ -236,8 +239,8 @@ class Home:
             self._walls(r, [bands[i] for i in mine], air, [full[i] for i in mine])
             # The floor runs a little under the walls and the ceiling over them: no light through a seam.
             tuck = lambda a, s: unary_union([a, a.buffer(0.005, join_style="mitre").intersection(s)])
-            self._flat(r, tuck(air[0], full[mine[0]]), r.y0, 1, r.floor, 1.0, full[mine[0]].buffer(0.016 if r.skirt else 0.004, join_style="mitre"))
-            self._flat(r, tuck(air[-1], full[mine[-1]]), r.y1, -1, r.ceiling, 0.5, full[mine[-1]].buffer(0.004, join_style="mitre"))
+            self._flat(r, tuck(air[0], full[mine[0]]), r.y0, 1, r.floor, 1.0, full[mine[0]].buffer(0.016 if r.skirt else 0.004, join_style="mitre").union(beside(r.y0, 0)))
+            self._flat(r, tuck(air[-1], full[mine[-1]]), r.y1, -1, r.ceiling, 0.5, full[mine[-1]].buffer(0.004, join_style="mitre").union(beside(r.y1, 1)))
             built = [b for b in self.blocks if b["room"] == r.key]
             for k in range(len(mine) - 1):                      # what juts out or is cut in: sills, lintels, ledges
                 y = bands[mine[k]][1]
@@ -298,6 +301,12 @@ class Home:
                 continue
             s = t[0] * a[0] + t[1] * a[1]
             left = left.difference(Polygon([(s + math.copysign(q, along * q), y) for q, y in outline]).buffer(0))
+        s0, y0, s1, y1 = p.bounds
+        by = LineString([(n[0] * (off + 0.004) + t[0] * s, n[1] * (off + 0.004) + t[1] * s) for s in (s0, s1)]) if s1 > s0 else None
+        for leaf, foot, head in self.leaves if by else ():
+            if foot < y1 and head > y0 and by.intersects(leaf):
+                e = [t[0] * x + t[1] * y for x, y in by.intersection(leaf).coords]
+                left = left.difference(box(min(e), foot, max(e), head))
         return None if left.area > p.area - 1e-6 else left
 
     def _flat(self, r, area, y, up, mat, fine, hidden=None):
@@ -430,7 +439,33 @@ class Home:
         turn = math.degrees(math.atan2(b[1] - a[1], b[0] - a[0]))
         p = self.put(draw, a[0], a[1], turn, y0, room, **more)
         p["door"] = [key, panel]
+        p["shut"] = self.body(p["piece"])
         return p
+
+    def body(self, name):
+        """The leaf itself among a door's parts (not its handle or its lock): from and to along it, its foot, its head, half its
+        thickness."""
+        groups = self.pieces[name].groups.values()
+        P, N = (np.concatenate([v for g in groups for v in g[c]]) for c in "PN")
+        flat, most, best = np.abs(N[:, 2]) > 0.9, 0.0, None
+        for z in np.unique(np.round(np.abs(P[flat, 2]), 3)):
+            q = P[flat & (np.abs(np.abs(P[:, 2]) - z) < 1e-3)]
+            (x0, y0), (x1, y1) = q[:, :2].min(axis=0), q[:, :2].max(axis=0)
+            if (x1 - x0) * (y1 - y0) > 0.98 * most:
+                most, best = (x1 - x0) * (y1 - y0), [x0, x1, y0, y1, z]
+        return [round(float(v), 4) for v in best]
+
+    def shut_on(self, grown=0.0):
+        """Every door's leaf as it stands shut, and is lit: its outline on the plan (`grown` wider), its foot and its head."""
+        out = []
+        for p in self.places:
+            if "shut" in p:
+                x0, x1, y0, y1, half = p["shut"]
+                a, o = math.radians(p["turn"]), np.array([p["u"], p["d"]])
+                t, n = np.array([math.cos(a), math.sin(a)]), np.array([-math.sin(a), math.cos(a)])
+                x0, x1, half = x0 - grown, x1 + grown, half + grown
+                out.append((Polygon([o + t * x + n * z for x, z in ((x0, -half), (x1, -half), (x1, half), (x0, half))]), p["y"] + y0, p["y"] + y1))
+        return out
 
     # ------------------------------------------------------------ what is seen from where
     def through(self):
