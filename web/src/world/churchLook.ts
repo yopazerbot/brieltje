@@ -119,9 +119,23 @@ const KINDS = /* glsl */ `
     vec2 q = g / 0.45, id = floor( q ), in_ = fract( q ) - 0.5, f = ( 0.5 - abs( in_ ) ) * 0.45;
     float one = spHash( id ), two = spHash( id + 7.3 ), near = 1.0 - smoothstep( 0.0015, 0.009, px );
     float cloud = spN( g * 0.61 + one * 5.0 ), fine = spN( g * 7.3 + two );
+    #ifndef SP_LOW
+    fine = 0.5 * ( fine + spN( vec2( 0.8 * g.x + 0.6 * g.y, 0.8 * g.y - 0.6 * g.x ) * 4.9 + one * 3.0 ) ); // (one alone comes back every 14 cm: quilting in the shine)
+    #endif
     c *= ( 0.8 + 0.34 * one ) * ( 0.84 + 0.3 * cloud ) * ( 0.95 + 0.1 * fine );
     c = mix( c, c * vec3( 1.09, 1.0, 0.9 ), two * 0.8 );
-    c += vec3( 0.05, 0.054, 0.056 ) * smoothstep( 0.79, 0.9, spN( g * 13.0 + one * 3.0 ) ) * near;
+    #ifndef SP_LOW
+    // The shells and stems: flecks of 2 to 9 mm, lying as they fell, every tile turned its own way. (Out of the noise's picture they
+    // stood in straight rows: it comes back every few centimetres.)
+    if ( near > 0.0 ) for ( int i = 0; i < 2; i ++ ) {
+      float turn = one * 6.28 + float( i ) * 0.9, size = i == 0 ? 0.031 : 0.017;
+      vec2 at = vec2( cos( turn ) * g.x + sin( turn ) * g.y, cos( turn ) * g.y - sin( turn ) * g.x ) / size + two * 19.0, cell = floor( at );
+      float how = spHash( cell + 1.7 ), lie = 6.28 * spHash( cell + 3.1 );
+      vec2 off = fract( at ) - 0.5 - 0.5 * ( vec2( how, spHash( cell + 9.2 ) ) - 0.5 );
+      off = vec2( cos( lie ) * off.x + sin( lie ) * off.y, ( cos( lie ) * off.y - sin( lie ) * off.x ) * ( 1.0 + 2.4 * fract( how * 7.0 ) ) );
+      c += vec3( 0.05, 0.054, 0.056 ) * step( 0.5, spHash( cell + float( i ) * 5.3 ) ) * ( 0.35 + 0.65 * how ) * ( 1.0 - smoothstep( 0.08, 0.15 + px / size, length( off ) ) ) * near;
+    }
+    #endif
     float worn = smoothstep( 0.35, 0.75, spN( g * 0.19 ) );
     spRough = mix( 0.24, 0.4, worn ) + 0.12 * ( fine - 0.5 );
     float joint = ( 1.0 - smoothstep( 0.0016, 0.0016 + px, min( f.x, f.y ) ) ) * min( 1.0, 0.0032 / px + 0.05 );
