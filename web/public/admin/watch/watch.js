@@ -335,7 +335,7 @@
     players = roster(v);
     // Who fought, scored or went down since the last read: the action.
     for (const p of players) {
-      const c = `${p.kills}|${p.deaths}|${p.beaten}`;
+      const c = `${p.kills}|${p.assists}|${p.deaths}|${p.beaten}`;
       if (counts.has(p.name) && counts.get(p.name) !== c) acted.set(p.name, hostAt);
       counts.set(p.name, c);
     }
@@ -355,11 +355,11 @@
       const g = gameTeams && typeof gameTeams[p.name] === 'string' ? gameTeams[p.name] : null;
       const team = g ?? (typeof p.team === 'string' ? p.team : null);
       const c = g ? colour(mode.colors?.[g], COLOURS[g]) : colour(evening.get(team), COLOURS[team]);
-      list.push({ name: p.name, team: sideName(team, mode), colour: c, duel: '', kills: num(p.kills), deaths: num(p.deaths), beaten: 0, inside: p.inside === true });
+      list.push({ name: p.name, team: sideName(team, mode), colour: c, duel: '', kills: num(p.kills), assists: num(p.assists), deaths: num(p.deaths), beaten: 0, inside: p.inside === true });
     }
     for (const p of Array.isArray(v.inDuel) ? v.inDuel : []) {
       if (typeof p.name !== 'string' || (p.side !== 'blue' && p.side !== 'red')) continue;
-      list.push({ name: p.name, team: p.side, colour: COLOURS[p.side], duel: p.side, kills: num(p.kills), deaths: num(p.deaths), beaten: num(p.beaten), inside: p.inside === true });
+      list.push({ name: p.name, team: p.side, colour: COLOURS[p.side], duel: p.side, kills: num(p.kills), assists: 0, deaths: num(p.deaths), beaten: num(p.beaten), inside: p.inside === true });
     }
     const rank = (team) => (team ? (TEAM_ORDER.indexOf(team) + 1 || 99) : 100);
     return list.sort((a, b) => rank(a.team) - rank(b.team) || a.name.localeCompare(b.name));

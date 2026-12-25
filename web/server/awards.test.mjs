@@ -94,6 +94,17 @@ test('each player\'s own line: the best thing they did, by its worth; on the los
   assert.deepEqual(lineOf({ name: 'a', team: 'house', tags: 0, tagged: 0, best: 0, near: 0 }, 'teams'), ['played', 0]);
 });
 
+test('assists at a tag: a line of their own without a tag, else behind the line; Most assists right after Most tags', () => {
+  const t = (name, team, c) => ({ name, team, tags: 0, helps: 0, tagged: 0, best: 0, near: 0, ...c });
+  assert.deepEqual(lineOf(t('a', 'house', { helps: 2, tagged: 9 }), 'teams'), ['helps', 2]);
+  assert.deepEqual(lineOf(t('a', 'house', { tags: 1, helps: 6 }), 'teams'), ['tags', 1], 'a tag of their own comes first');
+  assert.deepEqual(lineOf(row('a', 'blue', { captures: 1, helps: 3 }), 'flag'), ['captures', 1]);
+  const rows = [t('ann', 'house', { tags: 9, helps: 7, best: 5 }), t('bob', 'house', { tags: 3, helps: 2, best: 3 }), t('cid', 'bungalow', { helps: 4, tagged: 6 }), t('dee', 'bungalow', { tagged: 9 })];
+  const r = results('teams', rows, 'house', new Set(rows.map((x) => x.name)));
+  assert.deepEqual(ids(r), ['tagger:ann', 'assist:cid', 'streak:bob', 'neverGaveUp:dee']);
+  assert.deepEqual(r.lines, [['ann', 'tags', 9, 7], ['bob', 'tags', 3, 2], ['cid', 'helps', 4], ['dee', 'tagged', 9]]);
+});
+
 test('the team deathmatch: Most tags, Hardest to catch (tags in a row), Team player (tags with a teammate near)', () => {
   const t = (name, team, c) => ({ name, team, tags: 0, tagged: 0, best: 0, near: 0, ...c });
   const rows = [t('ann', 'house', { tags: 9, best: 5, near: 2 }), t('bob', 'house', { tags: 3, best: 3, near: 3 }), t('cid', 'bungalow', { tags: 4, best: 2, near: 1, tagged: 6 }), t('dee', 'bungalow', { tagged: 9 })];
@@ -204,8 +215,8 @@ test('the team deathmatch counts its own tags: Most tags, a run, with a teammate
   tag(house[1], bung[1]);
   s.game.receive(bung[0], s.game.players.get(bung[0]), JSON.stringify({ t: 'awards', awards: [] }));
   const a = st.acts;
-  assert.deepEqual({ ...a.get(house[0]) }, { tags: 3, tagged: 1, run: 0, best: 3, near: 3 });
-  assert.deepEqual({ ...a.get(bung[1]) }, { tags: 1, tagged: 2, run: 0, best: 1, near: 0 });
+  assert.deepEqual({ ...a.get(house[0]) }, { tags: 3, helps: 0, tagged: 1, run: 0, best: 3, near: 3 });
+  assert.deepEqual({ ...a.get(bung[1]) }, { tags: 1, helps: 0, tagged: 2, run: 0, best: 1, near: 0 });
   s.at(60_000);
   s.tick();
   const end = s.game.modes.state;

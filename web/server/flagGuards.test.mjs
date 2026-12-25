@@ -391,7 +391,7 @@ test('nothing a guard does or suffers counts: no stats, no score, no tag for the
   const f = s.game.modes.state.f;
   assert.deepEqual(f.tags, { blue: 0, red: 0 }, 'not for the tie');
   assert.deepEqual(s.added, [], 'no stored stats');
-  assert.deepEqual(g.score, { kills: 0, deaths: 0, points: 0 });
+  assert.deepEqual(g.score, { kills: 0, assists: 0, deaths: 0, points: 0 });
   assert.equal(p.score.deaths, 0);
   // And the other way.
   s.run(BACK_MS + 3500);

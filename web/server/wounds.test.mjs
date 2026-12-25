@@ -95,6 +95,29 @@ test('in a game: the helper gets the points and a line, the kill and the team sc
   assert.equal(s.sent.get(y).filter((m) => m.t === 'assist').length, 0);
 });
 
+test('an assist stands beside the kills on every scoreboard and in the team game\'s own counts, the last tag\'s too', () => {
+  for (const kind of ['teams', 'flag', null]) {
+    const s = setup(kind);
+    const teams = s.game.modes.state.teams ?? { ann: 'a', bob: 'a', cid: 'b', dee: 'b' };
+    const side = teams.ann;
+    const [x, y] = Object.keys(teams).filter((n) => teams[n] === side);
+    const [v] = Object.keys(teams).filter((n) => teams[n] !== side);
+    if (kind === 'teams') s.game.modes.state.goal = 1; // this tag ends the game: its results have the assist
+    s.game.damage(x, s.p(x), v, s.p(v), 60, false, 'rifle', s.now());
+    s.game.damage(y, s.p(y), v, s.p(v), 60, false, 'rifle', s.now());
+    const of = (n) => s.game.scoreList().find((r) => r.name === n);
+    assert.deepEqual([of(x).kills, of(x).assists, of(y).kills, of(y).assists], [0, 1, 1, 0], kind ?? 'free play');
+    if (kind === 'flag') assert.deepEqual([s.game.modes.state.f.countOf(x).helps, s.game.modes.state.f.countOf(x).assists], [1, 0], 'at a tag, not at a capture');
+    if (kind !== 'teams') continue;
+    assert.equal(s.game.modes.state.phase, 'done');
+    const r = s.game.modes.view().results;
+    assert.deepEqual(r.lines.find((l) => l[0] === x), [x, 'helps', 1]);
+    assert.ok(r.awards.some((a) => a.id === 'assist' && a.name === x));
+    s.game.freshRound();
+    assert.equal(of(x).assists, 0, 'a new round: from nought, as the kills');
+  }
+});
+
 test('health comes back in the team games only, and the page is told', () => {
   for (const [kind, heals] of [['teams', true], ['flag', true], [null, false]]) {
     const s = setup(kind);
@@ -118,4 +141,5 @@ test('no message from a page gives an assist or health', () => {
   for (const m of [{ t: 'assist', victim: 'bob', n: 50 }, { t: 'heal', hp: 100 }, { t: 'hurt', hp: 100 }]) s.game.handle('ann', s.p('ann'), JSON.stringify(m));
   assert.equal(s.p('ann').hp, 30);
   assert.equal(s.p('ann').score.points, 0);
+  assert.equal(s.p('ann').score.assists, 0);
 });

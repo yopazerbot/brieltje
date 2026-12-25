@@ -82,6 +82,8 @@ export interface Score {
   name: string;
   color: string;
   kills: number;
+  /** Players hurt badly a moment before somebody else brought them down (server/wounds.mjs) */
+  assists: number;
   deaths: number;
   points: number;
   alive: boolean;

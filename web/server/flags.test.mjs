@@ -1354,9 +1354,9 @@ test('the counts: each player\'s in the final state every page gets, the admin\'
   assert.equal(s.game.modes.state.phase, 'done');
   const stats = lastMode(s).flag.stats;
   const row = stats.find((x) => x.name === r);
-  assert.deepEqual(row, { name: r, team: 'red', captures: 1, returns: 0, stops: 0, guards: 0, assists: 0, tags: 0, tagged: 1, points: WORTH.capture });
+  assert.deepEqual(row, { name: r, team: 'red', captures: 1, returns: 0, stops: 0, guards: 0, assists: 0, tags: 0, helps: 0, tagged: 1, points: WORTH.capture });
   // b tagged from their base, their flag home: a guard's tag.
-  assert.deepEqual(stats.find((x) => x.name === b), { name: b, team: 'blue', captures: 0, returns: 0, stops: 0, guards: 1, assists: 0, tags: 1, tagged: 0, points: WORTH.guard });
+  assert.deepEqual(stats.find((x) => x.name === b), { name: b, team: 'blue', captures: 0, returns: 0, stops: 0, guards: 1, assists: 0, tags: 1, helps: 0, tagged: 0, points: WORTH.guard });
   assert.equal(stats[0].name, r, 'the most points first');
 });
 

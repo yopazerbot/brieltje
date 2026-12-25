@@ -614,7 +614,7 @@ export class Game {
     this.cracked = new Map(); // pane number -> where its crack is ({ x, y, z }): hit once, standing still
     this.baubles = new Baubles(); // the Christmas tree's broken baubles (server/baubles.mjs: every check)
     this.churchLife = new ChurchLife(CHURCH.anchors); // the candles and the bell rope in the church (server/churchLife.mjs: every check)
-    this.scores = new Map(); // username -> { kills, deaths, points }, kept over reconnects until the next round
+    this.scores = new Map(); // username -> { kills, assists, deaths, points }, kept over reconnects until the next round
     this.roundOver = null; // { winner, until } during the break after a round
     this.items = PICKUPS.map(() => ({ until: 0 })); // weapons lying around: taken until
     this.lastPos = new Map(); // username -> last position, so a reconnect is checked against it
@@ -830,7 +830,7 @@ export class Game {
     const used = new Set([...this.players.values()].map((p) => p.color));
     const color = COLORS.find((c) => !used.has(c)) || COLORS[0];
     const now = Date.now();
-    const score = this.scores.get(name) || { kills: 0, deaths: 0, points: 0 };
+    const score = this.scores.get(name) || { kills: 0, assists: 0, deaths: 0, points: 0 };
     this.scores.set(name, score);
     const player = {
       ws, key: session.key, role: session.role, color, state: null, lastChat: 0, msgs: 0, window: now, address: this.auth.addressOf(req),
@@ -1155,7 +1155,7 @@ export class Game {
 
   scoreList() {
     return [...this.players.entries()].filter(([, p]) => !p.police).map(([name, p]) => ({ // never an officer (server/police.mjs)
-      name, color: this.colorOf(name, p), kills: p.score.kills, deaths: p.score.deaths, points: p.score.points, alive: p.alive, armed: !!p.state?.armed,
+      name, color: this.colorOf(name, p), kills: p.score.kills, assists: p.score.assists ?? 0, deaths: p.score.deaths, points: p.score.points, alive: p.alive, armed: !!p.state?.armed,
       ...(p.guard ? { guard: true } : {}), // a flag game's guard (server/flagGuards.mjs), marked as one on the big screen
     }));
   }
@@ -3181,6 +3181,8 @@ export class Game {
       const helper = this.players.get(n);
       if (helper === target) continue;
       helper.score.points += ASSIST.points;
+      helper.score.assists = (helper.score.assists ?? 0) + 1; // beside their kills on every scoreboard
+      this.modes.helped(n, targetName); // and in the team game's own counts (its results moment)
       this.send(helper.ws, { t: 'assist', victim: targetName, n: ASSIST.points });
     }
     target.weapons = this.loadout(targetName, target); // dropped what they picked up
@@ -3420,7 +3422,7 @@ export class Game {
     this.roundOver = null;
     this.scores.clear();
     for (const [name, p] of this.players) {
-      p.score = { kills: 0, deaths: 0, points: 0 };
+      p.score = { kills: 0, assists: 0, deaths: 0, points: 0 };
       this.scores.set(name, p.score);
     }
     if (text) this.broadcast({ t: 'newround', text, code, args }); // none (null) in a hosted evening's calm free play

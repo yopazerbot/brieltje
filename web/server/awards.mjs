@@ -15,7 +15,8 @@
 //   side first ("Never gave up", else its best in an award not yet given; a winning side without one: its best in an
 //   award not yet given, else "Never gave up"). When both sides have one, the list goes on, then "Never gave up".
 // - Every player's own line (lineOf): the best thing they did, by what each act is worth, even with no award and on
-//   the losing side; nothing done, "played" (thanks for playing).
+//   the losing side; nothing done, "played" (thanks for playing). Their assists at tags (`helps`, server/wounds.mjs) come
+//   behind it: a beginner helps bring somebody down long before they do it alone.
 
 /** How long the results moment shows (server/modes.mjs finish: a team game's `done` phase), then free play. */
 export const RESULTS_MS = 20_000;
@@ -32,6 +33,7 @@ const COUNT = {
   wall: (r) => (r.guards ?? 0) + (r.stops ?? 0),
   helper: (r) => r.assists ?? 0,
   tagger: (r) => r.tags ?? 0,
+  assist: (r) => r.helps ?? 0, // at a tag; `helper` is at a capture
   streak: (r) => r.best ?? 0,
   teamPlayer: (r) => r.near ?? 0,
   neverGaveUp: (r) => r.tagged ?? 0,
@@ -39,25 +41,26 @@ const COUNT = {
 
 /** The awards of each game kind, in the order they are given. */
 export const AWARDS = {
-  flag: ['flagsIn', 'saver', 'wall', 'helper', 'tagger'],
-  assault: ['flagsIn', 'furthest', 'wall', 'saver', 'helper', 'tagger'],
-  teams: ['tagger', 'streak', 'teamPlayer'],
+  flag: ['flagsIn', 'saver', 'wall', 'helper', 'tagger', 'assist'],
+  assault: ['flagsIn', 'furthest', 'wall', 'saver', 'helper', 'tagger', 'assist'],
+  teams: ['tagger', 'assist', 'streak', 'teamPlayer'],
 };
 
 /** What each act is worth for a player's own line (the flag games' points, server/flags.mjs WORTH; a tag less). */
-const LINE_WORTH = { captures: 500, far: 3, returns: 100, stops: 100, assists: 100, guards: 50, tags: 30, best: 0, tagged: 1 };
-const LINE_ACTS = { flag: ['captures', 'returns', 'stops', 'assists', 'guards', 'tags', 'tagged'], assault: ['captures', 'far', 'returns', 'stops', 'assists', 'guards', 'tags', 'tagged'], teams: ['tags', 'tagged'] };
+const LINE_WORTH = { captures: 500, far: 3, returns: 100, stops: 100, assists: 100, guards: 50, tags: 30, helps: 15, best: 0, tagged: 1 };
+const LINE_ACTS = { flag: ['captures', 'returns', 'stops', 'assists', 'guards', 'tags', 'helps', 'tagged'], assault: ['captures', 'far', 'returns', 'stops', 'assists', 'guards', 'tags', 'helps', 'tagged'], teams: ['tags', 'helps', 'tagged'] };
 
 /**
  * A player's own line: [act, n], the best thing they did (the most worth; level: the earlier act), else ['played', 0].
- * `far` (Attack and defend: the flag carried furthest, whole per cent) counts only without a capture.
+ * `far` (Attack and defend: the flag carried furthest, whole per cent) counts only without a capture, `helps` (assists)
+ * only without a tag: with one, they stand behind the line (results).
  */
 export function lineOf(row, kind) {
   let best = ['played', 0];
   let worth = 0;
   for (const act of LINE_ACTS[kind] ?? LINE_ACTS.flag) {
     const n = Number.isFinite(row[act]) ? row[act] : 0;
-    if (n <= 0 || (act === 'far' && (row.captures ?? 0) > 0)) continue;
+    if (n <= 0 || (act === 'far' && (row.captures ?? 0) > 0) || (act === 'helps' && (row.tags ?? 0) > 0)) continue;
     const w = n * LINE_WORTH[act];
     if (w > worth) [best, worth] = [[act, n], w];
   }
@@ -66,9 +69,9 @@ export function lineOf(row, kind) {
 
 /**
  * The results moment of a team game. `kind` 'flag', 'assault' or 'teams'; `rows` each player's counts ({ name, team,
- * ... }: captures, returns, stops, guards, assists, tags, tagged, points, far; or tags, tagged, best, near); `winner`
+ * ... }: captures, returns, stops, guards, assists, tags, helps, tagged, points, far; or tags, helps, tagged, best, near); `winner`
  * the winning team (a row's `team`), or null for a draw; `here`: the names still in the game. Returns { awards: [{ id,
- * name, team, n }], lines: [[name, act, n]] }.
+ * name, team, n }], lines: [[name, act, n, assists]] } (`assists`: only when there are any and the line is not they).
  */
 export function results(kind, rows, winner, here = null) {
   const list = AWARDS[kind] ?? AWARDS.flag;
@@ -119,5 +122,9 @@ export function results(kind, rows, winner, here = null) {
     for (const id of list) if (awards.length < MAX && !done.has(id)) give(id, rows);
     if (awards.length < MAX && !done.has('neverGaveUp')) kind1(rows);
   }
-  return { awards, lines: rows.map((r) => [r.name, ...lineOf(r, kind)]) };
+  const line = (r) => {
+    const l = lineOf(r, kind);
+    return [r.name, ...l, ...(r.helps > 0 && l[0] !== 'helps' ? [r.helps] : [])];
+  };
+  return { awards, lines: rows.map(line) };
 }

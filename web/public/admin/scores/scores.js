@@ -13,7 +13,7 @@
   const T = {
     nl: {
       free: 'Vrij spel', hide: 'Verstoppertje', tag: 'Tikkertje', treasure: 'Schattenjacht', teams: 'Huis tegen bungalow', teamvteam: 'Team tegen team', flag: 'Pak de vlag', assault: 'Aanvallen en verdedigen',
-      firstTo: 'Eerste tot {n} kills wint de ronde', firstToPaint: 'Wie eerst {n} keer tikt, wint de ronde', tags: 'Tikken', tagged: 'Getikt', hiding: 'Verstoppen', seeking: 'Zoeken', playing: 'Bezig', done: 'Afgelopen',
+      firstTo: 'Eerste tot {n} kills wint de ronde', firstToPaint: 'Wie eerst {n} keer tikt, wint de ronde', tags: 'Tikken', assists: 'Geholpen', tagged: 'Getikt', hiding: 'Verstoppen', seeking: 'Zoeken', playing: 'Bezig', done: 'Afgelopen',
       left: 'nog {t}', kills: 'Kills', deaths: 'Dood', points: 'Punten', timeIt: 'Tijd als tikker', coins: 'Munten',
       coinsLeft: '{n} munten liggen nog verstopt', fewest: 'Wie het minst lang tikker was, wint', seeks: 'zoekt', hidden: 'verstopt', it: 'tikker',
       house: 'Huis', bungalow: 'Bungalow', goal: 'eerste tot {n}', wins: '{name} wint de ronde!', next: 'Volgende ronde over {n} s', over: 'Afgelopen!',
@@ -31,7 +31,7 @@
     },
     en: {
       free: 'Free play', hide: 'Hide and seek', tag: 'Tag', treasure: 'Treasure hunt', teams: 'House against bungalow', teamvteam: 'Team against team', flag: 'Steal the flag', assault: 'Attack and defend',
-      firstTo: 'First to {n} kills wins the round', firstToPaint: 'First to {n} tags wins the round', tags: 'Tags', tagged: 'Tagged', hiding: 'Hiding', seeking: 'Seeking', playing: 'Playing', done: 'Over',
+      firstTo: 'First to {n} kills wins the round', firstToPaint: 'First to {n} tags wins the round', tags: 'Tags', assists: 'Assists', tagged: 'Tagged', hiding: 'Hiding', seeking: 'Seeking', playing: 'Playing', done: 'Over',
       left: '{t} left', kills: 'Kills', deaths: 'Deaths', points: 'Points', timeIt: 'Time as it', coins: 'Coins',
       coinsLeft: '{n} coins still hidden', fewest: 'Least time as it wins', seeks: 'seeks', hidden: 'hidden', it: 'it',
       house: 'House', bungalow: 'Bungalow', goal: 'first to {n}', wins: '{name} wins the round!', next: 'Next round in {n} s', over: 'Game over!',
@@ -82,7 +82,7 @@
   let boardAt = 0;
   let playing = { together: [], alone: [] };
 
-  /** One row of the ranking: rank, colour, name (and a note), then up to three numbers. */
+  /** One row of the ranking: rank, colour, name (and a note), then three numbers (or four: the rows' class `four`). */
   function row(rank, p, nums, opts = {}) {
     // The top three in gold, silver and bronze (once they have scored).
     const r = el('div', `row${rank === 1 && opts.lead ? ' first' : ''}${rank >= 1 && rank <= 3 && opts.lead ? ` p${rank}` : ''}${opts.it ? ' it' : ''}${opts.out ? ' out' : ''}`);
@@ -93,7 +93,7 @@
     if (opts.note) name.append(el('small', '', opts.note));
     if (p.guard) name.append(el('small', '', t('guard'))); // a Steal the flag guard (server/flagGuards.mjs): counts for nothing
     r.append(el('div', 'rank', rank ? String(rank) : ''), dot, name);
-    for (let i = 0; i < 3; i++) r.append(el('div', `num${i > 0 ? ' dim' : ''}`, nums[i] === undefined ? '' : String(nums[i])));
+    for (let i = 0; i < Math.max(3, nums.length); i++) r.append(el('div', `num${i > 0 ? ' dim' : ''}`, nums[i] === undefined ? '' : String(nums[i])));
     if (opts.bar !== undefined) {
       const bar = el('div', 'bar');
       const fill = el('i');
@@ -106,7 +106,7 @@
   function head(cols) {
     const h = el('div', 'row head');
     h.append(el('div'), el('div'), el('div'));
-    for (let i = 0; i < 3; i++) h.append(el('div', 'num', cols[i] ?? ''));
+    for (let i = 0; i < Math.max(3, cols.length); i++) h.append(el('div', 'num', cols[i] ?? ''));
     return h;
   }
 
@@ -287,10 +287,11 @@
       list.forEach((p) => box.append(row(0, p, [], { it: seekers.has(p.name), note: seekers.has(p.name) ? t('seeks') : t('hidden') })));
       return box;
     }
-    // Free play: by kills, then fewest deaths, then points; a bar towards the round's limit.
+    // Free play and the flag games: by kills, then fewest deaths, then points; a bar towards the round's limit.
+    box.classList.add('four');
     const list = [...players].sort((a, b) => b.kills - a.kills || a.deaths - b.deaths || b.points - a.points);
-    box.append(head(paint() ? [t('tags'), t('tagged'), t('points')] : [t('kills'), t('deaths'), t('points')]));
-    list.forEach((p, i) => box.append(row(i + 1, p, [p.kills, p.deaths, p.points], { lead: p.kills > 0, out: !p.alive, note: p.alive ? '' : t('out'), bar: p.kills / board.limit })));
+    box.append(head(paint() ? [t('tags'), t('assists'), t('tagged'), t('points')] : [t('kills'), t('assists'), t('deaths'), t('points')]));
+    list.forEach((p, i) => box.append(row(i + 1, p, [p.kills, p.assists ?? 0, p.deaths, p.points], { lead: p.kills > 0, out: !p.alive, note: p.alive ? '' : t('out'), bar: p.kills / board.limit })));
     return box;
   }
 
@@ -317,7 +318,7 @@
     if (rows.length <= 8) return box;
     const grid = el('div', `cols${colsClass(rows.length)}`);
     for (const part of columns(rows)) {
-      const col = el('div', 'rows');
+      const col = el('div', list.className); // `rows`, and `four` for four numbers
       if (top) col.append(top.cloneNode(true));
       col.append(...part);
       grid.append(col);
@@ -558,10 +559,10 @@
       const ul = el('ul', mine.length > 26 ? 'c3' : mine.length > 10 ? 'c2' : '');
       for (const p of mine.sort((a, b) => b.kills - a.kills)) {
         const li = el('li');
-        li.append(el('span', '', p.name), el('b', '', String(p.kills)));
+        li.append(el('span', '', p.name), el('b', '', String(p.kills)), el('small', '', String(p.assists ?? 0)));
         ul.append(li);
       }
-      s.append(ul);
+      s.append(el('div', 'team-cols', `${t(paint() ? 'tags' : 'kills')} · ${t('assists')}`), ul);
       return s;
     };
     const vs = el('div', 'versus', t('goal', { n: mode.goal }));

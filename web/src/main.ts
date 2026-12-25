@@ -280,7 +280,7 @@ import HUTS_DATA from '../shared/tree_huts.json';
 import { cafePrisms, makeCafe } from '../shared/sparrenhof.mjs';
 import { cornerPrisms, makeCornerCafe } from '../shared/cornerCafe.mjs';
 import { ownBlocks, solidBlocks } from '../shared/solidBlocks.mjs';
-import { carName, doorName, isGuard, isOfficerName, lang, onLang, placeName, playerName, plural, portalName, serverText, setLang, t, whoName } from './i18n';
+import { carName, doorName, isGuard, isOfficerName, lang, onLang, placeName, playerName, portalName, serverText, setLang, t, whoName } from './i18n';
 import { seat, tellHost } from './seat';
 import { ViewGlide } from './viewGlide';
 import { motionStrength } from './viewMotion';
@@ -1187,10 +1187,9 @@ const hostNotice = new HostNotice();
 // Steal the flag's task line on the countdown card and its flag markers in the first seconds (ui/objective.ts).
 const objective = new Objective(document.getElementById('host-bar'));
 const resultsPanel = new ResultsPanel(); // a team game's results moment, once it is over (ui/results.ts)
-// A view of the admin's watch page (src/watch.ts): the camera follows a player; their kills for its tag.
+// A view of the admin's watch page (src/watch.ts): the camera follows a player, their score in its tag.
 const watchView = watch ? new WatchView() : null;
 let watching = false;
-const killsOf = new Map<string, number>();
 onWatch((o) => watchView?.set(o.target, o.mode), () => welcomed && !net.ended && (net.switchTo(null), true)); // a player in a duel's room: this view connects there; never once the server ended it
 let eveningTeam: keyof typeof EVENING_TEAMS | null = null;
 const EVENING_TEAMS = { blue: 'eteam.blue', red: 'eteam.red', green: 'eteam.green', purple: 'eteam.purple' } as const;
@@ -4084,7 +4083,7 @@ net.onMessage = (m: ServerMsg) => {
     }
     case 'scores':
       combat.setScores(m.list);
-      for (const s of m.list) killsOf.set(s.name, s.kills);
+      if (watchView) watchView.scores = m.list;
       break;
     case 'race': // the server timed a route you finished together, or counted a gnome: a moment in the route's line (world/goals.ts checks it)
     case 'gnome':
@@ -5769,7 +5768,7 @@ renderer.setAnimationLoop((now: number) => {
   avatars.tick(dt, camera.position, driving || riding || horses.mounted >= 0 || bikes.mounted ? null : player);
   // Watching: the camera on the player followed, and this page's own player with them (the place name, the map, what loads).
   if (watching && watchView) {
-    const at = watchView.update(dt, camera, avatars, (n) => online.get(n) ?? '#fbf6ea', (n) => paintball.on || rules.paintball ? plural(killsOf.get(n) ?? 0, 'watch.tag', 'watch.tags', { n: killsOf.get(n) ?? 0 }) : t('watch.kills', { n: killsOf.get(n) ?? 0 }), (a, b) => world.clearance(a, b));
+    const at = watchView.update(dt, camera, avatars, (n) => online.get(n) ?? '#fbf6ea', paintball.on || !!rules.paintball, (a, b) => world.clearance(a, b));
     if (at) player.place(at.x, at.z, at.y, player.yaw, 0);
   }
   slideSound.update(player.slideSpeed); // the whoosh down the play tower's slide

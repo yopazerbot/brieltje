@@ -246,12 +246,12 @@ export class FlagGame {
   /** `name`'s counts this game (a fresh row the first time). */
   countOf(name) {
     let c = this.counts.get(name);
-    if (!c) this.counts.set(name, (c = { team: this.teams[name] ?? null, captures: 0, returns: 0, stops: 0, guards: 0, assists: 0, tags: 0, tagged: 0, bonus: 0 }));
+    if (!c) this.counts.set(name, (c = { team: this.teams[name] ?? null, captures: 0, returns: 0, stops: 0, guards: 0, assists: 0, tags: 0, helps: 0, tagged: 0, bonus: 0 }));
     return c;
   }
 
   /**
-   * `name` did `act` (a WORTH key, or 'tag' / 'tagged': counted only): one more in their counts, and WORTH's points on the
+   * `name` did `act` (a WORTH key, or 'tag' / 'help' / 'tagged': counted only; `assist` is at a capture, `help` at a tag): one more in their counts, and WORTH's points on the
    * game's own scoreboard (their score's points, sent with the next scores). True when points were given.
    */
   credit(name, act) {
@@ -259,7 +259,7 @@ export class FlagGame {
     if (!name || p?.guard) return false;
     const c = this.countOf(name);
     if (this.teams[name]) c.team = this.teams[name];
-    const key = { capture: 'captures', home: 'returns', stop: 'stops', guard: 'guards', assist: 'assists', tag: 'tags', tagged: 'tagged' }[act];
+    const key = { capture: 'captures', home: 'returns', stop: 'stops', guard: 'guards', assist: 'assists', tag: 'tags', help: 'helps', tagged: 'tagged' }[act];
     c[key]++;
     const worth = WORTH[act] ?? 0;
     if (!worth) return false;
@@ -297,10 +297,10 @@ export class FlagGame {
 
   /**
    * Each player's counts, for the game's end (view `stats`, the results moment) and the admin's board: { name, team,
-   * captures, returns, stops, guards, assists, tags, tagged, points (WORTH's, the acts' only) }, the most points first.
+   * captures, returns, stops, guards, assists, tags, helps, tagged, points (WORTH's, the acts' only) }, the most points first.
    */
   statsList() {
-    return [...this.counts].map(([name, c]) => ({ name, team: c.team, captures: c.captures, returns: c.returns, stops: c.stops, guards: c.guards, assists: c.assists, tags: c.tags, tagged: c.tagged, points: c.bonus }))
+    return [...this.counts].map(([name, c]) => ({ name, team: c.team, captures: c.captures, returns: c.returns, stops: c.stops, guards: c.guards, assists: c.assists, tags: c.tags, helps: c.helps, tagged: c.tagged, points: c.bonus }))
       .sort((a, b) => b.points - a.points || b.tags - a.tags || (a.name < b.name ? -1 : 1));
   }
 

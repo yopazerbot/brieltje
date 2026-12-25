@@ -455,7 +455,7 @@ export class Host {
     const person = (x, name, p) => ({
       ...(load ? { link: linkOf(name, p, load, now) } : {}),
       name, role: p.role, team: this.teamIdOf(name), muted: this.isMuted(name, p), alive: p.alive, ping: p.rttAvg === null ? null : Math.round(p.rttAvg),
-      points: this.scores[name]?.points ?? 0, kills: p.score.kills, deaths: p.score.deaths,
+      points: this.scores[name]?.points ?? 0, kills: p.score.kills, assists: p.score.assists ?? 0, deaths: p.score.deaths,
       inside: !!x.gate.insideOf(p), // inside a private home: the hall screen shows a card, never the picture
       ...(addresses ? connectionOf(p) : {}),
     });

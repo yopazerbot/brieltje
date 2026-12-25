@@ -353,7 +353,7 @@ export class Combat {
       : this.calm ? t('combat.calmGoal')
       : t(paintball.on ? 'paint.goal' : 'combat.goal', { n: this.limit });
     const head = document.createElement('tr');
-    const titles = paintball.on ? (['combat.player', 'paint.tags', 'paint.taggedCol', 'combat.points'] as const) : (['combat.player', 'combat.kills', 'combat.deaths', 'combat.points'] as const);
+    const titles = paintball.on ? (['combat.player', 'paint.tags', 'combat.assists', 'paint.taggedCol', 'combat.points'] as const) : (['combat.player', 'combat.kills', 'combat.assists', 'combat.deaths', 'combat.points'] as const);
     for (const h of titles) {
       const th = document.createElement('th');
       th.textContent = t(h);
@@ -370,7 +370,7 @@ export class Combat {
         name.append(span(playerName(s.name), '', s.color));
         if (!s.armed) name.append(span(t('combat.exploring'), 'exploring'));
         else if (!s.alive) name.append(span(t(paintball.on ? 'paint.out' : 'combat.dead'), 'exploring'));
-        const cells = [s.kills, s.deaths, s.points].map((n) => {
+        const cells = [s.kills, s.assists ?? 0, s.deaths, s.points].map((n) => {
           const td = document.createElement('td');
           td.className = 'num';
           td.textContent = String(n);
@@ -379,7 +379,7 @@ export class Combat {
         tr.append(name, ...cells);
         return tr;
       });
-    $('score-table').replaceChildren(head, ...fitRows(rows, 4));
+    $('score-table').replaceChildren(head, ...fitRows(rows, 5));
   }
 
   /** The scoreboard during Zombies: the wave (and the best ever), each player's zombies beaten (most first) and times down; who waits for the wave's end. */

@@ -269,23 +269,36 @@ export class Modes {
   }
 
   /**
+   * An assist (server/wounds.mjs, game.mjs damage: just before `scored`): `name` had hurt `victim` badly when somebody else
+   * brought them down. Counted for the team game being played, of the other side only: its results moment names it.
+   */
+  helped(name, victim) {
+    const s = this.state;
+    if ((s.kind !== 'flag' && s.kind !== 'teams') || s.phase !== 'playing' || !s.teams[name] || s.teams[name] === s.teams[victim]) return;
+    if (s.kind === 'flag') s.f.credit(name, 'help');
+    else this.actsOf(name).helps++;
+  }
+
+  /** `name`'s counts in the team deathmatch (a fresh row the first time). */
+  actsOf(name) {
+    const acts = (this.state.acts ??= new Map());
+    let r = acts.get(name);
+    if (!r) acts.set(name, (r = { tags: 0, helps: 0, tagged: 0, run: 0, best: 0, near: 0 }));
+    return r;
+  }
+
+  /**
    * The team deathmatch's counts for its results moment (server/awards.mjs), from the server's own tag: the tagger's
    * tags, their run of tags without being tagged (`run`, the best `best`) and their tags with a teammate alive within
    * NEAR_M m (`near`); the tagged one's `tagged`, their run back to nought. Nothing a page says goes in.
    */
   teamActs(killer, victim, team) {
-    const acts = (this.state.acts ??= new Map());
-    const row = (n) => {
-      let r = acts.get(n);
-      if (!r) acts.set(n, (r = { tags: 0, tagged: 0, run: 0, best: 0, near: 0 }));
-      return r;
-    };
-    const k = row(killer);
+    const k = this.actsOf(killer);
     k.tags++;
     k.best = Math.max(k.best, ++k.run);
     const at = this.game.players.get(killer)?.state;
     if (at && [...this.game.players].some(([n, o]) => n !== killer && !o.guard && o.alive && o.state && this.state.teams[n] === team && Math.hypot(o.state.x - at.x, o.state.z - at.z) <= NEAR_M && Math.abs(o.state.y - at.y) <= NEAR_M)) k.near++;
-    const v = row(victim);
+    const v = this.actsOf(victim);
     v.tagged++;
     v.run = 0;
   }
@@ -304,7 +317,7 @@ export class Modes {
     }
     if (s.kind !== 'teams') return null;
     const acts = s.acts ?? new Map();
-    const rows = Object.keys(s.teams).map((name) => ({ name, team: s.teams[name], ...(acts.get(name) ?? { tags: 0, tagged: 0, best: 0, near: 0 }) }));
+    const rows = Object.keys(s.teams).map((name) => ({ name, team: s.teams[name], ...(acts.get(name) ?? { tags: 0, helps: 0, tagged: 0, best: 0, near: 0 }) }));
     const side = typeof args?.side === 'string' ? args.side : null; // the game's own side (house, bungalow): `team` is the name it plays under
     const r = results('teams', rows, side, here);
     return { ...r, awards: r.awards.map((a) => ({ ...a, team: a.team ? this.sideName(a.team) : null, color: (s.colors ?? TEAM_COLORS)[a.team] ?? null })) };

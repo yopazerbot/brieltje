@@ -22,16 +22,16 @@ export interface Award {
 }
 export interface ResultsView {
   awards: Award[];
-  /** Each player's own line: [name, act, n] (server/awards.mjs lineOf) */
-  lines: [string, string, number][];
+  /** Each player's own line: [name, act, n, assists] (server/awards.mjs lineOf; `assists` only when there are any and the line is another) */
+  lines: [string, string, number, number?][];
 }
 
 /** The mode as the server sends it, with what this panel reads beyond ui/games.ts ModeView: the teams' colours, the results. */
 type Shown = ModeView & { colors?: Record<string, string>; results?: ResultsView };
 
-const AWARDS = ['flagsIn', 'furthest', 'saver', 'wall', 'helper', 'tagger', 'streak', 'teamPlayer', 'neverGaveUp'] as const;
+const AWARDS = ['flagsIn', 'furthest', 'saver', 'wall', 'helper', 'tagger', 'assist', 'streak', 'teamPlayer', 'neverGaveUp'] as const;
 type AwardId = (typeof AWARDS)[number];
-const LINES = ['captures', 'far', 'returns', 'stops', 'assists', 'guards', 'tags', 'tagged', 'played'] as const;
+const LINES = ['captures', 'far', 'returns', 'stops', 'assists', 'guards', 'tags', 'helps', 'tagged', 'played'] as const;
 type LineAct = (typeof LINES)[number];
 const COLORS: Record<string, string> = { blue: '#4fa3e0', red: '#e5484d', house: '#4fa3e0', bungalow: '#ff9f43' };
 const hex = (c: unknown, d: string) => (typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) ? c : d);
@@ -43,8 +43,9 @@ export function awardText(id: string, n: number): { title: string; line: string 
   return { title: t(`award.${a}` as const), line: plural(n, `award.n.${a}.one` as const, `award.n.${a}.other` as const, { n }) };
 }
 
-/** Your own line: the best thing you did (server/awards.mjs lineOf), `team` the name your side plays under. */
-export function lineText(act: string, n: number, team: string): string {
+/** Your own line: the best thing you did (server/awards.mjs lineOf), `team` the name your side plays under; `assists` behind it. */
+export function lineText(act: string, n: number, team: string, assists = 0): string {
+  if (assists > 0) return `${lineText(act, n, team)} · ${t('res.assists', { n: assists })}`;
   const a: LineAct = (LINES as readonly string[]).includes(act) ? (act as LineAct) : 'played';
   if (a === 'played') return t('res.line.played', { team });
   if (a === 'far') return t('res.line.far', { n });
@@ -128,9 +129,9 @@ export class ResultsPanel {
     this.head.textContent = serverText(v.resultCode, v.resultArgs, v.result ?? '');
     const [a, b] = sides;
     this.score.textContent = `${t('res.score', { ta: label(a), a: v.score?.[a] ?? 0, b: v.score?.[b] ?? 0, tb: label(b) })} · ${t(!winSide ? 'res.draw' : winSide === team ? 'res.won' : 'res.lost')}`;
-    // Your own line, the best thing you did (the server's), else thanks for playing.
+    // Your own line, the best thing you did (the server's) and your assists, else thanks for playing.
     const line = r.lines.find((l) => Array.isArray(l) && l[0] === this.me);
-    this.mine.textContent = lineText(String(line?.[1] ?? 'played'), Number(line?.[2]) || 0, label(team));
+    this.mine.textContent = lineText(String(line?.[1] ?? 'played'), Number(line?.[2]) || 0, label(team), Number(line?.[3]) || 0);
     // The awards' names: a title, the name in its team's colour, the number; yours marked.
     const rows = r.awards.slice(0, 4).flatMap((x) => {
       const w = awardText(String(x.id), Number(x.n) || 0);

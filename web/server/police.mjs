@@ -219,7 +219,7 @@ export class Police {
       ws: STUB, key: null, role: 'guard', guard: { team: null, i }, police: true, color: OFFICER.color,
       state: { x, y, z, yaw: 0, pitch: 0, armed: true, flying: false, w: OFFICER.gun, c: false, a: false },
       lastChat: 0, msgs: 0, window: 0, address: null, device: null,
-      score: { kills: 0, deaths: 0, points: 0 }, hp: OFFICER.hp, alive: true, respawnAt: Infinity, protectedUntil: 0, nextHit: 0, weapons: new Set([OFFICER.gun]), joinTime: now, spawned: false,
+      score: { kills: 0, assists: 0, deaths: 0, points: 0 }, hp: OFFICER.hp, alive: true, respawnAt: Infinity, protectedUntil: 0, nextHit: 0, weapons: new Set([OFFICER.gun]), joinTime: now, spawned: false,
       nades: [], thrown: [],
       sight: false, stamp: t, fresh: true, warp: 0, sentKey: '', slot: (i * 7) % 20, full: false,
       states: 0, others: 0, pingN: 0, pingAt: 0, pingNext: Infinity, rtt: null, rttAvg: null, ctGap: null, ctAt: 0, heard: Infinity,

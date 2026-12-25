@@ -46,6 +46,7 @@ main { min-height: 0; display: flex; flex-direction: column; justify-content: sa
   gap: calc(var(--f) * 0.5); padding: calc(var(--f) * 0.35) calc(var(--f) * 0.6);
   background: var(--raised); border-radius: calc(var(--f) * 0.5); box-shadow: 0 calc(var(--f) * 0.15) 0 var(--edge); transition: transform 0.4s ease;
 }
+.rows.four .row { grid-template-columns: calc(var(--f) * 1.5) calc(var(--f) * 0.65) minmax(0, 1fr) repeat(4, calc(var(--f) * 3)); } /* tags, assists, tagged, points */
 .row.head { padding-top: 0; padding-bottom: 0; background: none; box-shadow: none; }
 /* A column's heading wider than its numbers runs out to the left, over the gap, never under its neighbour's numbers. */
 .row.head .num { display: flex; justify-content: flex-end; white-space: nowrap; font-family: var(--display); font-size: max(1.15vmin, calc(var(--f) * 0.425)); font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
@@ -90,9 +91,14 @@ main { min-height: 0; display: flex; flex-direction: column; justify-content: sa
 .teams.long .team h2 { margin: 0; }
 .teams.long .team .score { font-size: 8vmin; }
 .teams.long .team.bungalow .score { order: -1; text-align: left; }
-.teams.long .team ul { grid-column: 1 / -1; }
+.teams.long .team ul, .teams.long .team-cols { grid-column: 1 / -1; }
 .teams.long .versus { max-width: 13vmin; padding-top: 3vmin; font-size: 3vmin; text-align: center; }
-.team li b { font-family: var(--display); font-variant-numeric: tabular-nums; }
+/* A player's tags, their assists dimmer beside them; what the two are, over the list. */
+.team li b, .team li small { font-family: var(--display); font-variant-numeric: tabular-nums; }
+.team li b { margin-left: auto; }
+.team li small { min-width: 1.3em; font-size: 0.85em; font-weight: 500; text-align: right; color: var(--muted); align-self: center; }
+.team-cols { margin-top: 1.4vmin; font-family: var(--display); font-size: 1.7vmin; font-weight: 600; letter-spacing: 0.08em; text-align: right; text-transform: uppercase; color: var(--muted); }
+.team-cols + ul { margin-top: 0.6vmin; }
 .versus { padding-top: 10vmin; font-family: var(--display); font-size: 4vmin; font-weight: 600; color: var(--muted); }
 .goalbar { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 1vmin; height: 1.6vmin; }
 .goalbar i { position: relative; display: block; height: 100%; overflow: hidden; border-radius: 1vmin; background: rgba(13, 20, 48, 0.6); }
@@ -172,6 +178,7 @@ header .hall-sound { position: static; margin-top: 0.8vmin; }
   grid-template-columns: calc(var(--f) * 1.45) calc(var(--f) * 0.62) minmax(0, 1fr) max(calc(var(--f) * 2.4), 6.2vmin) repeat(2, max(calc(var(--f) * 2.1), 6.2vmin));
   gap: calc(var(--f) * 0.45); padding: calc(var(--f) * 0.26) calc(var(--f) * 0.55);
 }
+.tonight .rows.four .row { grid-template-columns: calc(var(--f) * 1.45) calc(var(--f) * 0.62) minmax(0, 1fr) max(calc(var(--f) * 2.4), 6.2vmin) repeat(3, max(calc(var(--f) * 2.1), 6.4vmin)); }
 .tonight .row:not(.head) .num.dim { font-size: calc(var(--f) * 0.85); }
 .tonight .row.head .num { font-size: max(1.3vmin, calc(var(--f) * 0.46)); letter-spacing: 0.05em; }
 .tonight .cols.two { display: grid; grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)); gap: 0 2.6vmin; }
@@ -184,9 +191,9 @@ header .hall-sound { position: static; margin-top: 0.8vmin; }
 .tonight .cols.tighter .row { padding: calc(var(--f) * 0.07) calc(var(--f) * 0.45); line-height: 1.15; }
 .tonight .cols.many { gap: 0 2vmin; }
 .tonight .cols.c3 { --cols: 3; } .tonight .cols.c4 { --cols: 4; } .tonight .cols.c5 { --cols: 5; }
-/* Three columns: the last number gives way (tonight: the games; in a game: the points). Four or five: only the first. */
+/* Three columns: the last number gives way (tonight: the games; in a game: the times tagged and the points). Four or five: only the first. */
 .tonight .cols.many .row { grid-template-columns: calc(var(--f) * 1.3) calc(var(--f) * 0.6) minmax(0, 1fr) max(calc(var(--f) * 2.4), 6.2vmin) max(calc(var(--f) * 2.1), 5.4vmin); }
-.tonight .cols.many .row > .num:nth-child(6) { display: none; }
+.tonight .cols.many .row > .num:nth-child(6), .tonight .cols.many .row > .num:nth-child(7) { display: none; }
 .tonight .cols.c4 .row, .tonight .cols.c5 .row { grid-template-columns: calc(var(--f) * 1.3) calc(var(--f) * 0.6) minmax(0, 1fr) max(calc(var(--f) * 2.4), 6.2vmin); }
 .tonight .cols.c4 .row > .num:nth-child(5), .tonight .cols.c5 .row > .num:nth-child(5) { display: none; }
 

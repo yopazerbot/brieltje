@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import type { Avatars } from '../net/avatars';
+import type { Score } from '../net/client';
 import type { WatchMode } from '../watch';
-import { t } from '../i18n';
+import { plural, t } from '../i18n';
 
 /**
  * A view of the admin's watch page (src/watch.ts): the camera follows one player, behind them (over their shoulder, a
@@ -10,6 +11,8 @@ import { t } from '../i18n';
  * first player there is; the one chosen out of sight (inside a private home) or gone: the camera stays put. Everything shown is put in with textContent.
  */
 export class WatchView {
+  /** The scores as the server last sent them (its tag's second line). */
+  scores: Score[] = [];
   target = '';
   mode: WatchMode = 'behind';
   private following = '';
@@ -28,16 +31,24 @@ export class WatchView {
     parent.append(this.tag);
   }
 
+  /** `name`'s kills (tags in the paint look) and assists: "7 tags · 3 assists". */
+  private tally(name: string, paint: boolean): string {
+    const s = this.scores.find((x) => x.name === name);
+    const n = s?.kills ?? 0, a = s?.assists ?? 0;
+    const kills = paint ? plural(n, 'watch.tag', 'watch.tags', { n }) : t('watch.kills', { n });
+    return a > 0 ? `${kills} · ${plural(a, 'watch.assist', 'watch.assists', { n: a })}` : kills;
+  }
+
   /** Who is followed now ('' for nobody: nobody plays yet). */
   get who(): string {
     return this.following;
   }
 
   /**
-   * Each frame, after the others are posed (avatars.tick): the camera on the player followed. `colour` and `score`: their
-   * colour and kills from the scores (the tag). Returns where they stand, for the place name, the map and what is loaded.
+   * Each frame, after the others are posed (avatars.tick): the camera on the player followed. `colour`: their colour, `paint`:
+   * the paint look's words (the tag). Returns where they stand, for the place name, the map and what is loaded.
    */
-  update(dt: number, camera: THREE.PerspectiveCamera, avatars: Avatars, colour: (name: string) => string, score: (name: string) => string,
+  update(dt: number, camera: THREE.PerspectiveCamera, avatars: Avatars, colour: (name: string) => string, paint: boolean,
     clearance?: (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) => number): THREE.Vector3 | null {
     const names = avatars.names();
     // The one chosen while they are here; else whoever was followed, else the first player there is.
@@ -56,7 +67,7 @@ export class WatchView {
     }
     this.tagName.textContent = this.following;
     this.tagName.style.color = colour(this.following);
-    this.tagSub.textContent = v.alive ? score(this.following) : t('watch.down');
+    this.tagSub.textContent = v.alive ? this.tally(this.following, paint) : t('watch.down');
     // Where the camera wants to be: their eyes, or behind and above them along where they look.
     const eye = v.car ? 1.3 : v.crouch ? 1.15 : 1.62;
     const fx = -Math.sin(v.yaw), fz = -Math.cos(v.yaw);

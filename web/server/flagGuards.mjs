@@ -189,7 +189,7 @@ export class FlagGuards {
       ws: STUB, key: null, role: 'guard', guard: { team, i }, color: FLAG_COLORS[team],
       state: { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, armed: true, flying: false, w: 'rifle', c: false, a: false },
       lastChat: 0, msgs: 0, window: 0, address: null, device: null,
-      score: { kills: 0, deaths: 0, points: 0 }, hp: 100, alive: true, respawnAt: 0, protectedUntil: 0, nextHit: 0, weapons: new Set(), joinTime: now, spawned: false,
+      score: { kills: 0, assists: 0, deaths: 0, points: 0 }, hp: 100, alive: true, respawnAt: 0, protectedUntil: 0, nextHit: 0, weapons: new Set(), joinTime: now, spawned: false,
       nades: [], thrown: [],
       // The ticks' fields (Game.snapshot): read as a page of today's protocol that never answers a ping or falls silent.
       sight: false, stamp: t, fresh: true, warp: 0, sentKey: '', slot: (i * 3 + (team === 'red' ? 1 : 0)) % 20, full: false,
