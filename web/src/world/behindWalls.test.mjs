@@ -134,16 +134,25 @@ function outBy(eye, p, open) {
 }
 
 test('an eye in a home sees out by its windows and open doors only, and never loses what stands in the home', () => {
-  let [hidden, found, shown] = [0, 0, 0];
-  for (let round = 0; round < 60; round++) {
-    const at = [rnd(0.4, 8.6), rnd(0.5, 2.3), rnd(0.4, 3.6)], room = at[0] < 5 ? 0 : 1, wide = new Set(['between', 'front'].filter(() => rnd() < 0.5));
-    const ways = [];
+  let [hidden, found, shown, grown, gone, right] = [0, 0, 0, 0, 0, 0];
+  for (let round = 0; round < 120; round++) {
+    const at = [rnd(0.4, 8.6), rnd(0.5, 2.3), rnd(0.4, 3.6)], wide = new Set(['between', 'front'].filter(() => rnd() < 0.5));
+    if (round % 2) {
+      // Right before a window or the front door, or beside it along the wall.
+      const [, , x0, z0, x1, z1] = OPENINGS[1 + (round >> 1) % 4], t = rnd(-0.4, 1.4), off = rnd(0.13, 0.7), upright = x0 === x1;
+      at[0] = Math.max(0.05, Math.min(8.95, upright ? (x0 ? x0 - off : off) : x0 + (x1 - x0) * t));
+      at[2] = Math.max(0.05, Math.min(3.95, upright ? z0 + (z1 - z0) * t : z0 ? z0 - off : off));
+    }
+    const room = at[0] < 5 ? 0 : 1, ways = [];
     let all = false;
     roomsSeen(OPENINGS, [[2.5, 2], [7, 2]], room, at[0], at[2], (id) => wide.has(id), at[1], (start, w, low) => {
       all ||= w > 6.2;
       ways.push([Math.cos(start), Math.sin(start), Math.cos(start + w), Math.sin(start + w), low]);
     });
-    if (all) continue; // right before a window it sees all there is
+    if (all) { // in the opening itself it sees all there is
+      right++;
+      continue;
+    }
     const h = new Horizon();
     h.begin(...at);
     h.within({ ways, corners: [0, 0, 9, 0, 9, 4, 0, 4], doors: 0 });
@@ -163,8 +172,50 @@ test('an eye in a home sees out by its windows and open doors only, and never lo
       const [x, z] = [rnd(0.1, 8.6), rnd(0.1, 3.6)];
       assert.equal(h.hides(x, z, x + 0.3, z + 0.3, rnd(0.1, 2.5)), false, 'what stands in the home');
     }
+    // What grows out of doors, up to the very walls.
+    for (let i = 0; i < 150; i++) {
+      const [w, d, tall] = [rnd(0.2, 2), rnd(0.2, 2), rnd(0.1, 1.5)], along = rnd(-2, 10), near = rnd(0.01, 2.5);
+      const [x, z] = [[along, 4 + near], [along, -d - near], [9 + near, along / 2], [-w - near, along / 2]][i % 4];
+      const says = h.hides(x, z, x + w, z + d, tall, true);
+      let none = true;
+      for (let k = 0; k < 80 && none; k++) none = !outBy(at, [x + rnd() * w, k % 2 ? tall : rnd() * tall, z + rnd() * d], (id) => wide.has(id));
+      if (says) assert.ok(none, `grass seen after all: eye ${at.map((v) => v.toFixed(2))}, box ${[x, z, x + w, z + d, tall].map((v) => v.toFixed(2))}, doors ${[...wide]}`);
+      if (none) grown++;
+      if (none && says) gone++;
+    }
   }
-  assert.ok(shown > 1500 && found / hidden > 0.85, `${found} of ${hidden} found, ${shown} shown`);
+  assert.ok(shown > 1500 && found / hidden > 0.8, `${found} of ${hidden} found, ${shown} shown`);
+  assert.ok(gone / grown > 0.9, `${gone} of ${grown} out of doors right by the walls`);
+  assert.ok(right < 6, `${right} of 120 eyes see all round`);
+});
+
+test('in the street what grows is hidden by the houses like the rest', () => {
+  const h = new Horizon();
+  h.begin(0, 1.6, 0);
+  h.within({ ways: [], corners: [-3, -3, 3, -3, 3, 3, -3, 3], doors: 0 });
+  assert.equal(h.hides(1, 1, 2, 2, 0.5, true), true, 'a room without a window: no grass at all');
+  assert.equal(h.hides(-2, -2, 2, 2, 0.5, true), true, 'nor in the square the home stands in');
+  assert.equal(h.hides(-2, -2, 2, 2, 1.8, true), true);
+  assert.equal(h.hides(1, 1, 2, 2, 0.5), false);
+  assert.equal(h.hides(-2, -2, 2, 2, 0.5), false);
+  h.begin(0, 1.6, 0);
+  h.within({ ways: [[1, -0.2, 1, 0.2, -0.3]], corners: [-3, -3, 3, -3, 3, 3, -3, 3], doors: 0 }); // a window over a sill
+  assert.equal(h.hides(-2, -2, 2, 2, 0.5, true), true, 'under its sill');
+  assert.equal(h.hides(-6, -6, 6, 6, 0.5, true), false, 'over it, further off');
+  h.begin(0, 1.6, 0);
+  h.wall(8, -4, 8, 4, 3);
+  assert.equal(h.hides(5, -1, 7, 1, 0.5, true), false, 'the next eye is out of doors again');
+  assert.equal(h.hides(10, -1, 12, 1, 0.5, true), true);
+});
+
+test('each way out is found once, also where two rooms have a wall full of doors between them', () => {
+  const between = Array.from({ length: 6 }, (_, i) => [0, 1, 5, 0.2 + i * 0.6, 5, 0.6 + i * 0.6, 0, 2.1, '', 1]);
+  const windows = [[1, -1, 9, 1, 9, 3, 0.5, 2.3, '', 1], [0, -1, 1, 0, 2.5, 0, 0.9, 2.2, '', 1]];
+  for (const u of [4.8, 3, 1]) {
+    let ways = 0;
+    assert.deepEqual(roomsSeen([...between, ...windows], [[2.5, 2], [7, 2]], 0, u, 2, () => false, 1.6, () => ways++), [0, 1]);
+    assert.ok(ways >= 2 && ways <= 7, `${ways} ways out from ${u}`);
+  }
 });
 
 test('two windows either side of a corner are one: the glass round it is a way out too', () => {

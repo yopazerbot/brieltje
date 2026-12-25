@@ -77,6 +77,8 @@ export class Horizon {
   /** For an eye in a home: the rise of the lowest line that leaves it there, and how far the home goes. */
   private sill = new Float32Array(COLUMNS);
   private ends = new Float32Array(COLUMNS);
+  private home = false;
+  private lowest = Infinity;
 
   /** Nothing hidden yet, seen from here. */
   begin(x: number, y: number, z: number): void {
@@ -87,6 +89,7 @@ export class Horizon {
     this.many.fill(0);
     this.from.fill(1);
     this.to.fill(0);
+    this.home = false;
   }
 
   /** A wall straight from (ax, az) to (bx, bz), closed from the ground up to `top`. */
@@ -148,6 +151,7 @@ export class Horizon {
    */
   within({ ways, corners }: Outlook): void {
     const { sill } = this;
+    this.home = true;
     sill.fill(Infinity);
     for (const [ax, az, bx, bz, low] of ways) {
       const a = round(ax, az) * QUARTER;
@@ -178,7 +182,11 @@ export class Horizon {
       const col = Math.floor(round(x, z) * QUARTER) % COLUMNS;
       ends[col] = Math.max(ends[col], Math.hypot(x, z));
     }
-    for (let c = 0; c < COLUMNS; c++) if (sill[c] > -Infinity) this.hold(c, ends[c], sill[c]);
+    this.lowest = Infinity;
+    for (let c = 0; c < COLUMNS; c++) {
+      if (sill[c] > -Infinity) this.hold(c, ends[c], sill[c]);
+      if (sill[c] < this.lowest) this.lowest = sill[c];
+    }
   }
 
   /** Column `c` is closed from `far` metres out for all below the line that rises `rise` a metre. */
@@ -214,8 +222,12 @@ export class Horizon {
     rises[o + at] = rise;
   }
 
-  /** Whether the box between x0, z0 and x1, z1 on the plan, no higher than `top`, lies wholly behind the walls. */
-  hides(x0: number, z0: number, x1: number, z1: number, top: number): boolean {
+  /**
+   * Whether the box between x0, z0 and x1, z1 on the plan, no higher than `top`, lies wholly behind the walls. `grows`: what is
+   * in it stands out of doors only (grass, leaves, plants in a garden). An eye in a home sees that by its windows and open doors
+   * alone, also what grows right against its walls, where a thing of any other kind may as well stand in the home.
+   */
+  hides(x0: number, z0: number, x1: number, z1: number, top: number, grows = false): boolean {
     x0 -= this.x;
     x1 -= this.x;
     z0 -= this.z;
@@ -223,7 +235,8 @@ export class Horizon {
     const dx = x0 > 0 ? x0 : x1 < 0 ? -x1 : 0;
     const dz = z0 > 0 ? z0 : z1 < 0 ? -z1 : 0;
     const near = Math.sqrt(dx * dx + dz * dz);
-    if (near === 0) return false; // over it, under it or in it
+    const out = grows && this.home;
+    if (near === 0 && !out) return false; // over it, under it or in it
     const up = top - this.y;
     let rise = up / near;
     if (up < 0) {
@@ -231,6 +244,7 @@ export class Horizon {
       const az = Math.max(-z0, z1);
       rise = up / Math.sqrt(ax * ax + az * az);
     }
+    if (near === 0) return this.lowest >= rise; // the grass round the home, and no window or door that shows the ground
     // Its two outermost corners, the way round.
     let a: number;
     let b: number;
@@ -248,9 +262,10 @@ export class Horizon {
       b = round(x1, z1);
     }
     if (b < a) b += 4;
-    const { far, rise: rises, many } = this;
+    const { far, rise: rises, many, sill } = this;
     for (let c = Math.floor(a * QUARTER), end = Math.floor(b * QUARTER); c <= end; c++) {
       const col = c % COLUMNS;
+      if (out && sill[col] >= rise) continue;
       const o = col * DEEP;
       let k = many[col] - 1;
       // The furthest of its walls that still stands before the box hides the most.

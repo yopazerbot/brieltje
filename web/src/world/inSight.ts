@@ -8,9 +8,9 @@ import { planesOf } from './viewCells';
  * every side, and the chip worked through all of it, also in a room with one window: 175,000 triangles, of which a few
  * thousand showed (measured, 25 Dec 2026).
  *
- * They stand upright, turned round their own axis only. Fill them with `clear`, `add` for each and `done`; `look` before
- * every picture. A mesh keeps its place among what is drawn with none of its copies in sight, so its shader is made with
- * the others' and not at the first turn of your head.
+ * They stand upright, turned round their own axis only, and out of doors. Fill them with `clear`, `add` for each and `done`;
+ * `look` before every picture. A mesh keeps its place among what is drawn with none of its copies in sight, so its shader is
+ * made with the others' and not at the first turn of your head.
  */
 
 /** Metres kept round a copy: the wind moves its tips. */
@@ -96,7 +96,7 @@ export class InSight {
       while (p < 20 && view[p] * x + view[p + 1] * y + view[p + 2] * z + view[p + 3] >= -r) p += 4;
       if (p < 20) continue;
       const w = at[o + 4];
-      if (walls !== null && walls.hides(x - w, z - w, x + w, z + w, at[o + 5])) continue;
+      if (walls !== null && walls.hides(x - w, z - w, x + w, z + w, at[o + 5], true)) continue;
       same = same && n < this.shown && picked[n] === i;
       picked[n++] = i;
     }

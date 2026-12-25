@@ -40,7 +40,7 @@ export interface ScatterView {
   /** Whether one of these things can stand anywhere in x0..x1, z0..z1 */
   stands: (x0: number, z0: number, x1: number, z1: number) => boolean;
   /** The walls round the eye: what stands behind them is left out (world/hidden.ts) */
-  walls?: { hides(x0: number, z0: number, x1: number, z1: number, top: number): boolean } | null;
+  walls?: { hides(x0: number, z0: number, x1: number, z1: number, top: number, grows?: boolean): boolean } | null;
 }
 
 export class ScatterCells {
@@ -180,6 +180,6 @@ function inView(v: ScatterView, x0: number, x1: number, z0: number, z1: number):
   for (let k = 0; k < 20; k += 4) {
     if (p[k] * (p[k] > 0 ? x1 : x0) + p[k + 1] * (p[k + 1] > 0 ? y1 : y0) + p[k + 2] * (p[k + 2] > 0 ? z1 : z0) + p[k + 3] < 0) return false;
   }
-  if (v.walls && v.walls.hides(x0, z0, x1, z1, y1)) return false;
+  if (v.walls && v.walls.hides(x0, z0, x1, z1, y1, true)) return false;
   return v.stands(x0, z0, x1, z1);
 }

@@ -11,6 +11,8 @@ export type Opening = PackHead['through'][number];
 
 /** Metres: this close to an opening everything beyond it may be in view (the eye may stand in it) */
 const NEAR = 0.7;
+/** Metres: and this close to a window or an outer door all there is out of doors, which is far more to draw than the rooms are */
+const IN = 0.12;
 const TURN = Math.PI * 2;
 
 /** So much wider all round is an opening for what is drawn beyond it: from aside one sees past its ends, by a slanted reveal or a round corner */
@@ -57,6 +59,33 @@ export function faces(o: Opening, m: readonly number[], u: number, d: number): b
   return side > 0 !== eye > 0;
 }
 
+/** Where the eye still looks past the openings behind it: from where (an angle in plan) and how wide, and between which rises. */
+interface Look { start: number; wide: number; low: number; high: number }
+
+/** What of it goes through one more opening: its ends (ax, ay) and (bx, by) from the eye, the nearest of it `near` away, its foot and head over the eye. Null: nothing. */
+function past(look: Look, ax: number, ay: number, bx: number, by: number, near: number, foot: number, head: number): Look | null {
+  const { start, wide } = look;
+  const far = Math.max(Math.hypot(ax, ay), Math.hypot(bx, by));
+  const low = Math.max(look.low, foot / (foot < 0 ? near : far));
+  const high = Math.min(look.high, head / (head > 0 ? near : far));
+  if (low >= high) return null;
+  const cross = ax * by - ay * bx;
+  const a = cross > 0 ? Math.atan2(ay, ax) : Math.atan2(by, bx);
+  const b = cross > 0 ? Math.atan2(by, bx) : Math.atan2(ay, ax);
+  const width = (((b - a) % TURN) + TURN) % TURN;
+  if (wide >= TURN) return { start: a, wide: width, low, high };
+  let off = (((a - start) % TURN) + TURN) % TURN;
+  if (off > Math.PI) off -= TURN;
+  const lo = Math.max(0, off), hi = Math.min(wide, off + width);
+  return hi <= lo ? null : { start: start + lo, wide: hi - lo, low, high };
+}
+
+/** Whether all that look `b` sees, `a` sees too. */
+function takesIn(a: Look, b: Look): boolean {
+  if (a.low > b.low || a.high < b.high) return false;
+  return a.wide >= TURN || ((((b.start - a.start) % TURN) + TURN) % TURN) + b.wide <= a.wide + 1e-9;
+}
+
 /**
  * The rooms seen from (u, d), standing in room `from` (-1: outside), nearest first. `open`: whether a door stands open (one
  * with glass is seen through when shut too). `middles`: a spot well inside each room, to tell an outer wall's two sides.
@@ -65,44 +94,31 @@ export function faces(o: Opening, m: readonly number[], u: number, d: number): b
  */
 export function roomsSeen(openings: readonly Opening[], middles: readonly (readonly number[])[], from: number, u: number, d: number, open: (door: string) => boolean, y?: number, outside?: (start: number, wide: number, low: number) => void): number[] {
   const out: number[] = from >= 0 ? [from] : [];
-  const queue: { room: number; start: number; wide: number; came: number; depth: number; low: number; high: number }[] = [{ room: from, start: 0, wide: TURN, came: -1, depth: 0, low: -Infinity, high: Infinity }];
+  /** What has gone through each opening, to either side. From room to room and back by another door the same is found again and again. */
+  const gone: (Look[] | undefined)[] = [];
+  const queue: { room: number; look: Look; came: number; depth: number }[] = [{ room: from, look: { start: 0, wide: TURN, low: -Infinity, high: Infinity }, came: -1, depth: 0 }];
   while (queue.length) {
-    const { room, start, wide, came, depth, low, high } = queue.shift()!;
+    const { room, look, came, depth } = queue.shift()!;
     for (let i = 0; i < openings.length; i++) {
       const o = openings[i];
       if (i === came || (o[0] !== room && o[1] !== room) || (!o[9] && !open(o[8]))) continue;
       const to = o[0] === room ? o[1] : o[0];
       const ax = o[2] - u, ay = o[3] - d, bx = o[4] - u, by = o[5] - d;
-      let first = 0, width = TURN, least = low, most = high;
-      const near = distance(ax, ay, bx, by);
-      if (near > NEAR) {
-        const cross = ax * by - ay * bx;
-        if (room < 0 && !faces(o, middles[to], u, d)) continue; // from outside only through a wall that faces you
-        if (y !== undefined) {
-          const far = Math.max(Math.hypot(ax, ay), Math.hypot(bx, by)), foot = o[6] - y, head = o[7] - y;
-          least = Math.max(low, foot / (foot < 0 ? near : far));
-          most = Math.min(high, head / (head > 0 ? near : far));
-          if (least >= most) continue;
-        }
-        const a = cross > 0 ? Math.atan2(ay, ax) : Math.atan2(by, bx);
-        const b = cross > 0 ? Math.atan2(by, bx) : Math.atan2(ay, ax);
-        width = (((b - a) % TURN) + TURN) % TURN;
-        if (wide >= TURN) first = a;
-        else {
-          let off = (((a - start) % TURN) + TURN) % TURN;
-          if (off > Math.PI) off -= TURN;
-          const lo = Math.max(0, off), hi = Math.min(wide, off + width);
-          if (hi <= lo) continue;
-          first = start + lo;
-          width = hi - lo;
-        }
-      } else if (wide < TURN) {
-        first = start;
-        width = wide;
+      const near = distance(ax, ay, bx, by), [foot, head] = y === undefined ? [-Infinity, Infinity] : [o[6] - y, o[7] - y];
+      if (near > NEAR && room < 0 && !faces(o, middles[to], u, d)) continue; // from outside only through a wall that faces you
+      const on = near > NEAR ? past(look, ax, ay, bx, by, near, foot, head) : look;
+      if (!on) continue;
+      const before = (gone[i * 2 + (o[0] === room ? 0 : 1)] ??= []);
+      if (before.some((b) => takesIn(b, on))) continue;
+      before.push(on);
+      if (to >= 0) {
+        if (!out.includes(to)) out.push(to);
+      } else if (outside) {
+        const off = Math.abs(ax * by - ay * bx) / (Math.hypot(bx - ax, by - ay) || 1);
+        const sky = near > NEAR || off <= IN ? on : past(look, ax, ay, bx, by, near, foot, head);
+        if (sky) outside(sky.start, sky.wide, sky.low);
       }
-      if (to < 0) outside?.(first, width, least);
-      else if (!out.includes(to)) out.push(to);
-      if (depth < 5) queue.push({ room: to, start: first, wide: width, came: i, depth: depth + 1, low: least, high: most });
+      if (depth < 5) queue.push({ room: to, look: on, came: i, depth: depth + 1 });
     }
   }
   return out;
