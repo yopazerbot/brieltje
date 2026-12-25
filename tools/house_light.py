@@ -22,6 +22,7 @@ What data/<house>.json has to say (every place as [u, v, y] in the house's frame
             fine     meshes of the finer file with places of their own (its rooms); the light falls on them too
             skyRoot  true: the right half has the root of the sky's share, for rooms, where little of it comes (the finer file says so too)
 And where there is a data/<house>_probes.json: strips beside things in those rooms, whose light the things take over (tools/field_house_fine.py).
+Its `through`: [strip, the one at the other side, how much of that one's light comes through], for curtains.
             street   the street lamps' heads near the house: [u, v, y, strength]
 
 `--look` only draws a picture from (u, v, y) to (u, v, y), to judge the lamps by.
@@ -180,8 +181,9 @@ house, _ = read(MODELS / f"{NAME}.glb")
 lit = [m for m in house if m["L"] is not None]
 FINE = read(MODELS / f"{NAME}_fine.glb") if (MODELS / f"{NAME}_fine.glb").exists() else ([], {})
 lit += [m for m in FINE[0] if m["name"] in LIGHT.get("fine", ())]
-if (ROOT / f"data/{NAME}_probes.json").exists():
-    strips = json.loads((ROOT / f"data/{NAME}_probes.json").read_text(encoding="utf-8"))
+PROBES = ROOT / f"data/{NAME}_probes.json"
+strips = json.loads(PROBES.read_text(encoding="utf-8")) if PROBES.exists() else {}
+if strips:
     lit.append(dict(name="strips", P=np.array(strips["P"], float).reshape(-1, 3), L=np.array(strips["L"], float).reshape(-1, 2), M=None,
                     F=np.array([(4 * i + a, 4 * i + b, 4 * i + c) for i in range(len(strips["P"])) for a, b, c in ((0, 1, 2), (0, 2, 3))])))
 assert {m["name"] for m in lit} == set(TONES), ("light.tones has to name the meshes with a place", sorted(m["name"] for m in lit))
@@ -200,7 +202,7 @@ if FINE[0]:
     fine, extras = FINE
     shines = [i for i, row in enumerate(extras["palette"]) if extras["kinds"][row[1]] in ("glow", "xmas")]
     for m in fine:
-        if m["name"] in ("hf_things", "hf_inside"):
+        if m["name"] in ("hf_things", "hf_inside", "hf_within"):
             solid(m["name"], m["P"], m["F"][~np.isin(m["M"][m["F"][:, 0]], shines)], [matt("things", (.2, .19, .17))])
 
 
@@ -348,6 +350,51 @@ for tri, y in zip(places, up_of):  # each piece's own rectangle: its faces all l
     up[max(y0, 0):y1, max(x0, 0):x1] = y
 open_ = math.pi * (.5 * (1 + up) + .06 * .5 * (1 - up))
 share = np.clip(day / open_, 0, 1)
+
+
+def smooth(img, on, s):
+    """A soft brush within `on`, `s` texels wide: nothing runs in from beside it."""
+    n = math.ceil(3 * s)
+    w = np.exp(-.5 * (np.arange(-n, n + 1) / s) ** 2)
+
+    def run(a):
+        for axis in (0, 1):
+            a = np.apply_along_axis(lambda v: np.convolve(np.pad(v, n), w, "valid"), axis, a)
+        return a
+    return np.where(on, run(img * on) / np.maximum(run(on.astype(float)), 1e-9), img)
+
+
+# The rooms are dim, a ceiling's share is told against the little that comes from below, and what grain the light has shows there: a brush over each piece.
+for m in lit:
+    if m["name"] not in LIGHT.get("fine", ()):
+        continue
+    piece = np.arange(len(m["P"]))
+    for _ in range(12):  # the triangles that share corners are one piece
+        low = piece[m["F"]].min(1)
+        np.minimum.at(piece, m["F"].ravel(), np.repeat(low, 3))
+    for p in np.unique(piece[m["F"][:, 0]]):
+        at = m["L"][m["F"][piece[m["F"][:, 0]] == p].ravel()] * (W, H)
+        (x0, y0), (x1, y1) = np.floor(at.min(0)).astype(int) - 2, np.ceil(at.max(0)).astype(int) + 2
+        r = np.s_[max(y0, 0):y1, max(x0, 0):x1]
+        on, wide = day[r] + night[r].sum(2) > 0, 2.4 if up[r].mean() < -.7 else .8
+        share[r] = smooth(share[r], on, wide)
+        for c in range(3):
+            night[r][..., c] = smooth(night[r][..., c], on, wide * .6)
+# Linen lets light through: what falls on one side of a curtain shows on its other side too, so it glows in a lit window.
+if strips.get("through"):
+    P4, L4 = np.array(strips["P"], float).reshape(-1, 4, 3), np.array(strips["L"], float).reshape(-1, 4, 2) * (W, H)
+    was = night.copy(), share.copy()
+    for i, j, much in strips["through"]:
+        c = [int(np.linalg.norm(P4[j] - p, axis=1).argmin()) for p in P4[i]]  # which corner lies behind which
+        o, a, b = L4[i, 0], L4[i, 1] - L4[i, 0], L4[i, 3] - L4[i, 0]
+        o2, a2, b2 = L4[j, c[0]], L4[j, c[1]] - L4[j, c[0]], L4[j, c[3]] - L4[j, c[0]]
+        (x0, y0), (x1, y1) = np.floor(L4[i].min(0)).astype(int) - 1, np.ceil(L4[i].max(0)).astype(int) + 1
+        ys, xs = np.mgrid[y0:y1, x0:x1]
+        at = np.stack([xs + .5, ys + .5], -1) - o
+        s, t = np.clip(at @ a / (a @ a), .01, .99)[..., None], np.clip(at @ b / (b @ b), .01, .99)[..., None]
+        there = np.floor(o2 + s * a2 + t * b2).astype(int)
+        night[ys, xs] += much * was[0][there[..., 1], there[..., 0]]
+        share[ys, xs] = np.minimum(1, share[ys, xs] + much * was[1][there[..., 1], there[..., 0]])
 night[:3, :4] = 0
 share[:3, :4] = 1
 both = np.zeros((H, W * 2, 4), np.float32)

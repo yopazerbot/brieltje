@@ -49,7 +49,7 @@ GROUND = json.loads((ROOT / "web/src/data/house_shell.json").read_text(encoding=
 # --- the looks: one constant each, so a colour changes in one line --------------------------------------------------
 # (a tint lies over a picture with a colour of its own: the slats' is brown, the gravel's sand, the micro-cement's a warm grey)
 SLAT = "#dde2ee"    # the upright slats, brown as in the reference images (black boards: "#4a5668")
-SLATS = ["#b28b6d", "#a57d60", "#bc9677", "#997257"]  # one by one, in the finer file (black boards: "#2b2a29", "#262524", "#302f2d", "#232221")
+SLATS = ["#9c7a5f", "#906e54", "#a58468", "#86644c"]  # one by one, in the finer file (black boards: "#2b2a29", "#262524", "#302f2d", "#232221")
 RENDER = "#eeecea"  # the pale greige render, over the micro-cement's clouds
 BLACK = "#1c1c1e"   # window frames, panels, the roofs' edges
 STEEL = "#2f2a27"   # the big pane's splayed steel frame at the front
@@ -555,7 +555,7 @@ h.foot((LEN, DEP), (LEN, 9.93), (1, 0))
 h.foot((LEN, 5.77), (LEN, 0), (1, 0))
 h.glass("home-pane", None, (LEN - .08, 8.63), (LEN - .08, 5.77), (1, 0), 0, SOFFIT, end=(.05, .05), depth=.02)
 h.openings[-1]["wall"] = "home-side"
-h.bar(home, "vh_trim", DEP - 9.93, DEP - 8.63, LAWN - .1, SOFFIT, .05, .09, DOOR, ends="", lie="")
+h.bar(home, "vh_trim", DEP - 9.93, DEP - 8.63, LAWN - .1, SOFFIT, .05, .09, DOOR, ends="b", lie="")
 
 # --- the band and the canopy -----------------------------------------------------------------------------------------------
 def band(a, b, out):
@@ -654,6 +654,9 @@ h.poly("vh_trim", [(0, v, y) for v, y in ((STEP, LAWN - .1), (1.45, LAWN - .1), 
 
 # --- small things on the walls -------------------------------------------------------------------------------------------------
 h.box("vh_trim", LEN, LEN + .07, 10.12, 10.2, 1.4, 1.56, BLACK, bottom=True)  # by the side door
+RECESS = (1.0, 3.0)
+for u in RECESS:  # and two that shine down the slats beside the front door
+    h.box("vh_trim", u - .036, u + .036, STEP - .112, STEP, 2.9, 3.05, BLACK, bottom=True)
 h.box("vh_trim", LEN, LEN + .05, 1.55, 1.67, 5.7, 5.82, BLACK, bottom=True)
 # The heat pump against that wall, on two feet.
 h.box("vh_trim", LEN + .15, LEN + .5, 12.8, 13.8, .1, .86, "#cfcfcb", bottom=True)
@@ -713,7 +716,7 @@ for a, b, out in ((STRIP_RING[0], STRIP_RING[1], (0, 1)), (STRIP_RING[1], STRIP_
 # --- the picnic table in plain shapes: a wooden top and two benches on folded plates (its published size: 2.38 x 1.63 x 0.74 m) --
 TU, TV = 2.05, 14.15
 TABLE = {"at": [TU, TV], "size": [2.38, 1.63, .74], "bench": .45}
-TIMBER, PLATE = "#b0764a", "#b9bcbf"
+TIMBER, PLATE = "#c79c78", "#b9bcbf"
 plain = lambda *q: h.box("vh_plain_small", *q, bottom=True)
 plain(TU - 1.19, TU + 1.19, TV - .4, TV + .4, .70, .74, TIMBER)
 for s in (-1, 1):
@@ -769,6 +772,7 @@ for points, r0, r1 in green.STEMS:
 for p, way, size, tone in green.tree_leaves(5, .115):
     leaf((p[0] + tu, p[1] + tv, p[2]), way, size, mix("tree", tone), green.outwards(p), .5)
 garden = {
+    "floor": [list(wpt(*p)) for p in FLOOR],  # indoors: no fallen leaves there
     "lawns": [{"a": 90, "w": .525, "p": [LAWN_RING]}],  # the way its stripes run (degrees from the x axis) and how broad one is
     "trunk": {"x": wpt(*green.TREE)[0], "z": wpt(*green.TREE)[1], "h": 2.9, "r": 1.15},
     "plants": [{"kind": 1, "x": -19.7, "z": 10.85, "h": .82, "w": 1.25, "turn": .4, "tone": .5}, {"kind": 1, "x": -20.75, "z": 10.95, "h": .74, "w": 1.15, "turn": 2.1, "tone": .35},
@@ -776,9 +780,10 @@ garden = {
 }
 
 # --- the light ------------------------------------------------------------------------------------------------------------------------
-LAMPS = [{"kind": "spot", "at": [u, v, SOFFIT]} for u, v in ((.55, 8.9), (.55, 11.2), (1.2, 13.4), (2.9, 13.4), (3.0, .45), (1.9, .45))]
+LAMPS = [{"kind": "spot", "at": [u, v, SOFFIT]} for u, v in ((.55, 8.9), (.55, 11.2), (1.2, 13.4), (2.9, 13.4))]
+LAMPS += [{"kind": "down", "at": [u, STEP, 2.98], "way": [0, -1]} for u in RECESS]  # over the slats beside the front door
 LAMPS += [{"kind": "wall", "at": [LEN, 10.16, 1.48], "way": [1, 0]}]
-OWN = [[*wpt(u, v), y, s] for u, v, y, s in ((.6, 10.0, 2.5, 3.6), (2.2, 13.2, 2.5, 4.2), (2.4, .2, 2.5, 3.0), (6.0, -.8, 2.2, 2.6), (LEN + .4, 7.2, 2.2, 2.0))]
+OWN = [[*wpt(u, v), y, s] for u, v, y, s in ((.6, 10.0, 2.5, 5.8), (2.2, 13.2, 2.5, 6.2), (2.4, .2, 2.5, 3.6), (6.0, -.8, 2.2, 2.6), (LEN + .4, 7.2, 2.2, 2.0))]
 OWN = [[x, round(F + y, 3), z, s] for x, z, y, s in OWN]
 # In the rooms: spots in the ceilings, a lamp over the counter and the table, one standing, one over the desk, four upstairs.
 CEIL = 2.688

@@ -45,20 +45,24 @@ def _sub(a, b):
     return tuple(x - y for x, y in zip(a, b))
 
 
-def twigs(seed=11, count=150):
+def twigs(seed=11, count=192):
     """The crown's twigs: (from where on a stem, a bend, its end), its end somewhere in the dome's outer part, in clumps."""
     rnd = random.Random(seed)
     starts = [p for points, *_ in STEMS[1:] for p in points if p[2] > 1.45]
     (cu, cv, cy), (ru, rv), up, down = DOME
     clumps = []
-    for i in range(26):
+    for i in range(34):
         turn, high = i * 2.39996 + rnd.uniform(-.3, .3), rnd.uniform(-.55, 1)
         out = math.sqrt(max(0.0, 1 - max(high, 0) ** 2)) * rnd.uniform(.72, 1)
         clumps.append((cu + ru * out * math.cos(turn), cv + rv * out * math.sin(turn), cy + high * (up if high > 0 else down)))
     made = []
     for i in range(count):
         c = clumps[i % len(clumps)]
-        end = (c[0] + rnd.gauss(0, .17), c[1] + rnd.gauss(0, .17), c[2] + rnd.gauss(0, .11))
+        end = (c[0] + rnd.gauss(0, .21), c[1] + rnd.gauss(0, .21), c[2] + rnd.gauss(0, .13))
+        far = math.sqrt(((end[0] - cu) / ru) ** 2 + ((end[1] - cv) / rv) ** 2 + ((end[2] - cy) / (up if end[2] > cy else down)) ** 2)
+        if far > 1:  # no twig stands out of the dome by more than a leaf or two
+            far = 1 / (1 + (far - 1) * .8)
+            end = (cu + (end[0] - cu) * far, cv + (end[1] - cv) * far, cy + (end[2] - cy) * far)
         start = min(starts, key=lambda p: sum((a - b) ** 2 for a, b in zip(p, end)) * rnd.uniform(.8, 1.25))
         bend = _lerp(start, end, .55)
         made.append((start, (bend[0], bend[1], bend[2] + .06), end))
@@ -116,5 +120,8 @@ def hedge_leaves(count, size, seed=9):
                 n, p = (s, 0, 0), ((u1 if s > 0 else u0) + s * lump(v, y * 1.7), v, y)
             way = _unit((n[0] * .7 + rnd.gauss(0, .6), n[1] * .7 + rnd.gauss(0, .6), n[2] * .6 + .35 + rnd.gauss(0, .5)))
             tone = .25 + .55 * (p[2] - foot) / high + rnd.gauss(0, .17) + (.12 if side == "top" else 0)
+            if rnd.random() < .16:  # loose shoots, past where the shears went
+                more = abs(rnd.gauss(0, .06))
+                p = tuple(x + more * d for x, d in zip(p, n))
             out.append((p, way, size * rnd.uniform(.7, 1.2), min(1.0, max(0.0, tone)), n))
     return out

@@ -17,10 +17,11 @@ import { SHADOW_LAYER } from './tiles';
  *
  * One mesh for all that is solid: each corner names a row of a palette (colour, kind, roughness, metalness), and the kind says
  * what the shader draws on it from metres along and across the grain (wood, cloth, cord, stone, rust, bark, cut logs, solar
- * cells). So a chair of thirty cords and the wall behind it cost one draw, and no picture is fetched.
+ * cells, the dark behind slats). So a chair of thirty cords and the wall behind it cost one draw, and no picture is fetched.
  *
- * A house whose glass one looks through has its rooms in the file too (`hf_rooms`, `hf_inside`: the house on the field side,
- * tools/field_house_fine.py): the same look, no snow, and sun only as far as a shadow map says where it comes in.
+ * A house whose glass one looks through has its rooms in the file too (the house on the field side, tools/field_house_fine.py):
+ * `hf_rooms` their walls, `hf_inside` what stands where the sun comes in, `hf_within` the rest, which throws no shadow, `hf_xmas_in`
+ * what comes round Christmas. The same look, no snow, and sun only as far as a shadow map says where it comes in.
  */
 
 /** Drawn within this many metres of the house's middle. */
@@ -32,17 +33,32 @@ type Row = [colour: string, kind: number, rough: number, metal: number];
 /** The glass, where the file says so: how much it mirrors straight on, how much of what is behind it it swallows, its tint. */
 type Pane = [mirror: number, tint: number, colour: string];
 
-const VERT_PARS = (rows: number) => /* glsl */ `
+/** The number a kind has in the file, for the shaders. */
+const defines = (kinds: string[]) => kinds.map((k, i) => `#define HF_${k.toUpperCase()} ${i}`).join('\n');
+const VERT_PARS = (rows: number, kinds: string[]) => /* glsl */ `
+${defines(kinds)}
 attribute float made;
 uniform vec4 hfTone[ ${rows} ]; uniform vec2 hfMade[ ${rows} ];
-varying vec2 vHfG; varying vec3 vHfAt; flat varying vec4 vHfTone; flat varying vec2 vHfMade;`;
+varying vec2 vHfG; varying vec3 vHfAt; flat varying vec4 vHfTone; flat varying vec2 vHfMade; varying float vHfOver;`;
 const VERT = /* glsl */ `
 vHfG = uv * ${SPAN.toFixed(1)}; vHfTone = hfTone[ int( made * 255.0 + 0.5 ) ]; vHfMade = hfMade[ int( made * 255.0 + 0.5 ) ];
-vHfAt = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;`;
+vHfAt = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;
+vHfOver = 0.0;
+#ifdef HF_GAP
+// The dark wall behind upright slats: where the dark between two of them gets too narrow for the picture it comes forward over them.
+if ( int( vHfTone.a + 0.5 ) == HF_GAP ) {
+  float hfFar = max( distance( cameraPosition, vHfAt ), 0.01 );
+  float hfCos = abs( dot( normalize( cameraPosition.xz - vHfAt.xz + 1e-4 ), normalize( mat3( modelMatrix ) * normal ).xz ) );
+  // What one sees of the 23 mm between them past the slats' own 24 mm, as an angle: under two or three pixels it breaks up.
+  float hfSeen = max( 0.0, 0.023 * hfCos - 0.024 * sqrt( max( 0.0, 1.0 - hfCos * hfCos ) ) ) / hfFar;
+  vHfOver = smoothstep( 4.0, 7.0, hfFar ) * ( 1.0 - smoothstep( 0.0009, 0.002, hfSeen ) );
+  transformed += normal * 0.034 * vHfOver / vec3( length( modelMatrix[ 0 ].xyz ), length( modelMatrix[ 1 ].xyz ), length( modelMatrix[ 2 ].xyz ) ); // metres, whatever the file counts in
+}
+#endif`;
 
 const PARS = (kinds: string[]) => /* glsl */ `
-${kinds.map((k, i) => `#define HF_${k.toUpperCase()} ${i}`).join('\n')}
-varying vec2 vHfG; varying vec3 vHfAt; flat varying vec4 vHfTone; flat varying vec2 vHfMade;
+${defines(kinds)}
+varying vec2 vHfG; varying vec3 vHfAt; flat varying vec4 vHfTone; flat varying vec2 vHfMade; varying float vHfOver;
 uniform sampler2D hfNoise; uniform float hfNight; uniform float hfTime;
 float hfN( vec2 p ) { return texture2D( hfNoise, p ).r; }
 vec2 hfRise( vec2 p ) { float a = hfN( p ); return vec2( hfN( p + vec2( 0.008, 0.0 ) ), hfN( p + vec2( 0.0, 0.008 ) ) ) - a; }
@@ -151,6 +167,19 @@ vec3 hfGlow = vec3( 0.0 );
     hfGlow = c * ( 0.12 + 13.0 * hfNight ) * ( id > 0.8 ? 0.65 + 0.35 * sin( hfTime * ( 1.1 + 2.0 * id ) + id * 40.0 ) : 1.0 );
     c *= 0.5;
   }
+  #ifdef HF_GAP
+  if ( hfKind == HF_GAP ) {
+    // Dark; over the slats their own colour, 42 of every 65 mm, as much of it as falls in the pixel. Seen along the wall, the slats' sides fill the gaps.
+    vec3 n = normalize( cross( dFdx( vHfAt ), dFdy( vHfAt ) ) );
+    vec2 to = cameraPosition.xz - vHfAt.xz;
+    float straight = dot( to, n.xz ), sides = min( 1.0, 1.04 * length( to - n.xz * straight ) / max( abs( straight ), 1e-3 ) );
+    float q = g.y / 0.065, w = max( fwidth( q ), 1e-4 ), a = q - 0.5 * w, b = q + 0.5 * w;
+    float slat = ( floor( b ) - floor( a ) ) * 0.646 + min( fract( b ), 0.646 ) - min( fract( a ), 0.646 );
+    slat = clamp( slat / w, 0.0, 1.0 );
+    c *= mix( 0.04, mix( mix( 0.04, 0.42, sides ), 0.8 + 0.4 * mix( hfHash( vec2( floor( q ), 3.0 ) ), 0.5, smoothstep( 0.3, 1.0, w ) ), slat ), vHfOver );
+    hfEdge = 0.45;
+  }
+  #endif
   diffuseColor.rgb = c;
 }
 `;
@@ -228,6 +257,7 @@ export class HouseFine {
     scene.traverse((o) => { if (o.userData.palette) extras = o.userData; });
     const { palette = [], kinds = [], pane = [0.05, 0.05, '#dfe9e8'], skyRoot } = extras;
     const look = this.looks(palette, kinds, pane);
+    if (extras.pane) look.glass.defines = { ...look.glass.defines, GLASS_SOFT: '' }; // large ones one stands close to (world/glassLook.ts)
     const meshes: THREE.Mesh[] = [];
     scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
     for (const mesh of meshes) {
@@ -240,8 +270,9 @@ export class HouseFine {
       }
       const glass = mesh.name === 'hf_glass';
       const cut = mesh.name.endsWith('_cut');
-      mesh.material = glass ? look.glass : cut ? look.cut : /^hf_(rooms|inside)$/.test(mesh.name) ? look.indoors() : look.solid;
-      mesh.castShadow = !glass && !mesh.name.startsWith('hf_xmas');
+      const indoors = /^hf_(rooms|inside|within|xmas_in)(_cut)?$/.test(mesh.name);
+      mesh.material = glass ? look.glass : indoors ? look.indoors(cut) : cut ? look.cut : look.solid;
+      mesh.castShadow = !glass && !mesh.name.startsWith('hf_xmas') && mesh.name !== 'hf_within';
       mesh.receiveShadow = !glass;
       if (cut) mesh.customDepthMaterial = look.depth;
       if (mesh.name.startsWith('hf_xmas')) this.festive.push(mesh);
@@ -283,7 +314,7 @@ export class HouseFine {
       if (cut) m.defines = { ...m.defines, HF_CUT: '' };
       m.onBeforeCompile = (s) => {
         Object.assign(s.uniforms, { hfTone: { value: tone }, hfMade: { value: made }, hfNoise: { value: groundNoise() }, hfNight: this.night, hfTime: this.time });
-        s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${VERT_PARS(palette.length)}`).replace('#include <begin_vertex>', `#include <begin_vertex>\n${VERT}`);
+        s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${VERT_PARS(palette.length, kinds)}`).replace('#include <begin_vertex>', `#include <begin_vertex>\n${VERT}`);
         s.fragmentShader = s.fragmentShader
           .replace('#include <common>', `#include <common>\n${PARS(kinds)}`)
           .replace('#include <color_fragment>', `#include <color_fragment>\n${LOOK}`)
@@ -294,7 +325,7 @@ export class HouseFine {
           .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularF90 = hfEdge;');
         if (indoors) s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${INDOORS}`);
       };
-      m.customProgramCacheKey = () => `houseFine${cut ? 'Cut' : indoors ? 'Indoors' : ''}${palette.length}|${kinds.join()}`;
+      m.customProgramCacheKey = () => `houseFine${cut ? 'Cut' : ''}${indoors ? 'Indoors' : ''}${palette.length}|${kinds.join()}`;
       return m;
     };
     const solid = snowy(make(false), { amount: 0.95 });
@@ -308,8 +339,8 @@ export class HouseFine {
         .replace('#include <map_fragment>', '#include <map_fragment>\n{ float s = clamp( vHfG.x * 10.0, 0.0, 1.0 ); if ( pow( max( sin( 3.14159 * pow( s, 0.62 ) ), 0.0 ), 0.75 ) < abs( vHfG.y - 1.0 ) * 20.0 ) discard; }');
     };
     depth.customProgramCacheKey = () => 'houseFineDepth';
-    let within: THREE.Material | undefined;
-    return { solid, cut, glass, depth, indoors: () => (within ??= make(false, true)) };
+    const within: THREE.Material[] = [];
+    return { solid, cut, glass, depth, indoors: (leaves: boolean) => (within[+leaves] ??= leaves ? softCut(make(true, true)) : make(false, true)) };
   }
 
   /** Each frame: `on` where the preset draws them (Medium and up); `night` 0 (day) to 1. */
