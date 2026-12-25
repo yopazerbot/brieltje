@@ -1,4 +1,4 @@
-/* The slideshow of renders (slides.js): pictures that fade into each other with a slow zoom, and a
+/* The slideshow of pictures from the game (slides.js): they fade into each other with a slow zoom, and a
    small bar of buttons. "bg" fills the window behind the page; "hero" is a band at the top. */
 .slides { overflow: hidden; background: #0d0f12; }
 .slides.bg { position: fixed; inset: 0; z-index: -2; }

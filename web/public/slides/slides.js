@@ -1,9 +1,6 @@
-// The slideshow of renders behind the start screen and the site's other pages: the town with its
-// church and school, by day and at night, FC Smetlede's training under the floodlights, the helicopter
-// over the church square, the square at dusk, the house,
-// a wet street at night, the church square with its board, the bungalow, the tree huts by the café
-// Sparrenhof at dusk, the school's playground, Molenhoek in the rain, the café by day and a parachute
-// over the town at dusk, a brick house on Kapellenhoek (tools/still/, Blender), day and dusk, night or rain taking turns. Any element with
+// The slideshow of pictures from the game behind the start screen and the site's other pages, taken in the
+// game itself (tools/dev/stills.mjs, all of them again with one command). Some fit part of the year only
+// (`when` below): nobody sees a Christmas tree in March or a green wood in January. Any element with
 // data-slides becomes one; class "bg" fills the window behind the page, class "hero" is a band at
 // the top. Back, pause and next buttons and a dot per slide go into the element, or into
 // [data-slides-controls] when the page has one (a footer, so they never cover the page on a phone).
@@ -12,23 +9,57 @@
 // system for less motion; the buttons always work. Captions follow the page's language
 // (<html lang>, also when it changes).
 (() => {
-  const SLIDES = [
-    { src: '/start/town', focus: '72% 50%', nl: 'Smetlede: de kerk en de school', en: 'Smetlede: the church and the school' },
-    { src: '/start/football', focus: '66% 50%', nl: 'FC Smetlede: training onder de schijnwerpers', en: 'FC Smetlede: training under the floodlights' },
-    { src: '/start/heli-church', focus: '77% 45%', nl: 'Smetlede: de helikopter boven het kerkplein', en: 'Smetlede: the helicopter over the church square' },
-    { src: '/start/square-dusk', focus: '72% 50%', nl: 'Smetlede: het kerkplein in de schemering', en: 'Smetlede: the church square at dusk' },
-    { src: '/start/house', focus: '58% 45%', nl: 'Het nieuwe huis', en: 'The new house' },
-    { src: '/start/street-night', focus: '60% 50%', nl: 'Smetlede bij nacht, na de regen', en: 'Smetlede at night, after the rain' },
-    { src: '/start/square', focus: '64% 50%', nl: 'Smetlede: het kerkplein met het dorpsbord', en: 'Smetlede: the church square and its village board' },
-    { src: '/start/town-night', focus: '62% 50%', nl: 'Smetlede bij nacht', en: 'Smetlede at night' },
-    { src: '/start/bungalow', focus: '66% 50%', nl: 'De bungalow', en: 'The bungalow' },
-    { src: '/start/sparrenhof-dusk', focus: '62% 50%', nl: 'De boomhutten bij café Sparrenhof in de schemering', en: 'The tree huts by café Sparrenhof at dusk' },
-    { src: '/start/school', focus: '60% 50%', nl: 'Smetlede: de speelplaats van de school', en: "Smetlede: the school's playground" },
-    { src: '/start/street-rain', focus: '50% 50%', nl: 'Molenhoek in de regen', en: 'Molenhoek in the rain' },
-    { src: '/start/sparrenhof', focus: '50% 50%', nl: 'Café Sparrenhof aan het bos', en: 'Café Sparrenhof by the wood' },
-    { src: '/start/parachute', focus: '68% 50%', nl: 'Met de parachute boven Smetlede', en: 'By parachute over Smetlede' },
-    { src: '/start/kapellenhoek', focus: '66% 50%', nl: 'Een bakstenen huis in Kapellenhoek', en: 'A brick house on Kapellenhoek' },
+  /**
+   * `focus`: what stays in view where the screen is narrower than the picture. `when` it fits, else all year:
+   *   market     the Christmas market on the church square: first Sunday of Advent up to and with 4 January
+   *   christmas  the tree and the lights: up to and with 6 January (both as shared/calendar.mjs and season.ts have it)
+   *   plain      the rest of the year: no tree, no lights
+   *   winter     bare trees; quiet: the same, but not while Christmas is on
+   *   green      leaves on the trees
+   */
+  const ALL = [
+    { src: '/start/christmas-square', focus: '72% 50%', when: 'christmas', nl: 'De kerstboom op het kerkplein', en: 'The Christmas tree on the church square' },
+    { src: '/start/square-dusk', focus: '68% 50%', when: 'quiet', nl: 'Het kerkplein na de regen', en: 'The church square after the rain' },
+    { src: '/start/christmas-dusk', focus: '72% 50%', when: 'christmas', nl: 'Het kerkplein na de regen', en: 'The church square after the rain' },
+    { src: '/start/market-night', focus: '80% 50%', when: 'market', nl: 'Een avond op de kerstmarkt', en: 'An evening at the Christmas market' },
+    { src: '/start/heli-church', focus: '75% 45%', when: 'winter', nl: 'Met de helikopter boven de kerk', en: 'By helicopter over the church' },
+    { src: '/start/christmas-church', focus: '66% 50%', when: 'christmas', nl: 'Kerstmis in de kerk', en: 'Christmas in the church' },
+    { src: '/start/church', focus: '66% 50%', when: 'plain', nl: 'Binnen in de kerk', en: 'Inside the church' },
+    { src: '/start/cafe', focus: '74% 50%', nl: 'Binnen in café Onder den Toren', en: 'Inside café Onder den Toren' },
+    { src: '/start/parachute', focus: '68% 45%', when: 'winter', nl: 'Met de parachute boven Smetlede', en: 'By parachute over Smetlede' },
+    { src: '/start/christmas-roofs', focus: '66% 50%', when: 'christmas', nl: 'Over de touwbrug, hoog boven het plein', en: 'Over the rope bridge, high above the square' },
+    { src: '/start/roofs', focus: '66% 50%', when: 'quiet', nl: 'Over de touwbrug, hoog boven het plein', en: 'Over the rope bridge, high above the square' },
+    { src: '/start/street-night', focus: '78% 50%', when: 'christmas', nl: 'Kerstlichtjes in de regen', en: 'Christmas lights in the rain' },
+    { src: '/start/spirit', focus: '76% 50%', when: 'winter', nl: 'De Beekgeest tussen de bomen', en: 'The Brook Spirit among the trees' },
+    { src: '/start/town', focus: '68% 50%', when: 'quiet', nl: 'Smetlede in het avondlicht', en: 'Smetlede in the evening light' },
+    { src: '/start/party', focus: '64% 50%', nl: 'Feest in de zaal van café Sparrenhof', en: 'A party in the hall of café Sparrenhof' },
+    { src: '/start/street-rain', focus: '66% 50%', when: 'quiet', nl: 'Molenhoek in de regen', en: 'Molenhoek in the rain' },
+    { src: '/start/sparrenhof-dusk', focus: '66% 50%', when: 'winter', nl: 'Café Sparrenhof in de schemering', en: 'Café Sparrenhof at dusk' },
+    { src: '/start/horse', focus: '70% 50%', when: 'quiet', nl: 'Te paard door het bos', en: 'On horseback through the wood' },
+    { src: '/start/christmas-tower', focus: '64% 50%', when: 'christmas', nl: 'Het kerkplein vanaf de toren', en: 'The church square from the tower' },
+    { src: '/start/town-night', focus: '70% 50%', when: 'christmas', nl: 'Smetlede bij nacht', en: 'Smetlede at night' },
+    { src: '/start/school', focus: '68% 50%', when: 'winter', nl: 'Smetlede: de speelplaats van de school', en: "Smetlede: the school's playground" },
+    { src: '/start/house', focus: '62% 50%', when: 'quiet', nl: 'Het nieuwe huis', en: 'The new house' },
   ];
+  /** Today in Brussels, where the game's calendar is kept: the year, and the month and day as one number (1225). */
+  function today() {
+    const now = new Date();
+    try {
+      const [y, m, d] = now.toLocaleDateString('sv-SE', { timeZone: 'Europe/Brussels' }).split('-').map(Number);
+      if (y && m && d) return [y, m * 100 + d];
+    } catch {
+      // no time zones here: the computer's own day
+    }
+    return [now.getFullYear(), (now.getMonth() + 1) * 100 + now.getDate()];
+  }
+  const [year, date] = today();
+  // The first Sunday of Advent, counted in December's days: nought is 30 November.
+  const sunday = 3 - new Date(Date.UTC(year, 11, 24)).getUTCDay();
+  const advent = sunday > 0 ? 1200 + sunday : 1130 + sunday;
+  const christmas = date >= advent || date <= 106;
+  const winter = date >= 1110 || date < 420;
+  const FITS = { market: date >= advent || date <= 104, christmas, plain: !christmas, winter, quiet: winter && !christmas, green: !winter };
+  const SLIDES = ALL.filter((s) => !s.when || FITS[s.when]);
   const WORDS = {
     nl: { prev: 'Vorige', next: 'Volgende', pause: 'Pauzeren', play: 'Afspelen', go: 'Naar beeld {n}: {c}', label: 'Beelden uit het spel' },
     en: { prev: 'Previous', next: 'Next', pause: 'Pause', play: 'Play', go: 'Go to picture {n}: {c}', label: 'Pictures from the game' },
