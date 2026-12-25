@@ -1,4 +1,5 @@
-"""Clothes as they hang on a hanger: `tools/clothes.npz`, which tools/home_things.py (`garment`) hangs under a rail.
+"""Clothes as they hang on a hanger or on a hook: `tools/clothes.npz`, which tools/home_things.py hangs under a rail (`garment`)
+or on a wall (`on_a_hook`).
 
 Each is cut from flat patterns of our own (a front and a back, sewn along the shoulders, the sleeves and the sides), pulled over
 a hanger and let go in Blender's own cloth simulation until it is at rest: its shoulders slope as the hanger does, its sleeves
@@ -10,7 +11,8 @@ hang, its folds are where cloth has them. Then it is thinned out to a few faces,
 --raw leaves the cloth's points there, and takes them from there if they are there already (only the sewing is done again). A
 garment takes about a minute; several at once is fine, each with --only and an --out of its own; --join puts such files together.
 
-Lengths are metres. In the file a garment hangs from the rail's middle at the origin, y up, its width along x, its front to -z.
+Lengths are metres. In the file a garment hangs from the rail's middle at the origin, y up, its width along x, its front to -z;
+one that hangs by the loop in its neck has the hook there, where it comes out of the wall (z 0).
 Its arrays: P points, N normals, T the cloth's own two directions (its pattern's metres), F triangles, M what a triangle is
 of (0 its cloth, 1 a button), for each of `SIZES` (how many faces).
 """
@@ -63,15 +65,16 @@ def bend(a, b, c, n=8):
     return (1 - t) ** 2 * a + 2 * t * (1 - t) * b + t * t * c
 
 
-def top(chest, long_, neck, shoulder, drop, deep, sleeve, cuff, angle, front, back=0.018, flare=0.0, tail=0.0, waist=0.0):
+def top(chest, long_, neck, shoulder, drop, deep, sleeve, cuff, angle, front, back=0.018, flare=0.0, tail=0.0, waist=0.0, vee=False):
     """A garment for the trunk, its right half: `chest` half its width, `long_` its length, `neck` half its opening, `shoulder` out
     to the sleeve's seam and `drop` down to it, `deep` the armhole, `sleeve` its length (0: none), `cuff` its width at its end,
     `angle` down from level as it lies flat, `front` and `back` how far the neckline dips. `flare`: how much wider its hem is;
-    `tail`: how far its sides are cut up; `waist`: how far it is drawn in there. Its parts, in turn from the middle of the neck:
+    `tail`: how far its sides are cut up; `waist`: how far it is drawn in there; `vee`: its neck runs straight down to a point. Its
+    parts, in turn from the middle of the neck:
     (name, whether front and back are sewn together there, points of the front, points of the back)."""
     N, S = (neck, 0.0), (shoulder, -drop)
     U, H = (chest, -drop - deep), (chest + flare, -long_ + tail)
-    nf = bend((0, -front), (neck * 0.92, -front), N, 9)
+    nf = bend((0, -front), (neck * 0.62, -front * 0.5) if vee else (neck * 0.92, -front), N, 9)
     nb = bend((0, -back), (neck * 0.72, -back), N, 9)
     side = [U] + [(chest + flare * t - waist * math.sin(math.pi * min(1, t * 1.25)) ** 2, U[1] + (H[1] - U[1]) * t) for t in np.linspace(0.12, 1, 9)]
     hem = np.array([(H[0] * (1 - t), H[1] - tail * smooth(0, 0.75, t)) for t in np.linspace(0, 1, 13)])
@@ -95,16 +98,22 @@ def legs(waist, hip, crotch, long_, foot, knee=0.115):
 
 
 # `cut`: the pattern; `half`: the hanger's reach; `h`: the cloth's mesh; `mass` kilos a square metre, `stiff` against bending
-# (millionths of a newton metre),# `thick` how thick it is; `sewn`: what comes on it; `clips`: hung by its waist from two clips so far from the middle.
+# (millionths of a newton metre), `thick` how thick it is; `sewn`: what comes on it; `clips`: hung by its waist from two clips so
+# far from the middle; `hook`: hung by the loop in its neck, its back to a wall; `hems`: how much stiffer its hems are (turned over
+# and stitched); `open`: how wide its sleeves are open when it is let go (short ones: they hang as tubes); `faces`: of `SIZES`.
 CLOTHES = {
     "shirt": dict(cut=top(0.278, 0.77, 0.074, 0.232, 0.052, 0.245, 0.585, 0.112, 34, 0.078, tail=0.055), half=0.212, h=0.0115, mass=0.13, stiff=12, thick=0.0012, sewn="shirt"),
     "blouse": dict(cut=top(0.25, 0.68, 0.078, 0.2, 0.05, 0.215, 0.55, 0.1, 36, 0.1, flare=0.02, waist=0.012, tail=0.03), half=0.198, h=0.011, mass=0.1, stiff=5, thick=0.001, sewn="shirt", seed=5),
-    "tee": dict(cut=top(0.265, 0.7, 0.085, 0.225, 0.05, 0.225, 0.205, 0.175, 30, 0.088), half=0.206, h=0.0115, mass=0.17, stiff=8, thick=0.0012, sewn="tee", seed=8),
-    "child": dict(cut=top(0.178, 0.45, 0.068, 0.148, 0.032, 0.155, 0.125, 0.115, 30, 0.062), half=0.14, h=0.0085, mass=0.17, stiff=8, thick=0.0012, sewn="tee", seed=11),
+    "tee": dict(cut=top(0.265, 0.7, 0.085, 0.222, 0.05, 0.2, 0.205, 0.15, 36, 0.088), half=0.206, h=0.0115, mass=0.17, stiff=14, hems=40, open=0.045, thick=0.0012, sewn="tee", seed=8),
+    "child": dict(cut=top(0.178, 0.45, 0.068, 0.146, 0.032, 0.138, 0.128, 0.1, 36, 0.062), half=0.14, h=0.0085, mass=0.17, stiff=14, hems=40, open=0.03, thick=0.0012, sewn="tee", seed=11, faces=0.9),
     "jumper": dict(cut=top(0.275, 0.665, 0.092, 0.245, 0.055, 0.23, 0.55, 0.09, 36, 0.075), half=0.212, h=0.0125, mass=0.36, stiff=45, thick=0.0035, sewn="knit", seed=3),
     "dress": dict(cut=top(0.228, 1.02, 0.095, 0.158, 0.035, 0.2, 0, 0, 0, 0.13, back=0.06, flare=0.14, waist=0.03), half=0.185, h=0.0125, mass=0.12, stiff=5, thick=0.001, sewn="dress", seed=14),
     "jacket": dict(cut=top(0.272, 0.74, 0.082, 0.236, 0.05, 0.245, 0.6, 0.135, 48, 0.09), half=0.222, h=0.013, mass=0.42, stiff=120, thick=0.004, sewn="jacket", seed=6),
     "coat": dict(cut=top(0.278, 1.04, 0.084, 0.238, 0.05, 0.25, 0.61, 0.145, 50, 0.09, flare=0.035), half=0.222, h=0.014, mass=0.5, stiff=160, thick=0.005, sewn="jacket", seed=9),
+    "coat_hook": dict(cut=top(0.278, 1.0, 0.084, 0.228, 0.05, 0.25, 0.6, 0.145, 54, 0.09, flare=0.035), hook=True, h=0.014, mass=0.5, stiff=140, thick=0.005, sewn="jacket", seed=9),
+    "work_hook": dict(cut=top(0.284, 0.74, 0.08, 0.236, 0.05, 0.25, 0.59, 0.12, 50, 0.08), hook=True, h=0.013, mass=0.36, stiff=60, thick=0.0025, sewn="work", seed=21),
+    "child_hook": dict(cut=top(0.2, 0.56, 0.068, 0.168, 0.036, 0.18, 0.4, 0.1, 48, 0.062, flare=0.03), hook=True, h=0.0105, mass=0.3, stiff=50, thick=0.0018, sewn="work", seed=33),
+    "robe_hook": dict(cut=top(0.3, 1.12, 0.086, 0.25, 0.045, 0.27, 0.5, 0.17, 50, 0.4, flare=0.02, vee=True), hook=True, h=0.0145, mass=0.4, stiff=60, thick=0.005, sewn="robe", seed=17),
     "trousers": dict(cut=legs(0.2, 0.246, 0.25, 1.0, 0.19), clips=0.165, h=0.0125, mass=0.28, stiff=28, thick=0.0016, sewn="waist", seed=4),
 }
 
@@ -250,9 +259,10 @@ def hung(name, g):
     flat, F, side, opens = sewn_up(g)
     ring = np.array([(flat[a], flat[b]) for a, b in {tuple(sorted(e)) for f in F for e in ((f[0], f[1]), (f[1], f[2]), (f[2], f[0]))} if side[a] == 0 and side[b] == 0])
     room = off(flat, ring[:, 0], ring[:, 1]) if len(ring) else np.full(len(flat), 1.0)
-    clips = g.get("clips")
+    clips, hook = g.get("clips"), g.get("hook")
     y0, drop, lies = -0.112, np.zeros(len(flat)), np.zeros(len(flat), bool)
-    if not clips:                                                          # its shoulder seams lie on the hanger's arms, and there they stay
+    by_hanger = not clips and not hook
+    if by_hanger:                                                          # its shoulder seams lie on the hanger's arms, and there they stay
         y0 = 0.0
         seam_line = np.array(next(q for part, _, q, _ in g["cut"] if part == "shoulder"), float)
         x = np.abs(flat[:, 0])
@@ -266,15 +276,28 @@ def hung(name, g):
     for _ in range(9):
         uneven += np.sin(flat @ (rnd.normal(size=2) * [26, 16]) + rnd.uniform(0, 6.3) + 1.7 * side)
     full = np.minimum(0.95 * room, 0.0135 + 0.006 * smooth(0.1, 0.4, -flat[:, 1])) * (1 + 0.10 * uneven)
+    if g.get("open"):                                                      # its sleeves let go as open tubes: their ends then stay round
+        reach = max(q[0] for part, _, line, _ in g["cut"] if part == "shoulder" for q in line[:-1])
+        full = np.maximum(full, np.minimum(0.75 * room, g["open"]) * smooth(reach * 0.96, reach * 1.2, np.abs(flat[:, 0])))
     P = np.stack([flat[:, 0], flat[:, 1] + y0 + drop, -side * full], 1)
-    if not clips:                                                          # over the arm and down its two sides
+    if hook:                                                               # its back to the wall, a small stretch of its neck held where the loop is
+        nape = np.array(sorted({i for e in opens[("neck", 0)] for i in e if side[i] < 0}), int)
+        y0 = -0.014 - flat[nape, 1].min()
+        P[:, 1] += y0 + 0.112
+        P[:, 2] -= full.max() + 0.005
+        lies[nape[np.abs(flat[nape, 0]) < 0.018]] = True
+        P[lies, 2] = -0.018
+        a, b, c = 0.9, -1.8, 0.09
+        solid("wall", [(x, y, z) for x in (-a, a) for y in (b, 0.5) for z in (0.0, c)], [(0, 4, 6, 2), (1, 3, 7, 5), (0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3)])
+        bpy.data.objects["wall"].collision.cloth_friction = 4
+    if by_hanger:                                                          # over the arm and down its two sides
         a = np.minimum(under / BAR, math.pi / 2)
         round_it = np.stack([flat[:, 0], drop + cut_at + BAR * np.cos(a) - np.maximum(0, under - BAR * math.pi / 2), -side * np.maximum(BAR * np.sin(a), np.where(lies, 0, full))], 1)
         P = np.where((under < 0.03)[:, None] & (x > seam_line[0][0] - 1e-6)[:, None], round_it, P)
         nape = np.array([i for i in {i for e in opens[("neck", 0)] for i in e} if side[i] < 0], int)
         P[nape, 2] = 0.009 + 0.011 * (1 - np.minimum(1, x[nape] / seam_line[0][0]) ** 2)    # and its neck stays behind the hanger's hook
         lies[nape] = True
-    if not clips:                                                          # the hanger's arms come forward a little, and the shoulders with them
+    if by_hanger:                                                          # the hanger's arms come forward a little, and the shoulders with them
         P[:, 2] -= np.array([arm(min(1, abs(x) / g["half"]), g["half"])[2] for x in flat[:, 0]])
         solid("hanger", *tube(bar(g["half"]), 0.0062))
     me = bpy.data.meshes.new(name)
@@ -294,7 +317,8 @@ def hung(name, g):
     # springs, or their stiffness is all that is left; the stiffness against bending then follows from the cloth's own.
     s.mass = 2.3 * g["mass"]
     pull = s.mass / (area / len(P)) * 0.00981 / (g["mass"] * 9.81)
-    for frame, air in ((1, 1.0), (100, 1.0), (140, 10.0)):                # it falls as in air, and at the end comes to rest as in water
+    falls = 170 if hook else 100                                           # its shoulders have further to go
+    for frame, air in ((1, 1.0), (falls, 1.0), (falls + 40, 10.0)):        # it falls as in air, and at the end comes to rest as in water
         s.air_damping = air
         s.keyframe_insert("air_damping", frame=frame)
     s.bending_model = "ANGULAR"
@@ -309,7 +333,13 @@ def hung(name, g):
     hold = o.vertex_groups.new(name="hold")
     hold.add([int(i) for i in np.flatnonzero(lies)], 1.0, "REPLACE")
     s.vertex_group_mass, s.pin_stiffness = "hold", 1
-    last = 220
+    if g.get("hems"):                                                      # turned over and stitched, an edge bends far less than the cloth
+        edge = np.array([(flat[a], flat[b]) for (part, _), es in opens.items() if part in ("cuff", "hem", "arm") for a, b in es])
+        stiff = o.vertex_groups.new(name="hems")
+        for i, d in enumerate(off(flat, edge[:, 0], edge[:, 1])):
+            stiff.add([i], float(1 - smooth(0.016, 0.03, d)), "REPLACE")
+        s.vertex_group_bending, s.bending_stiffness_max = "hems", min(9000, s.bending_stiffness * g["hems"])
+    last = falls + 120
     c.point_cache.frame_start, c.point_cache.frame_end = 1, last
     shots = []
     for f in range(1, last + 1):
@@ -322,7 +352,7 @@ def hung(name, g):
     print(f"  {name}: {len(P)} points, still moves {1000 * np.linalg.norm(shots[-1] - shots[0], axis=1).mean():.2f} mm in the last {len(shots) - 1} frames", flush=True)
     end = V(np.mean(shots, 0))
     pairs = np.array(sorted({tuple(sorted(e)) for f in F for e in ((f[0], f[1]), (f[1], f[2]), (f[2], f[0]))}))
-    by_arm = np.zeros(len(flat), bool) if clips else (under < 0.07) & ~lies
+    by_arm = (under < 0.07) & ~lies if by_hanger else np.zeros(len(flat), bool)
     for turn in range(9):                                                  # the net's own unrest, most of it where the hanger's arm holds it
         near, many = np.zeros_like(end), np.zeros(len(end))
         for x, y in (pairs.T, pairs.T[::-1]):
@@ -361,6 +391,8 @@ def thinned(raw, n):
     whole = o.vertex_groups.new(name="less here")                          # over the hanger's arm it stays round
     whole.add([int(i) for i in np.flatnonzero(~raw["lies"])], 1.0, "REPLACE")
     whole.add([int(i) for i in np.flatnonzero(raw["lies"])], 0.02, "REPLACE")
+    for i in np.flatnonzero(~raw["lies"] & raw["tight"]) if "tight" in raw else ():      # and where its sleeve ends, in small folds, it keeps more
+        whole.add([int(i)], 0.35, "REPLACE")
     d.vertex_group, d.vertex_group_factor = "less here", 1.0
     bm = bmesh.new()
     bm.from_mesh(o.evaluated_get(bpy.context.evaluated_depsgraph_get()).data)
@@ -585,6 +617,33 @@ class Sewing:
         g = np.array(rows).transpose(1, 0, 2)
         self.sheet(g, thick=max(0.0012, self.thick * 0.8))
 
+    def shawl(self, neck, depth, wide, up, long_):
+        """A robe's collar in one piece: its fronts folded out along both sides of its neck (`neck` half its width, `depth` how far it
+        dips), and on the front that lies on top on down to `long_` under it. The cloth itself, lifted off in two steps: a round edge."""
+        n = unit(np.array([depth, -neck]))                                 # off the neck's edge, on its right side
+        for q, low, over in ((1, long_, 0.012), (-1, 0.0, 0.0)):
+            for w, h in ((wide, 0.5 * up), (wide - 0.006, up)):
+                self.patch([(q * n[0], n[1], w + neck * n[0]), (-q, 0, over), (0, -1, depth + low)], True, h)
+                self.patch([(q, 0, (w + neck * n[0]) / n[0]), (-q, 0, 0), (0, -1, w)], False, h)      # and on round the back of its neck
+
+    def belt(self, x0, y0, up, steps, wide=0.034):
+        """A belt loose through its loops at `x0` to both sides, its two ends down from them."""
+        tree = BVHTree.FromPolygons([tuple(q) for q in self.p], [tuple(t) for t in self.f])
+
+        def on(x, y):
+            hit = tree.ray_cast(Vector((x, y, -0.6)), Vector((0, 0, 1)))[0]
+            return hit[2] if hit is not None else -0.05
+
+        round_ = ((-1.0, 0.0005), (-0.62, 0.0045), (0.0, 0.006), (0.62, 0.0045), (1.0, 0.0005))
+        for x, long_, sway in ((-x0, 0.43, 0.014), (x0, 0.33, -0.011)):
+            p, _ = self.spot(x, y0)
+            line = np.array([(p[0] + sway * math.sin(3.2 * t), p[1] + 0.02 - long_ * t) for t in np.linspace(0, 1, steps)])
+            z = np.array([min(on(q[0] + e * wide / 2, q[1]) for e in (-1, 0, 1)) for q in line]) - up - 0.002
+            z = np.minimum(z, np.convolve(np.pad(z, 2, "edge"), np.ones(5) / 5, "valid"))
+            self.sheet(np.array([[(q[0] + e * wide / 2, q[1], h - r) for e, r in round_] for q, h in zip(line, z)]), 0.003)
+            top = z[0] - 0.0065
+            self.sheet(np.array([[(line[0][0] + e * 0.006, p[1] + 0.028 - 0.05 * t, top - 0.003 * math.sin(math.pi * t) ** 0.4 + (0.008 if t in (0, 1) else 0)) for e in (-1, 0, 1)] for t in np.linspace(0, 1, 7)]), 0.002)
+
     def sheet(self, g, thick, made=0):
         """A bent sheet with two faces and its edges: a table of points."""
         nu, nv = g.shape[:2]
@@ -605,6 +664,9 @@ class Sewing:
 
     def done(self):
         P, N, T, F, M = (np.concatenate(q) for q in self.out)
+        lost = np.linalg.norm(N, axis=1) < 0.5                             # between two faces that look away from each other
+        N = np.where(lost[:, None], normals(P, F), N)
+        N = np.where((np.linalg.norm(N, axis=1) < 0.5)[:, None], (0, 0, -1), N)
         return dict(P=P.astype(np.float32), N=np.round(N * 127).astype(np.int8), T=T.astype(np.float32), F=F.astype(np.uint16), M=M.astype(np.uint8))
 
 
@@ -623,7 +685,7 @@ def sewn_on(g, raw, n):
         across = unit(C2 - C1)
         way = np.array([-across[1], across[0]])
         way = way if way[0] > 0 else -way                                    # along the sleeve, out
-        wide = dict(shirt=0.062, tee=0.02, knit=0.062, jacket=0.0).get(g["sewn"], 0)
+        wide = dict(shirt=0.062, tee=0.02, knit=0.062, jacket=0.0, work=0.05, robe=0.085).get(g["sewn"], 0)
         if wide:
             for s in (1, -1):
                 k.patch([(-way[0] * s, -way[1], -(way @ C1) + wide), (-s, 0, -cut["side"][-1][0] - 0.005)], None, up)      # the sleeve's end, not the trunk beside it
@@ -652,6 +714,26 @@ def sewn_on(g, raw, n):
         front = [(0.0008, -0.004), (0.0004, 0.008), (0.0000, 0.018), (0.0022, 0.0265), (0.0075, 0.0290), (0.0120, 0.0200), (0.0135, -0.0050), (0.0125, -0.0440)]
         k.collar(stand, front, gap=0.004, steps=34 if fine else 18)
         k.button(0.0, cut["neck"][0][1] - 0.012, up + 0.0005)
+    if g["sewn"] == "work":
+        # A work jacket: a flap over its front with press studs, a band at its hem, a pocket with a flap on each side.
+        s = cut["shoulder"][-2][0] / 0.236                                  # a child's is smaller
+        k.patch([(1, 0, 0.026 * s), (-1, 0, 0.014 * s), (0, 1, cut["neck"][0][1])], True, up)
+        for y in np.linspace(-cut["neck"][0][1] + 0.03 * s, -low - 0.075 * s, 6 if s > 0.9 else 5):
+            k.button(0.006 * s, -y, up, 0.0062)
+        k.patch([(0, 1, low + 0.045 * s)], None, up * 0.8)
+        for q in (1, -1):
+            k.patch([(-q, 0, -0.075 * s), (q, 0, 0.215 * s), (0, 1, -0.47 * s), (0, -1, 0.65 * s)], True, up * 0.9)
+            k.patch([(-q, 0, -0.07 * s), (q, 0, 0.22 * s), (0, 1, -0.455 * s), (0, -1, 0.515 * s)], True, 2.2 * up)
+        stand = [(0.0008, -0.004), (-0.0010, 0.012), (-0.0030, 0.029), (-0.0010, 0.043), (0.0080, 0.0465), (0.0150, 0.0380), (0.0190, 0.0180), (0.0230, -0.0140)]
+        front = [(0.0008, -0.004), (0.0004, 0.008), (0.0000, 0.018), (0.0030, 0.0290), (0.0095, 0.0320), (0.0150, 0.0200), (0.0170, -0.0080), (0.0170, -0.0560)]
+        k.collar(np.array(stand) * s, np.array(front) * s, gap=0.012, steps=34 if fine else 18)
+    if g["sewn"] == "robe":
+        # A shawl collar from its neck down to its belt, one front over the other, two pockets, the belt loose out of its loops.
+        k.patch([(1, 0, 0.05), (-1, 0, cut["side"][-1][0] - 0.004), (0, 1, cut["neck"][0][1] + 0.02)], True, up)
+        for q in (1, -1):
+            k.patch([(-q, 0, -0.085), (q, 0, 0.235), (0, 1, -0.7), (0, -1, 0.88)], True, 2 * up)
+        k.shawl(cut["neck"][-1][0], -cut["neck"][0][1], 0.082, 2.6 * up, 0.2)
+        k.belt(0.2, -0.655, up, 21 if fine else 11)
     if g["sewn"] == "jacket":
         # Its fronts: one over the other below the lapels, two buttons, a pocket's flap on each side.
         k.patch([(1, 0, 0.035), (-1, 0, cut["side"][-1][0] - 0.004), (0.30, 0.085, -0.0235)], True, up)
@@ -704,7 +786,7 @@ def main():
                 os.makedirs(a.raw, exist_ok=True)
                 np.savez_compressed(path, **raw)
         for size, n in SIZES.items():
-            made = sewn_on(g, raw, n)
+            made = sewn_on(g, raw, n * g.get("faces", 1))
             got.update({f"{name}.{size}.{k}": v for k, v in made.items()})
             print(f"  {name} {size}: {len(made['F'])} triangles, {len(made['P'])} points", flush=True)
         print(f"{name}: {time.time() - t:.0f} s, from {raw['P'].min(0).round(3)} to {raw['P'].max(0).round(3)}", flush=True)

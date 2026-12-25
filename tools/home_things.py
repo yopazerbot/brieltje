@@ -612,25 +612,34 @@ def curtain_rail(k, w, mat="black_metal"):
     k.box(-w / 2, w / 2, -0.028, 0, -0.012, 0.012, mat, r=0.002)
 
 
-def towel(k, w=0.42, h=0.62, mat="towel", seed=2, over=0.0, lean=0.0):
-    """A towel over a rail that runs along x at the origin. `over`: over something this wide instead, whose top is at the origin;
-    `lean`: how much its back half slants away, a metre down."""
+def towel(k, w=0.42, h=0.62, mat="towel", seed=2, over=0.0, lean=0.0, thick=0.008):
+    """A towel over a rail that runs along x at the origin, folded so that it is `thick` through: soft round edges, and near its
+    ends the flat border it is woven with. `over`: over something this wide instead, whose top is at the origin; `lean`: how much
+    its back half slants away, a metre down."""
     f = ripple(seed, 0.12, 0.4)
-    r = 0.012 if over else 0.016
-    flat = max(0.0, over / 2 + 0.004 - r)
-    lift = 0.005 - r if over else 0.0
+    r = 0.01 + thick                                                       # its outer face, round the rail
+    flat = max(0.0, over / 2 + 0.004 - 0.01)
+    lift = 0.001 - 0.01 if over else 0.0
+    half = flat + r * math.pi / 2
+    back, front = 0.42 * h * 1.7 + half * 0.3, 0.58 * h * 1.7 + half * 0.3
+    # Along it: close together round the rail and at the border, whose pile is let out.
+    down = lambda long_: [half + (long_ - half) * t for t in (0.16, 0.36, 0.58, 0.78)] + [long_ - e for e in (0.071, 0.067, 0.037, 0.033, 0.0)]
+    bow = [half * t for t in ((-1, -0.62, -0.3, 0, 0.3, 0.62, 1) if not over else (-1, -0.8, -0.55, 0, 0.55, 0.8, 1))]
+    line = [-s for s in down(back)[::-1]] + bow + down(front)
+    border = lambda s: 0.0018 if any(long_ - 0.0675 < abs(s) < long_ - 0.0365 for long_ in ((back,) if s < 0 else (front,))) else 0.0
 
     def at(a, b):
-        s = (b - 0.42) * h * 1.7
-        x = (a - 0.5) * w
+        s, x = line[round(b * (len(line) - 1))], (a - 0.5) * w
         q = abs(s) - flat
         if q < 0:
             return x, r + lift, -s
         if q < r * math.pi / 2:
             return x, lift + r * math.cos(q / r), -math.copysign(flat + r * math.sin(q / r), s)
         d = q - r * math.pi / 2
-        return x + 0.004 * f(s, x), lift - d, -math.copysign(flat + r + 0.004 * f(x, d) + 0.004 + (lean * d if s < 0 else 0), s)
-    k.sheet(at, 6, 28 if over else 24, mat, both=True)
+        fall = smooth(0.0, 0.22, d)
+        wave = fall * (0.0035 * f(x, 0.4 * d) + 0.003 * math.sin(x * 21 + seed))
+        return x * (1 - 0.03 * fall) + 0.003 * f(s, x) * fall, lift - d, -math.copysign(flat + r + 0.003 * fall + wave - border(s) + (lean * d if s < 0 else 0), s)
+    shellform(k, at, 8, len(line) - 1, thick, mat, out=(0, 50, 0), soft=True)
 
 
 def bed(k, w=1.8, l=2.05, cover="linen_natural", under="linen_white2", head="boucle_grey", throw="knit_rust", pillows=2, seed=2, base=None):
@@ -1439,10 +1448,22 @@ def garment(k, x, kind, mat, color, turn=0.0, y=0.0, size="fine", button=None, b
         half, neck = dict(shirt=(0.212, 0.074), blouse=(0.198, 0.078), tee=(0.206, 0.085), child=(0.14, 0.068), jumper=(0.212, 0.092), dress=(0.185, 0.095)).get(kind, (0.222, 0.084))
         hanger(k, x, turn, y, half, bar=bar, shown=(neck + 0.008) / half)
     with k.at(x, y, 0, turn=90 + turn):
-        for what in np.unique(g["M"]):
-            F = g["F"][g["M"] == what].astype(int)
-            used, at = np.unique(F, return_inverse=True)
-            k.add(g["P"][used], g["N"][used] / 127.0, g["T"][used], at.reshape(-1, 3), "plastic_white" if what else mat, (button or ("#2b2723" if "wool" in mat else "#d9d4c8")) if what else color)
+        _sewn(k, g, mat, color, button or ("#2b2723" if "wool" in mat else "#d9d4c8"))
+
+
+def _sewn(k, g, mat, color, button):
+    """A garment's faces: its cloth and its buttons."""
+    for what in np.unique(g["M"]):
+        F = g["F"][g["M"] == what].astype(int)
+        used, at = np.unique(F, return_inverse=True)
+        k.add(g["P"][used], g["N"][used] / 127.0, g["T"][used], at.reshape(-1, 3), "plastic_white" if what else mat, button if what else color)
+
+
+def on_a_hook(k, kind, mat, color=None, size="fine", button="#2b2723"):
+    """One thing hung by the loop in its neck (coat, work, child, robe: tools/cloth_hang.py), its hook at the origin where that comes
+    out of the wall (z 0), its front to the room."""
+    _sewn(k, clothes(kind + "_hook", size), mat, color, button)
+    k.sweep([(-0.011, -0.02, -0.0185), (-0.008, 0.004, -0.0205), (0, 0.0085, -0.021), (0.008, 0.004, -0.0205), (0.011, -0.02, -0.0185)], 0.0018, "linen_black", sides=5)
 
 
 @functools.lru_cache(None)
