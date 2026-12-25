@@ -21,6 +21,7 @@ import { Inertia } from './inertia';
 import { bendOf, bent, ELBOW, elbowMore, HANDS, HEEL, heelMore, offThigh, THIGH, thumbAt, UPRIGHT, wrapped, type Finger } from './runPose';
 import { kickAt, type Kick } from './kickPose';
 import type { AtPlay, Holding, OnBench, OnSwing } from '../toys/held';
+import { SITS } from '../toys/swingArc';
 import type { RiderFeel } from '../world/horses';
 
 /**
@@ -347,7 +348,7 @@ const LADDER = { lean: [0.28, 0.1], upright: 0.6, hands: 1.05, slack: 0.03, lift
  * (the ankles `legs` m from the hips), the knees a little up, the back `back` rad back, the hands on its sides `hands`
  * m over it. Facing down it; the gun put away.
  */
-const SIT = { hips: 0.14, legs: 0.84, back: 0.15, hands: 0.2 };
+const SIT = { hips: 0.14, legs: 0.84, back: 0.15, hands: 0.2, up: 12 }; // `up`: how quickly they get up (1/s); down: toys/swingArc.ts SITS
 /**
  * On a swing (toys/toys.ts), in its seat's own frame: the hips `hips` m over the seat and `behind` m behind its ropes, the
  * thighs along it, the shins (m: `thigh`, `shin`) from tucked under going back, over hanging, to nearly straight out going
@@ -1625,7 +1626,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let glanceYaw = 0;
   let noticeW = 0; // NOTICE: how much the head is turned to someone
   let reloadW = 0; // RELOAD: how much the reload pose shows
-  const reloadS = { w: 0, v: 0 }, aimS = { w: 0, v: 0 }, crouchS = { w: 0, v: 0 }, lowS = { w: 0, v: 0 }, portS = { w: 0, v: 0 }, ropeS = { w: 0, v: 0 }; // POSE, CARRY, PORT: the weights' state
+  const reloadS = { w: 0, v: 0 }, aimS = { w: 0, v: 0 }, crouchS = { w: 0, v: 0 }, lowS = { w: 0, v: 0 }, portS = { w: 0, v: 0 }, ropeS = { w: 0, v: 0 }, sitS = { w: 0, v: 0 }; // POSE, CARRY, PORT: the weights' state
   const flatFwd = new THREE.Vector3(), flatSide = new THREE.Vector3(); // the way they face and to their right, level
   const footToe = new THREE.Vector3(); // FOOTING: where a foot's toes are
   const footWay = new THREE.Vector3(); // FOOTING: the way they move, flat
@@ -1874,8 +1875,10 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       wadeW += (deep - wadeW) * k(6);
       if (deep > 0) wadeLine = p.wade ?? 0;
       const wet = swimming ? Infinity : p.wade ?? 0; // how deep they stand (m)
-      sitW += ((sit || sat ? 1 : 0) - sitW) * k(12); // (a picture later on their way up, as their feet's place goes down under them: player.ts UNFOLD)
+      if (sit?.bench || !(sit || sat)) (sitW += ((sit ? 1 : 0) - sitW) * k(SIT.up)), (sitS.w = sitW), (sitS.v = 0); // (BENCH has its own way down)
+      else sitW = settle(sitS, 1, SITS, dt); // (a picture longer than they sit: their feet's place goes down under them from the next one on, player.ts UNFOLD)
       sat = !!sit;
+      const onSeat = !!sit && !sit.bench; // a swing's, or the slide
       const ropeW = settle(ropeS, sit?.swing ? 1 : 0, SWING.lets, dt);
       const round = Math.abs(p.flip ?? 0) / (Math.PI * 2);
       const over = round - Math.floor(round);
@@ -2463,7 +2466,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       foldY = Infinity; // none, until the legs are placed again (below)
       // Not in water over half a metre deep: past the bed you see a pond goes on down unseen (world/water.ts), so the bed
       // under a foot is over the floor they walk on and would bend the knees. Bit by bit, from a third of a metre.
-      if (ikLegs && p.ground && alive && !riding && !flying && airW < 0.5 && swimW < 0.5 && ladW < 0.5 && sitW < 0.5 && !(sitW > 0.01 && inAir) && wet < 0.5) { // (leapt from a swing the feet look for no ground)
+      if (ikLegs && p.ground && alive && !riding && !flying && airW < 0.5 && swimW < 0.5 && ladW < 0.5 && sitW < 0.5 && !onSeat && !(sitW > 0.01 && inAir) && wet < 0.5) { // (on a swing's seat, or leapt from it, the feet look for no ground)
         const floor = root.matrixWorld.elements[13];
         const bed = 1 - smooth(0.3, 0.5, wet);
         treads = true;
@@ -2558,7 +2561,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         for (const l of legs) {
           l.off += (0 - l.off) * k(FOOTING.ease);
           l.stood = NaN;
-          if (wet >= 0.5 && Math.abs(l.off) > 0.005) footing = true;
+          if ((wet >= 0.5 || onSeat) && Math.abs(l.off) > 0.005) footing = true;
         }
       }
       if (ikLegs && deathW < 0.99 && (crouchW > 0.005 || airW > 0.005 || flyW > 0.005 || swimW > 0.005 || ladW > 0.005 || sitW > 0.005 || riding || dip > 0 || footing || lockW > 0.01 || playW > 0.005 || kick)) {
@@ -2591,7 +2594,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         // HALT: standing, the hips over the lower foot, up as well where both feet stand higher than the body's middle.
         const rests = sets && airW < 0.01;
         if (rests) step = -Math.min(legs[0].off, legs[1].off);
-        step = e0[13] - level.to(e0[13] - step, rests, dt);
+        const even = e0[13] - level.to(e0[13] - step, rests, dt);
+        step = even + (step - even) * (onSeat ? smooth(0, 0.3, sitW) : 0); // (the way up onto a seat is no stair: the hips waited under it)
         if (crouchW > 0.01 && kneeMost < step) step += (kneeMost - step) * crouchW;
         const drop = (CROUCH_DROP * crouchW * ownCrouch + dip + sitDrop + step + PIVOT.drop * pivot.size * roundW + recoil.sink + jolt.sink + (playOf?.drop ?? 0) * playW + (kick?.sink ?? 0) - hipsUp) * live;
         const ride = riding ? 1 : 0;

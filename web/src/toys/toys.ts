@@ -12,7 +12,7 @@ import { Rest } from './rest';
 import type { Robin } from './robin';
 import { Seats } from './seats';
 import { MAT, REST, Spring } from './spring';
-import { SEAT, SwingArc } from './swingArc';
+import { SEAT, SwingArc, togo } from './swingArc';
 import { hooks, Rush, springs, thump } from './toySound';
 import { Treats } from './treats';
 import { EDGE, flipAngle, flipTime, matUnder, onSeat, overMat, PAD, padAhead, seatAt, type Spot } from './where';
@@ -121,7 +121,10 @@ export class Toys implements Toy {
   private seat = -1;
   private way = 1;
   /** From where you stood onto the seat, in a moment */
+  /** Onto a swing: from where you stood to the seat (m), what is left of it now, and for how long already (s) */
+  private from = { x: 0, y: 0, z: 0, eye: 0 };
   private ease = { x: 0, y: 0, z: 0, eye: 0 };
+  private down = 0;
   private turning = false;
   /** The camera behind you, held by the swing's middle (`calm`): how much, and by which seat */
   private still = { w: 0, seat: 0 };
@@ -373,7 +376,8 @@ export class Toys implements Toy {
     this.arc.sit();
     this.arc.a = this.seats!.a[i] * this.way;
     const [x, y, z] = seatAt(s, this.seats!.a[i]);
-    this.ease = { x: p.x - x, y: p.feet - y, z: p.z - z, eye: EYE - 0.85 };
+    this.from = { x: p.x - x, y: p.feet - y, z: p.z - z, eye: EYE - 0.85 };
+    this.down = 0;
     this.turning = true;
     this.getOff = false;
     hooks(0.5);
@@ -414,9 +418,9 @@ export class Toys implements Toy {
     const a = arc.a * this.way;
     this.seats!.hold(this.seat, a, dt);
     const [x, y, z] = seatAt(s, a);
-    const fade = Math.exp(-dt * 8);
-    const e = this.ease;
-    this.ease = { x: e.x * fade, y: e.y * fade, z: e.z * fade, eye: e.eye * fade };
+    const e = this.from;
+    const left = togo((this.down += dt));
+    this.ease = { x: e.x * left, y: e.y * left, z: e.z * left, eye: e.eye * left };
     // Turned to the seat's way as you sit down, until you look round yourself.
     let turn = 0;
     if (looked) this.turning = false;

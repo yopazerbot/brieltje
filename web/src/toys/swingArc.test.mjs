@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PUMP, SEAT, SwingArc } from './swingArc.ts';
+import { PUMP, SEAT, SwingArc, togo } from './swingArc.ts';
 
 const run = (seconds, push, dt = 1 / 60, s = new SwingArc()) => {
   let most = 0;
@@ -65,4 +65,16 @@ test('the same at any frame rate', () => {
   const a = run(10, inTime, 1 / 30).s;
   const b = run(10, inTime, 1 / 120).s;
   assert.ok(Math.abs(a.reach - b.reach) < 0.08, `${a.reach} and ${b.reach}`);
+});
+
+test('down onto the seat: off slowly, never fast, and there within a second', () => {
+  const dt = 1 / 60;
+  let was = 1, before = 0;
+  assert.equal(togo(0), 1);
+  for (let i = 1; i < 90; i++) {
+    const v = (was - togo(i * dt)) / dt; // m/s for every metre you stood off
+    assert.ok(v >= 0 && v < 3.2 && Math.abs(v - before) < 1, `${v.toFixed(2)} after ${before.toFixed(2)} at frame ${i}`);
+    [was, before] = [togo(i * dt), v];
+  }
+  assert.ok(togo(0.5) < 0.1 && togo(1) < 0.01);
 });

@@ -17,6 +17,13 @@ export const SEAT = { beam: 2.15, top: 0.455, L: 2.15 - 0.455 };
  * you leave it (m/s, up and ahead), `idle`: a first push off the ground (rad/s).
  */
 export const PUMP = { most: Math.PI / 3, die: 0.1, held: 0.55, timed: 1.05, brake: 1.6, hop: 0.7, idle: 0.75 };
+/**
+ * How quickly you go down onto the seat (1/s), you (toys/toys.ts) and your figure alike (net/swat.ts sitW): `togo` is what is
+ * left of the way after `t` s, 1 to 0. Off slowly and there softly: straight off at full speed it was 9 to 12 m/s in the
+ * first picture.
+ */
+export const SITS = 8;
+export const togo = (t: number): number => (1 + SITS * t) * Math.exp(-SITS * t);
 const STEP = 1 / 240;
 
 export class SwingArc {
