@@ -30,6 +30,10 @@ VILLAGE = json.loads((ROOT / "web/src/data/village.json").read_text(encoding="ut
 SIZES = json.loads((ROOT / "web/public/textures/sizes.json").read_text(encoding="utf-8"))
 GROUND = json.loads((ROOT / "web/src/data/house_shell.json").read_text(encoding="utf-8"))["ground"]  # the game's flat ground (-0.1)
 
+# Bricks standing on end lie this many tiles of the brick's picture along it, half ones twice as far (world/laidBrick.ts). A
+# whole number of the phones' brick's repeats too (nb_brick), so there they stand on end as well.
+ON_END = 66
+
 # --- the ground: the same centimetre grid and triangle diagonal as shared/terrain.mjs --------------------------------
 GRID = json.loads((ROOT / "web/shared/terrain.json").read_text(encoding="utf-8"))
 _DIGITS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
@@ -152,11 +156,12 @@ def offset(ring, d):
 
 class Home:
     """The outside of a house as lists of faces, a mesh a material. meshes: name to {texture, tint, normalScale, phone, shades,
-    matte, rough, metal, alpha, turn, shut}; feet: (u, v) points at its walls (they go into the ground there); joint: the height a
-    course of brick starts at. A house's own tool says in `opening` how its windows and doors look."""
+    matte, tiles, laid, rough, metal, alpha, turn, shut}; feet: (u, v) points at its walls (they go into the ground there); joint: the
+    height a course of brick starts at; bond: its brick's (web/src/data/moulded_bond.json), where some stand on end. A house's
+    own tool says in `opening` how its windows and doors look."""
 
-    def __init__(self, meshes, frame, feet, joint=0.0):
-        self.meshes, self.frame, self.joint = meshes, frame, joint
+    def __init__(self, meshes, frame, feet, joint=0.0, bond=None):
+        self.meshes, self.frame, self.joint, self.bond = meshes, frame, joint, bond
         self.faces = defaultdict(list)
         self.blocks = []
         self.walls = []
@@ -232,9 +237,16 @@ class Home:
                       (a[0] + b[0], a[1] + b[1], 0), color, normals=[(*a, 0), (*b, 0), (*b, 0), (*a, 0)])
 
     # --- walls -----------------------------------------------------------------------------------------------------
-    def wall(self, name, a, b, out, top, openings=(), bottom=None, mesh="vh_brick", color=None):
+    def on_end(self, along, up, bricks=1):
+        """The texture place in a row of bricks standing on end: `along` it in metres, `up` it from 0 to 1; bricks: 1 whole ones, 2 half ones."""
+        tile = self.bond["tile"]
+        return (ON_END * bricks * tile + up * 2 * tile / self.bond["slots"] / bricks, along)
+
+    def wall(self, name, a, b, out, top, openings=(), bottom=None, mesh="vh_brick", color=None, run=None, rows=()):
         """The outer face of a wall on the plan line a to b, facing `out`, cut round its openings. `top`, `bottom`:
-        metres over the floor, or (s, y) points along it (s from a)."""
+        metres over the floor, or (s, y) points along it (s from a). run: where the length of its brick starts and which way it
+        goes (1 or -1), so that it runs on from the wall round the corner (else on from the last wall). rows: bricks standing on end,
+        flush in the wall, as (s0, s1, y0, y1, 1 for whole ones or 2 for half ones)."""
         a, b = Vector(a), Vector(b)
         L = (b - a).length
         t = (b - a) / L
@@ -245,12 +257,16 @@ class Home:
         W = lambda s, y, dep=0.0: (a.x + t.x * s - n.x * dep, a.y + t.y * s - n.y * dep, y)
         # The brick runs on round the house's corners and into its reveals: one length along all walls, counted against
         # the way they go (from outside that is to the right), the courses from one height.
-        run0 = self.run
-        self.run += L
-        U = lambda s, y: (-(run0 + s), y - self.joint)
+        if run is None:
+            run0 = self.run
+            self.run += L
+            along = lambda s: -(run0 + s)
+        else:
+            along = lambda s: run[0] + run[1] * s
+        U = lambda s, y: (along(s), y - self.joint)
         topf, tops = profile(top)
         botf, bots = profile(self.foot if bottom is None else bottom)
-        holes = [(o.s - o.w / 2, o.s + o.w / 2, o.y, o.y + o.h + getattr(o, "arch", 0)) for o in openings]
+        holes = [(o.s - o.w / 2, o.s + o.w / 2, o.y, o.y + o.h + getattr(o, "arch", 0) + getattr(o, "over", 0)) for o in openings] + [r[:4] for r in rows]
         xs = sorted({0.0, L, *[s for s in tops + bots if 0 < s < L], *[x for h in holes for x in h[:2] if 0 < x < L]})
         ys = sorted({y for h in holes for y in h[2:]})
         for x0, x1 in zip(xs, xs[1:]):
@@ -280,20 +296,28 @@ class Home:
                     rect = clip_half(rect, lambda p: y1 - p[1])
                 if len(rect) >= 3 and abs(area(rect)) > 1e-5:
                     self.poly(mesh, [W(x, y) for x, y in rect], N3, color, uv=[U(x, y) for x, y in rect])
+        for s0, s1, y0, y1, bricks in rows:  # cut where the wall round them is
+            at = [s0, *[x for x in xs if s0 + 1e-6 < x < s1 - 1e-6], s1]
+            for p, q in zip(at, at[1:]):
+                self.poly(mesh, [W(p, y0), W(q, y0), W(q, y1), W(p, y1)], N3, color,
+                          uv=[self.on_end(along(p), 0, bricks), self.on_end(along(q), 0, bricks), self.on_end(along(q), 1, bricks), self.on_end(along(p), 1, bricks)])
         self.walls.append({"name": name, "a": [round(a.x, 3), round(a.y, 3)], "b": [round(b.x, 3), round(b.y, 3)], "out": [round(n.x, 3), round(n.y, 3)]})
         for o in openings:
             self.opening(name, o, a, t, n, W, N3, T3, mesh, color, U)
 
-    def wbox(self, W, N3, T3, mesh, s0, s1, y0, y1, d0, d1, color=None, back=False):
-        """A box in a wall's own measures: s along it, y up, d into it (negative: in front of it)."""
+    def wbox(self, W, N3, T3, mesh, s0, s1, y0, y1, d0, d1, color=None, back=False, butts=""):
+        """A box in a wall's own measures: s along it, y up, d into it (negative: in front of it). butts: where its ends run into
+        something and are not drawn: "s" along the wall, "y" up and down."""
         inn = (-N3[0], -N3[1], 0)
         self.poly(mesh, [W(s0, y0, d0), W(s1, y0, d0), W(s1, y1, d0), W(s0, y1, d0)], N3, color)
         if back:
             self.poly(mesh, [W(s0, y0, d1), W(s1, y0, d1), W(s1, y1, d1), W(s0, y1, d1)], inn, color)
-        self.poly(mesh, [W(s0, y1, d0), W(s1, y1, d0), W(s1, y1, d1), W(s0, y1, d1)], (0, 0, 1), color)
-        self.poly(mesh, [W(s0, y0, d0), W(s1, y0, d0), W(s1, y0, d1), W(s0, y0, d1)], (0, 0, -1), color)
-        self.poly(mesh, [W(s0, y0, d0), W(s0, y1, d0), W(s0, y1, d1), W(s0, y0, d1)], (-T3[0], -T3[1], 0), color)
-        self.poly(mesh, [W(s1, y0, d0), W(s1, y1, d0), W(s1, y1, d1), W(s1, y0, d1)], T3, color)
+        if "y" not in butts:
+            self.poly(mesh, [W(s0, y1, d0), W(s1, y1, d0), W(s1, y1, d1), W(s0, y1, d1)], (0, 0, 1), color)
+            self.poly(mesh, [W(s0, y0, d0), W(s1, y0, d0), W(s1, y0, d1), W(s0, y0, d1)], (0, 0, -1), color)
+        if "s" not in butts:
+            self.poly(mesh, [W(s0, y0, d0), W(s0, y1, d0), W(s0, y1, d1), W(s0, y0, d1)], (-T3[0], -T3[1], 0), color)
+            self.poly(mesh, [W(s1, y0, d0), W(s1, y1, d0), W(s1, y1, d1), W(s1, y0, d1)], T3, color)
 
     def opening(self, wall, o, a, t, n, W, N3, T3, mesh, color, U):
         """What fills an opening `o` of the wall: a house's own. W(s, y, d): a point s along the wall, y up, d into it; N3, T3: the
@@ -301,8 +325,8 @@ class Home:
         raise NotImplementedError
 
     # --- the plot --------------------------------------------------------------------------------------------------
-    def surface(self, mesh, ring, height, cell=.5, color=None):
-        """A surface over a plan ring at height(u, v), in cells (clipped to the ring)."""
+    def surface(self, mesh, ring, height, cell=.5, color=None, place=None):
+        """A surface over a plan ring at height(u, v), in cells (clipped to the ring). place(u, v): its texture place (else along the house)."""
         us, vs = [p[0] for p in ring], [p[1] for p in ring]
         u0, v0 = math.floor(min(us) / cell) * cell, math.floor(min(vs) / cell) * cell
         for i in range(int(math.ceil((max(us) - u0) / cell)) + 1):
@@ -312,7 +336,7 @@ class Home:
                 for f in (lambda p: p[0] - a, lambda p: a + cell - p[0], lambda p: p[1] - b, lambda p: b + cell - p[1]):
                     poly = clip_half(poly, f) if poly else poly
                 if len(poly) >= 3 and abs(area(poly)) > 1e-4:
-                    self.poly(mesh, [(u, v, height(u, v)) for u, v in poly], (0, 0, 1), color)
+                    self.poly(mesh, [(u, v, height(u, v)) for u, v in poly], (0, 0, 1), color, uv=place and [place(u, v) for u, v in poly])
 
     def edge_faces(self, mesh, a, b, height, out, color=None, step=.5):
         """A face down from height(u, v) to below the ground along a to b, where the surface stands over the ground."""
@@ -364,7 +388,7 @@ class Home:
                 mat["shut"] = 1  # world/walkIn.ts shows it only from afar
             if texture:
                 mat["texture"], mat["tint"] = texture, tint
-                for key in ("normalScale", "phone", "shades", "matte"):
+                for key in ("normalScale", "phone", "shades", "matte", "tiles", "laid"):
                     if key in spec:
                         mat[key] = spec[key]
             mesh = bpy.data.meshes.new(part)
