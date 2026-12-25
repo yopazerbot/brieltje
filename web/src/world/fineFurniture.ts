@@ -76,9 +76,9 @@ const OWN = /* glsl */ `
     spSheen = 0.6;
   } else if ( spKind == K_MELANGE ) {
     // Bouclé of a pale yarn and a mossy grey one, twisted: loops of the one with the other in the hollows between them.
-    float h = hmRise( 1.0, g, 0.15, 1.1, spLean ), near = 1.0 - smoothstep( 0.002, 0.009, px );
-    float moss = smoothstep( 0.62, 0.3, h * 0.7 + spN( g * 6.1 ) * 0.42 );
-    c = mix( c * 0.86, mix( c * ( 0.72 + 0.36 * h ), c * vec3( 0.36, 0.37, 0.31 ), moss * 0.85 ), near );
+    float h = hmRise( 1.0, g, 0.2, 1.1, spLean ), near = 1.0 - smoothstep( 0.002, 0.009, px );
+    float moss = 0.85 * ( 1.0 - smoothstep( 0.62, 0.84, h ) );
+    c = mix( c * vec3( 0.82, 0.815, 0.79 ), mix( c * ( 0.62 + 0.46 * h ), c * vec3( 0.42, 0.41, 0.33 ), moss ), near );
     spLean += spRise( g * 1.3 ) * 0.3;
     spSheen = 0.8;
   } else if ( spKind == K_OPAL ) {

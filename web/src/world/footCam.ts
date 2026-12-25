@@ -166,6 +166,8 @@ export class FootCam {
   /** A mirror near you shows you (world/roomMirror.ts): your figure moves on while you look out of your own eyes, to be seen in there alone */
   mirrored = false;
   private posed = false;
+  /** How much of your figure is drawn (a thin screen with the camera right by it) */
+  private share = 1;
   private at = { x: NaN, y: 0, z: 0 };
   private v = { x: 0, y: 0, z: 0 };
   private body: Body | null = null;
@@ -501,7 +503,8 @@ export class FootCam {
     const c = camera.position;
     const lies = s.alive ? null : this.body!.lies;
     const up = lies ? lies.y + 0.15 : clamp(c.y, y + 0.2, y + (s.crouching ? 1.1 : 1.6));
-    this.body!.see?.((this.film?.w ?? 0) > 0 ? 1 : ownShare(Math.hypot(c.x - (lies?.x ?? s.x), c.y - up, c.z - (lies?.z ?? s.z))));
+    this.share = (this.film?.w ?? 0) > 0 ? 1 : ownShare(Math.hypot(c.x - (lies?.x ?? s.x), c.y - up, c.z - (lies?.z ?? s.z)));
+    this.body!.see?.(this.share);
     if (s.flip) turnOver(this.root, this.face, s.flip);
     if (s.slide?.swing) this.root.rotation.x = s.slide.swing.a; // posed as at rest, then turned with the ropes
   }
@@ -541,10 +544,12 @@ export class FootCam {
   inMirror(draw: () => void): void {
     const was = this.root.visible;
     this.root.visible = this.posed;
+    this.body?.see?.(1);
     try {
       draw();
     } finally {
       this.root.visible = was;
+      this.body?.see?.(this.share);
     }
   }
 

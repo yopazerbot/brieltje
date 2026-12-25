@@ -71,9 +71,9 @@ export interface InsideDeps {
 
 /** Metres from a home where its rooms with their light start to matter (as world/homeRooms.ts FETCH) */
 const LIT_FROM = 230;
-/** What a face of a window's glass holds back of the garden, seen from a lit room, and how much of its mirror is left there: the sky stood on the walls behind a glass door */
+/** What a face of a window's glass holds back of the garden, seen from a lit room, and how much of the street it mirrors there: next to none, that is on its other side (the room itself is in it, world/homePanes.ts) */
 const CLEAR = 0.03;
-const MIRRORED = 0.3;
+const MIRRORED = 0.03;
 
 /** Installs insides on the page, once for each home. */
 export class Insides {
@@ -194,6 +194,12 @@ export class Insides {
       const sight = rooms?.sightAt(x, y, z);
       if (sight) return sight;
     }
+    return null;
+  }
+
+  /** The eye in a home's lit rooms: a place out of doors just before the satin glass it may see, or null (world/satinGlass.ts). */
+  beforeSatin(eye: THREE.Vector3): THREE.Vector3 | null {
+    for (const { rooms } of this.lit.values()) if (rooms?.room) return rooms.beforeSatin(eye);
     return null;
   }
 

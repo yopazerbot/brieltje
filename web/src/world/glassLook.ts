@@ -617,7 +617,7 @@ export function clearGlass<T extends THREE.MeshStandardMaterial>(m: T, f0 = 0.08
           float gcNV = saturate( dot( geometryNormal, geometryViewDir ) );
           float gcF = glassClear * ( ${f0.toFixed(3)} + ${(1 - f0).toFixed(3)} * pow( 1.0 - gcNV, 5.0 ) );
           float gcA = clamp( diffuseColor.a + ( 1.0 - diffuseColor.a ) * gcF + 0.25 * glassWater, 0.0, 1.0 );
-          gl_FragColor = vec4( ( totalDiffuse * diffuseColor.a${clear === glass.clear ? '' : ' * glassClear'} + totalSpecular * glassClear + totalEmissiveRadiance ) / max( gcA, 0.01 ), gcA );
+          gl_FragColor = vec4( ( totalDiffuse * diffuseColor.a${clear === glass.clear ? '' : ' * glassClear'} + totalSpecular * max( glassClear, 0.4 * glassWater ) + totalEmissiveRadiance ) / max( gcA, 0.01 ), gcA );
         }`,
       );
   };
@@ -686,7 +686,7 @@ const CELL = 10;
  * The scene all round the eye for the glass to mirror, `perFrame` of its six views drawn each frame before the scene
  * (the composer's first pass), out to 500 m (beyond, the haze has the houses; the sky stays: nearer, the far ground and
  * woods gave way to the bright sky in the glass, for hardly any time saved), on Medium and up and while
- * the eye is outdoors (indoors the last one stays). Two cubes: one is read while the other is drawn, and they swap once
+ * the eye is outdoors (indoors the last one stays, or one is taken before the satin glass in sight: `outside`). Two cubes: one is read while the other is drawn, and they swap once
  * all six views are new, each set taken from one spot. The eye's own things (the weapon in the hands), the rain and the
  * snow round it, and the small or near things the reflections leave out (world/reflections.ts) are not in it.
  *
@@ -725,6 +725,8 @@ export class GlassProbe extends Pass {
   sparing = false;
   /** Something else near `at` that mirrors the picture: a car (main.ts, world/carPaint.ts) */
   also: ((at: THREE.Vector3) => boolean) | null = null;
+  /** The eye indoors: a place out of doors just before the satin glass it may see (world/satinGlass.ts), or null: nothing else in there reads the picture */
+  outside: (() => THREE.Vector3 | null) | null = null;
   /** Whole sets drawn so far (for the checks: tools/dev/bench.mjs) */
   sets = 0;
   /**
@@ -816,29 +818,31 @@ export class GlassProbe extends Pass {
       return;
     }
     // `perFrame` views a sixtieth of a second, at most a frame's worth (one every eighth frame in the split screen).
-    if (wetState.indoors) return;
+    const before = wetState.indoors ? this.outside?.() ?? null : null;
+    if (wetState.indoors && !before) return;
     // Before the sun's shadow map is there (the first frame) the browser throws most of a view's draw calls away.
     if (renderer.shadowMap.enabled && this.sun?.castShadow && !this.sun.shadow.map) return;
     if (this.views > 1) {
       if (this.tick++ % 8) return;
-      this.drawView(renderer, false);
+      this.drawView(renderer, false, before);
       return;
     }
     const slow = this.frameMs > SLOW;
     const rate = this.sparing ? SPARING : this.views60 - this.eased;
     this.budget = Math.min(slow ? 1 : Math.max(1, rate), this.budget + (rate * 60 * ms) / 1000);
     while (this.budget > 0.5) { // whole views, the rest carried on (the frames are never quite a sixtieth)
-      if (!this.drawView(renderer, slow)) return;
+      if (!this.drawView(renderer, slow, before)) return;
       this.budget--;
       this.lastView = now;
     }
   }
 
-  /** Draw the next of the six views (false: none was due, so the set waits). `slow`: a slow chip's (SLOW). */
-  private drawView(renderer: THREE.WebGLRenderer, slow: boolean): boolean {
+  /** Draw the next of the six views (false: none was due, so the set waits). `slow`: a slow chip's (SLOW). `before`: from there, not from the eye. */
+  private drawView(renderer: THREE.WebGLRenderer, slow: boolean, before: THREE.Vector3 | null): boolean {
     if (this.face === 0) {
-      this.camera.getWorldPosition(this.at);
-      if (!this.due(slow)) return false;
+      if (before) this.at.copy(before);
+      else this.camera.getWorldPosition(this.at);
+      if (!this.due(slow, !!before)) return false;
       this.setFrame = this.frames;
     }
     if (!this.cubes.length) this.cubes = [0, 1].map(() => new THREE.WebGLCubeRenderTarget(SIZE, { type: THREE.HalfFloatType, generateMipmaps: false, minFilter: THREE.LinearMipmapLinearFilter }));
@@ -879,9 +883,10 @@ export class GlassProbe extends Pass {
 
   /**
    * At a set's first view: whether one is needed (glass near that reads it, and the eye moved, the light changed or it is
-   * old). Old only MIN_FRAMES after the last began, anything on a slow chip only SLOW_FRAMES after.
+   * old). Old only MIN_FRAMES after the last began, anything on a slow chip only SLOW_FRAMES after. `still`: seen as soft
+   * patches through satin glass: again only for another pane or once the light is plainly another.
    */
-  private due(slow: boolean): boolean {
+  private due(slow: boolean, still: boolean): boolean {
     const now = performance.now() / 1000;
     const since = this.frames - this.setFrame;
     const apart = since >= MIN_FRAMES;
@@ -893,9 +898,9 @@ export class GlassProbe extends Pass {
       this.sunDir.copy(this.sun.position).normalize();
       light.push(this.sunDir.x, this.sunDir.y, this.sunDir.z);
     }
-    const same = glass.probeOn.value === 1 && this.drawnAt.distanceTo(this.at) < MOVED && (now - this.drawnTime < STALE || !apart)
-      && light.length === this.drawnLight.length && light.every((v, i) => Math.abs(v - this.drawnLight[i]) < 0.01);
-    if (same || !this.glassNear(now)) return false;
+    const same = glass.probeOn.value === 1 && this.drawnAt.distanceTo(this.at) < MOVED && (still || now - this.drawnTime < STALE || !apart)
+      && light.length === this.drawnLight.length && light.every((v, i) => Math.abs(v - this.drawnLight[i]) < (still ? 0.06 : 0.01));
+    if (same || (!still && !this.glassNear(now))) return false;
     this.drawnAt.copy(this.at);
     this.drawnLight.length = 0;
     this.drawnLight.push(...light);

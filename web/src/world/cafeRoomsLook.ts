@@ -672,8 +672,9 @@ export class CafeRoomsLook {
   }
 
   /** The light's strengths now, for what else stands in the rooms (world/homeAir.ts): the objects the shaders read, never copies. */
-  get strengths(): { gain: { value: THREE.Vector3 }; day: { value: THREE.Color }; evening: { value: number }; hue: { value: THREE.Color } } {
-    return { gain: this.uniforms.spGain as { value: THREE.Vector3 }, day: this.uniforms.spDay as { value: THREE.Color }, evening: this.evening, hue: this.hue };
+  get strengths(): { gain: { value: THREE.Vector3 }; day: { value: THREE.Color }; evening: { value: number }; hue: { value: THREE.Color }; sun: { value: number } } {
+    const { spGain, spDay, spSun } = this.uniforms;
+    return { gain: spGain as { value: THREE.Vector3 }, day: spDay as { value: THREE.Color }, evening: this.evening, hue: this.hue, sun: spSun as { value: number } };
   }
 
   /** For what else mirrors these rooms (world/homePanes.ts; not on Low): the GLSL of `spMirror` and the uniforms it reads. */

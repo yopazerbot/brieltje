@@ -1534,7 +1534,7 @@ const insides = new Insides({
       outdoorsAside: (all, draw) => {
         // Where the mirror sees no window: nothing but the home, and who may be in it.
         const inside: THREE.Object3D[] = [home, footCam.root, avatars.group, cats.group, zombies.group, pickups.group, grenades.group];
-        const aside = (all ? scene.children.filter((o) => !inside.includes(o) && !(o as THREE.Light).isLight) : [farTrees.mesh, undergrowth.group, bikes.group, horses.group, villagers.group]).filter((o) => o.visible);
+        const aside = (all ? scene.children.filter((o) => !inside.includes(o) && !o.userData.indoors && !(o as THREE.Light).isLight) : [farTrees.mesh, undergrowth.group, bikes.group, horses.group, villagers.group]).filter((o) => o.visible);
         for (const o of aside) o.visible = false;
         tiles.withoutCopies(draw);
         for (const o of aside) o.visible = true;
@@ -1543,6 +1543,7 @@ const insides = new Insides({
   },
 });
 homeLocks.onOpen = (id, pack) => void insides.open(id, pack);
+glassProbe.outside = () => insides.beforeSatin(camera.position); // indoors the street is drawn for the satin glass alone
 bigMap.setEdge(edges.map.ring);
 minimap.setGround((g, k) => bigMap.paintGroundGame(g, k), () => bigMap.groundVersion); // the ground under the minimap, everywhere
 // Garden gnomes to find and timed routes, kept in this browser (world/goals.ts).
@@ -5592,7 +5593,7 @@ renderer.setAnimationLoop((now: number) => {
   keetLife.update(dt, camera.position, mood.night, !phone && quality !== 'low'); // the café's light and sounds (world/keet.ts)
   sparrenhof?.update(dt, camera.position, mood.night, !phone && quality !== 'low', indoorLight); // the Sparrenhof's rooms (world/cafeRooms.ts)
   insides.update(camera.position, mood.night, !phone && quality !== 'low', indoorLight, camera.getWorldDirection(villagerLook)); // the homes' rooms with their light (world/homeRooms.ts)
-  ao.soften(sparrenhof?.inside || insides.inRooms ? 0.45 : 1, dt);
+  ao.soften(sparrenhof?.inside ? 0.45 : insides.inRooms ? 0.12 : 1, dt); // a home's own light has its corners in it: on top of that this drew steps along the ceilings
   setWindowNight(mood.night); // lights in about half of the village's rooms at night (world/windows.ts)
   curtainNight.value = mood.night; // and behind the curtains of the homes that are locked here (world/curtains.ts)
   setTeamGlow(mood.night); // a team game's marks on the figures catch light at night (net/swat.ts)

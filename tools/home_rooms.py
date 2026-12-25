@@ -197,7 +197,8 @@ class Home:
     def window(self, a, b, y0, y1, recess, door="", glass=True, satin=False):
         """An opening in an outer wall from a to b (u, d, on the outside), y0 to y1; `recess`: the area between its frame and the
         wall's inner face (belongs to the room behind it). `door`: the id of the door in it; `glass`: seen through when shut;
-        `satin`: satin glass, which lets light through and nothing to see, and mirrors the room as clear glass does."""
+        `satin`: satin glass, which lets light through and nothing to see, and throws the room back softly: how far in from the
+        outside its inner face lies (m); True in a door's leaf."""
         self.windows.append(dict(a=a, b=b, y0=y0, y1=y1, recess=recess, door=door, glass=glass and not satin, satin=satin))
 
     def door(self, key, a, b, y0, y1, glass=False):
@@ -262,8 +263,9 @@ class Home:
 
     def _polygon(self, room, mat, poly, chart, lo, point, n, metres, joint=None):
         """A flat face of any outline, its holes too, as triangles; `point`: from its plane's two numbers to (u, y, d). `joint`:
-        the outline (from, to, y0, y1) of the door it is."""
-        for p in polygons(poly):
+        the outline (from, to, y0, y1) of the door it is. It runs on a hair past its edges: where a long edge met two short ones,
+        what lies behind them shone through as a row of dots."""
+        for p in polygons(poly if joint else poly.buffer(0.0004, join_style="mitre")):
             tri = [t for t in shapely.constrained_delaunay_triangles(p).geoms]
             pts, at, F = [], {}, []
             for t in tri:
@@ -469,7 +471,7 @@ class Home:
                             door = next((v for v in self.doors if v["y0"] < y1 and v["y1"] > y0 and LineString([v["a"], v["b"]]).distance(Point(m)) < 0.2), None)
                             out.append([i, j, *[round(float(v), 3) for v in (f.x, f.y, g.x, g.y)], round(y0, 3), round(y1, 3), door["id"] if door else "", int(door["glass"]) if door else 1])
         for w in self.windows:
-            out.append([names.index(w["room"]), -1, *[round(float(v), 3) for v in (*w["a"], *w["b"])], round(w["y0"], 3), round(w["y1"], 3), w["door"], int(w["glass"]), *([1] if w["satin"] else [])])
+            out.append([names.index(w["room"]), -1, *[round(float(v), 3) for v in (*w["a"], *w["b"])], round(w["y0"], 3), round(w["y1"], 3), w["door"], int(w["glass"]), *([round(float(w["satin"]), 4)] if w["satin"] else [])])
         return out
 
     # ------------------------------------------------------------ the light's picture
@@ -629,7 +631,7 @@ class Home:
                 kind = 1 if gname.endswith(":cut") else 2 if gname.endswith(":glass") else 0
                 blobs.append((np.concatenate(g["P"]), np.concatenate(g["N"]), np.concatenate(g["T"]), np.concatenate(g["M"]), np.concatenate(g["F"])))
                 groups.append(kind)
-            pieces.append(dict(name=name, groups=groups, big=bool(getattr(k, "big", True))))
+            pieces.append(dict(name=name, groups=groups, big=bool(getattr(k, "big", True)), slim=bool(getattr(k, "slim", False))))
         np.savez(work / "pieces.npz", **{f"{i}_{c}": v for i, b in enumerate(blobs) for c, v in zip("PNTMF", b)})
         head = dict(
             key=self.key, size=size, dens=dens, pad=pad, at=[[int(x), int(y), int(a)] for x, y, a in at], charts=[dict(w=round(c["w"], 5), h=round(c["h"], 5), fine=c["fine"], room=c["room"], seen=c["seen"]) for c in self.charts],

@@ -19,14 +19,19 @@ export interface Strengths {
   evening: { value: number };
   /** What the eye makes of the lamps' colour (paler by day) */
   hue: { value: THREE.Color };
+  /** How much of the sun shines in: nothing at night, when the scene's sun is the moon */
+  sun: { value: number };
 }
 
 const FLAME = [1.72, 0.94, 0.34];
 const BOUNCE = [1.1, 1.0, 0.86];
 const WAYS = 6;
 
+/** Where three works out the light of the sun (the clouds' shadow and more may follow it: world/cloudShadow.ts) */
+const SUN = 'getDirectionalLightInfo( directionalLight, directLight );';
+
 const PARS = /* glsl */ `
-varying vec3 vHaAt;
+varying vec3 vHaAt; uniform float haSun;
 uniform mediump sampler3D haLamps; uniform mediump sampler3D haDay;
 uniform vec3 haAt; uniform vec4 haAxes; uniform vec4 haGrid; uniform vec3 haSize; uniform float haYs[ HA_YS ];
 uniform vec4 haScale; uniform vec3 haGain; uniform vec3 haSky; uniform float haEvening; uniform vec3 haHue;
@@ -81,7 +86,7 @@ export class HomeAir {
     this.uniforms = {
       haLamps: { value: this.lamps }, haDay: { value: this.sky }, haAt: { value: corner }, haAxes: { value: new THREE.Vector4(...head.u, ...head.d) },
       haGrid: { value: new THREE.Vector4(lo[0], lo[1], 1 / step[0], 1 / step[1]) }, haSize: { value: new THREE.Vector3(nu, ny, nd) }, haYs: { value: ys },
-      haScale: { value: new THREE.Vector4(...scale) }, haGain: strengths.gain, haSky: strengths.day, haEvening: strengths.evening, haHue: strengths.hue,
+      haScale: { value: new THREE.Vector4(...scale) }, haGain: strengths.gain, haSky: strengths.day, haEvening: strengths.evening, haHue: strengths.hue, haSun: strengths.sun,
     };
   }
 
@@ -124,7 +129,8 @@ export class HomeAir {
 
   /**
    * `m` lit by the rooms: a copy, the same one for every use of it. The scene's own lights stay as `m` has them (the sun, with
-   * its real shadows; none in a material made `sunless`, world/walkIn.ts). Thrown away with the rooms.
+   * its real shadows, as far as it shines into the rooms: the moon laid a hard blue edge over a sofa by the lamps; none in a
+   * material made `sunless`, world/walkIn.ts). Thrown away with the rooms.
    */
   lit<T extends THREE.Material>(m: T): T {
     if (!(m as unknown as THREE.MeshStandardMaterial).isMeshStandardMaterial) return m;
@@ -146,6 +152,7 @@ export class HomeAir {
         vHaAt = ( modelMatrix * haP ).xyz;`);
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>\n#define HA_YS ${this.head.volume.ys.length}\n${PARS}`)
+        .replace('#include <lights_fragment_begin>', () => THREE.ShaderChunk.lights_fragment_begin.replaceAll(SUN, `${SUN}\n\t\tdirectLight.color *= haSun;`))
         .replace('#include <lights_fragment_maps>', LIGHT);
     };
     s.customProgramCacheKey = () => `${key}|${this.key} air`;

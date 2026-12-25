@@ -5,6 +5,7 @@ import { curtainNight } from './curtains';
 import { type DoorDoes, type DoorKind, kindOf } from './doorSound';
 import type { DoorPanel, DoorSpec } from './houseData';
 import { clearGlass } from './glassLook';
+import { satinGlass } from './satinGlass';
 import { slatLeaf } from './slats';
 
 const SPEED = 1.3;  // open/close per second (full travel)
@@ -111,7 +112,7 @@ function panelMesh(width: number, height: number, thickness: number, glass: bool
     if (!parts.has(mat)) parts.set(mat, []);
     parts.get(mat)!.push(new THREE.BoxGeometry(w, h, d).translate(x, y, z));
   };
-  const pane = (geos: THREE.BufferGeometry[], look: THREE.Material = matte ? frostedMat : glassMat) => {
+  const pane = (geos: THREE.BufferGeometry[], look: THREE.Material = matte ? (outside ? satinGlass() : frostedMat) : glassMat) => {
     const m = new THREE.Mesh(geos.length > 1 ? mergeGeometries(geos) : geos[0], look);
     if (geos.length > 1) geos.forEach((geo) => geo.dispose());
     m.receiveShadow = true;

@@ -82,6 +82,9 @@ const AHEAD = [1.2, 2.4, 3.6, 4.8];
 /** The hemisphere light people stand in is this strong for a home (world/indoorLight.ts HEMI) */
 const HOME_FILL = 1.8;
 const AGAIN = 20;
+/** Metres: satin glass further off than this isn't worth a picture of the street; and how far before it that is taken */
+const SATIN = 9;
+const STEP = 1.5;
 
 /** One of its rooms, whether what stands in it is drawn now, and whether it keeps the sun out: only for an eye that is in the home */
 export interface Sight {
@@ -183,6 +186,7 @@ export class HomeRooms {
   private readonly at = new THREE.Vector3();
   private readonly way = new THREE.Vector3();
   private readonly tint = new THREE.Color();
+  private readonly before = new THREE.Vector3();
 
   constructor(readonly spec: HomeRoomsSpec, private readonly deps: HomeRoomsDeps) {}
 
@@ -206,6 +210,34 @@ export class HomeRooms {
   holds(x: number, y: number, z: number): boolean {
     const head = this.drawn?.head;
     return !!head && this.roomAt(this.along(x, y, z, head), head) >= 0;
+  }
+
+  /**
+   * The eye in its rooms: a place out of doors, a step before the satin glass nearest it, of the rooms that are drawn now; null
+   * where there is none. The street is drawn from there for what shows through (world/satinGlass.ts).
+   */
+  beforeSatin(eye: THREE.Vector3): THREE.Vector3 | null {
+    const head = this.room ? this.drawn?.head : null;
+    if (!head) return null;
+    const { x: eu, y: ey, z: ed } = this.along(eye.x, eye.y, eye.z, head);
+    let nearest = SATIN;
+    let got: THREE.Vector3 | null = null;
+    for (const [a, b, u0, d0, u1, d1, y0, y1, , , satin] of head.through) {
+      const room = a >= 0 ? a : b;
+      if (!satin || !this.sights[room]?.seen) continue;
+      const u = (u0 + u1) / 2, d = (d0 + d1) / 2, y = Math.min((y0 + y1) / 2, y0 + 1.5);
+      const far = Math.hypot(u - eu, d - ed, y - ey);
+      if (far > nearest) continue;
+      nearest = far;
+      // Out of doors: away from the middle of its room.
+      const wide = Math.hypot(u1 - u0, d1 - d0) || 1;
+      const [nu, nd] = [(d1 - d0) / wide, -(u1 - u0) / wide];
+      const step = (u - head.seen[room][0]) * nu + (d - head.seen[room][2]) * nd < 0 ? -STEP : STEP;
+      got = this.before.set(u + nu * step, y, d + nd * step);
+    }
+    if (!got) return null;
+    const { x: u, y, z: d } = got;
+    return got.set(this.corner.x + u * head.u[0] + d * head.d[0], this.corner.y + y, this.corner.z + u * head.u[1] + d * head.d[1]);
   }
 
   /** A place in the world along the rooms' own axes: u, height, d. */
@@ -271,6 +303,7 @@ export class HomeRooms {
     group.position.copy(home);
     glassware.position.copy(home);
     glassware.renderOrder = -1; // before the windows' panes, whichever side you look from
+    group.userData.indoors = glassware.userData.indoors = true; // in the picture of a mirror that sees no window too (main.ts)
     const mesh = (g: THREE.BufferGeometry, use: Parameters<CafeRoomsLook['material']>[0], hit: string | null, shade: boolean) => {
       const m = new THREE.Mesh(g, look.material(use));
       m.castShadow = m.userData.shade = shade;
@@ -328,7 +361,7 @@ export class HomeRooms {
     });
     const roomOf = (p: THREE.Vector3) => this.roomAt(this.along(p.x, p.y, p.z, head), head);
     const panes = paneMirrors(head, look.mirror, this.spec.leaf, this.spec.sheets, roomOf);
-    if (panes.windows) glassware.add(panes.windows);
+    if (panes.windows.length) glassware.add(...panes.windows);
     group.updateMatrixWorld(true);
     glassware.updateMatrixWorld(true);
     const drop = () => {
@@ -344,7 +377,7 @@ export class HomeRooms {
       // Its shaders on stand-ins, then its pictures onto the graphics chip a piece at a time: no frame waits for them.
       const aside = new THREE.Group();
       const seenUse = new Set<THREE.Material>();
-      for (const m of [...rooms.flatMap((r) => [...r.all, ...r.small]), ...leaves.map((l) => l.mesh), ...(panes.windows ? [panes.windows] : panes.doors.slice(0, 1).map((p) => p.mesh))]) {
+      for (const m of [...rooms.flatMap((r) => [...r.all, ...r.small]), ...leaves.map((l) => l.mesh), ...(panes.windows.length ? panes.windows : panes.doors.slice(0, 1).map((p) => p.mesh))]) {
         if (seenUse.has(m.material as THREE.Material)) continue;
         seenUse.add(m.material as THREE.Material);
         const proxy = new THREE.Mesh(m.geometry, m.material);
@@ -531,7 +564,7 @@ export class HomeRooms {
 
   /** The windows mirror the rooms for an eye that is in them. */
   private mirrored(d: Drawn, on: boolean): void {
-    if (d.panes.windows) d.panes.windows.visible = on;
+    for (const w of d.panes.windows) w.visible = on;
     for (const p of [...d.panes.doors, ...d.panes.sheets]) p.mesh.visible = on;
   }
 }
