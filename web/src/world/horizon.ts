@@ -179,7 +179,8 @@ export function buildHorizon(center: THREE.Vector3, ground: number): THREE.Objec
         `vec4 hzTexel = texture2D(map, vMapUv);
         // Below the band only haze: fully covered, the haze's colour.
         diffuseColor.a = mix(hzTexel.a, 1.0, step(vMapUv.y, 0.0));
-        diffuseColor.rgb = hzTexel.rgb;`,
+        // Its paint, times the weather's tint (world/weather.ts, the material's colour).
+        diffuseColor.rgb *= hzTexel.rgb;`,
       )
       .replace(
         '#include <fog_fragment>',

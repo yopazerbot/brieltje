@@ -716,11 +716,12 @@ export class Weather {
       }
       environment.sky?.setMist(this.scene.fog.color, this.mist * this.mist * (3 - 2 * this.mist));
       // The painted tree line far off has no haze of its own: its colour is pulled towards the haze's (a factor on
-      // its picture, which may be above one under bright clouds).
+      // its picture, which may be above one under bright clouds), and what stays of its own paint, a day's, goes with the
+      // daylight: by night the trees stand dark against the haze.
       const tint = this.horizon?.material as THREE.MeshBasicMaterial | undefined;
       if (tint?.color) {
-        const f = this.scene.fog.color;
-        tint.color.setRGB(1 + (f.r / HORIZON_MEAN.r - 1) * l.horizonFade, 1 + (f.g / HORIZON_MEAN.g - 1) * l.horizonFade, 1 + (f.b / HORIZON_MEAN.b - 1) * l.horizonFade);
+        const f = this.scene.fog.color, own = (1 - l.horizonFade) * (1 - 0.97 * l.night);
+        tint.color.setRGB(own + (f.r / HORIZON_MEAN.r) * l.horizonFade, own + (f.g / HORIZON_MEAN.g) * l.horizonFade, own + (f.b / HORIZON_MEAN.b) * l.horizonFade);
       }
     }
     // The sun, or the moon from the same side; off under clouds (and its shadow map not drawn: nothing to cast).
