@@ -188,6 +188,7 @@ import { BaubleBreak } from './world/baubleBreak';
 import { curtainNight, Curtains } from './world/curtains';
 import { World } from './world/collision';
 import { loadEnvironment } from './world/environment';
+import { churchBed, foldedPlants } from './world/churchBed';
 import { ownPlants } from './world/frontGardens';
 import { house, type DipSpec, type Prism, type Ring, type VillageData } from './world/houseData';
 import { loadProps } from './world/props';
@@ -6299,7 +6300,8 @@ async function buildVillage(): Promise<void> {
     }
     plants.push(...FIELD_GARDEN.plants);
     for (const m of models) plants.push(...((m.userData.plants as typeof plants | undefined) ?? []));
-    frontMod?.frontPlants.build([...plants, ...ownPlants(house.plants)], (x, z) => house.ground + terrain.height(x, z), blockMaterial('bed_soil', renderer).material, built.group.getObjectByName('shrub')); // and in the main house's own borders
+    frontMod?.frontPlants.build([...plants, ...ownPlants(house.plants), ...churchBed((x, z) => house.ground + terrain.height(x, z))], (x, z) => house.ground + terrain.height(x, z), blockMaterial('bed_soil', renderer).material,
+      [built.group.getObjectByName('shrub'), ...models.filter((m) => m.userData.landmark === 'school').map(foldedPlants)]); // and in the main house's own borders
     if (!phone) gardenProps.build([...list, ...TOY_PLACES], (x, z) => house.ground + terrain.height(x, z), !toysMod);
     gardenProps.buildSheds(sheds, (x, z) => house.ground + terrain.height(x, z), phone);
     world.addPrisms(sheds.map((s) => s.solid)); // walked against

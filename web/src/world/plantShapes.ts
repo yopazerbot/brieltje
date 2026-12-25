@@ -13,9 +13,9 @@ import { dayNow } from './season';
 type V = [number, number, number];
 
 /** What a plant looks like today: more looks than kinds, for a kind that loses its leaves. */
-export const Look = { Ball: 0, Evergreen: 1, Leafy: 2, Heather: 3, Lavender: 4, Grass: 5, Column: 6, Flower: 7, Fern: 8 } as const;
+export const Look = { Ball: 0, Evergreen: 1, Leafy: 2, Heather: 3, Lavender: 4, Grass: 5, Column: 6, Flower: 7, Fern: 8, Hydrangea: 9 } as const;
 export type Look = (typeof Look)[keyof typeof Look];
-export const LOOKS = 9;
+export const LOOKS = 10;
 
 const randoms = (seed: number) => {
   let s = seed;
@@ -221,6 +221,47 @@ function tuft(summer: boolean, plumes: boolean): THREE.BufferGeometry {
   return g.done();
 }
 
+/**
+ * A hydrangea, 1 high and about 1 across: straight stems from one foot, on each a round head of small four-leaved florets.
+ * White, pink and pale blue from June to September; the heads dry on the plant to brown and stay till March, when it is cut
+ * back: until its buds open it stands in fresh leaf.
+ */
+function hydrangea(m: number): THREE.BufferGeometry {
+  const g = new Leaves(), rand = randoms(613);
+  const leafy = m >= 4 && m <= 10, heads = m >= 6 || m <= 3, fresh = m >= 6 && m <= 9;
+  const [low, high] = colours('#6f6048', '#a28d6b'), green = colours('#3f5a2c', '#54723a', '#6b8a48');
+  const petals = fresh ? colours('#e9e6dc', '#dcc9d3', '#cdd3e6', '#e2e8d6') : colours('#8b603f', '#a37d55', '#7b5139', '#b3906a', '#95704f');
+  for (let i = 0; i < 21; i++) {
+    const a = i * 2.39996 + 0.4 * rand(), out = Math.sqrt((i + 0.4) / 21), h = (0.92 - 0.36 * out * out) * (0.86 + 0.16 * rand()), own = rand();
+    const [dx, dz] = [Math.cos(a), Math.sin(a)], lit: V = [dx * 0.6, 0.75, dz * 0.6];
+    const at = (t: number): V => [dx * (0.05 * out + 0.4 * out * t ** 1.3), h * t, dz * (0.05 * out + 0.4 * out * t ** 1.3)];
+    for (const side of [[-dz, 0, dx], [dx, 0, dz]] as V[]) g.blade(at, 3, (t) => 0.0062 * (1 - 0.35 * t), side, (t) => low.clone().lerp(high, t).multiplyScalar(0.6 + 0.4 * t), lit, own * 0.4);
+    for (let k = 0; leafy && k < 9; k++) {
+      const p = at(0.2 + 0.08 * k), turn = a + k * 1.75 + rand(), long = 0.14 + 0.05 * rand(), [x, z] = [Math.cos(turn), Math.sin(turn)];
+      const c = green[Math.floor(rand() * 3)].clone().multiplyScalar(0.7 + 0.45 * (0.2 + 0.08 * k));
+      g.blade((t) => [p[0] + x * long * t, p[1] + long * (0.45 * t - 0.6 * t * t), p[2] + z * long * t], 3, (t) => 0.045 * Math.sin(Math.PI * Math.min(1, 0.12 + 0.88 * t)), [-z, 0, x], () => c, [x * 0.3, 0.9, z * 0.3], rand());
+    }
+    if (!heads) continue;
+    // The head: florets all round but for its foot, each four small leaves that lie on it a little askew.
+    const top = at(1), r = 0.074 + 0.026 * rand(), tone = petals[Math.floor(rand() * petals.length)], N = 44;
+    for (let k = 0; k < N; k++) {
+      const y = 1 - (1.62 * (k + 0.5)) / N, b = k * 2.39996 + rand(), s = Math.sqrt(1 - y * y), n: V = [Math.cos(b) * s, y, Math.sin(b) * s];
+      const c: V = [top[0] + n[0] * r, top[1] + r * 0.55 + n[1] * r * 0.86, top[2] + n[2] * r];
+      const u = new THREE.Vector3(-n[2], 0.3 * (rand() - 0.5), n[0] + 1e-3).normalize(), v = new THREE.Vector3(...n).cross(u).normalize();
+      const turn = 1.6 * rand(), w = 0.021 + 0.007 * rand(), petal = tone.clone().lerp(petals[Math.floor(rand() * petals.length)], 0.45).multiplyScalar(0.72 + 0.3 * rand() + 0.12 * y);
+      const corner = (q: number): V => {
+        const [cu, cv, up] = [Math.cos(turn + q * 1.5708) * w, Math.sin(turn + q * 1.5708) * w, 0.004 * (rand() - 0.3)];
+        return [c[0] + u.x * cu + v.x * cv + n[0] * up, c[1] + u.y * cu + v.y * cv + n[1] * up, c[2] + u.z * cu + v.z * cv + n[2] * up];
+      };
+      const [p0, p1, p2, p3] = [corner(0), corner(1), corner(2), corner(3)], edge = petal.clone().multiplyScalar(1.12);
+      const face: V = [n[0] * 0.8 + dx * 0.1, n[1] * 0.8 + 0.35, n[2] * 0.8 + dz * 0.1], first = own * 0.3 + 0.7 * rand();
+      g.tri([p0, p1, p2], [edge, petal, edge], face, first);
+      g.tri([p0, p2, p3], [edge, edge, petal], face, first);
+    }
+  }
+  return g.done();
+}
+
 /** What a look is drawn with: `leaves` in the sprigs of the hedges or else in the colours of its corners, `inside` the wood or the dense middle. */
 export interface PlantShape { leaves: THREE.BufferGeometry | null; sprigs: boolean; inside: THREE.BufferGeometry | null }
 
@@ -246,5 +287,6 @@ export function plantShapes(): Partial<Record<Look, PlantShape>> {
       sprigs: false, inside: inside(0.38, 0.9, 29, ['#5a523e', '#54573f', '#4c4433', '#666049']),
     },
     [Look.Grass]: { leaves: tuft(soft, true), sprigs: false, inside: null },
+    [Look.Hydrangea]: { leaves: hydrangea(dayNow().m), sprigs: false, inside: null },
   };
 }

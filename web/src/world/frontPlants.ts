@@ -22,7 +22,7 @@ const REACH = 95;
 const FADE = 18;
 const MOVE = 6;
 const CELL = 32;
-const CAPACITY = [700, 420, 420, 500, 500, 600, 120, 160, 80];
+const CAPACITY = [700, 420, 420, 500, 500, 600, 120, 160, 80, 40];
 
 /** Which look a plant has: of the shrubs some keep their leaves in the winter, of the low cushions some are heather and some lavender. */
 const lookOf = ({ kind, tone }: FrontPlant): Look =>
@@ -31,7 +31,7 @@ const lookOf = ({ kind, tone }: FrontPlant): Look =>
     : kind === Plant.Mound ? (tone < 0.5 ? Look.Heather : Look.Lavender)
     : kind === Plant.Grass ? Look.Grass
     : kind === Plant.Column ? Look.Column
-    : kind === Plant.Flower ? Look.Flower : Look.Fern;
+    : kind === Plant.Flower ? Look.Flower : kind === Plant.Hydrangea ? Look.Hydrangea : Look.Fern;
 
 /** What a look's own colours are times, at each end of a plant's tone (every plant a little lighter or darker besides). */
 const TONES: [THREE.Color, THREE.Color][] = (
@@ -45,6 +45,7 @@ const TONES: [THREE.Color, THREE.Color][] = (
     [[0.58, 0.67, 0.55], [0.79, 0.74, 0.58]],
     [[1, 1, 1], [1, 0.58, 0.42]],
     [[1, 1, 1], [0.77, 0.74, 0.25]],
+    [[1, 1, 1], [0.88, 0.8, 0.76]],
   ] as [number, number, number][][]
 ).map(([a, b]) => [new THREE.Color(...a), new THREE.Color(...b)]);
 
@@ -157,7 +158,7 @@ class FrontPlants {
   private last = new THREE.Vector3(Infinity, 0, 0);
   private cards = false;
   private bark: THREE.Material | null = null;
-  private standIns: THREE.Object3D | undefined;
+  private standIns: { visible: boolean }[] = [];
 
   private cell(x: number, z: number): number {
     return (Math.floor(x / CELL) + 4096) * 8192 + Math.floor(z / CELL) + 4096;
@@ -165,9 +166,9 @@ class FrontPlants {
 
   /**
    * `bark`: what the beds are drawn with, shown and hidden with the plants. `standIns`: the plain bushes that stand in the
-   * main house's borders while the plants don't (Low).
+   * main house's borders, and in the bed by the church (world/churchBed.ts), while the plants don't (Low).
    */
-  build(plants: FrontPlant[], groundAt: (x: number, z: number) => number, bark: THREE.Material, standIns?: THREE.Object3D): void {
+  build(plants: FrontPlant[], groundAt: (x: number, z: number) => number, bark: THREE.Material, standIns: ({ visible: boolean } | null | undefined)[] = []): void {
     if (!plants.length || this.beds.length) return;
     for (const p of plants) {
       const k = this.cell(p.x, p.z);
@@ -209,7 +210,7 @@ class FrontPlants {
     }
     this.group.visible = false;
     this.bark = bark;
-    this.standIns = standIns;
+    this.standIns = standIns.filter((s) => !!s);
     reflectionSkips.objects.add(this.group); // not in the reflections (world/reflections.ts)
     this.cards = cardsShown();
     watchCards((full) => (this.cards = full));
@@ -222,7 +223,7 @@ class FrontPlants {
     const show = !low && this.cards;
     if (show !== this.group.visible) {
       this.group.visible = show;
-      if (this.standIns) this.standIns.visible = !show;
+      for (const s of this.standIns) s.visible = !show;
       this.last.setX(Infinity);
     }
     if (!show || Math.hypot(eye.x - this.last.x, eye.z - this.last.z) < MOVE) return;

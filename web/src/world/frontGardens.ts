@@ -14,11 +14,12 @@ type Pt = [number, number];
 
 /**
  * The kinds of plants: a clipped box ball, a leafy evergreen, a low mound (heather, hebe), a dry ornamental grass, a columnar
- * conifer; and in the main house's own garden (tools/garden.py) upright perennials with spikes of flowers, and ferns.
+ * conifer; in the main house's own garden (tools/garden.py) upright perennials with spikes of flowers, and ferns; and in the
+ * bed by the church (world/churchBed.ts) hydrangeas.
  */
-export const Plant = { Ball: 0, Shrub: 1, Mound: 2, Grass: 3, Column: 4, Flower: 5, Fern: 6 } as const;
+export const Plant = { Ball: 0, Shrub: 1, Mound: 2, Grass: 3, Column: 4, Flower: 5, Fern: 6, Hydrangea: 7 } as const;
 export type Plant = (typeof Plant)[keyof typeof Plant];
-export const PLANTS = 7;
+export const PLANTS = 8;
 /** x, z, height (m), width (m), turn (radians), tone (0 to 1); `y`: the ground's height there, where it isn't the relief's (a basin's floor, a pot) */
 export interface FrontPlant { kind: Plant; x: number; z: number; h: number; w: number; turn: number; tone: number; y?: number }
 
