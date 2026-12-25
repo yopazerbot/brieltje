@@ -77,12 +77,24 @@ export function handRig(mesh: THREE.SkinnedMesh, prefix: string, tall: number): 
   };
 }
 
-/** A right hand at rest, hanging down (measured from the figures, tools/crowd.py): the fingers' way, the way to the thumb's side, and the way the palm looks. */
-const ALONG = [0.18, -0.97, -0.17], THUMB = [0.57, -0.04, 0.82], PALM = [0.8, 0.24, -0.55];
-/** From the wrist to the middle of the palm along the fingers, and the flesh between the palm and what it holds (m, a man's) */
-const TO_PALM = 0.085, FLESH = 0.014;
-/** The same to where the finger tips meet the thumb */
-const TO_TIPS = 0.15, TIPS = 0.036;
+/**
+ * A right hand at rest, hanging down, as it is in the figures' files: the fingers' way, the way to the thumb's side and the
+ * way the palm looks. And along those three, from the wrist's joint (m, a man's): the palm's skin where something lies in
+ * it, and what the finger tips meet at. `curl`: a hand can't close, its fingers are bent as they are; what is round lies
+ * so much of its radius further off. All of it measured from the models: world/marketHands.test.mjs holds them to it.
+ */
+export interface RestHand {
+  along: V;
+  thumb: V;
+  palm: V;
+  grip: V;
+  tips: V;
+  curl: number;
+}
+type V = readonly [number, number, number];
+/** The photoreal ones' (tools/crowd.py) and the light ones' (tools/villagers.py): two different hands on the same bones. */
+export const REAL_HAND: RestHand = { along: [0.18, -0.97, -0.17], thumb: [0.57, -0.04, 0.82], palm: [0.8, 0.24, -0.55], grip: [0.084, 0.027, -0.0055], tips: [0.15, 0.05, 0.033], curl: 0.27 };
+export const LIGHT_HAND: RestHand = { along: [-0.201, -0.973, -0.11], thumb: [-0.101, -0.091, 0.991], palm: [0.974, -0.21, 0.08], grip: [0.084, 0.029, 0.026], tips: [0.16, 0.05, 0.04], curl: 0 };
 /** Where the elbows go by themselves: out, down and back (the right one's) */
 const ELBOW = new THREE.Vector3(-0.5, -0.8, -0.32);
 
@@ -114,8 +126,8 @@ export class CrowdHands {
     return this.lines.length;
   }
 
-  /** Someone's pose from rows `a` and `b` mixed by `mix`, with `want` done to it, into line `slot`: the row to draw them from. */
-  pose(rig: HandRig, slot: number, a: number, b: number, mix: number, want: HandPose): number {
+  /** Someone's pose from rows `a` and `b` mixed by `mix`, with `want` done to it, into line `slot`: the row to draw them from. `own`: the hands they are drawn with. */
+  pose(rig: HandRig, slot: number, a: number, b: number, mix: number, want: HandPose, own: RestHand): number {
     const data = this.picture.tex.image.data as unknown as Uint16Array;
     const from = THREE.DataUtils.fromHalfFloat;
     const skin = this.skin;
@@ -131,8 +143,8 @@ export class CrowdHands {
       }
     }
     if (want.look > 0.01) this.look(rig, want);
-    this.arm(rig, 0, want.hands[0]);
-    this.arm(rig, 1, want.hands[1]);
+    this.arm(rig, 0, want.hands[0], own);
+    this.arm(rig, 1, want.hands[1], own);
     const row = this.lines[slot];
     const base = this.picture.at(row);
     for (let i = 0; i < n; i++) data[base + i] = THREE.DataUtils.toHalfFloat(skin[i]);
@@ -191,15 +203,17 @@ export class CrowdHands {
   }
 
   /** One arm to its goal: the shoulder and the elbow bend, half the hand's turn is the forearm's. */
-  private arm(rig: HandRig, side: 0 | 1, g: HandGoal): void {
+  private arm(rig: HandRig, side: 0 | 1, g: HandGoal, { along, thumb, palm, grip, tips, curl }: RestHand): void {
     const [upper, lower, hand] = rig.arms[side];
     const s = this.skin;
     const flip = side ? 1 : -1; // the measures above are the right hand's
     const held = this.held[side];
     // The hand at rest: the fingers' way, the thumb's and the palm's.
-    _rest.set([ALONG[0] * flip, THUMB[0] * flip, PALM[0] * flip, ALONG[1], THUMB[1], PALM[1], ALONG[2], THUMB[2], PALM[2]]);
-    const grip = (FLESH + (TIPS - FLESH) * g.pinch) * rig.hand + g.r * (1 - g.pinch), reach = (TO_PALM + (TO_TIPS - TO_PALM) * g.pinch) * rig.hand;
-    const gx = _rest[0] * reach + _rest[2] * grip, gy = _rest[3] * reach + _rest[5] * grip, gz = _rest[6] * reach + _rest[8] * grip;
+    _rest.set([along[0] * flip, thumb[0] * flip, palm[0] * flip, along[1], thumb[1], palm[1], along[2], thumb[2], palm[2]]);
+    // And from the wrist to the middle of what it holds, along those.
+    const to = (i: 0 | 1 | 2) => (grip[i] + (tips[i] - grip[i]) * g.pinch) * rig.hand;
+    const [ga, gt, gp] = [to(0), to(1), to(2) + g.r * (1 + curl) * (1 - g.pinch)];
+    const gx = _rest[0] * ga + _rest[1] * gt + _rest[2] * gp, gy = _rest[3] * ga + _rest[4] * gt + _rest[5] * gp, gz = _rest[6] * ga + _rest[7] * gt + _rest[8] * gp;
     const [rx, ry, rz] = [rig.rest[hand * 3], rig.rest[hand * 3 + 1], rig.rest[hand * 3 + 2]];
     this.joint(rig, hand, _c);
     if (g.w > 0.005) {

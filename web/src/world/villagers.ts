@@ -2057,7 +2057,7 @@ export class Villagers {
       if (v.def.what === 'market' && !phone) {
         // Their hands are at work, over whatever their clip does.
         if (!market && v.dist < 60) this.marketJob ??= this.bringMarket();
-        const row = market?.person(v, !!(v.flags & UMB), !down && v.fade > 0.5 && (!v.fright || v.fright.way === 'look' || this.clock < v.fright.at), rA, rB, mix, _m, v.dist) ?? -1;
+        const row = market?.person(v, !!(v.flags & UMB), !down && v.fade > 0.5 && (!v.fright || v.fright.way === 'look' || this.clock < v.fright.at), rA, rB, mix, _m, v.dist, k.mesh.name.startsWith('crowd-')) ?? -1;
         if (row >= 0) (rA = rB = row), (mix = 0);
       }
       if (v.limp) rA = rB = v.limp.row;

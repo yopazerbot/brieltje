@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { CHALETS, TABLES } from '../../shared/christmasMarket.mjs';
 import { atStall, INSIDE, marketDoing, MARKET_PEOPLE, ORDER, TREATS, type Doing } from '../../shared/marketPeople.mjs';
 import { villagerPose, type VillagerDef, type VillagerPose, type VillagerSet } from '../../shared/villagers.mjs';
-import { CrowdHands, handPose, handRig, type HandGoal, type HandPose, type HandRig } from './crowdHands';
+import { CrowdHands, handPose, handRig, LIGHT_HAND, REAL_HAND, type HandGoal, type HandPose, type HandRig } from './crowdHands';
 import type { BonePicture } from './limpCrowd';
 import { ASK, HAND_OVER, stands, THING } from './marketStands';
 import { CONE, LADLE, MUG, SKIMMER, toLips, WAFFLE } from './treatModels';
@@ -49,10 +49,12 @@ const smooth = (a: number, b: number, x: number) => {
 const hump = (a: number, b: number, c: number, d: number, x: number) => smooth(a, b, x) * (1 - smooth(c, d, x));
 const mod = (a: number, n: number) => ((a % n) + n) % n;
 
+/** A waffle lies on the bent fingers, not in the palm (m, half its thickness and what is under it). */
+const FLAT = WAFFLE.thick / 2 + 0.007;
 /** Where a thing is held in front of the body: out to the hand's own side, up, ahead (m, a grown man's), and how thick it is there. */
 const CARRY: Partial<Record<Thing, { at: Spot; r: number }>> = {
   mug: { at: [0.13, 1.15, 0.29], r: MUG.r },
-  waffle: { at: [0.1, 1.17, 0.3], r: WAFFLE.thick / 2 },
+  waffle: { at: [0.1, 1.17, 0.3], r: FLAT },
   cone: { at: [0.09, 1.12, 0.29], r: 0.031 },
   candle: { at: [0.1, 1.18, 0.3], r: 0.036 },
   bauble: { at: [0.13, 1.26, 0.32], r: 0.004 },
@@ -144,9 +146,9 @@ export class MarketPeople {
 
   /**
    * Someone's hands, over rows `a` and `b` mixed by `mix`, standing as `inst` says: the row to draw them from, or -1 for
-   * their clip's own. `free`: not when they run from a bang, or lie there.
+   * their clip's own. `free`: not when they run from a bang, or lie there. `real`: drawn as a photoreal figure (world/crowd.ts).
    */
-  person(v: Guest, umbrella: boolean, free: boolean, a: number, b: number, mix: number, inst: THREE.Matrix4, dist: number): number {
+  person(v: Guest, umbrella: boolean, free: boolean, a: number, b: number, mix: number, inst: THREE.Matrix4, dist: number, real: boolean): number {
     const rig = this.rigs[v.kind], i = v.def.market!, m = MARKET_PEOPLE[i];
     const head = this.heads[i].set(v.x, v.y + (rig ? (rig.rest[rig.head * 3 + 1] + 0.06) * v.scale : 1.5), v.z);
     if (!rig || !free || dist > SEE || this.slot >= this.hands.size) {
@@ -165,7 +167,7 @@ export class MarketPeople {
     if (m.sells !== undefined) left = this.seller(v, m.sells, w, things, st, head);
     else [left, turn] = this.guest(v, i, h, umbrella, w, things, st, head);
     this.ease(st, w);
-    const row = this.hands.pose(rig, this.slot++, a, b, mix, st.now);
+    const row = this.hands.pose(rig, this.slot++, a, b, mix, st.now, real ? REAL_HAND : LIGHT_HAND);
     for (const side of [0, 1] as const) {
       const thing = things[side];
       if (!thing) continue;
@@ -503,10 +505,10 @@ export class MarketPeople {
       const from: Spot = [0.1, 1.24, -0.16];
       if (s < ORDER.gives - 1.3) {
         l.w = 1;
-        l.r = WAFFLE.thick / 2;
+        l.r = FLAT;
         way([[0, 0.42, 1.06, -0.21], [1.4, 0.4, 1.14, -0.15], [2.4, 0.4, 1.16, -0.15], [3.6, from[0], from[1], from[2]], [9, from[0], from[1], from[2]]], s, l.at);
         l.along.set(-0.6, 0, 0.8);
-      } else this.give(l, 0, s, from, WAFFLE.thick / 2);
+      } else this.give(l, 0, s, from, FLAT);
       if (s > 2 && s < ORDER.takes) j.things[0] = 'waffle';
       if (s > 3.4 && s < 7.6) shake(from[0] - 0.02, from[2] + 0.03, hump(3.8, 4.4, 6.6, 7.2, s));
       else {
