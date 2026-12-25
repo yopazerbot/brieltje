@@ -25,7 +25,7 @@ let cloth: THREE.MeshStandardMaterial | null = null;
 const KINDS = 5;
 /** Where a Roman blind's tucks hang (its share of the window's height), and its pale hem's foot and top. */
 const TUCKS = [0.61, 0.757, 0.9];
-const HEM = [0.43, 0.5];
+const HEM = [0.43, 0.475];
 /**
  * The coverings drawn once, in bands one above the other: linen in folds (light and shade in upright bands of
  * uneven width), net curtains (fine gathers, the dark room just showing between them), a roller blind pulled nearly all
@@ -65,11 +65,11 @@ function clothMaterial(): THREE.MeshStandardMaterial {
       else if (kind === 2) light = t < 0.1 ? 0.22 : t < 0.15 ? 0.5 : 0.9 + 0.04 * Math.sin(t * 9) - 0.05 * t; // roller blind, its bar, the dim room under it
       else if (kind === 3) light = folds(x, 0.34) * 0.92; // heavy curtain, deeper folds
       else if (t < HEM[0]) light = 0.13 + 0.09 * (1 - t / HEM[0]); // the room under the blind, its floor a little lighter
-      else if (t < HEM[1]) light = 1;
+      else if (t < HEM[1]) light = 0.88;
       else {
-        // Each tuck hangs over the cloth under it: a bright fold, a soft shade below.
+        // Each tuck hangs over the cloth under it, a soft shade below; its bright fold is finer than this picture (in the shader).
         const under = Math.min(...[...TUCKS, 1].map((k) => (k > t ? k - t : 9)));
-        light = 0.62 - 0.2 * Math.exp(-under * 30) + (TUCKS.some((k) => t >= k && t < k + 0.02) ? 0.36 : 0) + 0.025 * Math.sin((x / W) * Math.PI * 2 * 3);
+        light = 0.55 - 0.2 * Math.exp(-under * 30) + 0.025 * Math.sin((x / W) * Math.PI * 2 * 3);
       }
       light *= 1 - 0.05 * (y % 2); // the weave
       if (kind < 4 && kind !== 2 && t < 0.06) light *= 1 - 0.28 * (1 - t / 0.06); // the hem
@@ -87,6 +87,15 @@ function clothMaterial(): THREE.MeshStandardMaterial {
     s.uniforms.curtainNight = curtainNight;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float glow;\nvarying float vGlow;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = glow;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vGlow;\nuniform float curtainNight;').replace(
+      '#include <map_fragment>',
+      // The Roman blind's folds, a centimetre and a half each: a thin line stays thin close by and fades where a pixel is wider.
+      `#include <map_fragment>
+      {
+        float roman = vMapUv.y * ${KINDS}.0 - 4.0, px = max( fwidth( vMapUv.y ) * ${KINDS}.0, 1e-5 ), fold = 0.0;
+        ${TUCKS.map((k) => `fold += clamp( ( 0.006 - abs( roman - ${k.toFixed(3)} ) ) / px + 0.5, 0.0, 1.0 );`).join('\n        ')}
+        diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.68, 0.68, 0.64 ), fold * min( 1.0, 0.012 / px ) );
+      }`,
+    ).replace(
       '#include <emissivemap_fragment>',
       // Brightest at the lamps' height, less towards the floor and the ceiling.
       `#include <emissivemap_fragment>
