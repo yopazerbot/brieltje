@@ -1390,6 +1390,7 @@ scene.add(skidMarks.mesh); // the tyre marks every car leaves when it slides (wo
 scene.add(carLights.group); // the cars' headlights and tail lights at night (world/carLights.ts)
 const uplights = new Uplights();
 scene.add(uplights.group); // home 4's trees lit from below, and its door's lantern, at night (world/uplights.ts)
+const surfaces: Promise<unknown>[] = []; // the code of surfaces laid piece by piece (gameTextures): the models' shaders are built once it is in
 const fineParts: FineParts[] = []; // the fine pieces round the two friends' houses, fetched near by on Medium and up (world/houseFine.ts)
 void fieldHouseReady.then((m) => m && !phone && fineParts.push(new FineParts(m, [-11, 4.4], '/models/field_house_fine.glb', (o, shadow) => (shadow ? precompileShadows(o) : precompile(o)), (own) => weather.lamps.addOwn(own)))); // and of the house on the field side, its rooms behind the glass with them
 const churchLights = new ChurchLights();
@@ -6099,7 +6100,7 @@ async function buildVillage(): Promise<void> {
   const bakes = Promise.all(models.filter((m) => !later(m)).map((m) => bakeLight(m, renderer)));
   // Their shaders, with the baked light on, compile while the tiles are built (the compile of what the village adds,
   // below, then finds them ready: it waited a quarter of a second for them).
-  const modelsCompiled = bakes.then(() => Promise.all([...models.map((m) => precompile(m)), ...models.filter(later).map((m) => bakeShaders(m, precompile))]));
+  const modelsCompiled = Promise.all([bakes, ...surfaces]).then(() => Promise.all([...models.map((m) => precompile(m)), ...models.filter(later).map((m) => bakeShaders(m, precompile))]));
   // The rest STREET_BAKES_AFTER seconds into play, not with its first frames, or at once for a trip (see there).
   const due = new Promise<void>((r) => {
     if (bakesAsked) return r();
@@ -6527,11 +6528,11 @@ function gameTextures(root: THREE.Object3D): void {
       if (relief) m.normalMap = tintedMaterial(relief, '#ffffff', renderer).normalMap;
       if (u.shades) m.vertexColors = true; // a shade a slab (tools/friends_house.py)
       if (u.matte) noGlare(m, 0).roughness = 2; // chippings and bark: no white sheet before a low sun (the texture's 0.5, doubled)
-      if (u.texture === 'slim_brick') void import('./world/slimBrick').then((s) => s.slimBrick(m), () => {}); // its joints cut in, close by
-      if (u.texture === 'moulded_brick') void import('./world/mouldedBrick').then((b) => b.mouldedBrick(m), () => {}); // each brick laid by hand
-      if (u.tiles && !phone) void import('./world/pantiles').then((p) => p.pantiles(m, u.tiles!), () => {}); // pantiles that stand out of the roof
-      if (u.laid && !phone) void import('./world/laidSlabs').then((s) => s.laidSlabs(m), () => {}); // a terrace slab by slab
-      if (u.worn && !phone) void import('./world/wornGravel').then((g) => g.wornGravel(m, JSON.parse(u.worn!)), () => {}); // a drive with its wheels' tracks
+      if (u.texture === 'slim_brick') surfaces.push(import('./world/slimBrick').then((s) => s.slimBrick(m), () => {})); // its joints cut in, close by
+      if (u.texture === 'moulded_brick') surfaces.push(import('./world/mouldedBrick').then((b) => b.mouldedBrick(m), () => {})); // each brick laid by hand
+      if (u.tiles && !phone) surfaces.push(import('./world/pantiles').then((p) => p.pantiles(m, u.tiles!), () => {})); // pantiles that stand out of the roof
+      if (u.laid && !phone) surfaces.push(import('./world/laidSlabs').then((s) => s.laidSlabs(m), () => {})); // a terrace slab by slab
+      if (u.worn && !phone) surfaces.push(import('./world/wornGravel').then((g) => g.wornGravel(m, JSON.parse(u.worn!)), () => {})); // a drive with its wheels' tracks
       if (u.texture === 'nb_brick' && name !== 'church_brick') brickSurface(m); // grey mortar, a shade per brick (world/brickSurface.ts); the church has its own
       mesh.material = m;
     } else if ((mesh.material as THREE.Material).name === 'vh_stone') {

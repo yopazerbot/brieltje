@@ -14,7 +14,7 @@ import { followBrickDetail } from './brickSurface';
 const SQUARE = 0.1545;
 const CORNER = [10.4, 12.407] as const;
 /** The slabs of one round of the pattern, in squares: where, how wide, how deep. The next round lies 10 along, the next row 5 up and 6 along. */
-export const SLABS = [
+const SLABS = [
   [0, 0, 2, 2], [2, 0, 1, 1], [2, 1, 1, 1], [3, 0, 2, 3], [5, 0, 2, 2], [0, 2, 3, 3],
   [3, 3, 3, 3], [5, 2, 1, 1], [6, 2, 2, 3], [7, 1, 1, 1], [8, 1, 2, 2], [8, 3, 2, 2],
 ] as const;

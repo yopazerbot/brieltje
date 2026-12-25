@@ -365,7 +365,14 @@ export async function bakeShaders(root: THREE.Object3D, prepare: (o: THREE.Objec
   blank.channel = 1;
   blank.needsUpdate = true;
   const swaps: [THREE.Mesh, THREE.Material, THREE.Material][] = [];
-  for (const [model, meshes] of bakedMeshes(root)) {
+  const byModel = bakedMeshes(root);
+  if (!byModel.size) {
+    // No bake to wait for: its walls get their sun now, not in play. A wall like no other (one laid brick by brick) then
+    // built its shader as one came near: the game stood still for more than a second.
+    unbakedSun(root);
+    return void (await prepare(root).catch(() => undefined));
+  }
+  for (const [model, meshes] of byModel) {
     const info = await fetch(`/baked/${model}.json`).then((r) => (r.ok ? (r.json() as Promise<BakeInfo>) : null)).catch(() => null);
     if (!info) continue;
     const cache = new Map<string, THREE.Material>();
