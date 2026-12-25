@@ -1525,7 +1525,22 @@ const insides = new Insides({
   roofs: house.surroundings?.roofs ?? [],
   walkIn: (id) => (id === 'molenhoek_end' ? endHouse : id === 'kapellenhoek_home' ? brickHouse : id === 'friends_house' ? friendsHouse : id === 'molenhoek_home' ? home6House : null),
   installed: (pack) => insideInstalled(pack),
-  rooms: { renderer, scene, sun, prepare: precompile, shots: (o) => void prepareShotRaycasts(o, pace) },
+  rooms: {
+    renderer, scene, sun, prepare: precompile, shots: (o) => void prepareShotRaycasts(o, pace),
+    // The mirrors indoors show the room and you (world/roomMirror.ts): drawn before the scene, as the puddles' picture is.
+    mirror: {
+      insert: (pass) => composer.insertPass(pass, composer.passes.indexOf(wetMirror) + 1), camera, hide: [camera, weather.rain.mesh, weather.snowfall.mesh], you: footCam,
+      paused: () => wetMirror.paused(), fineness: () => (quality === 'medium' ? { scale: 0.5, samples: 0 } : { scale: 0.75, samples: 4 }),
+      outdoorsAside: (all, draw) => {
+        // Where the mirror sees no window: nothing but the home, and who may be in it.
+        const inside: THREE.Object3D[] = [home, footCam.root, avatars.group, cats.group, zombies.group, pickups.group, grenades.group];
+        const aside = (all ? scene.children.filter((o) => !inside.includes(o) && !(o as THREE.Light).isLight) : [farTrees.mesh, undergrowth.group, bikes.group, horses.group, villagers.group]).filter((o) => o.visible);
+        for (const o of aside) o.visible = false;
+        tiles.withoutCopies(draw);
+        for (const o of aside) o.visible = true;
+      },
+    },
+  },
 });
 homeLocks.onOpen = (id, pack) => void insides.open(id, pack);
 bigMap.setEdge(edges.map.ring);

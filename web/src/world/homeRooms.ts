@@ -4,6 +4,7 @@ import { seatHeaders } from '../seat';
 import { bunchGeometry, CafeRoomsLook, shellGeometry } from './cafeRoomsLook';
 import type { Bunch } from './cafeRoomsPack';
 import { roomsSeen } from './cafeRoomsSight';
+import { mirrorsIn, shownPart } from './flatMirrors';
 import { hitBoxMaterial } from './hitBox';
 import { HomeAir } from './homeAir';
 import { homeLook, homeSurfaces } from './homeLook';
@@ -13,7 +14,7 @@ import { openRooms, PICTURES, type HomeHead, type Picture } from './homeRoomsFil
 import type { Unrolled } from './homeRoomsWorker';
 import type { IndoorLight } from './indoorLight';
 import { roomEyes } from './roomEyes';
-import { Glimpses } from './roomGlimpse';
+import { mirrorUniforms, RoomMirror, type HomeMirrors, type RoomMirrorDeps } from './roomMirror';
 import { dayNow, seasonOn } from './season';
 import { drawInCells, drawInView, LEAST, mergeInCells } from './viewCells';
 
@@ -46,6 +47,8 @@ export interface HomeRoomsSpec {
   leaf: (door: string, panel: number) => THREE.Object3D | null;
   /** Whether that door lets one see through now: open, or on its way */
   ajar: (door: string) => boolean;
+  /** The upright sheets of glass that stand in its rooms (a screen, a glass wall by the stairs): the rooms mirror in them */
+  sheets?: THREE.Mesh[];
 }
 
 export interface HomeRoomsDeps {
@@ -56,6 +59,8 @@ export interface HomeRoomsDeps {
   prepare: (o: THREE.Object3D) => Promise<unknown>;
   /** Meshes for shots to be found in quickly (world/shotRaycast.ts) */
   shots: (o: THREE.Object3D) => void;
+  /** What the flat mirrors in there need to show the room and you (world/roomMirror.ts), and `insert`: among the passes drawn before the scene */
+  mirror?: Omit<RoomMirrorDeps, 'scene'> & { insert: (pass: RoomMirror) => void };
 }
 
 /** Metres from its middle: the rooms are drawn, and fetched */
@@ -153,11 +158,20 @@ function within(ring: number[], u: number, d: number): boolean {
   return hit;
 }
 
+/** One picture for the mirrors of every home: made with the first home that has any. */
+let oneMirror: RoomMirror | null = null;
+function glassFor(scene: THREE.Scene, deps: NonNullable<HomeRoomsDeps['mirror']>): RoomMirror {
+  if (!oneMirror) deps.insert((oneMirror = new RoomMirror({ ...deps, scene })));
+  return oneMirror;
+}
+
 export class HomeRooms {
   /** The room the eye is in, by the name its tool gave it; '' outside them */
   room = '';
   /** The light that comes at the head there (irradiance, its strongest colour) */
   private bright = 0;
+  /** Its flat mirrors (world/roomMirror.ts) */
+  private mirrors: HomeMirrors | null = null;
   private bytes: Uint8Array<ArrayBuffer> | null = null;
   private drawn: Drawn | null = null;
   private job: Promise<void> | null = null;
@@ -180,6 +194,44 @@ export class HomeRooms {
   /** The light in its air, for furniture that can be moved (`air.lit(material)`); null while the rooms are not drawn. */
   get air(): HomeAir | null {
     return this.drawn?.air ?? null;
+  }
+
+  /** The room (x, y, z) in the world lies in, for whoever draws something there; null: in none of them, or they are not drawn. */
+  sightAt(x: number, y: number, z: number): Sight | null {
+    const head = this.drawn?.head;
+    return head ? this.sights[this.roomAt(this.along(x, y, z, head), head)] ?? null : null;
+  }
+
+  /** Whether (x, y, z) in the world lies in one of its rooms, while they are drawn. */
+  holds(x: number, y: number, z: number): boolean {
+    const head = this.drawn?.head;
+    return !!head && this.roomAt(this.along(x, y, z, head), head) >= 0;
+  }
+
+  /** A place in the world along the rooms' own axes: u, height, d. */
+  private along(x: number, y: number, z: number, head: HomeHead): THREE.Vector3 {
+    const a = x - this.corner.x, b = z - this.corner.z;
+    return this.at.set(a * head.u[0] + b * head.u[1], y - this.corner.y, a * head.d[0] + b * head.d[1]);
+  }
+
+  /** Whether a window or an open door of a room that is drawn now lies in that camera's picture. */
+  private seesOut(camera: THREE.PerspectiveCamera, head: HomeHead): boolean {
+    const m = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(this.axes(head));
+    const v = new THREE.Vector4();
+    return head.through.some((o) => {
+      const room = o[0] < 0 ? o[1] : o[1] < 0 ? o[0] : -1;
+      if (room < 0 || !this.sights[room]?.seen || (!o[9] && !this.spec.ajar(o[8]))) return false;
+      return !!shownPart([[2, 3, 6], [4, 5, 6], [4, 5, 7], [2, 3, 7]].map(([u, d, y]) => {
+        const { x, y: up, w } = v.set(o[u] as number, o[y] as number, o[d] as number, 1).applyMatrix4(m);
+        return { x, y: up, w };
+      }));
+    });
+  }
+
+  /** From those axes to the world. */
+  private axes(head: HomeHead): THREE.Matrix4 {
+    const { u, d } = head;
+    return new THREE.Matrix4().set(u[0], 0, d[0], this.corner.x, 0, 1, 0, this.corner.y, u[1], 0, d[1], this.corner.z, 0, 0, 0, 1);
   }
 
   /** How far the eye opens in there, beside the game's own `exposure` (main.ts); 1 outside them. */
@@ -209,7 +261,8 @@ export class HomeRooms {
     const home = new THREE.Vector3(head.origin[0], head.ground, head.origin[1]);
     this.corner.set(home.x + head.corner[0], home.y, home.z + head.corner[1]);
     const [lamps, day, way, seen] = (['lamps', 'day', 'way', 'seen'] as const).map((k) => pictureOf(pictures[k]));
-    const look = new CafeRoomsLook(head, { lamps, day, seen, way, art: null }, this.corner, homeLook(id, surfaces, head.kinds, renderer));
+    const mirrors: HomeMirrors = { list: [], uniforms: mirrorUniforms(), axes: this.axes(head), seen: (room) => !!this.room && !!this.sights[room]?.seen, seesOut: (camera) => this.seesOut(camera, head) };
+    const look = new CafeRoomsLook(head, { lamps, day, seen, way, art: null }, this.corner, homeLook(id, surfaces, head.kinds, renderer, mirrors.uniforms));
     const air = new HomeAir(head, volume, this.corner, look.strengths, id);
     const group = new THREE.Group();
     const glassware = new THREE.Group();
@@ -243,7 +296,9 @@ export class HomeRooms {
     };
     const shells = head.shell.map((s, i) => shellGeometry(s, i));
     const rooms: Drawn['rooms'] = [];
+    const silver = head.kinds.indexOf('mirror');
     for (const [i, r] of got.rooms.entries()) {
+      for (const b of [r.big, r.small]) if (b) mirrors.list.push(...mirrorsIn(b, i, (k) => head.palette[k]?.[1] === silver, home));
       const all = [mesh(shells[i], 'shell', 'plaster', false)];
       const small: THREE.Mesh[] = [];
       if (r.big) all.push(things(r.big, true, i));
@@ -271,7 +326,8 @@ export class HomeRooms {
       m.userData.beside = beside.length && !beside.includes(-1) ? beside : null;
       return { mesh: m, door: l.door, panel: l.panel };
     });
-    const panes = paneMirrors(head, look.mirror, this.spec.leaf);
+    const roomOf = (p: THREE.Vector3) => this.roomAt(this.along(p.x, p.y, p.z, head), head);
+    const panes = paneMirrors(head, look.mirror, this.spec.leaf, this.spec.sheets, roomOf);
     if (panes.windows) glassware.add(panes.windows);
     group.updateMatrixWorld(true);
     glassware.updateMatrixWorld(true);
@@ -309,8 +365,9 @@ export class HomeRooms {
     for (const l of leaves) {
       const panel = this.spec.leaf(l.door, l.panel);
       if (!panel) continue;
-      // The door's own leaf goes on being found by shots and hands, unseen; its glass stays.
-      panel.traverse((o) => {
+      // The door's own leaf goes on being found by shots and hands, unseen; its glass stays. An outer door's stays whole: only
+      // its inner half, a hair thicker, is drawn over it.
+      if (!panel.userData.outer) panel.traverse((o) => {
         const m = o as THREE.Mesh;
         if (!m.isMesh || (m.material as THREE.Material).transparent) return;
         const was = m.material;
@@ -319,9 +376,13 @@ export class HomeRooms {
       });
       panel.add(l.mesh);
     }
-    for (const p of panes.doors) p.leaf.add(p.mesh);
-    this.drawn = { look, air, group, glassware, rooms, leaves: leaves.map((l) => l.mesh), panes, undo, head, glimpses };
+    for (const p of [...panes.doors, ...panes.sheets]) p.leaf.add(p.mesh);
+    this.drawn = { look, air, group, glassware, rooms, leaves: leaves.map((l) => l.mesh), panes, undo, head };
     this.sights = rooms.map((_, room) => ({ room, seen: false, shade: false }));
+    if (this.deps.mirror && mirrors.list.length) {
+      this.mirrors = mirrors;
+      glassFor(this.deps.scene, this.deps.mirror).add(mirrors);
+    }
     this.near = false;
     group.visible = glassware.visible = false;
     this.deps.scene.add(group, glassware);
@@ -335,6 +396,8 @@ export class HomeRooms {
     this.drawn = null;
     this.room = '';
     this.spec.plain(true);
+    if (this.mirrors) oneMirror?.remove(this.mirrors);
+    this.mirrors = null;
     for (const l of d.leaves) {
       l.removeFromParent();
       l.geometry.dispose();
@@ -469,6 +532,6 @@ export class HomeRooms {
   /** The windows mirror the rooms for an eye that is in them. */
   private mirrored(d: Drawn, on: boolean): void {
     if (d.panes.windows) d.panes.windows.visible = on;
-    for (const p of d.panes.doors) p.mesh.visible = on;
+    for (const p of [...d.panes.doors, ...d.panes.sheets]) p.mesh.visible = on;
   }
 }

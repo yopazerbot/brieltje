@@ -163,12 +163,15 @@ export class FootCam {
   get facing(): number | null {
     return this.own ? this.face : null;
   }
+  /** A mirror near you shows you (world/roomMirror.ts): your figure moves on while you look out of your own eyes, to be seen in there alone */
+  mirrored = false;
+  private posed = false;
   private at = { x: NaN, y: 0, z: 0 };
   private v = { x: 0, y: 0, z: 0 };
   private body: Body | null = null;
   private pelvis: THREE.Object3D | null = null;
   private look = '';
-  private root = new THREE.Group();
+  readonly root = new THREE.Group();
   // Where the camera was last drawn, for coming from another one.
   private last = { p: new THREE.Vector3(NaN, 0, 0), q: new THREE.Quaternion() };
   private hand = 0;
@@ -452,13 +455,15 @@ export class FootCam {
     this.at.y = s.feet;
     this.at.z = s.z;
     this.own = false;
-    if (!this.third && !this.outside) {
+    const filmed = this.third || this.outside;
+    this.posed = false;
+    if (!filmed) {
       this.root.visible = false;
       this.face = s.yaw;
       this.spin = { v: 0, to: NaN };
-      return;
+      if (!this.mirrored) return;
     }
-    const withView = s.aiming || s.firing || s.flying;
+    const withView = !filmed || s.aiming || s.firing || s.flying;
     this.own = !withView && s.alive;
     if (s.alive) this.face = jumped ? s.yaw : facing(this.face, s.yaw, this.v.x, this.v.z, withView, dt, this.spin, s.swimming || s.ledge ? null : this.wish);
     const own = s.ladder ?? s.slide ?? s.play;
@@ -466,8 +471,9 @@ export class FootCam {
     if (jumped || own) this.spin = { v: 0, to: NaN };
     const look = `${this.looks()}|${bodiesIn()}`;
     if (!this.body || look !== this.look) this.build(look);
-    this.root.visible = this.outside && !elsewhere && s.play?.hidden !== true; // (at the pool table it is out of the picture while you aim)
-    if (!this.root.visible) return;
+    this.root.visible = this.outside && !elsewhere;
+    this.posed = !elsewhere && (this.outside || this.mirrored);
+    if (!this.posed) return;
     // Over a kerb or a stair its feet go up with your eyes, not in one frame.
     const gap = s.feet - this.root.position.y;
     const y = jumped || s.air > 0.1 || Math.abs(gap) > 0.6 || s.ladder || s.slide ? s.feet : this.root.position.y + gap * soft(dt, 20); // on the ladder or slide exactly: eased it lags
@@ -531,6 +537,17 @@ export class FootCam {
     return this.outside ? (this.body?.muzzle?.() ?? null) : null;
   }
 
+  /** Draw a mirror's picture (`draw`) with your figure in it, also when you look out of its eyes. */
+  inMirror(draw: () => void): void {
+    const was = this.root.visible;
+    this.root.visible = this.posed;
+    try {
+      draw();
+    } finally {
+      this.root.visible = was;
+    }
+  }
+
   /** Your figure made ahead: a game that films you is near (toys/play.ts). */
   ready(): void {
     const look = `${this.looks()}|${bodiesIn()}`;
@@ -564,6 +581,6 @@ export class FootCam {
     this.shotNear = 0;
     this.key = false;
     this.hand = 0;
-    this.root.visible = false;
+    this.root.visible = this.posed = false;
   }
 }

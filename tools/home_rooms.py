@@ -194,10 +194,11 @@ class Home:
         self.top(key, inner, y1, mat, grain)
         return k
 
-    def window(self, a, b, y0, y1, recess, door="", glass=True):
+    def window(self, a, b, y0, y1, recess, door="", glass=True, satin=False):
         """An opening in an outer wall from a to b (u, d, on the outside), y0 to y1; `recess`: the area between its frame and the
-        wall's inner face (belongs to the room behind it). `door`: the id of the door in it; `glass`: seen through when shut."""
-        self.windows.append(dict(a=a, b=b, y0=y0, y1=y1, recess=recess, door=door, glass=glass))
+        wall's inner face (belongs to the room behind it). `door`: the id of the door in it; `glass`: seen through when shut;
+        `satin`: satin glass, which lets light through and nothing to see, and mirrors the room as clear glass does."""
+        self.windows.append(dict(a=a, b=b, y0=y0, y1=y1, recess=recess, door=door, glass=glass and not satin, satin=satin))
 
     def door(self, key, a, b, y0, y1, glass=False):
         """A door inside, from its hinge a to b (u, d)."""
@@ -468,7 +469,7 @@ class Home:
                             door = next((v for v in self.doors if v["y0"] < y1 and v["y1"] > y0 and LineString([v["a"], v["b"]]).distance(Point(m)) < 0.2), None)
                             out.append([i, j, *[round(float(v), 3) for v in (f.x, f.y, g.x, g.y)], round(y0, 3), round(y1, 3), door["id"] if door else "", int(door["glass"]) if door else 1])
         for w in self.windows:
-            out.append([names.index(w["room"]), -1, *[round(float(v), 3) for v in (*w["a"], *w["b"])], round(w["y0"], 3), round(w["y1"], 3), w["door"], int(w["glass"])])
+            out.append([names.index(w["room"]), -1, *[round(float(v), 3) for v in (*w["a"], *w["b"])], round(w["y0"], 3), round(w["y1"], 3), w["door"], int(w["glass"]), *([1] if w["satin"] else [])])
         return out
 
     # ------------------------------------------------------------ the light's picture

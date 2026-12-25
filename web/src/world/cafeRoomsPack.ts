@@ -36,8 +36,8 @@ export interface PackHead {
   lamps: [string, number, number, number, number][];
   /** Where each room is seen from for its reflections (u, over the floor, d), its box (u, u, d, d, height), and how bright it is all round by its lamps and by the sky */
   seen: [number, number, number, number, number, number, number, number, number, number][];
-  /** The openings between two rooms (-1: outside): their ends (u, d), foot and head, the door in it, and whether it is seen through when shut */
-  through: [number, number, number, number, number, number, number, number, string, 0 | 1][];
+  /** The openings between two rooms (-1: outside): their ends (u, d), foot and head, the door in it, whether it is seen through when shut, and 1 for satin glass, which only mirrors the room */
+  through: [number, number, number, number, number, number, number, number, string, 0 | 1, 1?][];
   bright: number;
   /** The rooms' own axes in the model's: their corner (x, z), u and d, and the floor's height */
   corner: [number, number];

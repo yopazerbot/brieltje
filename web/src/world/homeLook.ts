@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { LookExtra } from './cafeRoomsLook';
 import { sharedTexture } from './houseMeshes';
+import type { MirrorUniforms } from './roomMirror';
 
 /**
  * What the homes' rooms are made of (world/homeRooms.ts), more than the café's look has (world/cafeRoomsLook.ts, which draws
@@ -210,6 +211,20 @@ const JOINTS = /* glsl */ `
 #endif
 `;
 
+/** A flat mirror with a picture of its own (world/roomMirror.ts): the room as it stands and you in it, as silver gives it back. */
+const GLASS_PARS = /* glsl */ `
+uniform sampler2D tmPic; uniform mat4 tmAt; uniform vec4 tmPlane; uniform float tmOn;
+`;
+const GLASS = /* glsl */ `
+#ifndef SP_SHELL
+if ( spKind == K_MIRROR && tmOn > 0.0 && abs( dot( vRoom, tmPlane.xyz ) - tmPlane.w ) < 0.006 ) {
+  vec4 tm = tmAt * vec4( vRoom, 1.0 );
+  material.diffuseColor = mix( material.diffuseColor, vec3( 0.93, 0.95, 0.94 ), tmOn ); // clean silver behind clear glass
+  radiance = mix( radiance, min( texture2D( tmPic, tm.xy / tm.w ).rgb, vec3( 200.0 ) ), tmOn );
+}
+#endif
+`;
+
 let made: Promise<HomeSurfaces> | null = null;
 
 /** The two pictures, fetched once. */
@@ -251,9 +266,11 @@ async function reliefs(url: string): Promise<THREE.DataArrayTexture> {
 }
 
 /** The home's part of the look, for home `id`. */
-export function homeLook(id: string, s: HomeSurfaces, kinds: string[], renderer: THREE.WebGLRenderer): LookExtra {
+/** `mirror`: what its flat mirrors read to show the room as it is, and you in it (world/roomMirror.ts). */
+export function homeLook(id: string, s: HomeSurfaces, kinds: string[], renderer: THREE.WebGLRenderer, mirror?: MirrorUniforms): LookExtra {
   const own = kinds.includes('tile_slab') || kinds.includes('terrazzo');
   const uniforms: LookExtra['uniforms'] = { hmOak: { value: s.oak }, hmRelief: { value: s.relief } };
   if (own) Object.assign(uniforms, { hmChips: { value: sharedTexture('terrazzo', 'color', renderer, 1) } });
-  return { name: `home ${id}`, pars: `${own ? '#define HM_OWN\n' : ''}${PARS}`, things: BOTH, shell: `${BOTH}${FACES}`, light: JOINTS, uniforms };
+  if (mirror) Object.assign(uniforms, mirror);
+  return { name: `home ${id}`, pars: `${own ? '#define HM_OWN\n' : ''}${PARS}${mirror ? GLASS_PARS : ''}`, things: BOTH, shell: `${BOTH}${FACES}`, light: `${JOINTS}${mirror ? GLASS : ''}`, uniforms };
 }

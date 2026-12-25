@@ -160,6 +160,7 @@ export class Insides {
     const within = !!this.lit.get('house')?.rooms?.room;
     for (const [m, held] of this.held) m.opacity += THREE.MathUtils.clamp((within ? CLEAR : held) - m.opacity, -0.02, 0.02);
     glass.clear.value += THREE.MathUtils.clamp((within ? MIRRORED : 1) - glass.clear.value, -0.05, 0.05);
+    glass.indoors.value += THREE.MathUtils.clamp((within ? 0 : 1) - glass.indoors.value, -0.05, 0.05);
     for (const h of this.lit.values()) {
       if (h.rooms) h.rooms.update(eye, night, fine, fill, look);
       else if (fine && !h.asked && h.spec.open() && Math.hypot(eye.x - h.spec.at[0], eye.z - h.spec.at[1]) < LIT_FROM) {
@@ -208,12 +209,12 @@ export class Insides {
     return 1;
   }
 
-  /** The home of `pack` may have rooms with their light: `at` its middle (x, z), `plain` draws its plain inside or not. */
-  private addLit(pack: { id: string; lit?: true | string }, at: [number, number], plain: (on: boolean) => void): void {
+  /** The home of `pack` may have rooms with their light: `at` its middle (x, z), `plain` draws its plain inside or not, `sheets` its upright glass indoors. */
+  private addLit(pack: { id: string; lit?: true | string }, at: [number, number], plain: (on: boolean) => void, sheets: THREE.Mesh[] = []): void {
     const { doors, locks } = this.deps;
     if (!pack.lit) return;
     this.lit.set(pack.id, {
-      spec: { id: pack.id, lit: pack.lit, at, open: () => locks.isOpen(pack.id), plain, leaf: (door, panel) => doors.leaf(door, panel), ajar: (door) => doors.ajar(door) },
+      spec: { id: pack.id, lit: pack.lit, at, open: () => locks.isOpen(pack.id), plain, leaf: (door, panel) => doors.leaf(door, panel), ajar: (door) => doors.ajar(door), sheets },
       rooms: null, asked: false,
     });
   }
@@ -256,7 +257,7 @@ export class Insides {
     loadProps(pack.props, props, d.world, `${pack.id}-`);
     // Where its rooms come with their light: all of it but the glass gives way to them.
     const plain = [...built.group.children.filter((m) => m.userData.glassIndex === undefined), ...(fixtures ? [fixtures] : []), props];
-    this.addLit(pack, [4.5, 6], (on) => plain.forEach((o) => (o.visible = on)));
+    this.addLit(pack, [4.5, 6], (on) => plain.forEach((o) => (o.visible = on)), [...built.panes.values()].filter((m) => m.userData.sheet));
     const panels = roofPanels(pack.panels ?? [], d.roofs);
     if (panels) d.home.add(panels);
     addInsideNames(pack.names);

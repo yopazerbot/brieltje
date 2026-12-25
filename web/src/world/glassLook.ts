@@ -45,6 +45,8 @@ export const glass = {
   fine: { value: 1 },
   /** How strongly clear glass mirrors: less to an eye in a home's lit rooms (world/insides.ts), where the pane of an open door laid the sky over the wall behind it */
   clear: { value: 1 },
+  /** The same for the sheets of glass that stand in those rooms: none of the street in them, the room itself (world/homePanes.ts) */
+  indoors: { value: 1 },
   /** 1 while the Christmas things stand out (world/season.ts): candle arches, stars and strings of lights in some windows */
   xmas: { value: 0 },
 };
@@ -591,9 +593,10 @@ export function roomGlass<T extends THREE.MeshStandardMaterial>(m: T): T {
  * Glass with a real inside behind it (see-through): it mirrors the street, and lets through what it does not reflect,
  * instead of thinning its reflection with its opacity as three.js's blending would.
  * `f0`: what one drawn face mirrors seen straight on. 0.08 is double glazing (about twice one surface's 4%); a single
- * sheet indoors, whose two faces are both drawn, takes 0.04 a face.
+ * sheet indoors, whose two faces are both drawn, takes 0.04 a face. `clear`: how strongly it mirrors the street now; with one
+ * of its own, that goes for the light out of doors on its tint too.
  */
-export function clearGlass<T extends THREE.MeshStandardMaterial>(m: T, f0 = 0.08): T {
+export function clearGlass<T extends THREE.MeshStandardMaterial>(m: T, f0 = 0.08, clear = glass.clear): T {
   if (patched.has(m)) return m;
   patched.add(m);
   probeUsers.add(m);
@@ -602,7 +605,7 @@ export function clearGlass<T extends THREE.MeshStandardMaterial>(m: T, f0 = 0.08
   m.onBeforeCompile = (shader, renderer) => {
     before.call(m, shader, renderer);
     probeOn(shader);
-    shader.uniforms.glassClear = glass.clear;
+    shader.uniforms.glassClear = clear;
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform float glassClear;')
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\nmaterial.specularColor = vec3( ${f0.toFixed(3)} );\nmaterial.specularColorBlended = material.specularColor;`)
@@ -614,11 +617,11 @@ export function clearGlass<T extends THREE.MeshStandardMaterial>(m: T, f0 = 0.08
           float gcNV = saturate( dot( geometryNormal, geometryViewDir ) );
           float gcF = glassClear * ( ${f0.toFixed(3)} + ${(1 - f0).toFixed(3)} * pow( 1.0 - gcNV, 5.0 ) );
           float gcA = clamp( diffuseColor.a + ( 1.0 - diffuseColor.a ) * gcF + 0.25 * glassWater, 0.0, 1.0 );
-          gl_FragColor = vec4( ( totalDiffuse * diffuseColor.a + totalSpecular * glassClear + totalEmissiveRadiance ) / max( gcA, 0.01 ), gcA );
+          gl_FragColor = vec4( ( totalDiffuse * diffuseColor.a${clear === glass.clear ? '' : ' * glassClear'} + totalSpecular * glassClear + totalEmissiveRadiance ) / max( gcA, 0.01 ), gcA );
         }`,
       );
   };
-  m.customProgramCacheKey = () => `${key}|clearGlass${f0 === 0.08 ? '' : f0}`;
+  m.customProgramCacheKey = () => `${key}|clearGlass${f0 === 0.08 ? '' : f0}${clear === glass.clear ? '' : ' indoors'}`;
   m.needsUpdate = true;
   return m;
 }

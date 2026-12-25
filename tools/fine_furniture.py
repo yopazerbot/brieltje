@@ -43,7 +43,7 @@ if not bpy:
         "walnut_top": ("#806b5c", "veneer", 0.38, 0), "walnut_foot": ("#b18c78", "veneer", 0.46, 0), "walnut_box": ("#7d5a41", "oak", 0.48, 0), "ash": ("#d3b795", "oak", 0.52, 0), "oak_slat": ("#b0855a", "oak", 0.52, 0),
         "rose_oak": ("#c3a08a", "veneer", 0.5, 0), "acorn": ("#c39763", "oak", 0.5, 0),
         "boucle_cream": ("#efebe2", "melange", 0.98, 0), "boucle_sofa": ("#e6dccb", "boucle", 0.98, 0), "cloth_bark": ("#57493e", "linen", 0.97, 0), "cloth_dove": ("#a9a8a5", "linen", 0.95, 0), "cloth_mist": ("#c9c6bf", "linen", 0.95, 0),
-        "joint_white": ("#a3a09a", "matt", 0.9, 0), "cream_metal": ("#e6dfd2", "metal_paint", 0.42, 0), "olive_brass": ("#77692f", "metal", 0.42, 1), "white_lacquer": ("#efece6", "matt", 0.3, 0), "champagne_": ("#cdb489", "metal", 0.32, 1),
+        "joint_white": ("#a3a09a", "matt", 0.9, 0), "joint_line": ("#8d8a84", "matt", 0.9, 0), "screen": ("#08090b", "matt", 0.13, 0), "cream_metal": ("#e6dfd2", "metal_paint", 0.42, 0), "olive_brass": ("#77692f", "metal", 0.42, 1), "white_lacquer": ("#efece6", "matt", 0.3, 0), "champagne_": ("#cdb489", "metal", 0.32, 1),
         "rug_arcs": ("#d2c4ae", "rug_arcs", 1.0, 0), "rug_fleck": ("#5b5d63", "rug_fleck", 1.0, 0), "rug_plum": ("#5d4a62", "rug_fleck", 1.0, 0), "jute": ("#c6ae86", "jute", 1.0, 0),
         "stripe": ("#f1eee7", "stripe", 0.95, 0), "quilt": ("#f0eef3", "quilt", 0.95, 0), "opal_bowl": ("#fff4e2", "opal", 0.22, 0), "emperador": ("#54382a", "emperador", 0.14, 0),
         "leaf_palm": ("#3e6b34", "matt", 0.42, 0), "stalk": ("#5f7f3f", "matt", 0.5, 0), "rubber": ("#1c1c1e", "matt", 0.62, 0), "keys": ("#303135", "matt", 0.6, 0), "felt": ("#33343a", "boucle", 1.0, 0),
@@ -350,6 +350,7 @@ def tvunit(k, w, d, h):
         front(k, a + 0.0015, a + (w - 0.039) / 3 - 0.0015, 0.085, 0.421, zf + 0.004, m)
     z = wall - 0.06
     k.box(-0.8325, 0.8325, 0.72, 1.68, z, z + 0.022, "plastic_black", r=0.003)
+    k.quad((-0.8265, 0.7285, z - 0.0005), (1.653, 0, 0), (0, 0.9455, 0), (0, 0, -1), "screen")
     k.box(-0.42, 0.42, 0.8, 1.3, z + 0.022, z + 0.05, "plastic_black", r=0.004)
     k.box(-0.2, 0.2, 1.0, 1.3, z + 0.045, wall, "black_metal", r=0)
     with k.at(0, 0.632, wall - 0.058):                                                                # the bar of sound
@@ -520,17 +521,24 @@ def wardrobe(k, w, d, h, tall=2.2):
     k.box(-w / 2 + 0.018, w / 2 - 0.018, h - 0.018, h, zf + 0.001, d / 2, m, r=0.0015)
     lo, hi = 0.95, 1.25
     k.box(-w / 2 + 0.018, w / 2 - 0.018, lo, hi, zf + 0.026, d / 2 - 0.01, "gap", r=0)
-    for a, b in ((0.08, lo), (hi, h - 0.018)):                                                          # between the doors: half in the light, from afar a fine line instead of dashes
-        k.box(-w / 2 + 0.018, w / 2 - 0.018, a, b, zf + 0.004, d / 2 - 0.01, "joint_white", r=0)
-    each = (w - 0.036) / n
+    # The joints are lines on one flat front: as gaps of 3 mm between rounded edges they were dashes from across the room.
+    line = lambda x0, x1, y0, y1: k.quad((x0, y0, zf - 0.0005), (x1 - x0, 0, 0), (0, y1 - y0, 0), (0, 0, -1), "joint_line")
+    left, right, top, j = -w / 2 + 0.018, w / 2 - 0.018, h - 0.018, 0.0018
+    each = (right - left) / n
     for i in range(n):
-        a, b = -w / 2 + 0.018 + i * each + 0.0015, -w / 2 + 0.018 + (i + 1) * each - 0.0015
+        a, b = left + i * each, left + (i + 1) * each
         s = 1 if i % 2 == 0 else -1                                                  # the slot is beside the next door's
         e = b if s > 0 else a
-        front(k, a, b, 0.083, lo, zf, m, 0.02, "y")
-        front(k, a, b, hi, h - 0.0215, zf, m, 0.02, "y")
-        front(k, a if s > 0 else a + 0.03, b - 0.03 if s > 0 else b, lo, hi, zf, m, 0.02, "y")
+        front(k, a, b, 0.083, lo, zf, m, 0.02, "y", r=0)
+        front(k, a, b, hi, top, zf, m, 0.02, "y", r=0)
+        front(k, a if s > 0 else a + 0.03, b - 0.03 if s > 0 else b, lo, hi, zf, m, 0.02, "y", r=0)
         k.box(min(e, e - s * 0.03), max(e, e - s * 0.03), lo, hi, zf + 0.017, zf + 0.0195, "champagne_", r=0)
+        if i:
+            for y0, y1 in ((0.083, lo), (hi, top)) if s < 0 else ((0.083, top),):
+                line(a - j, a + j, y0, y1)
+    for x in (left, right):
+        line(x - j / 2, x + j / 2, 0.083, top)
+    line(left, right, top - j / 2, top + j / 2)
 
 
 def dresser(k, w, d, h):

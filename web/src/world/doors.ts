@@ -105,6 +105,7 @@ function metreUV(geo: THREE.BufferGeometry): THREE.BufferGeometry {
  */
 function panelMesh(width: number, height: number, thickness: number, glass: boolean, swing = false, outside?: 1 | -1, matte = false, color?: string, handle = true, surface?: THREE.Material, more: Partial<Pick<DoorPanel, 'colorOut' | 'frost' | 'frame' | 'slats' | 'bar' | 'a' | 'b'>> = {}): THREE.Group {
   const g = new THREE.Group();
+  g.userData.outer = !!outside; // a home's rooms draw its inner half alone (world/homeRooms.ts)
   const parts = new Map<THREE.Material, THREE.BufferGeometry[]>();
   const box = (w: number, h: number, d: number, x: number, y: number, mat: THREE.Material, z = 0) => {
     if (!parts.has(mat)) parts.set(mat, []);
