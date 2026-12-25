@@ -424,6 +424,12 @@ export class Weather {
     this.snowfall.setCover(this.coverMap);
   }
 
+  /** Whether something is over a head at (x, y, z), a roof or a canopy, as far as the map round the eye knows: no snow lies there. */
+  roofed(x: number, y: number, z: number): boolean {
+    const top = this.coverMap?.topAt(x, z);
+    return typeof top === 'number' && top > y + 1.2;
+  }
+
   /** The player's own choice (the settings). */
   setSolo(c: unknown): void {
     const next = isChoice(c) ? c : DEFAULT_CHOICE;

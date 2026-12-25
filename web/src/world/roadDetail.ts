@@ -1341,6 +1341,10 @@ export const streetRuns = (): readonly Run[] =>
     return { ...r, q };
   }));
 
+/** The streets as snow keeps the tracks of wheels and feet on them (world/snowPaths.ts): stations, half widths, the paving beside, and which are footpaths. */
+export const trackedRuns = (): { p: number[]; w: number[]; q: number[]; feet: boolean }[] =>
+  streetRuns().map((r) => ({ p: r.p, w: r.w, q: r.q, feet: !!(PROFILES[r.pf] ?? PROFILES.asphalt).path }));
+
 /** The pieces of road beside the runs as drawn (forecourts, junctions, the old road before a street model): outline and holes each. */
 export const streetFills = (): [number, number][][][] =>
   DETAIL.fills.map((f) => f.r.map((r) => Array.from({ length: r.length / 2 }, (_, i): [number, number] => [r[2 * i], r[2 * i + 1]])));

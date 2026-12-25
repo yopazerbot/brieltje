@@ -33,7 +33,7 @@ import * as THREE from 'three';
 /** How many lamps light things at once, at most: the nearest to the eye. */
 export const SLOTS = 6;
 /** Metres: past this a lamp's light on things is nothing (it fades out well before). */
-const REACH = 32;
+export const REACH = 32;
 /** Metres: a lamp fades out over this much as a nearer one takes its slot. */
 const FADE = 10;
 
@@ -133,11 +133,14 @@ const LIGHT = (lamp: THREE.Color) => /* glsl */ `
 `;
 
 let patched = false;
+/** The lamps' colour, for who works out their light on something more (world/snowPrints.ts). */
+export const lampColour = new THREE.Color();
 
 /** Put the lamps' light into every lit material of three.js; `lamp` their colour (linear). Once, before anything compiles. */
 export function patchLampLight(lamp: THREE.Color): void {
   if (patched) return;
   patched = true;
+  lampColour.copy(lamp);
   const end = THREE.ShaderChunk.lights_fragment_begin;
   if (!THREE.ShaderChunk.lights_pars_begin.includes('uniform vec3 ambientLightColor;') || !end.includes('vec3 irradiance =')) {
     console.warn('lampLight: three.js light chunks changed; the lamps light only the ground');

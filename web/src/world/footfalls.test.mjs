@@ -28,6 +28,14 @@ test('toes that hardly come off the ground scrape for as long as the foot comes 
   assert.ok(one.scrape > 0.25 && one.scrape < 0.38, String(one.scrape));
 });
 
+test('it is said where the foot stands as it lands: ahead of the figure, on its own side', () => {
+  const foot = loop(10, 24, 0.05).map((f) => ({ ...f, across: -0.11 }));
+  const [one] = landings(foot);
+  assert.equal(one.ahead, foot[24].along);
+  assert.ok(one.ahead > 0.3);
+  assert.equal(one.aside, -0.11);
+});
+
 test('a foot that stays put makes no sound', () => {
   assert.deepEqual(landings(Array.from({ length: 40 }, () => ({ ankle: 0.09, toe: 0.04, along: 0 }))), []);
   assert.deepEqual(landings([]), []);

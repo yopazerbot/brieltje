@@ -88,6 +88,13 @@ export function shadowSpares(): THREE.Object3D[] {
   return [wall, stall, coat];
 }
 
+/** For what is drawn on its own into a picture in play (world/snowTracks.ts): resolves when its shader is ready, made beside the page instead of in the frame that needs it. */
+export function readyInto(renderer: THREE.WebGLRenderer, mesh: THREE.Mesh): Promise<unknown> {
+  let ready: Promise<unknown> | undefined;
+  withTarget(renderer, false, () => (ready = renderer.compileAsync(mesh, flat)));
+  return Promise.resolve(ready).catch(() => undefined);
+}
+
 /** A full-screen pass's material, as its quad draws it (no lights, a geometry with corners). */
 export function compileQuad(renderer: THREE.WebGLRenderer, material: THREE.Material, toScreen = false): void {
   withTarget(renderer, toScreen, () => renderer.compile(new THREE.Mesh(corners, material), flat));

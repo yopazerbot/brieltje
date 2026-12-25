@@ -487,6 +487,8 @@ const angle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 export class Car {
   /** What the tyres throw up: smoke, dust, spray (main.ts sets it; world/wheelFx.ts). */
   static tyres: WheelFx | null = null;
+  /** Where its four wheels touch the ground, each frame it rolls: their tracks in the snow (main.ts sets it; world/snowPrints.ts). */
+  static tracks: ((car: object, wheels: readonly WheelTouch[], turning: boolean, up: boolean) => void) | null = null;
   /** Who stands about on foot (main.ts sets it): a door waits for whoever is in its way. */
   static onFoot: () => readonly { x: number; z: number }[] = () => [];
   /** A car hit something (yours as you drive it, the others' from how they stop): main.ts shows it (world/crash.ts). */
@@ -1502,6 +1504,7 @@ export class Car {
     const slip = local ? { front: slid(this.slideF), rear: slid(this.slideR) } : skid(this.speed, this.side, this.along, across, false);
     this.marks(slip, jump || this.flying);
     this.rolls();
+    if (Car.tracks && mood.snow > 0 && Math.abs(this.speed) + Math.abs(this.side) > 0.02) Car.tracks(this, this.touch, Math.abs(this.yawRate) * this.axle.base > 0.07 * Math.abs(this.speed) || Math.abs(this.side) > 0.4, jump || this.flying);
     if (!jump && !this.flying && Math.abs(this.speed) + Math.abs(this.side) > 0.5) {
       for (let i = 0; i < 4; i++) this.touch[i].slip = i < 2 ? slip.front : slip.rear;
       Car.tyres?.roll(this, d, dx / dt, dz / dt, this.touch); // smoke, dust, spray (world/wheelFx.ts)

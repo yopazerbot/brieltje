@@ -122,7 +122,7 @@ import { music } from './music';
 import { act, readyBody, saddled, setOff, takeOff, touchDown } from './bodySound';
 import { hands, prepare, ready } from './handlingSound';
 import { creaks, doorFar, doorLoud, doorParts, doorWorks } from './world/doorSound';
-import { footstep, handhold, surfaceOf } from './footsteps';
+import { footstep, handhold, snowy, surfaceOf, underFoot } from './footsteps';
 import { PlayTower, TOWER } from './world/playground';
 import { creak, SlideSound } from './world/playgroundSound';
 import { DropSound } from './world/dropSound';
@@ -204,6 +204,9 @@ import { wind } from './world/wind';
 import { Torch } from './world/torch';
 import { compileWaiting, programsBuilt, shadowSpares, warmLowVariants } from './world/warmShaders';
 import { snowFine, snowOnModel } from './world/snowCover';
+import { SnowPrints, takesSnow } from './world/snowPrints';
+import { marketFeet } from './world/marketFeet';
+import { snowTracks } from './world/snowTracks';
 import { Acoustics, acoustics } from './world/acoustics';
 import { MoodAdmin, moodNotice } from './ui/moodAdmin';
 import { Portals } from './world/portals';
@@ -1012,6 +1015,7 @@ function placeShadow(): void {
   if (sunShadow.farDue || (sunShadow.follows ? sunShadow.due : camera.position.distanceTo(center) < 250)) renderer.shadowMap.needsUpdate = true;
 }
 
+const snowPrints = new SnowPrints(scene, camera.position); // prints in the snow (world/snowPrints.ts), wired further down
 /** Samples a pixel for the scene (0: one). */
 function setSamples(n: number): void {
   if (n && !composer.samples) samplesPass.warm(renderer);
@@ -1028,6 +1032,7 @@ function applyQuality(q: Quality): void {
   setSamples(phone ? 0 : preset.samples);
   setSoftCuts(!phone && preset.samples > 0); // leaves' edges and wires, by the samples (world/softCut.ts)
   snowFine.value = phone || q === 'low' ? 0 : 1; // lying snow's dents and glints
+  snowPrints.low = phone || q === 'low';
   sun.castShadow = preset.shadowMap > 0;
   sun.shadow.radius = preset.shadowSoft; // softer edges on the bigger presets (graphics.ts)
   if (preset.shadowMap && sun.shadow.mapSize.x !== preset.shadowMap) {
@@ -1242,6 +1247,16 @@ const crash = new Crash(effects.particles);
 Car.onCrash = (hit) => crash.hit(hit); // sparks, dust or leaves, and a crunch, by what a car hit (world/crash.ts)
 Car.fx = crash.carFx(effects.splashes); // leaves in a hedge, the water a car throws, steam from a crumpled bonnet
 Car.tyres = new WheelFx(() => effects, camera.position); // what a car's tyres throw up
+// Feet, paws, hooves and wheels in the snow (world/snowPrints.ts).
+snowPrints.prepare = (o) => precompile(o);
+snowPrints.floor = (x, z, y) => world.groundAt(x, z, y + 0.25, 0).y;
+snowPrints.ground = (x, z) => world.groundAt(x, z, house.ground + terrain.height(x, z) + 0.6, 0).y;
+const feetAtMarket = () => (marketNow() ? marketFeet() : undefined);
+snowPrints.walks = async () => {
+  const [{ Trails }, people] = await Promise.all([import('./world/snowPaths'), import('./data/villagers.json')]);
+  return new Trails((people.default as unknown as { walks: number[][] }).walks, feetAtMarket());
+};
+Car.tracks = (c, wheels, turning, up) => snowPrints.car(c, wheels, turning, up);
 // Hedges and light fences a car breaks at speed, the same gap for everyone (world/breakage.ts, server/carSmash.mjs).
 const breakage = new Breakage(world, tiles, crash);
 breakage.addBlocks(ringFirst, ringWalked, ringWalked.filter((p) => !ringModelled.has(p)));
@@ -1294,6 +1309,7 @@ let localClown = 1000; // ids for clowns placed alone
 // The Zombies game's zombies (our own models, world/zombies.ts): the server's together, this page's alone.
 const zombies = new Zombies((x, z, y) => world.groundAt(x, z, y, 0), world, () => quality === 'low' || phone, renderer, (root) => precompile(root));
 scene.add(zombies.group, zombies.hits);
+zombies.onTread = (x, y, z, yaw, size, left, mat) => void (takesSnow(mat) && snowPrints.print('people', 'shoe', x, y, z, yaw, size, left));
 // The controller's aim assist against zombies only (src/controls/aimAssist.ts): no snap through a wall.
 const aimAssist = new AimAssist(zombies.hits, (a, b) => !world.blocked(a, b, 0.25), (eye) => spiritFight.assistTargets(eye)); // and the Brook Spirit's open heart and lit lights
 // Their shaders compile in the background (see precompile) once the models and the sky's light are in, and again
@@ -1311,6 +1327,7 @@ function prepareZombies(): void {
 prepareZombies();
 // Villagers walking and cycling round the village, in every mode but Zombies (world/villagers.ts); loaded the first time they are needed.
 const villagers = new Villagers(world, () => quality === 'low' || phone, (root) => precompile(root), renderer);
+villagers.onTread = (...step) => snowPrints.tread(...step);
 const villagerLook = new THREE.Vector3();
 scene.add(villagers.group);
 // FC Smetlede's football ground (world/footballGround.ts) and its training and watchers (world/footballLife.ts).
@@ -1342,6 +1359,7 @@ const sharedClock = () => performance.now() / 1000 + clockOffset; // and a home'
 let countryside: import('./world/countryside').Countryside | null = null;
 const horseFeel = new HorseFeel((at, n) => effects.hoofDust(at, n)); // dust, the wind and a whinny at a gallop (world/horseFeel.ts)
 horses.onDust = (at) => horseFeel.dust(at);
+horses.onHoof = (x, y, z, yaw) => snowPrints.print('people', 'hoof', x, y, z, yaw);
 horses.onSaddle = (at, up, mine) => saddle('horse', at, up, mine);
 horses.onBalk = (at) => horseFeel.balk(at);
 horses.onSpur = (at) => horseFeel.spur(at);
@@ -1425,6 +1443,7 @@ let wantUntil = 0; // until when (performance.now(), src/carSeat.ts SEAT_WAIT_MS
 const sunk = new Sunk(); // how long the car you ride in has been well under the ground (src/carSeat.ts)
 // The bikes (world/bike.ts): against the main house, at the bungalow, in racks by the village's portals.
 const bikes = new Bikes(world, trunks, () => avatars.figure(me?.username ?? '', myColour()));
+bikes.onRoll = (...on) => snowPrints.bike(...on);
 bikes.onSaddle = (at, up, mine) => saddle('bike', at, up, mine);
 scene.add(bikes.group);
 const carPeople = new CarPeople((c) => avatars.figure(me?.username ?? '', c)); // who sits in the Teslas (world/carPeople.ts)
@@ -1887,13 +1906,17 @@ settings.onSkip = () => weather.skip(); // "Next weather" alone
 const rumble = (strong: number, weak: number, ms: number) => settings.value.vibration && input.rumble(strong, weak, ms);
 
 // Footsteps: yours from the middle, the others' from where they walk; louder when running.
+snowy.at = (mat, x, y, z) => snowPrints.on && takesSnow(mat) && !weather.roofed(x, y, z); // it crunches under every foot there
+const myFloor = () => underFoot(player.ground.mat, player.x, player.feet, player.z);
 player.onStep = (speed) => {
-  footstep(surfaceOf(player.ground.mat), Math.min(1, 0.25 + speed / 7));
+  footstep(myFloor(), Math.min(1, 0.25 + speed / 7));
   if (player.water) effects.splashes.step(player.x, player.z, player.water, speed, player.velocity.x, player.velocity.z); // world/splashes.ts
+  else if (takesSnow(player.ground.mat)) snowPrints.step(player, footCam.root, player.x, player.feet, player.z, player.yaw);
 };
 player.drawnStep = () => footCam.stepped;
 player.onLand = (speed, fallen, rolled) => {
-  touchDown(surfaceOf(player.ground.mat), speed, undefined, rolled);
+  touchDown(myFloor(), speed, undefined, rolled);
+  if (speed > 1.5 && !rolled && takesSnow(player.ground.mat)) snowPrints.land(player, player.x, player.feet, player.z, player.yaw);
   if (fallen > FALL.free) fell(fallen, rolled);
   if (rolled) parachutes.stow(''); // one still folding up behind you would go over with you
   const level = waterLevel(player.x, player.z); // a jump into the water (the ground under you is its floor)
@@ -1928,14 +1951,14 @@ function tellRoll(): void {
   rollTold = true;
 }
 player.onClimb = (mat) => handhold(surfaceOf(mat)); // onto a ledge or over a fence: your hands on it
-player.onJump = () => takeOff(surfaceOf(player.ground.mat));
+player.onJump = () => takeOff(myFloor());
 /** Your body on foot, heard (bodySound.ts): down on a knee and up again, and the push as you set off. */
 const heardBody = { low: false, going: false, still: 0 };
 function hearBody(dt: number, going: boolean): void {
   const b = heardBody, free = combat.alive && !player.ride && !toys?.mine && !player.flying && player.chute === null;
   if (player.crouching !== b.low && free) act(player.crouching ? 'crouch' : 'rise');
   b.low = player.crouching;
-  if (going && !b.going && b.still > 0.4 && free && !player.crouching && !player.water) setOff(surfaceOf(player.ground.mat));
+  if (going && !b.going && b.still > 0.4 && free && !player.crouching && !player.water) setOff(myFloor());
   b.still = Math.hypot(player.velocity.x, player.velocity.z) < 0.3 ? b.still + dt : 0;
   b.going = going;
 }
@@ -1990,10 +2013,10 @@ avatars.onAir = (at, speed, rolled) => {
   const ground = world.groundAt(at.x, at.z, at.y + 0.3, 0.6);
   if (ground.mat === 'trampoline') return; // its springs are heard (toys/toys.ts)
   if (speed) {
-    touchDown(surfaceOf(ground.mat), speed, at, rolled);
+    touchDown(underFoot(ground.mat, at.x, at.y, at.z), speed, at, rolled);
     const m = (speed * speed) / (2 * FALL.g);
     if (m > FALL.free && softness(ground.mat) > 0) effects.landed(at, ground.mat, hardFall(m) * softness(ground.mat)); // from a height: the ground's dust
-  } else takeOff(surfaceOf(ground.mat), at);
+  } else takeOff(underFoot(ground.mat, at.x, at.y, at.z), at);
 };
 /** A saddle, yours or one within 16 m of you. */
 function saddle(what: 'horse' | 'bike', at: { x: number; y: number; z: number }, up: boolean, mine: boolean): void {
@@ -2001,12 +2024,13 @@ function saddle(what: 'horse' | 'bike', at: { x: number; y: number; z: number },
   else if (Math.hypot(at.x - camera.position.x, at.z - camera.position.z) < 16) saddled(what, up, { x: at.x, y: at.y + 1, z: at.z });
 }
 avatars.onHands = (at, what, w) => weapon.remoteHands(at.clone().setY(at.y + 1.2), what, w); // another's reload, close by
-avatars.onStep = (_name, at, speed) => {
+avatars.onStep = (_name, at, speed, root) => {
   if (roofs.floorAt(at.x, at.z, at.y) !== null) return; // on a rope: it creaks (src/roofs/ways.ts)
   const ground = world.groundAt(at.x, at.z, at.y + 0.3, 0.6);
   const wet = wetGround(at.x, at.z, ground); // in a pond or ditch: a splash (world/water.ts)
-  footstep(surfaceOf(ground.mat), Math.min(1, 0.35 + speed / 5), at);
+  footstep(underFoot(ground.mat, at.x, at.y, at.z), Math.min(1, 0.35 + speed / 5), at);
   if (wet) effects.splashes.step(at.x, at.z, wet, speed);
+  else if (takesSnow(ground.mat)) snowPrints.step(root, root, at.x, at.y, at.z, root.rotation.y);
 };
 avatars.groundAt = (x, z, y) => toys?.floorAt(x, z, y) ?? roofs.floorAt(x, z, y) ?? world.groundAt(x, z, y + 0.3, 0.6).y;
 /** The ladders and ropes over the roofs round the church (src/roofs/), fetched when you come near. */
@@ -5693,6 +5717,8 @@ renderer.setAnimationLoop((now: number) => {
   sound.listen(camera);
   roomSound.update(dt, inside, player.ground.name, camera.position);
   weather.update(dt, camera.position, inside, cabin); // the rain round the eye (stopping at roofs), the wind, the street lamps
+  if (mood.snowing || mood.snow > 0) snowTracks(groundShade, renderer, feetAtMarket); // where wheels and a crowd go, the snow stays off
+  snowPrints.update(dt); // and where feet and wheels went, they left a print
   keetLife.update(dt, camera.position, mood.night, !phone && quality !== 'low'); // the café's light and sounds (world/keet.ts)
   for (const c of cafes) c.update(dt, camera.position, mood.night, !phone && quality !== 'low', indoorLight); // the Sparrenhof's rooms and the corner café's (world/cafeRooms.ts)
   church?.update(dt, camera, mood.night, !phone && quality !== 'low', indoorLight); // the church's (world/churchRooms.ts)
@@ -6969,6 +6995,7 @@ if (import.meta.env.DEV) {
       pickups,
       goals,
       hearts, // the hearts to find (src/hearts.ts): hearts.lying their numbers in shared/hearts.json
+      snowPrints, // the prints in the snow (world/snowPrints.ts)
       cats,
       car,
       cars,

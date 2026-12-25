@@ -328,6 +328,8 @@ export class Bikes {
   mounted: string | null = null;
   /** Riding this frame it ran into the edge of the game (main.ts says so) */
   atEdge = false;
+  /** Where a bike's wheels stand, each frame of one near by: its tracks in the snow (main.ts) */
+  onRoll: ((bike: object, x: number, front: number, back: number, z: number, yaw: number, down: boolean) => void) | null = null;
   private bikes: Bike[];
   private byId = new Map<string, Bike>();
   private rig: Rig | null = null;
@@ -984,6 +986,7 @@ export class Bikes {
       const back = this.world.groundAt(k.x - fx * WB / 2, k.z - fz * WB / 2, k.y + CLEAR + 0.2, CLEAR + 0.2).y;
       k.pitch += (clamp(Math.atan2(front.y - back, WB), -0.3, 0.3) - k.pitch) * ease(12);
       this.rolls(k, front.mat);
+      this.onRoll?.(k, k.x, front.y, back, k.z, k.yaw, !k.fall && !k.lie);
     }
     k.lastX = k.x;
     k.lastZ = k.z;

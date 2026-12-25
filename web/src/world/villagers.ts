@@ -101,6 +101,8 @@ export interface Extra {
 }
 /** How tall each kind stands (m, tools/villagers.py), for what they hold (eachHand) */
 const TALL = [1.79, 1.67, 1.66, 1.71, 1.18, 1.75, 0.6];
+/** Their shoes (a dog's paws) against a grown man's. */
+const SHOE = [1, 0.88, 0.93, 0.94, 0.68, 1, 1];
 const PALETTE_ROWS = 128;
 /** How near two people on foot come to each other (m), and how far one steps aside for it at most (makeRoom). */
 const ROOM = 0.68;
@@ -595,6 +597,8 @@ export class Villagers {
   private used = new Map<Kind, number>();
   private prevCars: { x: number; z: number }[] = [];
   private carSpeed: number[] = [];
+  /** A foot comes down (a cyclist: each time they move on), at their own place and along a camera's yaw: their prints in the snow (main.ts) */
+  onTread: ((who: object, kind: 'shoe' | 'paw' | 'bike', x: number, y: number, z: number, yaw: number, size: number, left: boolean) => void) | null = null;
 
   /**
    * `cheap`: Low or a phone (fewer, nearer). `compile`: builds a group's shaders ahead (src/main.ts precompile), so the
@@ -1916,7 +1920,13 @@ export class Villagers {
       v.time = this.now + (v.def.role === 'follow' || (v.def.what === 'market' && v.def.market! & 1) ? c!.duration / 2 : 0);
     } else if (c?.dist) {
       // Walking and riding go at the pace of the ground covered, so the feet (and wheels) don't slide; standing still it holds.
+      const was = v.time;
       v.time += (way / (c.dist * v.scale)) * c.duration;
+      if (this.onTread && way > 0) {
+        // A foot takes their weight as the other swings past it: twice a loop, the left one first (PASSING).
+        const n = Math.floor((v.time / c.duration - PASSING) * 2);
+        if (v.kind === BIKE || n !== Math.floor((was / c.duration - PASSING) * 2)) this.onTread(v, v.kind === BIKE ? 'bike' : v.kind === DOG ? 'paw' : 'shoe', v.x, v.y, v.z, v.yaw + Math.PI, SHOE[v.kind] * v.scale, (n & 1) === 0);
+      }
     } else v.time += dt * (0.92 + (v.id % 9) * 0.02); // nobody breathes and shifts at quite the same pace
     const old = v.blend < 1 ? k.clips.get(v.from) : undefined;
     const before = v.blend;

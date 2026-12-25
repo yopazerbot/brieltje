@@ -530,7 +530,7 @@ export class Avatars {
   onFigure: (name: string, root: THREE.Group, body: Body, colour: string, chute: boolean, open: boolean, air: number, dt: number) => void = () => {};
   readonly group = new THREE.Group();
   /** A footstep of another player at their feet (speed in m/s) */
-  onStep: (name: string, at: THREE.Vector3, speed: number) => void = () => {};
+  onStep: (name: string, at: THREE.Vector3, speed: number, root: THREE.Object3D) => void = () => {};
   /** One jumps (`speed` 0) or comes down at `speed` m/s, close by (bodySound.ts) */
   onAir: (at: THREE.Vector3, speed: number, rolled: boolean) => void = () => {};
   /** One begins to reload, or takes up another gun (weapon.ts remoteHands) */
@@ -1080,7 +1080,7 @@ export class Avatars {
           step = true;
         }
       }
-      if (step && alive && !t.flying && !t.d && !seat && a.speed > 0.6 && a.root.visible) this.onStep(name, a.root.position, a.speed);
+      if (step && alive && !t.flying && !t.d && !seat && a.speed > 0.6 && a.root.visible) this.onStep(name, a.root.position, a.speed, a.root);
 
       // Just respawned: blink while they can't be hurt (not under a parachute: it shows why). In a car in their seat (world/carPeople.ts) while
       // its full model shows, else only their name, above it.

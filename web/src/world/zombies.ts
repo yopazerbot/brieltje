@@ -4,7 +4,7 @@ import { BIG, HURLER, RUNNER, VARIANTS, type Horde } from '../../shared/zombies.
 import type { ZombieAct, ZombieSample } from '../../shared/wire.mjs';
 import { SCREEN, solid, view } from '../net/seeThrough';
 import { netClock, Track } from '../net/track';
-import { footstep, surfaceOf, type Surface } from '../footsteps';
+import { footstep, underFoot, type Surface } from '../footsteps';
 import { sound } from '../sound';
 import { paintball } from '../paintball';
 import { daylight } from './daylight';
@@ -376,6 +376,7 @@ const VOICES = 7;
 const TALK = 4;
 const GROANS = 3;
 const STEPS_NEAR = 11; // m: feet heard this close
+const PRINTS_NEAR = 36; // m: and their prints in the snow seen
 const TOE = 0.17; // m from the ankle to the ball of the foot
 const GRUNT_GAP = 0.7; // s: one hit again sooner stays quiet
 const SWING = 0.32; // s into a swipe its arm comes round (it lands at 0.45: world/strikes.ts, shared/zombies.mjs impact)
@@ -477,7 +478,7 @@ function thud(at: THREE.Vector3): void {
 
 /** The pitch (Hz) and loudness of a sole dragged over each ground. */
 const SCRAPE: Record<Surface, readonly [number, number]> = {
-  stone: [1500, 0.16], tile: [2300, 0.12], gravel: [1100, 0.24], wood: [900, 0.14], carpet: [420, 0.1], metal: [2600, 0.12], grass: [620, 0.14], water: [700, 0.2], swim: [500, 0.1],
+  stone: [1500, 0.16], tile: [2300, 0.12], gravel: [1100, 0.24], wood: [900, 0.14], carpet: [420, 0.1], metal: [2600, 0.12], grass: [620, 0.14], water: [700, 0.2], swim: [500, 0.1], snow: [1300, 0.13],
 };
 
 /** A foot dragged over `on` for `len` s: a rough rub that catches a few times on the way. */
@@ -587,6 +588,8 @@ function skinOf(b: THREE.Object3D, shift: THREE.Matrix4, inverse: THREE.Matrix4,
 
 export class Zombies {
   readonly group = new THREE.Group();
+  /** A foot of one near by lands at (x, y, z), pointing along `yaw` (a camera's), `size` times a grown man's, on `mat`: its print in the snow (main.ts) */
+  onTread: ((x: number, y: number, z: number, yaw: number, size: number, left: boolean, mat: string | undefined) => void) | null = null;
   /** The hit boxes, a group of their own (raycast by the weapon) */
   readonly hits = new THREE.Group();
   /** Resolves when the models are in (false if they couldn't be loaded) */
@@ -767,7 +770,7 @@ export class Zombies {
             sample((i) => {
               if (i !== foot && i !== other) return;
               const f = _n.elements, toe = TOE / Math.hypot(f[4], f[5], f[6]); // the bone runs from the ankle to the ball of the foot
-              (i === foot ? feet : right).push({ ankle: f[13], toe: f[13] + f[5] * toe, along: f[14] });
+              (i === foot ? feet : right).push({ ankle: f[13], toe: f[13] + f[5] * toe, along: f[14], across: f[12] });
             });
           }
           action.stop();
@@ -1690,8 +1693,18 @@ export class Zombies {
 
   /** Its feet close by, as its clip puts them down: a step on what it walks on, and before it the scrape of one it drags. */
   private feet(z: Z, c: Clip, was: number, eye: THREE.Vector3): void {
-    if (!c.falls.length || z.speed < 0.2 || Math.hypot(z.x - eye.x, z.y - eye.y, z.z - eye.z) > STEPS_NEAR) return;
-    const from = was / c.duration, to = z.time / c.duration, on = surfaceOf(z.mat);
+    const away = Math.hypot(z.x - eye.x, z.y - eye.y, z.z - eye.z), prints = this.onTread && !z.aloft && away < PRINTS_NEAR;
+    if (!c.falls.length || z.speed < 0.2 || (away > STEPS_NEAR && !prints)) return;
+    const from = was / c.duration, to = z.time / c.duration;
+    if (prints) {
+      const [s, k, size] = [Math.sin(z.yaw), Math.cos(z.yaw), (this.kinds[z.kind]?.height ?? 1.75) / 1.75];
+      for (const f of c.falls) {
+        const ahead = f.ahead + 0.09 * size; // the shoe's middle, from the ankle
+        if (passed(from, to, f.at)) this.onTread!(z.x + s * ahead + k * f.aside, z.y, z.z + k * ahead - s * f.aside, z.yaw + Math.PI, size, f.aside > 0, z.mat);
+      }
+      if (away > STEPS_NEAR) return;
+    }
+    const on = underFoot(z.mat, z.x, z.y, z.z);
     for (const f of c.falls) {
       if (f.scrape && passed(from, to, (f.at - f.scrape + 1) % 1) && this.quiet()) {
         this.heard.scrape++;

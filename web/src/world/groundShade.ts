@@ -452,6 +452,33 @@ export class GroundShade {
     this.uniforms.groundArea.value.set(center.x, center.z, HALF);
   }
 
+  /** The shadings with something laid over them (layOver) */
+  private laid = new WeakSet<THREE.WebGLRenderTarget>();
+  private layCamera = new THREE.OrthographicCamera();
+
+  /**
+   * `mesh` drawn over a finished shading that has not had it yet, one a call (world/snowTracks.ts: where wheels go in
+   * the snow): its shader puts it where it lies by `area` (the middle x, z and half the size) and knows how wide a
+   * texel is; its blending says which of the shading's channels it touches.
+   */
+  layOver(renderer: THREE.WebGLRenderer, mesh: THREE.Mesh): void {
+    const all: [THREE.WebGLRenderTarget | null, number, number, number][] = [[this.target, this.center.x, this.center.z, HALF],
+      ...this.areas.map(({ target, area }): [THREE.WebGLRenderTarget, number, number, number] => [target, area.x, area.y, area.z]), [this.all, ...this.uniforms.groundAreaAll.value.toArray()]];
+    const next = all.find(([target]) => target && !this.laid.has(target));
+    if (!next) return;
+    const [target, x, z, half] = next;
+    this.laid.add(target!);
+    const { area, texel } = (mesh.material as THREE.ShaderMaterial).uniforms;
+    area.value.set(x, z, half);
+    texel.value = (2 * half) / target!.width;
+    const [before, autoClear] = [renderer.getRenderTarget(), renderer.autoClear];
+    renderer.autoClear = false;
+    renderer.setRenderTarget(target);
+    renderer.render(mesh, this.layCamera); // its smaller sizes made again after it
+    renderer.setRenderTarget(before);
+    renderer.autoClear = autoClear;
+  }
+
   /** Off: plain ground again (for comparing). */
   set enabled(on: boolean) {
     this.on = on;
@@ -703,7 +730,7 @@ export class GroundShade {
           reflectedLight.indirectSpecular *= mix(gs.g * ${(grass ? 0.6 * sheen : sheen).toFixed(2)}, 1.0, wetMirrorW);`,
         );
       // Snow (world/snowCover.ts): less where the sky is hidden (along walls, under trees), roads a little greyer.
-      snowOn(shader, '0.4 + 0.6 * smoothstep(0.3, 0.7, gs.g)', grass ? 1 : 0.85);
+      snowOn(shader, '0.4 + 0.6 * smoothstep(0.3, 0.7, gs.g)', grass ? 1 : 0.92, false, hard ? 'clamp(gs.a * 2.0 - 1.0, 0.0, 1.0)' : '');
       // Wet in the rain (world/wetGround.ts), most in the hollows (the slow variation's light patches stand for them).
       // Lawns darken a little, shine a little and hold only the odd puddle.
       // Rain sinks into gravel: darker, hardly a puddle, no mirror.

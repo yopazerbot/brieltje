@@ -7,13 +7,17 @@ export interface Landing {
   at: number;
   /** For how much of the loop before that it scraped along (0: it was lifted clear) */
   scrape: number;
+  /** Where it stands then, from the figure's middle: ahead, and to its left (m) */
+  ahead: number;
+  aside: number;
 }
 
-/** One frame of a foot: how high its ankle and its toes are, and how far forward (m). */
+/** One frame of a foot: how high its ankle and its toes are, how far forward and how far to the figure's left (m). */
 export interface Foot {
   ankle: number;
   toe: number;
   along: number;
+  across?: number;
 }
 
 /** A foot counts as down with its ankle below this share of how high it goes. */
@@ -41,7 +45,7 @@ export function landings(foot: readonly Foot[]): Landing[] {
     const from = at(i - swing).along, way = at(i - end).along - from;
     let clear = 0;
     for (let k = swing; k > end && at(i - k).along - from < 0.6 * way; k--) clear = Math.max(clear, at(i - k).toe - floor);
-    out.push({ at: i / n, scrape: clear < DRAGGED ? swing / n : 0 });
+    out.push({ at: i / n, scrape: clear < DRAGGED ? swing / n : 0, ahead: at(i).along, aside: at(i).across ?? 0 });
   }
   return out;
 }

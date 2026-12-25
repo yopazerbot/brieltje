@@ -218,6 +218,8 @@ export class Horses {
   onSaddle: (at: THREE.Vector3, up: boolean, mine: boolean) => void = () => {};
   /** A hoof landed at a gallop on soft ground: a little dust there. */
   onDust: (at: THREE.Vector3) => void = () => {};
+  /** A hoof lands there, the horse going along that yaw (a camera's): its print in the snow (main.ts) */
+  onHoof: ((x: number, y: number, z: number, yaw: number) => void) | null = null;
   /** You spurred the horse you ride into a gallop (world/horseFeel.ts: a snort or a whinny). */
   onSpur: (at: THREE.Vector3) => void = (at) => {
     if (Math.random() < 0.5) snort(at);
@@ -576,6 +578,13 @@ export class Horses {
         const at = h.group.position;
         const hard = /pav|road|terrace|concrete|kerb/.test(this.world.groundAt(at.x, at.z, at.y + 0.5, 0.4).mat ?? '');
         hoof(at, hard, Math.min(1.2, 0.4 + v * 0.1));
+        if (this.onHoof && lower) {
+          // From the knee down along the shin to the ground.
+          const knee = lower.getWorldPosition(new THREE.Vector3());
+          const down = new THREE.Vector3(0, -1, 0).transformDirection(lower.matrixWorld);
+          const reach = down.y < -0.3 ? Math.min(0.9, (knee.y - at.y) / -down.y) : 0.5;
+          this.onHoof(knee.x + down.x * reach, at.y, knee.z + down.z * reach, h.yaw + Math.PI);
+        }
         // A hind hoof (BL, BR) at a gallop on soft ground: a little dust behind it.
         if (w[2] > 0.5 && !hard && k % 2 === 0) {
           const side = k === 0 ? 0.22 : -0.22;

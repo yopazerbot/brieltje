@@ -1,4 +1,5 @@
 import { recordedStep } from './recordings';
+import { snowStep } from './snowSteps';
 import { sound } from './sound';
 
 /**
@@ -8,10 +9,10 @@ import { sound } from './sound';
  * from the middle; other players' steps come from where they walk.
  *
  * In a pond or ditch (world/water.ts) a step is a splash instead: a slosh of noise falling in pitch and a
- * few drips after it; afloat, a softer swish for each stroke.
+ * few drips after it; afloat, a softer swish for each stroke. Where snow lies it crunches (snowSteps.ts; main.ts says where).
  */
 
-export type Surface = 'wood' | 'tile' | 'stone' | 'carpet' | 'grass' | 'gravel' | 'metal' | 'water' | 'swim';
+export type Surface = 'wood' | 'tile' | 'stone' | 'carpet' | 'grass' | 'gravel' | 'metal' | 'water' | 'swim' | 'snow';
 
 const BY_MATERIAL: Record<string, Surface> = {
   floor_wood: 'wood', oak: 'wood', walnut: 'wood', stair: 'wood', cladding: 'wood',
@@ -30,6 +31,14 @@ export function surfaceOf(material?: string): Surface {
   return BY_MATERIAL[material] ?? 'stone';
 }
 
+/** Whether snow lies on that floor at (x, y, z) (main.ts says so, once there is weather). */
+export const snowy: { at: (material: string | undefined, x: number, y: number, z: number) => boolean } = { at: () => false };
+
+/** What a foot comes down on there: the snow where it lies, else the floor itself. */
+export function underFoot(material: string | undefined, x: number, y: number, z: number): Surface {
+  return snowy.at(material, x, y, z) ? 'snow' : surfaceOf(material);
+}
+
 interface Voice {
   type: BiquadFilterType;
   freq: number;
@@ -39,7 +48,7 @@ interface Voice {
   thump?: number;
 }
 
-const VOICES: Record<Surface, Voice> = {
+const VOICES: Record<Exclude<Surface, 'snow'>, Voice> = {
   wood: { type: 'lowpass', freq: 1100, q: 0.8, len: 0.09, gain: 0.5, thump: 85 },
   tile: { type: 'bandpass', freq: 2600, q: 1.4, len: 0.05, gain: 0.55, thump: 140 },
   stone: { type: 'bandpass', freq: 1500, q: 0.6, len: 0.08, gain: 0.45 },
@@ -75,6 +84,7 @@ export function footstep(surface: Surface, volume: number, at?: { x: number; y: 
   const dest = at ? sound.at(at.x, at.y, at.z, 1.5, true, 'walls') : sound.out();
   if (!dest) return;
   const t = ctx.currentTime + late;
+  if (surface === 'snow') return snowStep(ctx, dest, t, volume);
   const recorded = recordedStep(ctx, dest, t, surface, volume);
   if (recorded && surface !== 'wood') return; // on boards the thump under it too
   if (!noise || noise.sampleRate !== ctx.sampleRate) {
