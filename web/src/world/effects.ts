@@ -376,7 +376,7 @@ export class Effects {
   }
 
   /**
-   * A zombie hit (world/zombies.ts) by a shot going `way`: dry dust out of its clothes (`dust`), never blood; in paintball
+   * A zombie hit (world/zombies.ts) by a shot going `way`: dry dust out of its clothes (`dust`), no blood (that is world/blood.ts, for 16 and older); in paintball
    * a splash where the paintball lands (the zombie paints its own spot on itself).
    */
   zombieHit(point: THREE.Vector3, way?: THREE.Vector3): void {
@@ -400,6 +400,27 @@ export class Effects {
       s.c0.set('#75695a');
       s.c1.set('#5f5548');
     });
+  }
+
+  /**
+   * A shot or a swipe that went `way` into someone, with blood on (world/blood.ts: the evening's part for sixteen and older
+   * and its tick; never in paintball): a few dark red drops on along the way and a little back, over in half a second.
+   */
+  blood(point: THREE.Vector3, way: THREE.Vector3): void {
+    if (paintball.on) return;
+    const p = point.clone();
+    this.throw(p, way, 2, 1.3, 0.3, (s) => {
+      Object.assign(s, { life: 0.14 + Math.random() * 0.1, size0: 0.05, size1: 0.2, alpha: 0.42, cell: PARTICLE.puff, drag: 6, gravity: 1, spin: (Math.random() - 0.5) * 3 });
+      s.c0.set('#5c0d09');
+      s.c1.set('#3a0906');
+    });
+    const drops = (dir: THREE.Vector3, n: number, speed: number) => this.throw(p, dir, n, speed, 0.45, (s) => {
+      Object.assign(s, { life: 0.28 + Math.random() * 0.25, size0: 0.02, size1: 0.012, alpha: 1, cell: PARTICLE.glow, drag: 0.8, gravity: 9.8 });
+      s.c0.set('#6a0f0a');
+      s.c1.set('#470a06');
+    });
+    drops(way, 9, 3.4);
+    drops(new THREE.Vector3(-way.x, 0.3 - way.y, -way.z), 4, 1.6);
   }
 
   /** A row of stakes worn through by the zombies (world/rewards.ts): splinters and a little dust where a stake stood. */
@@ -455,7 +476,7 @@ export class Effects {
 
   /**
    * Where a bullet going `way` hit a player: the same dust, no blood here either (a dark red mist hung in the air beside
-   * them); in paintball a splash and a blob of paint on them (`spot`).
+   * them; for 16 and older: world/blood.ts); in paintball a splash and a blob of paint on them (`spot`).
    */
   hit(point: THREE.Vector3, spot?: Spot, way?: THREE.Vector3): void {
     if (paintball.on) return this.painted(point, spot);

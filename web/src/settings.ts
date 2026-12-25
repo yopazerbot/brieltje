@@ -39,11 +39,13 @@ export interface Settings extends Comfort {
   motion: MotionLevel;
   /** The road smears at speed in a car or a helicopter, High and Ultra (src/motionBlurPass.ts); off where the device asks for less motion */
   motionBlur: boolean;
+  /** In a game with blood (the evening's part for 16 and older, world/blood.ts), whether this page draws it; its box shows only then (offerBlood) */
+  showBlood: boolean;
 }
 
 const KEY = 'briel.settings';
-const DEFAULTS: Settings = { ...COMFORT, mouse: 1, stick: 1, fov: 72, volume: 0.8, music: 0.5, invert: false, vibration: true, aimAssist: true, minimap: true, thirdPerson: true, fps: false, mood: DEFAULT_CHOICE, motion: defaultMotion(), motionBlur: defaultMotion() !== 'off' };
-const BOXES = [['set-invert', 'invert'], ['set-vibration', 'vibration'], ['set-aimassist', 'aimAssist'], ['set-minimap', 'minimap'], ['set-thirdperson', 'thirdPerson'], ['set-fps', 'fps'], ['set-motionblur', 'motionBlur'],
+const DEFAULTS: Settings = { ...COMFORT, mouse: 1, stick: 1, fov: 72, volume: 0.8, music: 0.5, invert: false, vibration: true, aimAssist: true, minimap: true, showBlood: true, thirdPerson: true, fps: false, mood: DEFAULT_CHOICE, motion: defaultMotion(), motionBlur: defaultMotion() !== 'off' };
+const BOXES = [['set-invert', 'invert'], ['set-vibration', 'vibration'], ['set-aimassist', 'aimAssist'], ['set-minimap', 'minimap'], ['set-blood', 'showBlood'], ['set-thirdperson', 'thirdPerson'], ['set-fps', 'fps'], ['set-motionblur', 'motionBlur'],
   ['set-crossbig', 'crossBig'], ['set-sprintonce', 'sprintOnce'], ['set-aimonce', 'aimOnce']] as const;
 
 function load(): Settings {

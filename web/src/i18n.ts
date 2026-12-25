@@ -309,6 +309,7 @@ const en = {
   'set.motionFull': 'Full',
   'set.motionNote': 'How much the view sways as you walk and run. Off keeps it still.',
   'set.motionBlur': 'Motion blur when you drive or fly (High and Ultra)',
+  'set.blood': 'Show blood',
   'set.invert': 'Invert look up / down',
   'set.vibration': 'Controller vibration',
   'set.vibrationTouch': 'Vibrate when you tap a button',
@@ -1295,6 +1296,7 @@ const en = {
   'combat.ricochet': '{name} hit their own team once too often',
   'combat.youRicochet': 'You hit your own team once too often',
   // Horror night (world/horror.ts), under Part 2 (16+): as it begins, and when the last street lamp went out
+  'blood.on': 'This game shows blood. You can switch it off for yourself in the settings.', // said in the chat as it begins (world/blood.ts)
   'horror.title': 'Horror night',
   'horror.sub': 'The street lamps go out one by one. Stay together.',
   'horror.dark': 'The last street lamp is out',
@@ -2345,6 +2347,7 @@ const nl = {
   'set.motionFull': 'Volledig',
   'set.motionNote': 'Hoeveel het beeld meebeweegt als je wandelt en loopt. Uit houdt het stil.',
   'set.motionBlur': 'Bewegingsonscherpte als je rijdt of vliegt (Hoog en Ultra)',
+  'set.blood': 'Toon bloed',
   'set.invert': 'Omhoog en omlaag kijken omkeren',
   'set.vibration': 'Controller laten trillen',
   'set.vibrationTouch': 'Trillen als je op een knop tikt',
@@ -3319,6 +3322,7 @@ const nl = {
   'combat.killedByOwn': 'Gedood door {name}, van je eigen team',
   'combat.ricochet': '{name} raakte het eigen team een keer te veel',
   'combat.youRicochet': 'Je raakte je eigen team een keer te veel',
+  'blood.on': 'In dit spel zie je bloed. Bij de instellingen kun je het voor jezelf uitzetten.',
   'horror.title': 'Griezelnacht',
   'horror.sub': 'De straatlampen gaan één voor één uit. Blijf samen.',
   'horror.dark': 'De laatste straatlamp is uit',

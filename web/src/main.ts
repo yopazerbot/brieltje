@@ -53,6 +53,7 @@ import type { LootKind } from '../shared/loot.mjs';
 import { Rewards } from './world/rewards';
 import WEAPON_SPECS from '../shared/weapons.json';
 import { Horses } from './world/horses';
+import { bleeds, Blood, STAIN, STAIN_SIZE } from './world/blood';
 import { HorrorNight } from './world/horror';
 import { HorseCam } from './world/horseCam';
 import { FootCam, type OnFoot } from './world/footCam';
@@ -1571,6 +1572,12 @@ const horror = new HorrorNight({
   dark: () => hud.announce(t('horror.dark'), t('horror.darkSub')),
 });
 scene.add(horror.mesh);
+// Blood (world/blood.ts), in the same part of the evening with a tick of its own: never with the paint look, nor for who has it off.
+const blood = new Blood({ splash: (at, way) => effects.blood(at, way), groundAt: (x, z, y) => world.groundAt(x, z, y, 0).y });
+scene.add(blood.mesh);
+const fleshHit: NonNullable<typeof weapon.onFlesh> = (at, way, behind, name) => {
+  if (name === undefined || (!games.spares(name) && avatars.canBeHit(name))) blood.shot(at, way, behind);
+};
 // The village's everyday cars, taken by a player (src/streetRide.ts), and the scene of one being stopped (world/carJack.ts).
 const jacks = new CarJacks({ villagers, traffic: () => roadLife.traffic, world, holder: scene, figure: (name) => avatars.figure(name, name === me?.username || !name ? myColour() : online.get(name) ?? myColour()), ground: (x, z, y) => world.groundAt(x, z, y, 0).y });
 carPeople.boarding = (name) => jacks.boarding(name);
@@ -2632,7 +2639,10 @@ function turretShot(tid: number, zid: number, rounds: number): void {
   const muzzle = rewards.fire(tid, at, rounds);
   if (!muzzle || camera.position.distanceTo(muzzle) > 45) return;
   weapon.remoteShot(muzzle, 'rifle', 0.35);
-  if (at) effects.zombieHit(at, at.clone().sub(muzzle).normalize());
+  if (!at) return;
+  const way = at.clone().sub(muzzle).normalize();
+  effects.zombieHit(at, way);
+  blood.struck(at, way);
 }
 /** Plant a row of the stakes you carry across where you look, a long step in front of you (how wide is the floor's, on the server together). */
 function plantStakes(): void {
@@ -2825,6 +2835,7 @@ weapon.onZombieHit = (hits, paint, w) => {
   for (const h of hits) {
     effects.zombieHit(h.point, h.ray.direction);
     if (paint) zombies.paint(h.id, h.ray, paint.color, paint.size);
+    else if (blood.stains(h.id)) zombies.paint(h.id, h.ray, STAIN, STAIN_SIZE); // a few drops on its clothes
     zombies.struck(h.id, h.point, h.ray.direction, w, h.head > 0 ? 'head' : h.legs && h.legs * 2 >= h.body ? 'legs' : 'body'); // it takes it there; which way it falls, if this beats it
   }
   const headshot = hits.some((h) => h.head > 0);
@@ -2859,7 +2870,10 @@ function zombieResult(id: number, res: 'down' | 'hurt' | null, w: string, head =
   combat.zombie('', zombieName(zombies.isBig(id)), weaponName(w)); // "You beat a zombie · Pistol" (marks the crosshair)
 }
 zombies.onVanish = (at) => effects.vanish(at);
-zombies.onStruck = (at, way) => effects.zombieHit(at, way);
+zombies.onStruck = (at, way) => {
+  effects.zombieHit(at, way);
+  blood.struck(at, way);
+};
 
 /** Alone: the Zombies game in this page: the horde (shared/zombies.mjs), its end, the best wave kept in this browser. */
 const SOLO_ME = 'me';
@@ -3816,6 +3830,11 @@ function followGame(view: ModeView): void {
   combat.setWhole(games.hardcore ? HARDCORE.health : 100);
   if (games.hardcore && !(before.hardcore && before.kind === view.kind)) hud.announce(t('hc.title'), t('hc.sub', { n: HARDCORE.health })); // said again in the chat, by the server
   homeLocks.setClosed(view.kind === 'hide' || view.kind === 'tag'); // no hiding inside a home (server/homeGate.mjs shut)
+  document.getElementById('set-blood-row')!.classList.toggle('hidden', view.blood !== true);
+  if (view.blood === true && before.blood !== true) {
+    void precompile(blood.mesh); // its shader ready before the first shot
+    if (!watching) chat.system(() => t('blood.on'));
+  }
   if (horror.follow(view)) hud.announce(t('horror.title'), t('horror.sub'));
   weather.hold(horror.on ? 'night' : null);
   // Together too, the hint where they come out of a wood (the Sparrenhof), once as the game starts.
@@ -4261,6 +4280,7 @@ net.onMessage = (m: ServerMsg) => {
         break;
       }
       blowFrom = m.from && finite(m.from.x) && finite(m.from.z) ? { x: m.from.x, z: m.from.z } : blowBy(m.by);
+      if (blood.on && blowFrom && footCam.outside) blood.struck(new THREE.Vector3(player.x, player.feet + (player.crouching ? 0.9 : 1.25), player.z), new THREE.Vector3(player.x - blowFrom.x, 0, player.z - blowFrom.z).normalize()); // on your figure, filmed from behind; never on the lens
       combat.hurt(m.hp, finite(m.x) ? m.x : 0);
       blowFrom = undefined;
       if (m.from && finite(m.from.x) && finite(m.from.z)) combat.hitFrom(Math.atan2(-(m.from.x - player.x), -(m.from.z - player.z)) - player.yaw);
@@ -5740,6 +5760,9 @@ renderer.setAnimationLoop((now: number) => {
   combat.tick(dt);
   sound.listen(camera);
   roomSound.update(dt, inside, player.ground.name, camera.position);
+  blood.on = bleeds(games.view.blood, paintball.on, settings.value.showBlood);
+  weapon.onFlesh = blood.on ? fleshHit : null;
+  blood.update(dt);
   weather.update(dt, camera.position, inside, cabin); // the rain round the eye (stopping at roofs), the wind, the street lamps
   if (mood.snowing || mood.snow > 0) snowTracks(groundShade, renderer, feetAtMarket); // where wheels and a crowd go, the snow stays off
   snowPrints.update(dt); // and where feet and wheels went, they left a print
@@ -7045,6 +7068,8 @@ if (import.meta.env.DEV) {
       horseCam, // behind the horse or in the saddle (world/horseCam.ts)
       clowns,
       zombies,
+      blood, // world/blood.ts
+      horror, // horror night (world/horror.ts): horror.state(), horror.stepsNow()
       /** The brook spirit's look alone at its grove (dev/spiritInWorld.ts): spiritLook({ open: 1 }), spiritLook({ remove: true }). */
       spiritLook: (o?: import('./dev/spiritInWorld').SpiritInWorld) => {
         spiritFight.quiet = !o?.remove; // the fight's own creature stands aside while this one is there

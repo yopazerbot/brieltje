@@ -883,6 +883,9 @@ function figureOf(o: THREE.Object3D | null): THREE.Object3D | null {
 }
 
 /** A zombie a shot hit: its id, the pellets on its body and head, where the first landed and along which ray. */
+/** m behind a figure that was hit: how far a wall is still looked for (onFlesh). */
+const BEHIND = 3.5;
+
 export interface ZombieHit {
   id: number;
   body: number;
@@ -1026,6 +1029,11 @@ export class Weapon {
    * head, where the first hit, and its ray (paintball's paint is found on the posed body from it).
    */
   onZombieHit: (hits: ZombieHit[], paint: Paint | null, w: WeaponId) => void = () => {};
+  /**
+   * A bullet went `way` into a zombie or a player (`player`: who) at `at`, and what stands behind them near enough to take
+   * a mark, or null (world/blood.ts). Not set: nobody asks, and nothing is looked up.
+   */
+  onFlesh: ((at: THREE.Vector3, way: THREE.Vector3, behind: { point: THREE.Vector3; normal: THREE.Vector3 } | null, player?: string) => void) | null = null;
   /** Paintball: a pellet's paintball flies from the gun to `to` (where it hit, or as far as it goes). */
   onPaintball: (from: THREE.Vector3, to: THREE.Vector3, paint: Paint) => void = () => {};
   /** A bullet hit the house or the ground (`on` is the mesh it hit): a hole, and dust, sparks or chips. */
@@ -1736,6 +1744,7 @@ export class Weapon {
         if (lowOnBox(hit)) e.legs++;
       }
       zombies.set(zombie, e);
+      this.onFlesh?.(hit.point, this.raycaster.ray.direction, this.behind(hits, hit));
       // The sniper's bullet goes on through it: the next zombie behind on the same line, if nothing else
       // (a wall, a pane, a player) comes first. Its own other hit box doesn't count.
       for (let k = hits.indexOf(hit) + 1, left = (spec.pierce ?? 1) - 1; left > 0 && k < hits.length; k++) {
@@ -1764,6 +1773,7 @@ export class Weapon {
       if (hit.object.userData.part === 'head') e.head++;
       else e.body++;
       players.set(player, e);
+      this.onFlesh?.(hit.point, this.raycaster.ray.direction, this.behind(hits, hit), player);
     } else if (hit.object.userData.glassIndex !== undefined) {
       const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
       this.onGlassHit(hit.object.userData.glassIndex, hit.point.clone(), eye, normal, hit.object, w);
@@ -1774,6 +1784,20 @@ export class Weapon {
       return { point, surface: { normal, material, on: hit.object } };
     }
     return { point };
+  }
+
+  /** The first wall or floor behind a figure that was hit, up to BEHIND m on; null: open air, or something that moves or breaks. */
+  private behind(hits: THREE.Intersection[], hit: THREE.Intersection): { point: THREE.Vector3; normal: THREE.Vector3 } | null {
+    const own = hit.object.userData;
+    for (let k = hits.indexOf(hit) + 1; k < hits.length; k++) {
+      const h = hits[k], u = h.object.userData;
+      if (h.distance > hit.distance + BEHIND) return null;
+      if (!drawn(h.object) || u.ignoreRay || !h.face) continue;
+      if (own.zombie !== undefined ? u.zombie === own.zombie : u.player === own.player && u.player !== undefined) continue; // its own other hit box
+      if (['zombie', 'player', 'clown', 'cat', 'spirit', 'glassIndex', 'door', 'vehicle', 'ownMarks'].some((what) => u[what] !== undefined) || ['cat', 'cloth', 'curtain'].includes(madeOf(h))) return null;
+      return { point: h.point, normal: h.face.normal.clone().transformDirection(h.object.matrixWorld) };
+    }
+    return null;
   }
 
   /**
