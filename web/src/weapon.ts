@@ -735,6 +735,7 @@ const VOICE: Record<WeaponId, { len: number; f0: number; f1: number; thump: numb
 const HANDS = 0.36;
 const HANDS_FAR = 16;
 const EMPTY: readonly Work[] = [{ at: 0, part: 'empty' }];
+const FULL: readonly Work[] = [{ at: 0, part: 'pat' }];
 const RAISED: readonly Work[] = [{ at: 0, part: 'up' }];
 const LOWERED: readonly Work[] = [{ at: 0, part: 'down' }];
 /** The rocket's explosion. */
@@ -1069,6 +1070,8 @@ export class Weapon {
   private idle = 0;
   private look = 0;
   private sinceShot = 9;
+  /** When a full magazine was last patted (s, `clock`) */
+  private pattedAt = -9;
   private clock = 0;
   /** Recoil as springs: back (m), barrel up (rad), roll (rad); and their speeds */
   private recoil = [0, 0, 0];
@@ -1512,7 +1515,16 @@ export class Weapon {
       this.reloading = this.reloadTime;
       this.work(reloading(this.current, this.reloadTime, this.ammo[this.current] === 0));
       if (this.current === 'laser') this.charging = this.sound('cell'); // the new cell powering up
-    }
+    } else if (this.enabled && this.reloading <= 0) this.pat();
+  }
+
+  /** The key with a full magazine: a palm against it says so, and the gun nods with it. It did nothing at all before. */
+  private pat(): void {
+    if (this.clock - this.pattedAt < 0.5) return;
+    this.pattedAt = this.clock;
+    hands(FULL, HANDS);
+    this.recoilVel[1] += 0.55;
+    this.recoilVel[2] -= 0.4;
   }
 
   /** Advance before checking the trigger. Only held automatic fire carries a small timing remainder. */

@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
 import { noise, PARTS, RATE, reloading, taken, worked } from './handling.ts';
 
 const WEAPONS = JSON.parse(readFileSync(new URL('../shared/weapons.json', import.meta.url), 'utf8'));
@@ -58,4 +59,22 @@ test('the pump and the bolt are worked before the next shot; taking up a gun is 
   for (const w of ['shotgun', 'sniper']) for (const q of worked(w, WEAPONS[w].delay)) assert.ok(q.at + PARTS[q.part].home < WEAPONS[w].delay, `${w} ${q.part}`);
   assert.deepEqual(worked('pistol', 0.16), []);
   for (const w of Object.keys(WEAPONS)) for (const q of taken(w)) assert.ok(q.at + noise(q.part, 0).length / RATE < 0.6, `${w} ${q.part}`);
+});
+
+test('the reload key always answers: a full magazine is patted, at most twice a second, and nothing is loaded', () => {
+  const source = readFileSync(new URL('./weapon.ts', import.meta.url), 'utf8');
+  const method = (head) => source.slice(source.indexOf(head), source.indexOf('\n  }\n', source.indexOf(head)) + 4);
+  const heard = [];
+  const Gun = new Function('hands', 'HANDS', 'FULL', 'reloading', `${stripTypeScriptTypes(`class Gun { ${method('  reload(): void {')} ${method('  private pat(): void {')} }`)}; return Gun;`)(
+    (works) => heard.push(works[0].part), 1, [{ at: 0, part: 'pat' }], () => [{ at: 0, part: 'magOut' }]);
+  const gun = Object.assign(new Gun(), { enabled: true, reloading: 0, current: 'rifle', ammo: { rifle: 30 }, spec: { reload: 2.2 }, clock: 5, pattedAt: -9, recoilVel: [0, 0, 0], magOf: () => 30, work: (w) => heard.push(w[0].part), sound: () => null });
+  gun.reload();
+  gun.clock += 0.2;
+  gun.reload();
+  assert.deepEqual([heard, gun.reloading], [['pat'], 0]);
+  assert.ok(gun.recoilVel[1] > 0, 'the gun nods');
+  gun.ammo.rifle = 29;
+  gun.reload();
+  assert.deepEqual(heard, ['pat', 'magOut']);
+  assert.ok(gun.reloading > 0);
 });

@@ -74,6 +74,8 @@ export const PARTS = {
   cellIn: { home: 0.07, made: [{ at: 0, slide: 0.06, from: 1300, to: 2500, loud: 0.22 }, { at: 0.064, hit: 'hard', loud: 0.85, low: 200 }, { at: 0.078, hit: 'steel', loud: 0.3 }] },
   /** The trigger on an empty chamber */
   empty: { home: 0.002, made: [{ at: 0, hit: 'steel', loud: 0.5 }, { at: 0.001, hit: 'heavy', loud: 0.22 }] },
+  /** A palm against a full magazine: nothing to load */
+  pat: { home: 0.02, made: [{ at: 0, cloth: 0.05, loud: 0.16 }, { at: 0.02, hit: 'hard', loud: 0.6, low: 205 }, { at: 0.034, hit: 'steel', loud: 0.12 }] },
   /** A gun put away; another one taken up: a light one, one with a stock, a tube */
   away: { home: 0.12, made: [{ at: 0, cloth: 0.24, loud: 0.42 }, { at: 0.03, hit: 'hard', loud: 0.16 }] },
   light: { home: 0.1, made: [{ at: 0, cloth: 0.16, loud: 0.3 }, { at: 0.085, hit: 'hard', loud: 0.42, low: 260 }, { at: 0.15, hit: 'steel', loud: 0.24 }, { at: 0.158, hit: 'steel', loud: 0.12 }] },
