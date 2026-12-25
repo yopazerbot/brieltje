@@ -1294,6 +1294,11 @@ const en = {
   'combat.killedByOwn': 'Killed by {name}, of your own team',
   'combat.ricochet': '{name} hit their own team once too often',
   'combat.youRicochet': 'You hit your own team once too often',
+  // Horror night (world/horror.ts), under Part 2 (16+): as it begins, and when the last street lamp went out
+  'horror.title': 'Horror night',
+  'horror.sub': 'The street lamps go out one by one. Stay together.',
+  'horror.dark': 'The last street lamp is out',
+  'horror.darkSub': 'Now you only have your torches.',
   'hc.title': 'Hardcore rules',
   'hc.sub': 'Hits on your own team count. {n} health. No names. No opponents on the map.',
   // Said with the first fall that hurt
@@ -3314,6 +3319,10 @@ const nl = {
   'combat.killedByOwn': 'Gedood door {name}, van je eigen team',
   'combat.ricochet': '{name} raakte het eigen team een keer te veel',
   'combat.youRicochet': 'Je raakte je eigen team een keer te veel',
+  'horror.title': 'Griezelnacht',
+  'horror.sub': 'De straatlampen gaan één voor één uit. Blijf samen.',
+  'horror.dark': 'De laatste straatlamp is uit',
+  'horror.darkSub': 'Nu hebben jullie alleen nog zaklampen.',
   'hc.title': 'Hardcore-regels',
   'hc.sub': 'Treffers op je eigen team tellen. {n} gezondheid. Geen namen. Geen tegenstanders op de kaart.',
   'fall.roll': 'Druk op {key} net voor je landt: dan rol je door en struikel je niet.',

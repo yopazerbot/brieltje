@@ -12,6 +12,7 @@ import { CoverMap, type CoverCrown } from './coverMap';
 import { environment, LIGHT_WIDTH, loadSky, type SkyLook } from './environment';
 import { blendProduct } from './blendLight';
 import { NightSky } from './nightSky';
+import { powerLeft } from './power';
 import { duskSunHeight } from './season';
 import { groundSun } from './groundShade';
 import type { IndoorLight } from './indoorLight';
@@ -544,17 +545,26 @@ export class Weather {
   }
 
   /** Each frame: the pair of moods shown and how far, blended into every light, the rain round the eye and the lamps. */
-  /** Fog closing in (true) or lifting, over some seconds, whatever the weather is (the Zombies game's fog wave: main.ts). */
-  setMist(on: boolean): void {
-    this.mistWant = on ? 1 : 0;
+  /** Fog closing in (true, or how far: 0 to 1) or lifting, over some seconds, whatever the weather is (the Zombies game's fog wave: main.ts). */
+  setMist(on: boolean | number): void {
+    this.mistWant = Math.min(1, Math.max(0, Number(on)));
   }
+
+  /** A mood over the chosen one for as long as a game asks for it (Horror night: the night; world/horror.ts); null: as chosen. */
+  hold(m: Mood | null): void {
+    if (m === this.held) return;
+    this.held = m;
+    this.picked(); // it comes and goes as a pick does
+  }
+  private held: Mood | null = null;
 
   update(dt: number, eye: THREE.Vector3, indoors: boolean, cab = false): void {
     if (!environment.sunny) return; // the sky is still loading
     this.mist += Math.max(-dt / MIST_S, Math.min(dt / MIST_S, this.mistWant - this.mist));
-    const auto = this.chosen === 'auto';
+    const chosen = this.held ?? this.chosen;
+    const auto = chosen === 'auto';
     const c = auto ? this.cycleNow() : null;
-    const target: Pair = c ? { a: c.mood, b: c.next, k: c.blend } : { a: this.chosen as Mood, b: this.chosen as Mood, k: 0 };
+    const target: Pair = c ? { a: c.mood, b: c.next, k: c.blend } : { a: chosen as Mood, b: chosen as Mood, k: 0 };
     // On Auto the next mood's sky is fetched as soon as it is known, long before its blend.
     this.sky(LOOKS[target.b].sky);
     let pair = target;
@@ -756,7 +766,7 @@ export class Weather {
       this.sun.shadow.autoUpdate = on;
       if (on) this.sun.shadow.needsUpdate = true;
     }
-    this.indoorLight.setOutside(l.hemiSky, l.hemiGround, l.hemi, light / lit.irradiance, l.inside, light > 0 ? lightOut / light : l.fill, light > 0 ? (light + (bakeLight - light) * INSIDE_SUN) / light : 1, l.night);
+    this.indoorLight.setOutside(l.hemiSky, l.hemiGround, l.hemi, light / lit.irradiance, l.inside * (0.2 + 0.8 * powerLeft.value), light > 0 ? lightOut / light : l.fill, light > 0 ? (light + (bakeLight - light) * INSIDE_SUN) / light : 1, l.night);
     // The bakes' copy of the photo's sun (world/bakedLight.ts): none while a real-time sun or moon shines (`share` 1),
     // all under clouds; each mood's own, blended as the moods are, so a change of weather has no step.
     const shareOf = (m: Look) => Math.min(1, m.sun / 0.4);

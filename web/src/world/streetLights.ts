@@ -159,6 +159,9 @@ export class StreetLights {
   private fill = 1;
   /** The lamps' heads and strengths, for their light on what stands near them (world/lampLight.ts) */
   private spots: LampSpot[] = [];
+  /** The street's lamps that are out (world/horror.ts), by their place in the poles' list, and what is left of `spots` then */
+  private dark = new Set<number>();
+  private lit: LampSpot[] = [];
   /** A house's own lamps among them: its grass, people and cars near it take their light (its walls have it already: world/houseLight.ts) */
   private own: LampSpot[] = [];
   /** 0 to 1: how far the eye is indoors (eased); how many lamps light things at once (none on Low and phones) */
@@ -194,7 +197,7 @@ export class StreetLights {
     this.inside += ((indoors ? 1 : 0) - this.inside) * (1 - Math.exp(-dt * 1.5));
     this.group.visible = this.on > 0.01;
     const near = this.group.visible && this.slots ? this.on * LAMP_GROUND * (1 - this.inside) : 0;
-    setLampSpots(this.spots, eye, near, this.slots);
+    setLampSpots(this.dark.size ? this.lit : this.spots, eye, near, this.slots);
     this.lampOn.value = near > 0.001 ? this.on * LAMP_GROUND : 0; // indoors the materials light less, the pools the rest
     if (!this.group.visible) return;
     this.uniforms.strength.value = this.on;
@@ -216,6 +219,55 @@ export class StreetLights {
   addOwn(lamps: readonly LampSpot[]): void {
     this.own.push(...lamps);
     this.spots.push(...lamps);
+    this.left();
+  }
+
+  /** The street's lamps laid out so far, in the poles' order (a list that grows once, when the village comes). */
+  get count(): number {
+    return Math.max(0, this.built);
+  }
+  /** Their heads: where they shine from. */
+  heads(): readonly LampSpot[] {
+    return this.spots.slice(0, this.count);
+  }
+
+  /** The lamp at `i` in the poles' list goes out (`off`), or comes back: its glow, its pool, its light on what stands near. */
+  cut(i: number, off: boolean): void {
+    if (off === this.dark.has(i)) return;
+    if (off) this.dark.add(i);
+    else this.dark.delete(i);
+    if (i < this.count) this.lay(i, off);
+    this.left();
+  }
+  private left(): void {
+    this.lit = this.dark.size ? this.spots.filter((_, i) => !this.dark.has(i)) : [];
+  }
+  private lay(i: number, off: boolean): void {
+    const head = headOf(this.poles[i], this.ground);
+    const glows = this.glows!;
+    glows.setMatrixAt(i, new THREE.Matrix4().makeTranslation(head.x, off ? -1000 : head.y - 0.14, head.z)); // out: under the ground
+    glows.instanceMatrix.addUpdateRange(i * 16, 16);
+    glows.instanceMatrix.needsUpdate = true;
+    // In the pools' sheets each corner carries the three lamps that light it most: this one's height 0 there is none.
+    const h = off ? 0 : Math.max(2.5, head.y - (this.ground + terrain.height(head.x, head.z)));
+    const [x, z] = [Math.fround(head.x), Math.fround(head.z)];
+    for (const mesh of [this.pools, this.rest]) {
+      if (!mesh) continue;
+      for (const name of LAMPS) {
+        const a = mesh.geometry.getAttribute(name) as THREE.BufferAttribute;
+        const of = a.array as Float32Array;
+        let first = -1, last = -1;
+        for (let k = 0; k < of.length; k += 3) {
+          if (of[k] !== x || of[k + 1] !== z) continue;
+          of[k + 2] = h;
+          if (first < 0) first = k;
+          last = k;
+        }
+        if (first < 0) continue;
+        a.addUpdateRange(first, last + 3 - first);
+        a.needsUpdate = true;
+      }
+    }
   }
 
   private build(): void {
@@ -257,6 +309,8 @@ export class StreetLights {
       mesh.renderOrder = 60;
       this.group.add(mesh);
     }
+    for (const i of this.dark) if (i < n) this.lay(i, true);
+    this.left();
     this.fits = false;
   }
 

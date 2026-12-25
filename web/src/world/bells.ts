@@ -77,6 +77,11 @@ export class Bells {
     this.play(prime, Array.from({ length: count }, (_, k) => [0.05 + k * SPACING, 1] as const), false, ear);
   }
 
+  /** The hour bell tolled slowly: `count` strokes, `every` s apart (before a big wave on a horror night, world/horror.ts). */
+  toll(count: number, every: number): void {
+    this.play(HOUR_BELL, Array.from({ length: count }, (_, k) => [0.05 + k * every, 1] as const), false, this.ear);
+  }
+
   /** The small bell swung by hand (shared/churchLife.mjs strokes). */
   swing(strokes: readonly (readonly [number, number])[]): void {
     this.play(HALF_BELL, strokes, true, this.ear);

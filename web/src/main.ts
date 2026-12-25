@@ -53,6 +53,7 @@ import type { LootKind } from '../shared/loot.mjs';
 import { Rewards } from './world/rewards';
 import WEAPON_SPECS from '../shared/weapons.json';
 import { Horses } from './world/horses';
+import { HorrorNight } from './world/horror';
 import { HorseCam } from './world/horseCam';
 import { FootCam, type OnFoot } from './world/footCam';
 import { HorseFeel } from './world/horseFeel';
@@ -142,6 +143,7 @@ import { clearPaint, figurePaint, gunOf, gunSplat, paintColour, paintCount, pain
 import { splatSound } from './world/splats';
 import { GRENADE, Grenades } from './world/grenades';
 import { Pickups } from './world/pickups';
+import { powerLeft } from './world/power';
 import { Goals } from './world/goals';
 import { Cats } from './world/cats';
 import { Car, carWithin, placedSpec, PLACED_MAX, setCarDetail, type CarState } from './world/car';
@@ -1561,6 +1563,14 @@ const roadLife = new RoadLife(world, tiles, groundY); // the traffic, parked car
 roadLife.traffic.tyres = Car.tyres;
 glassProbe.also = (at) => carWithin(at, 16) || roadLife.traffic.within(at, 16); // a car near you mirrors the street too (world/carPaint.ts)
 scene.add(roadLife.group);
+// Horror night (world/horror.ts): how a Zombies game looks and sounds in the evening's part for 16 and older, when the host ticked it.
+const horror = new HorrorNight({
+  lamps: weather.lamps, bells: roadLife.bells, heads: zombies.hits, torch,
+  others: () => avatars.names().flatMap((n) => (avatars.position(n) ? avatars.view(n) ?? [] : [])),
+  groundAt: (x, z, y) => world.groundAt(x, z, y, 0),
+  dark: () => hud.announce(t('horror.dark'), t('horror.darkSub')),
+});
+scene.add(horror.mesh);
 // The village's everyday cars, taken by a player (src/streetRide.ts), and the scene of one being stopped (world/carJack.ts).
 const jacks = new CarJacks({ villagers, traffic: () => roadLife.traffic, world, holder: scene, figure: (name) => avatars.figure(name, name === me?.username || !name ? myColour() : online.get(name) ?? myColour()), ground: (x, z, y) => world.groundAt(x, z, y, 0).y });
 carPeople.boarding = (name) => jacks.boarding(name);
@@ -3806,6 +3816,8 @@ function followGame(view: ModeView): void {
   combat.setWhole(games.hardcore ? HARDCORE.health : 100);
   if (games.hardcore && !(before.hardcore && before.kind === view.kind)) hud.announce(t('hc.title'), t('hc.sub', { n: HARDCORE.health })); // said again in the chat, by the server
   homeLocks.setClosed(view.kind === 'hide' || view.kind === 'tag'); // no hiding inside a home (server/homeGate.mjs shut)
+  if (horror.follow(view)) hud.announce(t('horror.title'), t('horror.sub'));
+  weather.hold(horror.on ? 'night' : null);
   // Together too, the hint where they come out of a wood (the Sparrenhof), once as the game starts.
   if (view.kind === 'zombies' && before.kind !== 'zombies' && arenaOf(view.zombies?.place).woods) chat.system(() => t('z.woods'));
   rooms.setPlaying(view.kind === 'zombies' && view.phase !== 'done');
@@ -5564,7 +5576,7 @@ renderer.setAnimationLoop((now: number) => {
     player.yaw += climb.yaw;
     player.carry = weapon.carrySpeed; // a heavy gun slows your walk, aiming more
     // The torch: from dusk on, with a gun in your hands and on your feet.
-    torch?.update(footCam.sight(camera, 12), weapon.enabled && !dead && !inCar ? Math.max(0, Math.min(1, (mood.night - 0.35) / 0.35)) : 0, dt, weapon.light.flame, weapon.light.flame > 0 ? weapon.muzzlePoint() : undefined, mood.night, weapon.light.warmth);
+    torch?.update(footCam.sight(camera, 12), (weapon.enabled || (watching && horror.on)) && !dead && !inCar ? Math.max(0, Math.min(1, (mood.night - 0.35) / 0.35)) : 0, dt, weapon.light.flame, weapon.light.flame > 0 ? weapon.muzzlePoint() : undefined, mood.night, weapon.light.warmth);
     touch.setState(action, inCar, player.chute === null ? null : player.canopy === null ? 'fall' : 'canopy', onBike, driving, helis.aboard, onHorse);
     let prompt = hand?.line() ?? '';
     hud.setRing(helping ? (helping.start ? (now - helping.start) / helping.ms : 0) : null);
@@ -5739,11 +5751,11 @@ renderer.setAnimationLoop((now: number) => {
   ao.spare(insides.lookedInto); // nor any in the lit rooms you look into from outside
   sunShadow.inside(insides.inRooms, player.x, player.z);
   setWindowNight(mood.night); // lights in about half of the village's rooms at night (world/windows.ts)
-  curtainNight.value = mood.night; // and behind the curtains of the homes that are locked here (world/curtains.ts)
+  curtainNight.value = mood.night * powerLeft.value; // and behind the curtains of the homes that are locked here (world/curtains.ts)
   setTeamGlow(mood.night); // a team game's marks on the figures catch light at night (net/swat.ts)
-  uplights.update(mood.night, camera.position); // home 4's trees lit from below at night (world/uplights.ts)
+  uplights.update(mood.night * powerLeft.value, camera.position); // home 4's trees lit from below at night (world/uplights.ts)
   for (const f of fineParts) f.update(camera.position, mood.night, !phone && quality !== 'low', now);
-  churchLights.update(mood.night); // the church floodlit, with the street lamps (world/churchLights.ts)
+  churchLights.update(mood.night * powerLeft.value); // the church floodlit, with the street lamps (world/churchLights.ts)
   player.lookScale = camera.fov / weapon.baseFov; // slower turning while zoomed in (not faster for the car's wider view)
   glass.update(dt);
   baubles.update(dt);
@@ -5872,6 +5884,7 @@ renderer.setAnimationLoop((now: number) => {
     const at = watchView.update(dt, camera, avatars, (n) => online.get(n) ?? '#fbf6ea', paintball.on || !!rules.paintball, (a, b) => world.clearance(a, b));
     if (at) player.place(at.x, at.z, at.y, player.yaw, 0);
   }
+  horror.update(dt, camera, scene.fog instanceof THREE.FogExp2 ? scene.fog.density : 0, { x: player.x, y: player.feet, z: player.z, up: onFoot && weapon.enabled && !watching }, renderer.domElement.height);
   slideSound.update(player.slideSpeed); // the whoosh down the play tower's slide
   dropSound.update(dt, player.chute !== null, player.airSpeed, player.canopy, player.steer);
   myChute.position.set(player.x, player.feet, player.z);
@@ -6077,10 +6090,11 @@ function followMusic(): void {
   musicWave = wave;
   if (v.kind === 'zombies' && solo) seeBigs(solo.horde.zombies.values());
   const fighting = v.kind === 'zombies' && weapon.enabled && !watching && (!me || net.connected);
-  // The fog wave: it closes in with the wave and lifts once it is beaten (world/weather.ts setMist).
-  weather.setMist(v.kind === 'zombies' && v.phase === 'wave' && v.zombies?.sort === 'fog' && (weapon.enabled || !!watching));
+  // The fog wave: it closes in with the wave and lifts once it is beaten (world/weather.ts setMist). A horror night has some all the time.
+  const foggy = v.kind === 'zombies' && v.phase === 'wave' && v.zombies?.sort === 'fog' && (weapon.enabled || !!watching);
+  weather.setMist(foggy ? 1 : horror.fog);
   bigLine.set(v.kind === 'zombies' && v.phase === 'wave' ? zombies.bigs() : []);
-  music.zombies({ on: fighting, rest: v.phase === 'break', over: v.phase === 'done', wave, left: v.zombies?.left ?? 0, big: bigsSeen.size });
+  music.zombies({ on: fighting && !horror.on, rest: v.phase === 'break', over: v.phase === 'done', wave, left: v.zombies?.left ?? 0, big: bigsSeen.size });
 }
 /**
  * The baked light of the streets away from where you start (Molenhoek's and Kapellenhoek's pages, about 4 MB): fetched

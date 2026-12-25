@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { probeOn, usesProbe } from './glassLook';
+import { powerLeft } from './power';
 
 /**
  * The glass of the village's own windows (the open-data houses; world/surroundings.ts builds the
@@ -269,8 +270,8 @@ const clock = { value: 0 };
 export function setWindowNight(amount: number): void {
   night.value = Math.min(1, Math.max(0, Number.isFinite(amount) ? amount : 0));
   clock.value = (performance.now() / 1000) % 3600;
-  poolMat.visible = rooms && night.value > 0.02; // the porch lights' pools: Medium and up, from dusk
-  poolMat.color.setScalar(night.value);
+  poolMat.visible = rooms && night.value * powerLeft.value > 0.02; // the porch lights' pools: Medium and up, from dusk
+  poolMat.color.setScalar(night.value * powerLeft.value);
 }
 
 /** The glass materials made so far, to switch the rooms behind them with the graphics preset. */
@@ -352,7 +353,7 @@ export function lampGlassLook(lit: boolean): PaneLook {
 export function setWindowDetail(on: boolean): void {
   if (on === rooms) return;
   rooms = on;
-  poolMat.visible = on && night.value > 0.02;
+  poolMat.visible = on && night.value * powerLeft.value > 0.02;
   for (const m of made) {
     if (on) m.defines = { ...m.defines, ROOMS: '' };
     else delete m.defines?.ROOMS;
@@ -390,6 +391,7 @@ export function paneMaterial(): THREE.MeshStandardMaterial {
   m.onBeforeCompile = (shader) => {
     shader.uniforms.coverings = { value: coverings() };
     shader.uniforms.windowNight = night;
+    shader.uniforms.windowPower = powerLeft; // fewer rooms lit on a horror night, then none
     shader.uniforms.windowTime = clock;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 look;\nattribute vec4 room;\nattribute vec2 home;\nattribute vec4 frame;\nflat varying vec4 vFrame;\nvarying vec4 vLook;\nvarying vec4 vRoom;\nvarying vec2 vHome;\nvarying vec2 vPane;\n#ifdef ROOMS\nvarying vec3 vRay;\n#endif')
@@ -420,6 +422,7 @@ export function paneMaterial(): THREE.MeshStandardMaterial {
       .replace('#include <common>', `#include <common>
         uniform sampler2D coverings;
         uniform float windowNight;
+        uniform float windowPower;
         uniform float windowTime;
         varying vec4 vLook;
         varying vec4 vRoom;
@@ -460,7 +463,7 @@ export function paneMaterial(): THREE.MeshStandardMaterial {
           float home = vHome.x;
           float upper = mod(vHome.y, 2.0);
           float share = upper > 0.5 ? mix(0.06, 0.3, windowNight * windowNight) : mix(0.3, 0.66, windowNight);
-          float on = windowNight * step(0.14, home) * step(fract(seed * 7.31 + home * 3.7), share);
+          float on = windowNight * step(0.14, home) * step(fract(seed * 7.31 + home * 3.7), share * windowPower - 0.001);
           // Its light: warm (most), a neutral white, a cool white; a few dim (a lamp in the next room); in about one
           // lit room in twenty downstairs a television's blue flicker.
           float tint = fract(seed * 13.7 + home * 1.3);
@@ -598,7 +601,7 @@ export function paneMaterial(): THREE.MeshStandardMaterial {
           // A wall lamp's glass by a front door: frosted by day, lit warm at night where its house has it on.
           if (vHome.y > 1.5) {
             diffuseColor.rgb = vec3(0.7, 0.69, 0.66);
-            totalEmissiveRadiance = vec3(1.0, 0.62, 0.3) * 6.0 * windowNight * step(3.5, vHome.y);
+            totalEmissiveRadiance = vec3(1.0, 0.62, 0.3) * 6.0 * windowNight * windowPower * step(3.5, vHome.y);
           }
           // Further off, its frame, bar and transom: as much of the pixel as they cover, so no line breaks up into dots.
           if (vFrame.a > 0.5) {

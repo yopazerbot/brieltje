@@ -43,7 +43,8 @@ export class Torch {
   readonly light = new THREE.SpotLight('#fff1d6', 0, REACH, BEAM, 0.6, DECAY);
   private warm = new THREE.Color('#ffb066');
   private white = new THREE.Color('#fff1d6');
-  private level = 0;
+  /** How far it is on, 0 to 1 */
+  level = 0;
   private ahead = new THREE.Vector3();
 
   constructor(scene: THREE.Scene) {

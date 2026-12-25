@@ -13,6 +13,7 @@ import type { Bunch, CafeFiles, Unpacked } from './cafeRoomsPack';
 import { roomsSeen } from './cafeRoomsSight';
 import type { IndoorLight } from './indoorLight';
 import { addDoorways } from './keet';
+import { powerLeft } from './power';
 import { dayNow, seasonOn } from './season';
 import { idle } from '../startWarm';
 import type { GroundCuts } from './terrain';
@@ -508,10 +509,10 @@ export class CafeRooms {
     this.inside = near && (this.room !== '' || (this.cafe.contains(eye.x, eye.z) && eye.y > this.cafe.floor - 0.3 && eye.y < this.cafe.floor + 2.6));
     this.sounds.update(dt, this.inside, eye, () => this.deps.people(this.spec.people));
     if (!d || !near) {
-      for (const m of this.shut) if (!(m.material as THREE.Material).userData.dull) (m.material as THREE.MeshStandardMaterial).emissive.copy(GLOW).multiplyScalar(GLOW_NIGHT * night);
+      for (const m of this.shut) if (!(m.material as THREE.Material).userData.dull) (m.material as THREE.MeshStandardMaterial).emissive.copy(GLOW).multiplyScalar(GLOW_NIGHT * night * powerLeft.value);
       return;
     }
-    if (this.inside) fill.setPlace(FILL, FILL_DAY + (FILL_NIGHT - FILL_DAY) * night);
+    if (this.inside) fill.setPlace(FILL, (FILL_DAY + (FILL_NIGHT - FILL_DAY) * night) * (0.12 + 0.88 * powerLeft.value));
 
     const { head } = d;
     const p = this.inPlan(eye, head, this.at);
@@ -559,7 +560,7 @@ export class CafeRooms {
     const way = this.at.copy(sun.position).sub(sun.target.position).normalize();
     const share = Math.min(1, sun.intensity / WINTER_SUN) * (1 - night) * Math.max(0, way.dot(SUN)) ** 3;
     this.glow += ((this.inside ? 1 : 1 + ((this.spec.glow ?? 1) - 1) * night) - this.glow) * (1 - Math.exp(-dt * EYE));
-    d.look.day(night, share, this.inside ? 1 : 1 - THREE.MathUtils.smoothstep(far, SUN_NEAR, SUN_FAR), this.glow);
+    d.look.day(night, share, this.inside ? 1 : 1 - THREE.MathUtils.smoothstep(far, SUN_NEAR, SUN_FAR), this.glow * powerLeft.value);
     d.look.tick(now);
   }
 

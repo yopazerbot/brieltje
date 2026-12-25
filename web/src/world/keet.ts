@@ -5,6 +5,7 @@ import type { Glass } from './glass';
 import { groundLayers, RANK } from './groundLayers';
 import type { CafeLook } from './cafeLook';
 import type { CafeTerrace } from './cafeTerrace';
+import { powerLeft } from './power';
 import { dayNow } from './season';
 import type { Prism } from './houseData';
 import type { IndoorLight } from './indoorLight';
@@ -351,20 +352,21 @@ export class KeetLife {
     const inside = !!this.keet?.contains(eye.x, eye.z) && eye.y < this.frame.floor + 4;
     this.inside = inside;
     this.sounds.update(dt, inside, eye, () => !!this.people?.cafeIn(1));
-    this.fill.setPlace(inside ? FILL : null, FILL_SCALE);
+    this.fill.setPlace(inside ? FILL : null, FILL_SCALE * (0.12 + 0.88 * powerLeft.value));
     if (this.dress && fine && this.near(eye.x, eye.z)) void this.dressUp();
     this.look?.update(dt, fine, inside, night);
-    this.terrace?.update(fine, night);
-    lampGlow.value = GLOW_DAY + (GLOW_NIGHT - GLOW_DAY) * night;
+    const lamps = night * powerLeft.value;
+    this.terrace?.update(fine, lamps);
+    lampGlow.value = (GLOW_DAY + (GLOW_NIGHT - GLOW_DAY) * night) * powerLeft.value;
     const on = inside && this.lightsOn;
     this.lit += ((on ? 1 : 0) - this.lit) * (1 - Math.exp(-dt * 3));
     if (this.lit < 0.01 && !on) this.lit = 0;
-    const cd = this.lit * (LAMP_DAY + (LAMP_NIGHT - LAMP_DAY) * night);
+    const cd = this.lit * (LAMP_DAY + (LAMP_NIGHT - LAMP_DAY) * night) * powerLeft.value;
     for (const l of this.lights) l.intensity = cd;
-    if (this.glass) this.glass.emissive.copy(PANE_GLOW).multiplyScalar(inside ? 0 : PANE_NIGHT * night);
+    if (this.glass) this.glass.emissive.copy(PANE_GLOW).multiplyScalar(inside ? 0 : PANE_NIGHT * lamps);
     if (this.patch) {
-      this.patch.visible = fine && night > 0.02;
-      (this.patch.material as THREE.MeshBasicMaterial).opacity = PATCH_NIGHT * night;
+      this.patch.visible = fine && lamps > 0.02;
+      (this.patch.material as THREE.MeshBasicMaterial).opacity = PATCH_NIGHT * lamps;
     }
   }
 }
