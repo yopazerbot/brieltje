@@ -14,7 +14,8 @@
 //   comes down faster than a canopy lets anyone (BRAKED) has none: its protection ends there, and the whole fall counts.
 // - It is nobody's: no kill, no points, no assist. At nothing it goes as any other end (Game.npcDamage): three seconds, a
 //   flag game's five, or down until helped up in Zombies; the flag a carrier had lies where they fell (server/flags.mjs).
-//   One that leaves you standing is no fight's either (no hurtAt): it bars no seat, no parachute and no holster.
+//   It is no fight's either (no hurtAt): it bars no seat, no trip, no parachute and no holster, not even once you are back
+//   from one that beat you. A fight that was on before it goes on as long as it would have.
 //
 // Damage avoidance: a changed page can come down slowly, or say it hung in the air, and pay nothing, as it could always
 // stand in the air (the server knows no drawn roofs). It gains that and no more: it is in plain sight up there, it can hurt
@@ -71,7 +72,12 @@ export class Falls {
     const cost = fallCost(f.height, this.share(p.state));
     if (cost <= 0 || (p.role === 'admin' && this.rushed(f.marks))) return;
     p.fellAt = now; // the quiet before a team game mends them starts anew (server/wounds.mjs)
-    if (cost >= allOf(p)) return g.npcDamage(name, p, cost, now, 'a fall');
+    if (cost >= allOf(p)) {
+      const { hurtAt } = p;
+      g.npcDamage(name, p, cost, now, 'a fall');
+      p.hurtAt = hurtAt; // npcDamage takes it for a fight: back by the house, they were told to wait after one before they could travel
+      return;
+    }
     g.send(p.ws, { t: 'hurt', ...wound(p, cost), by: 'a fall' });
   }
 

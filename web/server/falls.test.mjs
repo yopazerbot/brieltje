@@ -102,6 +102,14 @@ test('at nothing: beaten, by a fall, nobody scores, back after three seconds', (
   assert.equal(p.score.deaths, 1);
   assert.deepEqual(bob.score, { kills: 0, deaths: 0, points: 0 });
   assert.ok(p.respawnAt > s.now() && p.respawnAt <= s.now() + 3000);
+  assert.equal(s.game.inFight(p, s.now()), false, 'no fight: once back they may travel, drive and jump at once');
+
+  const cat = s.player('cat');
+  const hit = (cat.hurtAt = s.now()); // shot a moment before
+  s.fall('cat', cat, 14);
+  assert.equal(cat.alive, false);
+  assert.equal(cat.hurtAt, hit, 'a fight before it goes on as long as it would have');
+  assert.ok(s.game.inFight(cat, s.now()));
 });
 
 test('the same with few messages, and with messages that all come at once after a silence', () => {
