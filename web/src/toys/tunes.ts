@@ -2,7 +2,7 @@
  * The tunes on the keyboard in the Sparrenhof (toys/keys.ts), all of them old and nobody's: each lies on the ten white keys
  * that the number row plays, C to the E over the next one. Written as folk tunes are passed on (ABC notation: a letter is a
  * note, C D E F G A B from the middle C and c d e over it, the number after it how many eighths it lasts, z a rest, | a new
- * bar), with the chord of the left hand between quotes.
+ * bar), with the chord of the left hand in quotation marks.
  */
 
 export type TuneId = 'jakob' | 'kortjakje' | 'ode' | 'saints' | 'cancan' | 'bells';
