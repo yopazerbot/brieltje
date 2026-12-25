@@ -42,7 +42,7 @@ const TEXELS_PER_FRAME = 2048 * 96;
 export const CORNERS = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([-1, 3, 0, -1, -1, 0, 3, -1, 0], 3));
 export const FLAT_CAM = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
-/** Flat ground covers: their own shadow is a kerb's, and at a low sun they would shade themselves (sunShadow.ts NOT_FAR). */
+/** Flat ground covers: their own shadow is a kerb's, and at a low sun they would shade themselves (farMap.ts NOT_FAR). */
 export const FLAT = /^(pave_|rd_|road|gravel|field_soil|paving|kerb)|^bike-Wheel/;
 
 /** The depth from the sun, and in the colour whether the nearest thing there is a repeated shape (a crown, a trunk, a post). */

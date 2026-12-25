@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { drawFarApart } from './farMap';
 import { followLiveShadow } from './figureShadows';
 
 /**
@@ -220,12 +221,6 @@ export function castLayers(renderer: THREE.WebGLRenderer, layers: number[]): voi
   };
 }
 
-/**
- * Left out of the far map: the flat ground's own covers (paving, roads, gravel, kerbs: their shadow is a kerb's, a few
- * centimetres, under a texel that far out) and the parked bikes' spoked wheels. A third of what the map would draw.
- */
-const NOT_FAR = /^(pave_|rd_|road|gravel|field_soil|paving|kerb)|^bike-Wheel/;
-
 export class SunShadow {
   /**
    * For the ground's handover (world/groundShade.ts): world to the map's clip space (-1 to 1 inside it), and
@@ -254,9 +249,6 @@ export class SunShadow {
   private y = new THREE.Vector3();
   private fwd = new THREE.Vector3();
 
-  /** What the far map leaves out (NOT_FAR), found again every few seconds as the tiles and things come and go */
-  private notFar: THREE.Object3D[] = [];
-  private notFarAt = -Infinity;
   /** The warm-up's own (warm): what it draws with, once asked for at the start; whether it has run; whether it is due */
   private warmWith: { renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.Camera } | null = null;
   private warmed = false;
@@ -267,7 +259,7 @@ export class SunShadow {
     private home: THREE.Vector3,
     renderer?: THREE.WebGLRenderer,
   ) {
-    if (renderer) this.drawFarApart(renderer);
+    if (renderer) drawFarApart(renderer, this.far);
     this.middle.copy(home);
     this.farMiddle.copy(home);
     followLiveShadow(this.uniforms); // the figures' soft shadows give way to the real ones where the maps reach
@@ -488,41 +480,5 @@ export class SunShadow {
     const py = Math.round(p.dot(this.y) / texel) * texel;
     const pz = p.dot(this.dir);
     p.copy(this.x).multiplyScalar(px).addScaledVector(this.y, py).addScaledVector(this.dir, pz);
-  }
-
-  /**
-   * The far map drawn in a pass of its own, without what NOT_FAR names: three draws every light's map in one call
-   * with the same things in each, so the sun's maps go first and the far one after, those things hidden meanwhile.
-   */
-  private drawFarApart(renderer: THREE.WebGLRenderer): void {
-    const map = renderer.shadowMap;
-    const render = map.render.bind(map);
-    const others: THREE.Light[] = [];
-    const farOnly: THREE.Light[] = [this.far];
-    map.render = (lights, scene, camera) => {
-      if (!this.far.shadow.needsUpdate || !lights.includes(this.far)) {
-        render(lights, scene, camera);
-        return;
-      }
-      others.length = 0;
-      for (const l of lights) if (l !== this.far) others.push(l);
-      if (others.length) render(others, scene, camera);
-      const now = performance.now();
-      if (now - this.notFarAt > 3000) {
-        this.notFarAt = now;
-        this.notFar.length = 0;
-        scene.traverse((o) => {
-          if ((o as THREE.Mesh).isMesh && o.castShadow && NOT_FAR.test(o.name)) this.notFar.push(o);
-        });
-      }
-      const shown = this.notFar.map((o) => o.visible);
-      for (const o of this.notFar) o.visible = false;
-      map.needsUpdate = true; // the first call has cleared it
-      try {
-        render(farOnly, scene, camera);
-      } finally {
-        this.notFar.forEach((o, i) => (o.visible = shown[i]));
-      }
-    };
   }
 }
