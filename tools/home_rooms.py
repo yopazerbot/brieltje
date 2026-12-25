@@ -334,7 +334,7 @@ class Home:
         return out + r.paint
 
     def _walls(self, r, bands, air, full):
-        planes, rules = {}, self._rules(r)
+        planes, exact, rules = {}, {}, self._rules(r)
         for (lo, hi), a, s in zip(bands, air, full):
             near = s.buffer(0.001)
             for p in polygons(a):
@@ -347,7 +347,9 @@ class Home:
                             continue
                         n = (-(by - ay) / L, (bx - ax) / L)                     # into the air: it lies left of the ring
                         key = (round(n[0], 3), round(n[1], 3), round(n[0] * ax + n[1] * ay, 3))
-                        t = (key[1], -key[0])
+                        # A slanting wall by its own numbers: with three decimals it stood 2 mm along itself, its end before the wall beside it.
+                        n, off = exact.setdefault(key, (n, n[0] * ax + n[1] * ay) if min(map(abs, n)) > 1e-3 else (key[:2], key[2]))
+                        t = (n[1], -n[0])
                         for q in lines(LineString([(ax, ay), (bx, by)]).intersection(near)):
                             m = q.interpolate(0.5, normalized=True)
                             if not near.contains(Point(m.x - n[0] * 0.002, m.y - n[1] * 0.002)):
@@ -355,7 +357,8 @@ class Home:
                             e = sorted(t[0] * x + t[1] * y for x, y in (q.coords[0], q.coords[-1]))
                             planes.setdefault(key, []).append(box(round(e[0], 4), lo, round(e[1], 4), hi))
         for key, boxes in sorted(planes.items()):
-            n, off, t = (key[0], key[1]), key[2], (key[1], -key[0])
+            n, off = exact[key]
+            t = (n[1], -n[0])
             for p in polygons(tidy(unary_union(boxes)), 2e-4):
                 s0, y0, s1, y1 = p.bounds
                 low = box(s0 - 1, r.y0 - 1, s1 + 1, r.y0 + r.skirt + 0.012)
