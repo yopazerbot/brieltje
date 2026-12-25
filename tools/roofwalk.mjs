@@ -611,7 +611,6 @@ async function place(id) {
       if (!add(low.length ? low : free)) break;
     }
   }
-  const climbs = [...chosen, ...ropes].map((c, i) => ({ id: c.id ?? `${c.kind}${i + 1}`, kind: c.kind, a: p3(c.a), ...(c.e ? { e: p3(c.e) } : {}), b: p3(c.b), ...(c.line ? { line: c.line.map(p3) } : {}), ...(c.rung ? { rung: c.rung, first: r3(c.first), made: c.made } : {}), ...(c.big ? { big: 1 } : {}) }));
 
   if (args.includes('--at')) {
     const [x, z] = opt('at').split(',').map(Number);
@@ -624,12 +623,13 @@ async function place(id) {
     say(`   fell away: ${JSON.stringify(why.get(r) ?? {})}`);
   }
 
-  // Without the scraps no way leads to and no player stays standing on (the ledge of a wall they slide off).
-  const led = new Set(chosen.flatMap((c) => [c.ru, c.rg])), regOf = (c) => reg(nodeOf(F[c.k]));
+  // Of the patches no way leads up to: without the squares no player stays standing on (the ledge of a wall they slide off).
+  const joinedUp = links(), led = new Set([...new Set(chosen.flatMap((c) => [c.ru, c.rg]))].filter((r) => ways(r, street, joinedUp, 1))), regOf = (c) => reg(nodeOf(F[c.k]));
   const scraps = cells.filter((c) => nodeOf(F[c.k]) >= 0 && regOf(c) !== street && !led.has(regOf(c)));
-  const firm = new Set((await real(scraps.map((c) => c.k))).map((k) => reg(nodeOf(F[k]))));
-  const drop = new Set(scraps.filter((c) => !firm.has(regOf(c))));
+  const firm = new Set(await real(scraps.map((c) => c.k))), stays = new Set(scraps.filter((c) => firm.has(c.k)).map(regOf));
+  const drop = new Set(scraps.filter((c) => !firm.has(c.k))), gone = new Set(scraps.map(regOf).filter((r) => !stays.has(r)));
   const used = packLofts(cells.filter((c) => !drop.has(c)), x0 - STEP / 2, z0 - STEP / 2);
+  const climbs = [...chosen.filter((c) => !gone.has(c.ru) && !gone.has(c.rg)), ...ropes].map((c, i) => ({ id: c.id ?? `${c.kind}${i + 1}`, kind: c.kind, a: p3(c.a), ...(c.e ? { e: p3(c.e) } : {}), b: p3(c.b), ...(c.line ? { line: c.line.map(p3) } : {}), ...(c.rung ? { rung: c.rung, first: r3(c.first), made: c.made } : {}), ...(c.big ? { big: 1 } : {}) }));
 
   // What is left out of reach with all of it in.
   const nav2 = navOn(navBase({ ...bare, lofts: { ...unpackLofts(used), climbs } }), []);
