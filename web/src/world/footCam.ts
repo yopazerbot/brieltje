@@ -476,9 +476,10 @@ export class FootCam {
     this.root.visible = this.outside && !elsewhere && s.play?.hidden !== true; // (at the pool table it is out of the picture while you aim)
     this.posed = this.root.visible || (!elsewhere && this.mirrored);
     if (!this.posed) return;
-    // Over a kerb or a stair its feet go up with your eyes, not in one frame.
+    // Over a kerb or a stair its feet go up with your eyes, not in one frame; in a jump and as it comes down exactly (eased
+    // under 10 cm it lagged 6 cm behind on the way up and caught up in one frame, and sank on for a tenth of a second after).
     const gap = s.feet - this.root.position.y;
-    const y = jumped || s.air > 0.1 || Math.abs(gap) > 0.6 || s.ladder || s.slide ? s.feet : this.root.position.y + gap * soft(dt, 20); // on the ladder or slide exactly: eased it lags
+    const y = jumped || s.air > 0 || Math.abs(gap) > 0.6 || s.ladder || s.slide ? s.feet : this.root.position.y + gap * soft(dt, 20); // on the ladder or slide exactly: eased it lags
     this.root.position.set(s.x, y, s.z);
     this.root.rotation.set(0, this.face, 0, 'YXZ');
     const speed = Math.min(8, Math.hypot(this.v.x, this.v.z));

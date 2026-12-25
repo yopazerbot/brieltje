@@ -256,9 +256,15 @@ export const NOTICE = { far: 7, front: 1.2, look: [2.5, 4], away: [2, 5], ease: 
 /**
  * A hard landing (Yoshi: "polished AAA game"): from faster than `from` m/s down (about 2 m; the fall speed is eased), the hips go down up to
  * `most` m in `down` s, the body over the knees and a hand to the ground, and up again over the rest of `time` s.
- * Lighter landings keep their quick dip.
  */
 const HARD_LAND = { from: 6, most: 0.45, down: 0.12, time: 0.8, bend: 0.75 };
+/**
+ * A lighter one, from faster than `from` m/s down: the hips go on down at `share` of the speed they came with (aiming
+ * `aim` less) and come up again, critically damped (`ease` 1/s), so the body never stops dead: 9 cm from a jump, up again
+ * in 0,4 s. (It dipped only from 2,5 m/s on, and a jump comes down at 2,47 as the fall speed is eased: never. Yoshi,
+ * 25 Dec 2026: "proper leg movement at all speeds and all movements".)
+ */
+const LAND = { from: 1.2, ease: 10, share: 1, aim: 0.4 };
 /**
  * Out of their depth (world/water.ts FLOAT) a swimmer, as in GTA, instead of the walk (Yoshi, 18 Dec 2026: "I really
  * need this to be high end"; filmed, the figure stood upright in the pond and crept along its bottom). Swimming along,
@@ -463,9 +469,10 @@ const LEAP = { hold: 0.06, ease: 8, vy: 1, reach: 0.3, land: 0.03, g: 9.81 };
 /**
  * Into the air and out of it (the jump's tuck and reach), critically damped at `up` and `down` 1/s (Yoshi, 19 Dec 2026;
  * measured, eased straight at the target the pose moved most in the first frame: a fifth of the way at take-off, the
- * leading thigh turning 27 rad/s). It builds up over a few frames and is about as quick overall.
+ * leading thigh turning 27 rad/s). It builds up over a few frames and is about as quick overall. `toes`: how far (rad) an
+ * ankle goes as they push off, the heel coming up over the toes.
  */
-const AIR = { up: 20, down: 26 };
+const AIR = { up: 20, down: 26, toes: 0.87 };
 /**
  * The legs in a jump (0,5 m high): the feet come up `up` m under the hips, in a running jump the leading one `lead` m
  * more and `ahead` m forward, the other `behind` m back (Yoshi, 19 Dec 2026: "look at these legs"; filmed from above as
@@ -1141,7 +1148,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     /** Where the clips themselves have the ankle (`planted` and `clipToe`: with the stride as long as the pace asks) */
     clip: new THREE.Vector3(),
     /** From the ankle to the ball of the foot, standing (m over the ground) */
-    ball: 0,
+    ball: 0.13,
+    /** AIR: how much it pushes off now (0..1) */
+    push: 0,
   }));
   /** LOCK: from a foot's ankle to its toes over the ground, as drawn (turned with the heading it is held by); in swimT. */
   const toeOver = (l: (typeof legs)[number], legsYaw: number, hold: number) => {
@@ -1391,6 +1400,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   /** A hard landing (HARD_LAND): deeper and longer, a hand to the ground */
   let hardLand = false;
   let landLen = 0.36;
+  let give = 0; // LAND: how far the knees give now (m), and how fast (m/s)
+  let giveV = 0;
   let jumpWas = 0; // the horse's jump height a frame ago: going up or coming down
   // Leaning into a turn (rad, to the left) and into a start or a stop (rad, ahead)
   let bank = 0;
@@ -1684,20 +1695,27 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       armedW += ((p.armed ? 1 : 0) - armedW) * k(8);
       aimW = settle(aimS, p.aim && p.armed && alive ? 1 : 0, POSE.ease, dt);
       upW += ((p.handsUp && alive && !riding ? 1 : 0) - upW) * k(8);
-      if (inAir) fall = Math.min(fall, p.vy);
+      if (inAir || (wasInAir && p.air > 0.01)) fall = Math.min(fall, p.vy);
       else {
         // Down from a jump or a fall: the knees take it, deeper the harder it was.
-        if (wasInAir && fall < -2.5 && !swimming) {
-          landT = 0;
-          hardLand = fall < -HARD_LAND.from;
-          landLen = hardLand ? HARD_LAND.time : 0.36;
-          landDepth = hardLand ? Math.min(HARD_LAND.most, 0.25 + (-fall - HARD_LAND.from) * 0.03) : Math.min(0.2, -fall * 0.03);
+        if (wasInAir && !swimming) {
+          if (fall < -HARD_LAND.from) {
+            landT = 0;
+            hardLand = true;
+            landLen = HARD_LAND.time;
+            landDepth = Math.min(HARD_LAND.most, 0.25 + (-fall - HARD_LAND.from) * 0.03);
+          } else if (fall < -LAND.from) giveV = Math.max(giveV, -fall * LAND.share * (1 - LAND.aim * aimW));
         }
         fall = 0;
       }
+      for (let left = dt; left > 1e-6; left -= 1 / 120) {
+        const h = Math.min(left, 1 / 120);
+        giveV -= (LAND.ease * LAND.ease * give + 2 * LAND.ease * giveV) * h;
+        give = Math.max(0, give + giveV * h);
+      }
       if (landT >= 0) landT = landT + dt > landLen ? -1 : landT + dt;
       // Hard: down at once (HARD_LAND.down), up again slowly; else a quick dip and back.
-      const dip = landT < 0 ? 0 : hardLand ? landDepth * (landT < HARD_LAND.down ? smooth(0, HARD_LAND.down, landT) : 1 - smooth(HARD_LAND.down, landLen, landT)) : landDepth * Math.sin(Math.PI * Math.pow(landT / landLen, 0.65));
+      const dip = landT < 0 ? give : hardLand ? landDepth * (landT < HARD_LAND.down ? smooth(0, HARD_LAND.down, landT) : 1 - smooth(HARD_LAND.down, landLen, landT)) : landDepth * Math.sin(Math.PI * Math.pow(landT / landLen, 0.65));
       const plantW = hardLand && landT >= 0 && alive && !riding ? dip / landDepth : 0;
       /** Landing hard: the left hand to the ground ahead and to the side, as the knees take it (after any gun's hold). */
       const plantHand = () => {
@@ -2133,7 +2151,10 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         const e0 = root.matrixWorld.elements;
         const lift = (l: (typeof legs)[number]): number =>
           going ? Math.max(0, l.planted.y - e0[13] - l.rest) * (1 - crouchW) * smooth(0, FOOTING.behind, (e0[12] - l.planted.x) * footWay.x + (e0[14] - l.planted.z) * footWay.z) : 0;
-        let step = footing ? Math.max(0, -legs[0].off - lift(legs[0]), -legs[1].off - lift(legs[1])) : 0;
+        // Jumping off (`leaving`) they go up with the body at once: the legs stretch after it and let go of the ground (held
+        // down until the pose in the air took over, they waited five frames and went up 25 cm in one: measured 25 Dec 2026).
+        const leaving = p.vy > 0.5 ? smooth(0.01, 0.05, p.air) : 0;
+        let step = footing ? Math.max(0, -legs[0].off - lift(legs[0]), -legs[1].off - lift(legs[1])) * (1 - leaving) : 0;
         if (crouchW > 0.01 && kneeMost < step) step += (kneeMost - step) * crouchW;
         const drop = (CROUCH_DROP * crouchW * ownCrouch + dip + sitDrop + step + PIVOT.drop * pivot.size * roundW + recoil.sink + jolt.sink + (playOf?.drop ?? 0) * playW + (kick?.sink ?? 0) - hipsUp) * live;
         const ride = riding ? 1 : 0;
@@ -2346,7 +2367,10 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
               const c = fallT * 0.6 + (lead ? 0 : Math.PI);
               l.target.addScaledVector(right, l.sign * 0.07 * fallW).addScaledVector(UP, (0.08 + 0.07 * Math.sin(c)) * fallW).addScaledVector(fwd, (0.04 + 0.07 * Math.cos(c)) * fallW);
             }
-            l.target.y += l.off * live; // on its own step
+            // On its own step; jumping off, the foot that was on the ground stays there, the other comes up with the body.
+            const swung = leaving > 0 ? leaving * smooth(0.02, 0.08, l.planted.y - floorY - l.rest) : 0;
+            l.push = leaving * (1 - swung) * (1 - smooth(0.4, 0.9, airW));
+            l.target.y += l.off * live * (1 - swung);
             if (held && l.w > 0) {
               // LOCK: held where it stood (its height from the clips), or stepping
               const w = smooth(0, 1, l.w) * lockW * live;
@@ -2491,7 +2515,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           if (!riding) {
             // In the air the toes hang; up on the ball of the foot the toes stay flat.
             const heel = l.sign > 0 ? 0.6 * kneel : 0;
-            const hang = -(heel + airW * (l.sign < 0 ? 0.25 : 0.7) + swimW * 0.8 + l.heel / HEEL.shin); // swimming, the toes pointed
+            // Pushing off, the toes stay on the ground as the heel comes up over them; coming down they touch it first, never go in.
+            const room = Math.asin(Math.max(0, Math.min(1, (l.target.y - floorY + p.air - l.rest) / l.ball)));
+            const hang = -(heel + Math.min(room, Math.max(l.push * AIR.toes, airW * (l.sign < 0 ? 0.25 : 0.7))) + swimW * 0.8 + l.heel / HEEL.shin); // swimming, the toes pointed
             if (hang < -1e-3) {
               rotateWorld(l.foot, right, hang);
               l.foot.updateMatrixWorld(true);
