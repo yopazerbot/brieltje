@@ -26,10 +26,12 @@ const classCode = source.slice(source.indexOf('export class Car')).replace('expo
 const laid = [];
 const skidMarks = { lay: (...a) => laid.push(a) };
 // The weather the tyres feel (world/mood.ts), set by the tests.
-const mood = { wet: 0, snow: 0 };
-const Car = new Function('THREE', 'netClock', 'CarBody', 'groundPlane', 'skid', 'PITCH_MAX', 'ROLL_MAX', 'AIR_GAP', 'rideHeight', 'skidMarks', 'G', 'MASS', 'surfaceGrip', 'tyreForces', 'YAW_INERTIA', 'mood', 'KNOCK', 'sway', 'Joints', 'laid', 'rattle', 'rush', 'treadOf',
+const mood = { wet: 0, snow: 0, snowing: 0 };
+// What lies on it (world/snowBlanket.ts): only whether it stands under a roof counts here.
+const blankets = { roofed: () => false };
+const Car = new Function('THREE', 'netClock', 'CarBody', 'groundPlane', 'skid', 'PITCH_MAX', 'ROLL_MAX', 'AIR_GAP', 'rideHeight', 'skidMarks', 'G', 'MASS', 'surfaceGrip', 'tyreForces', 'YAW_INERTIA', 'mood', 'KNOCK', 'sway', 'Joints', 'laid', 'rattle', 'rush', 'treadOf', 'blankets', 'blanketLies',
   stripTypeScriptTypes(`${constants}\n${classCode}`, { mode: 'transform' }) + '\nreturn Car;')(THREE, { time: 0 }, CarBody, groundPlane, skid, PITCH_MAX, ROLL_MAX, AIR_GAP, rideHeight, skidMarks,
-  grip.G, grip.MASS, grip.surfaceGrip, grip.tyreForces, grip.YAW_INERTIA, mood, KNOCK, sway, road.Joints, road.laid, road.rattle, road.rush, road.treadOf);
+  grip.G, grip.MASS, grip.surfaceGrip, grip.tyreForces, grip.YAW_INERTIA, mood, KNOCK, sway, road.Joints, road.laid, road.rattle, road.rush, road.treadOf, blankets, () => false);
 
 function vehicle(spec = specs.cars.tesla, groundAt = () => ({ y: 0, name: 'street', mat: 'asphalt' })) {
   return Object.assign(Object.create(Car.prototype), {
@@ -47,6 +49,7 @@ function vehicle(spec = specs.cars.tesla, groundAt = () => ({ y: 0, name: 'stree
     touch: [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, slip: 0, mat: undefined })),
     camBack: 0, camSide: 0, fovScale: 1, camHeading: 0, camYaw: 0, camPitch: 0.22, lookIdle: 0,
     tread: 'asphalt', beat: 0, joints: new road.Joints(), close: false, beats: [],
+    snowLoad: { value: 1 }, snowGlass: { value: 1 }, blanket: null, roofed: false, lookUp: 0,
     noise: { update() {}, latch() { this.owner.latched = (this.owner.latched ?? 0) + 1; }, thump(...a) { this.owner.thumps.push(a); }, joint(v, rear) { this.owner.beats.push(rear ? 'rear' : 'front'); }, dispose() {} },
   });
 }
@@ -758,4 +761,32 @@ test('a car someone else drives is drawn in the air from its track, its wheels h
   assert.ok(landings[0].land && landings[0].speed > 2.5 && landings[0].what === 'gravel', `seen landing at ${landings[0].speed.toFixed(2)} m/s on gravel`);
   assert.ok(car.thumps.length >= 1, 'a thump');
   assert.ok(!car.flying && car.hang < 0.01, 'on its wheels again');
+});
+
+test('the snow on a car: the wind takes it off, whoever gets in wipes the windows, a crash shakes it off, and it comes back as it snows on', () => {
+  const car = vehicle();
+  car.noise.owner = car;
+  mood.snow = 1;
+  car.snowed(1, true);
+  assert.ok(car.snowGlass.value < 0.2 && car.snowLoad.value === 1, 'the windows first, while it still stands');
+  car.speed = 14;
+  for (let i = 0; i < 9 * 60; i++) car.snowed(1 / 60, true);
+  assert.ok(car.snowLoad.value > 0.4 && car.snowLoad.value < 0.6, `half of it after some 125 m: ${car.snowLoad.value}`);
+  car.bump(12);
+  assert.equal(car.snowLoad.value, 0);
+  car.speed = 0;
+  for (let i = 0; i < 60; i++) car.snowed(1, false);
+  assert.equal(car.snowLoad.value, 0, 'no snow falls: it stays clear');
+  mood.snowing = 1;
+  for (let i = 0; i < 150; i++) car.snowed(1, false);
+  assert.ok(car.snowLoad.value > 0.4 && car.snowGlass.value > 0.4 && car.snowGlass.value <= car.snowLoad.value, 'half of it back in two and a half minutes');
+  blankets.roofed = () => true;
+  for (let i = 0; i < 300; i++) car.snowed(1, false);
+  assert.ok(car.snowLoad.value < 0.6, 'none falls on it under a roof');
+  mood.snow = mood.snowing = 0;
+  car.snowed(2, false);
+  assert.equal(car.snowLoad.value, 0, 'and the next snow finds it bare there');
+  blankets.roofed = () => false;
+  car.snowed(2, false);
+  assert.equal(car.snowLoad.value, 1);
 });

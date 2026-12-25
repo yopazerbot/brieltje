@@ -203,6 +203,7 @@ import { noonSun, wallNoon } from './world/wallDusk';
 import { wind } from './world/wind';
 import { Torch } from './world/torch';
 import { compileWaiting, programsBuilt, shadowSpares, warmLowVariants } from './world/warmShaders';
+import { blankets } from './world/snowBlanket';
 import { snowFine, snowOnModel } from './world/snowCover';
 import { SnowPrints, takesSnow } from './world/snowPrints';
 import { marketFeet } from './world/marketFeet';
@@ -1033,6 +1034,7 @@ function applyQuality(q: Quality): void {
   setSoftCuts(!phone && preset.samples > 0); // leaves' edges and wires, by the samples (world/softCut.ts)
   snowFine.value = phone || q === 'low' ? 0 : 1; // lying snow's dents and glints
   snowPrints.low = phone || q === 'low';
+  blankets.on = !snowPrints.low;
   sun.castShadow = preset.shadowMap > 0;
   sun.shadow.radius = preset.shadowSoft; // softer edges on the bigger presets (graphics.ts)
   if (preset.shadowMap && sun.shadow.mapSize.x !== preset.shadowMap) {
@@ -1248,7 +1250,8 @@ Car.onCrash = (hit) => crash.hit(hit); // sparks, dust or leaves, and a crunch, 
 Car.fx = crash.carFx(effects.splashes); // leaves in a hedge, the water a car throws, steam from a crumpled bonnet
 Car.tyres = new WheelFx(() => effects, camera.position); // what a car's tyres throw up
 // Feet, paws, hooves and wheels in the snow (world/snowPrints.ts).
-snowPrints.prepare = (o) => precompile(o);
+snowPrints.prepare = blankets.prepare = (o) => precompile(o);
+blankets.roofed = (x, y, z) => world.groundAt(x, z, y + 40, 0).y > y + 0.3;
 snowPrints.floor = (x, z, y) => world.groundAt(x, z, y + 0.25, 0).y;
 snowPrints.ground = (x, z) => world.groundAt(x, z, house.ground + terrain.height(x, z) + 0.6, 0).y;
 const feetAtMarket = () => (marketNow() ? marketFeet() : undefined);

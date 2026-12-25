@@ -8,6 +8,8 @@ import { mood } from './mood';
 import { Joints, laid, rolling, type Tread } from './roadFeel';
 import { horizonReflection } from './car';
 import { mirrorStreet } from './carPaint';
+import { blanket, blanketLies, blanketMaterial, blankets, blanketShape, topOf } from './snowBlanket';
+import { snowOnCar } from './snowCover';
 import { boxSpots, carLights, pointsOf, spotsFrom, type LampSpots } from './carLights';
 import { makeRoute, onRoute, pointAt, poseAt, streetOf, scheduled, speedAt, STREET, streetId, streetKind, STREET_ORDER, STREET_PAINTS, type Route } from '../../shared/streetCars.mjs';
 import type { World } from './collision';
@@ -216,6 +218,7 @@ function coatedPaint(color: THREE.ColorRepresentation = '#ffffff'): THREE.MeshPh
   const m = new THREE.MeshPhysicalMaterial({ vertexColors: true, color, roughness: 0.32, metalness: 0.3, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 1.4 });
   horizonReflection(m);
   mirrorStreet(m, 0.7);
+  snowOnCar(m); // the parked ones: the snow blows off those that drive
   return m;
 }
 
@@ -223,6 +226,7 @@ function coatedPaint(color: THREE.ColorRepresentation = '#ffffff'): THREE.MeshPh
 function plainPaint(color: THREE.ColorRepresentation = '#ffffff'): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, color, roughness: 0.25, metalness: 0.3, envMapIntensity: 1.3 });
   horizonReflection(m);
+  snowOnCar(m);
   return m;
 }
 
@@ -245,6 +249,7 @@ function glassPaint(): THREE.MeshStandardMaterial {
   };
   m.customProgramCacheKey = () => 'traffic-glass';
   mirrorStreet(m);
+  snowOnCar(m);
   return m;
 }
 
@@ -327,12 +332,14 @@ export class Traffic {
   private shadow = shadowMaterial();
   private plane = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   private movers: Mover[] = [];
-  private parked: { kind: number; matrix: THREE.Matrix4; color: THREE.Color; x: number; y: number; z: number; yaw: number; paint: string; wheels: THREE.Matrix4[]; patch: THREE.Matrix4; out: boolean }[] = [];
+  private parked: { kind: number; matrix: THREE.Matrix4; color: THREE.Color; x: number; y: number; z: number; yaw: number; paint: string; wheels: THREE.Matrix4[]; patch: THREE.Matrix4; out: boolean; under?: boolean }[] = [];
   /** The first parked car's block in the collision world */
   private blocks = 0;
   private outs = '';
   /** Per model, close by, near and far (kind * 3 + level); the glass not far */
   private parkedMeshes: { paint: THREE.InstancedMesh; rest: THREE.InstancedMesh; glass: THREE.InstancedMesh | null }[] = [];
+  /** Per model, close by and near (kind * 2 + level), what lies on the parked cars when it has snowed (world/snowBlanket.ts), made with the first snow */
+  private blankets: (THREE.InstancedMesh | null)[] = [];
   /** Per model, the parked cars' shadow: the simple model, only in the sun's map (not on Low and phones) */
   private parkedCasters: THREE.InstancedMesh[] = [];
   private casterMat = new THREE.MeshBasicMaterial();
@@ -693,10 +700,23 @@ export class Traffic {
     this.wait = 0;
   }
 
+  /** The snow on a model's parked cars. */
+  private blanketFor(kind: Kind, level: number, most: number): THREE.InstancedMesh | null {
+    const { paint, rest, glass } = this.models.get(kind)!;
+    const shape = blanketShape(`parked-${kind}-${level}`, () => [topOf(paint), topOf(rest), topOf(glass, true)], level ? 0.09 : undefined);
+    return shape && blanket(new THREE.InstancedMesh(shape, blanketMaterial(), most), this.group);
+  }
+
   /** The parked cars within reach of the eye into their instanced meshes: near ones in full, with wheels. */
   private refreshParked(eye: THREE.Vector3): void {
     const counts = this.parkedMeshes.map(() => 0);
     const casts = this.parkedCasters.map(() => 0);
+    const snows = KINDS.flatMap(() => [0, 0]);
+    const lies = blanketLies();
+    if (lies && this.blankets.length < snows.length) { // one model at a time, so no picture waits for all of them
+      const k = this.blankets.length / 2;
+      this.blankets.push(...[0, 1].map((level) => this.blanketFor(KINDS[k], level, this.parkedCasters[k].instanceMatrix.count)));
+    }
     const wheels = [0, 0];
     let shadows = 0;
     for (const p of this.parked) {
@@ -713,6 +733,7 @@ export class Traffic {
       glass?.setMatrixAt(i, p.matrix);
       this.parkedCasters[p.kind].setMatrixAt(casts[p.kind]++, p.matrix);
       if (level < 2) for (const w of p.wheels) this.parkedWheels[level].setMatrixAt(wheels[level]++, w);
+      if (level < 2 && lies && !(p.under ??= blankets.roofed(p.x, p.y + this.models.get(KINDS[p.kind])!.height, p.z))) this.blankets[p.kind * 2 + level]?.setMatrixAt(snows[p.kind * 2 + level]++, p.matrix);
       if (this.shadows) this.parkedShadows!.setMatrixAt(shadows++, p.patch);
     }
     // An empty one is hidden: no draw call for it.
@@ -729,6 +750,7 @@ export class Traffic {
       if (paint.instanceColor) paint.instanceColor.needsUpdate = true;
     });
     this.parkedCasters.forEach((mesh, k) => show(mesh, casts[k]));
+    this.blankets.forEach((mesh, k) => mesh && show(mesh, mesh.userData.ready ? snows[k] : 0));
     this.parkedWheels.forEach((mesh, level) => show(mesh, wheels[level]));
     show(this.parkedShadows!, shadows);
   }

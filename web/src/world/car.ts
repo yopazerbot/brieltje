@@ -23,6 +23,8 @@ import type { Brush, Point, World } from './collision';
 import { mood } from './mood';
 import { Joints, laid, rattle, rush, type Tread, treadOf } from './roadFeel';
 import { skidMarks } from './skidMarks';
+import { blanket, blanketLies, blanketMaterial, blankets, blanketShape, topOf } from './snowBlanket';
+import { snowOnCar } from './snowCover';
 import type { WheelFx, WheelTouch } from './wheelFx';
 import type { Body } from '../../shared/carCrash.mjs';
 
@@ -645,6 +647,14 @@ export class Car {
   private paint: THREE.MeshPhysicalMaterial;
   /** The paint on Low and on phones (setCarDetail) */
   private plainPaint: THREE.MeshStandardMaterial;
+  /** How much of the snow that fell on it is still there (world/snowCover.ts: snowOnCar) */
+  private snowLoad = { value: 1 };
+  /** And on its windows: whoever gets in wipes them first */
+  private snowGlass = { value: 1 };
+  /** What lies on it (world/snowBlanket.ts), made when it is first seen in the snow; and it stands under a roof, looked at once a second */
+  private blanket: THREE.Mesh | null | undefined;
+  private roofed = false;
+  private lookUp = 0;
   private gone = false;
   /** The full model (without its wheels, on the chassis) and the simple copy for far off, once loaded; which one shows. */
   private near: THREE.Object3D | null = null;
@@ -682,6 +692,8 @@ export class Car {
       const d = wear.damage;
       d.paint(paint);
       d.paint(this.plainPaint);
+      snowOnCar(paint, this.snowLoad);
+      snowOnCar(this.plainPaint, this.snowLoad);
       d.lamp(this.lamps.bar, false);
       d.lamp(this.taillight, true);
       this.lamps.lit = d.lamps;
@@ -692,6 +704,7 @@ export class Car {
         m.customProgramCacheKey = shared.customProgramCacheKey;
         if (name === 'Trim') d.paint(m); // the black cladding over the arches and along the sills: scraped and muddy too
         else d.glass(m);
+        snowOnCar(m, this.snowLoad, name === 'Trim' ? this.snowLoad : this.snowGlass);
         own[name] = m;
         return m;
       });
@@ -1504,6 +1517,7 @@ export class Car {
     const slip = local ? { front: slid(this.slideF), rear: slid(this.slideR) } : skid(this.speed, this.side, this.along, across, false);
     this.marks(slip, jump || this.flying);
     this.rolls();
+    this.snowed(dt, local || !!this.driver);
     if (Car.tracks && mood.snow > 0 && Math.abs(this.speed) + Math.abs(this.side) > 0.02) Car.tracks(this, this.touch, Math.abs(this.yawRate) * this.axle.base > 0.07 * Math.abs(this.speed) || Math.abs(this.side) > 0.4, jump || this.flying);
     if (!jump && !this.flying && Math.abs(this.speed) + Math.abs(this.side) > 0.5) {
       for (let i = 0; i < 4; i++) this.touch[i].slip = i < 2 ? slip.front : slip.rear;
@@ -1684,6 +1698,39 @@ export class Car {
     return this.flying ? null : rattle(this.tread, Math.abs(this.speed));
   }
 
+  /** The snow on it: the wind takes it off in some 250 m of driving, and once it stands it takes what falls again. */
+  private snowed(dt: number, someone: boolean): void {
+    const v = Math.abs(this.speed);
+    const [body, glass] = [this.snowLoad, this.snowGlass];
+    if ((this.lookUp -= dt) < 0) {
+      this.lookUp = 1;
+      this.roofed = blankets.roofed(this.x, this.y + this.spec.height, this.z);
+    }
+    if (mood.snow <= 0) body.value = glass.value = this.roofed ? 0 : 1; // the next snow falls on every car alike, but for one under a roof
+    else if (v > 3) body.value = Math.max(0, body.value - (v * dt) / 250);
+    else if (mood.snowing > 0.2 && !this.roofed) body.value = Math.min(1, body.value + dt / 300);
+    glass.value = someone ? Math.max(0, glass.value - dt / 1.2) : v > 3 ? 0 : Math.min(body.value, mood.snowing > 0.2 && !this.roofed ? glass.value + dt / 300 : glass.value);
+    const lies = blanketLies() && !!this.near && !!this.wear && !this.farOn && this.group.visible;
+    if (lies && this.blanket === undefined) this.blanket = this.covered();
+    if (this.blanket) this.blanket.visible = lies && this.blanket.userData.ready && body.value > 0.05 && !this.inside; // (from the seat you would see its torn edge round the windscreen; the bonnet stays white)
+  }
+
+  /** The blanket for this model, on its body. */
+  private covered(): THREE.Mesh | null {
+    const shape = blanketShape(this.spec.model, () => {
+      this.body.updateWorldMatrix(true, true);
+      const back = this.body.matrixWorld.clone().invert();
+      const tops: ReturnType<typeof topOf>[] = [];
+      this.near!.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        const glass = /Glass/.test(`${(o.material as THREE.Material).name} ${o.userData.part ?? ''}`);
+        tops.push(topOf(o.geometry, glass, new THREE.Matrix4().multiplyMatrices(back, o.matrixWorld)));
+      });
+      return tops;
+    });
+    return shape && blanket(new THREE.Mesh(shape, blanketMaterial(this.snowLoad, this.snowGlass)), this.body);
+  }
+
   /** Each sliding tyre on paving lays a strip of mark from where it was to where it is (world/skidMarks.ts). */
   private marks(slip: { front: number; rear: number }, jump: boolean): void {
     const c = Math.cos(this.yaw);
@@ -1730,6 +1777,7 @@ export class Car {
     });
     cars.delete(this);
     for (const m of [this.paint, this.plainPaint, this.taillight, this.blurMat, this.gapLine, this.barLine, ...(this.glass ?? [])]) m.dispose();
+    (this.blanket?.material as THREE.Material | undefined)?.dispose();
     this.wear?.damage.dispose();
     this.lamps.dispose();
     this.noise.dispose();
@@ -1747,6 +1795,7 @@ export class Car {
   /** It hit something (`strength` in m/s): a thump from where it is, and the body jolts. */
   bump(strength: number): void {
     this.noise.thump(this.x, this.y, this.z, strength);
+    if (strength > 3) this.snowLoad.value = Math.max(0, this.snowLoad.value - strength / 14); // and it shakes the snow off
     const k = Math.min(1, strength / 10);
     this.motion.kick(0, 0.3 * k * (Math.random() - 0.5), 0.25 * k);
   }
