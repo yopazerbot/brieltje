@@ -648,9 +648,9 @@ def air_of(light, head, more):
     return a, of
 
 
-def shade_light(a, head, pts, n):
-    """By day a lamp's shade is lit as all round it is. It has no light of its own in home_light.py (it stops none, so the lamp
-    in it shines out): it gets the air's, a good part of it through from the other side. The sky's, the flames', the bounce."""
+def air_at(a, head, pts, n, through=0.0):
+    """What the air's light gives a face at `pts` that looks to `n`: the lamps' three numbers, the sky's, the flames', the
+    bounce. `through`: how much of it comes through from its other side."""
     nu, ny, nd = head["probes"]["size"]
     lo, step, ys = (np.array(head["probes"][k], float) for k in ("lo", "step", "ys"))
     u, d = np.array(head["u"]), np.array(head["d"])
@@ -658,13 +658,45 @@ def shade_light(a, head, pts, n):
     at = [np.interp(pts[:, 1], ys, np.arange(ny)), np.clip((w @ d - lo[1]) / step[1], 0, nd - 1), np.clip((w @ u - lo[0]) / step[0], 0, nu - 1)]
     way = np.stack([n[:, [0, 2]] @ u, n[:, 1], n[:, [0, 2]] @ d], axis=1)
     way /= np.linalg.norm(way, axis=1, keepdims=True)
-    share = np.stack([way[:, k // 2] ** 2 * np.where((way[:, k // 2] > 0) == (k % 2 == 0), 0.6, 0.4) for k in range(6)], axis=1)
+    share = np.stack([way[:, k // 2] ** 2 * np.where((way[:, k // 2] > 0) == (k % 2 == 0), 1 - through, through) for k in range(6)], axis=1)
     low = [np.floor(v).astype(int) for v in at]
-    out = np.zeros((len(pts), 3))
+    out = np.zeros((len(pts), 6))
     for c in range(8):
         i = [np.minimum(low[k] + (c >> k & 1), m - 1) for k, m in enumerate((ny, nd, nu))]
         weight = np.prod([np.where(c >> k & 1, at[k] - low[k], 1 - at[k] + low[k]) for k in range(3)], axis=0)
-        out += np.einsum("n,nq,nqv->nv", weight, share, a[i[0], i[1], i[2]][..., 3:])
+        out += np.einsum("n,nq,nqv->nv", weight, share, a[i[0], i[1], i[2]])
+    return out
+
+
+def shade_light(a, head, pts, n):
+    """By day a lamp's shade is lit as all round it is. It has no light of its own in home_light.py (it stops none, so the lamp
+    in it shines out): it gets the air's, a good part of it through from the other side. The sky's, the flames', the bounce."""
+    return air_at(a, head, pts, n, 0.4)[:, 3:]
+
+
+def run_in(rows, pts, n, faces, a, head, far=0.2, black=0.03):
+    """A corner that stands in a wall, or in the board that meets this one there, got no light at all, and a long plain face
+    (the board over a door in a room's corner, a post two metres tall) went black towards it. It gets what the air has there
+    (`a`), as much of that as the face's corners in the open take. A short face keeps its dark: there things touch."""
+    e = np.concatenate([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]])
+    e = np.concatenate([e, e[:, ::-1]])
+    e = e[((n[e[:, 0]] * n[e[:, 1]]).sum(axis=1) > 0.95) & (np.linalg.norm(pts[e[:, 0]] - pts[e[:, 1]], axis=1) > far)]
+    if not len(e):
+        return rows
+    some = np.unique(e)
+    air = np.zeros_like(rows)
+    air[some] = air_at(a, head, pts[some], n[some])
+    lamps, sky = air[:, :3].sum(axis=1), air[:, 3]
+    dark = ((rows[:, :3].sum(axis=1) < black * lamps) | (lamps < 1e-3)) & ((rows[:, 3] < black * sky) | (sky < 1e-4)) & ((lamps >= 1e-3) | (sky >= 1e-4))
+    e = e[dark[e[:, 0]] & ~dark[e[:, 1]]]
+    if not len(e):
+        return rows
+    i, j = e.T
+    share, out = np.clip(rows[j] / np.maximum(air[j], 1e-5), 0, 1.2), rows.astype(float)
+    many = np.bincount(i, minlength=len(rows))
+    k = np.flatnonzero(many)
+    for c in range(rows.shape[1]):
+        out[k, c] = np.maximum(rows[k, c], 0.85 * air[k, c] * np.bincount(i, share[:, c], len(rows))[k] / many[k])
     return out
 
 
@@ -735,6 +767,7 @@ def pack(work, path):
                 a = math.radians(p["turn"])
                 turn = np.array([[math.cos(a), 0, -math.sin(a)], [0, 1, 0], [math.sin(a), 0, math.cos(a)]])
                 rows = uncovered(rows, P @ turn.T + np.array([p["u"], p["y"], p["d"]]), N @ turn.T, leaves)
+                rows = run_in(rows, pts, data["things_N"][at - n:at], F, air, head_)
             rows = evened(eased(lonely(rows, N, F), F), pts, N, F)
             thing = head_["pieces"][p["piece"]]
             if thing.get("slim"):
