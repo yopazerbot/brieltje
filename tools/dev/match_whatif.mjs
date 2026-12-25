@@ -19,22 +19,21 @@
 //   together=15  everyone beaten comes back at the same moments, one every so many s
 //   parachute=0  the admin's rule off: back on foot at the start place
 //   dropHeight=170 m a return's drop starts over its place in a game of two teams (90)
-//   half=70      m: half the width of the compact field's band (30)
+//   half=30      m: half the width of the compact field's band, both sides (30, to the south 70)
 //   nearer=40    m: red's base of the compact field that much nearer to blue's
-//   flagsIn=50   m: both flags of the compact field that much further along the street, the start places where they are
-//                (30, 40, 50, 60 or 70)
+//   flagsIn=50   m: both flags of the compact field that much further along the street than its bases' first stands, the
+//                start places where they are (0, 30, 40, 50, 60 or 70; its own are 70 m on)
 //   mid=1        red's base of the village's field (--mode village) in the middle of Molenhoek, 550 m from the church
 //                instead of 1.7 km: the flag in the meadow by the road, its cars, bikes and helicopter there too
 //   carrier=0.5  share of a hit's damage the flag's carrier takes
-import { KINDS } from './match_bots.mjs';
 
 export const KNOBS = ['last', 'lastPace', 'pace', 'quiet', 'quietNear', 'open', 'back', 'backDef', 'defFar', 'truckGoal', 'truckMin', 'togetherAtt', 'guards', 'together', 'parachute', 'dropHeight', 'half', 'nearer', 'flagsIn', 'mid', 'carrier'];
 const web = new URL('../../web/', import.meta.url);
 
 /** Places on the street between the compact field's two stands, by the metres of way from each: [x, z, y]. */
 const IN = {
-  blue: { 30: [556.9, -759.1, 5.4], 40: [566.4, -757.6, 5.46], 50: [575.4, -756.1, 5.47], 60: [585.4, -754.6, 5.45], 70: [594.4, -753.1, 5.46] },
-  red: { 30: [725.9, -722.1, 6.79], 40: [715.9, -722.1, 6.79], 50: [705.9, -722.1, 6.96], 60: [695.9, -722.1, 7.07], 70: [687.4, -725.1, 6.88] },
+  blue: { 0: [528.1, -765.4, 4.89], 30: [556.9, -759.1, 5.4], 40: [566.4, -757.6, 5.46], 50: [575.4, -756.1, 5.47], 60: [585.4, -754.6, 5.45], 70: [594.4, -753.1, 5.46] },
+  red: { 0: [755.95, -722.2, 7.07], 30: [725.9, -722.1, 6.79], 40: [715.9, -722.1, 6.79], 50: [705.9, -722.1, 6.96], 60: [695.9, -722.1, 7.07], 70: [687.4, -725.1, 6.88] },
 };
 
 /** A base in the middle of Molenhoek (found with tools/dev/match_world.mjs's ground: the meadow is open for 18 m round). */
@@ -59,10 +58,7 @@ export async function before(set) {
   const f = FIELDS.compact;
   if (knob.half) {
     f.edge.half = Number(knob.half);
-    // Room off the street: some go round behind the houses.
-    KINDS.beginner.ways.push(5);
-    KINDS.average.ways.push(5, 5);
-    KINDS.good.ways.push(5, 5);
+    delete f.edge.south;
   }
   if (knob.flagsIn) {
     for (const team of ['blue', 'red']) f.bases[team] = { ...f.bases[team], stand: IN[team][knob.flagsIn] };

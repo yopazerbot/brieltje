@@ -82,6 +82,12 @@ export class Bot {
     this.hurtAt = -1e9;
   }
 
+  /** Which way they like this time: one of their kind's, or on a field with room beside the street the one behind the houses. */
+  takeWay() {
+    const list = this.sim.mode.wide ? [...this.k.ways, ...(this.kind === 'beginner' ? [5] : [5, 5])] : this.k.ways;
+    this.way = list[Math.floor(this.rng() * list.length)];
+  }
+
   // ---- dice
   pick(list) {
     let u = this.rng() * list.reduce((s, [, p]) => s + p, 0);
@@ -174,7 +180,7 @@ export class Bot {
       this.sim.kept = (this.sim.kept ?? 0) + 1;
       this.pos = { x: s.x, y: s.y, z: s.z };
       this.path = null;
-      this.way = this.k.ways[Math.floor(this.rng() * this.k.ways.length)];
+      this.takeWay();
     }
     this.watch(now);
     if (now >= (this.lookAt ?? 0)) {
@@ -246,7 +252,7 @@ export class Bot {
     if (!this.role || this.rng() < 0.5) this.takeRole(now);
     if (this.rng() < 0.15) this.own = this.pick(this.k.guns);
     this.hands(this.own, now, true);
-    this.way = this.k.ways[Math.floor(this.rng() * this.k.ways.length)];
+    this.takeWay();
     this.running = this.rng() < this.k.run;
     this.lost = this.rng() < this.k.lost;
     this.sim.began(this, now);

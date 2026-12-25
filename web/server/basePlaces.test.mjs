@@ -3,7 +3,7 @@ import test from 'node:test';
 import { Game } from './game.mjs';
 import { FOE_R, FREE_R } from './flags.mjs';
 import { BASE_GAP } from './teamStarts.mjs';
-import { FIELDS } from '../shared/flagFields.mjs';
+import { FIELDS, coreOf } from '../shared/flagFields.mjs';
 import { HOMES, distanceToHome, homeAt } from '../shared/homes.mjs';
 
 // Every player a start place of their own in Steal the flag and Attack and defend (server/flags.mjs places and baseSpot,
@@ -81,7 +81,7 @@ function fault(game, f, q) {
 
 const fields = [['compact', 'compact'], ['village', 'village'], ['assault', 'assaultChurch'], ['assault', 'assaultSparrenhof']];
 
-test('each base: places for two teams of 30, each its own, on free ground, clear of the base\'s things, facing out, a short walk from the stand', () => {
+test('each base: places for two teams of 30, each its own, on free ground, clear of the base\'s things, facing out, a short walk from its middle', () => {
   for (const [place, id] of fields) {
     const s = crowd(1, place);
     const f = s.f;
@@ -91,10 +91,10 @@ test('each base: places for two teams of 30, each its own, on free ground, clear
       const name = `${id} ${side}`;
       assert.ok(ps.length >= 60, `${name}: ${ps.length} places`);
       for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) assert.ok(Math.hypot(ps[i].x - ps[j].x, ps[i].z - ps[j].z) >= BASE_GAP - 0.01, `${name}: two places together`);
-      const [sx, sz] = f.field.bases[side].stand;
+      const [sx, sz] = coreOf(f.field.bases[side]);
       for (const q of ps) {
         assert.equal(fault(s.game, f, q), null, `${name} ${JSON.stringify(q)}`);
-        assert.ok(Math.hypot(q.x - sx, q.z - sz) < 36, `${name}: the stand a short walk off`);
+        assert.ok(Math.hypot(q.x - sx, q.z - sz) < 36, `${name}: the base's middle a short walk off`);
         // Facing open ground: free two metres ahead.
         const d = Math.hypot(q.face[0] - q.x, q.face[1] - q.z);
         for (const m of [1, 2]) assert.ok(s.game.free(q.x + ((q.face[0] - q.x) / d) * m, q.z + ((q.face[1] - q.z) / d) * m), `${name}: a wall ahead of ${JSON.stringify(q)}`);

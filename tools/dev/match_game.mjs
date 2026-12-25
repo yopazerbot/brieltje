@@ -406,6 +406,11 @@ class FlagMode {
   homeOf(bot) {
     return this.stand(bot.side);
   }
+  /** Whether the field is wide enough beside its street for a way round behind the houses. */
+  get wide() {
+    const e = this.field().edge;
+    return !!e && Math.max(e.half, e.south ?? 0) > 45;
+  }
   /** Whose ways and posts of the field's ground these are (kept for the next match in this process). */
   side(team) {
     return this.f.sideOf(team);
@@ -428,6 +433,8 @@ class FlagMode {
     // The stands and the places everybody starts at (with the flags moved further in these lie far behind them).
     const pts = [this.stand('blue'), this.stand('red'), ...['blue', 'red'].flatMap((team) => this.f.baseOf(team).spawns)];
     const pad = f.edge ? 40 : 260;
+    // The whole of a band with a way round behind the houses.
+    if (this.wide) pts.push(...edge.ring);
     const box = [Math.min(...pts.map((p) => p[0])) - pad - 20, Math.min(...pts.map((p) => p[1])) - pad, Math.max(...pts.map((p) => p[0])) + pad + 40, Math.max(...pts.map((p) => p[1])) + pad];
     return groundOf(m, `flag:${f.id}`, { edge, box, cell: f.edge ? 0.5 : 1 });
   }

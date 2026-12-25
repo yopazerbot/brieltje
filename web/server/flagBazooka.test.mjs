@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Game } from './game.mjs';
 import { FIRED_MS, LOST_MS, ROCKETS, TAKE } from './flagBazooka.mjs';
-import { FIELDS } from '../shared/flagFields.mjs';
+import { FIELDS, coreOf } from '../shared/flagFields.mjs';
 import { NO_SHOOT, noShoot } from '../shared/zones.mjs';
 import { PORTALS, REACH } from '../shared/portals.mjs';
 
@@ -71,15 +71,16 @@ function game(field = 'compact', opts = {}) {
   return { ...s, blue, red, f, arms, toRack, take, fired, fbz };
 }
 
-test('the racks: 4 to 8 m from their stand, off the start places, the portals and the school grounds, inside the field', () => {
+test('the racks: 4 to 8 m from their base\'s middle, off the start places, the portals and the school grounds, inside the field', () => {
   for (const field of Object.values(FIELDS).filter((f) => !f.assault)) { // Attack and defend has no racks (server/assault.test.mjs)
     const s = game(field.id);
     const edge = s.game.modes.state.f.edge;
     for (const team of ['blue', 'red']) {
       const base = field.bases[team];
       const [x, z] = base.rack;
-      const d = Math.hypot(x - base.stand[0], z - base.stand[1]);
-      assert.ok(d >= 4 && d <= 8, `${field.id} ${team}: ${d} m from the stand`);
+      const [cx, cz] = coreOf(base);
+      const d = Math.hypot(x - cx, z - cz);
+      assert.ok(d >= 4 && d <= 8, `${field.id} ${team}: ${d} m from the base's middle`);
       for (const [sx, sz] of base.spawns) assert.ok(Math.hypot(x - sx, z - sz) > TAKE + 0.8, `${field.id} ${team}: not on a start place`);
       assert.ok(PORTALS.every((p) => Math.hypot(p.x - x, p.z - z) > REACH + 1));
       assert.equal(noShoot(x, z), null);

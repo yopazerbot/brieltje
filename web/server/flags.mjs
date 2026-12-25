@@ -13,8 +13,8 @@
 //   base to bring the other team's down (server/flagBazooka.mjs). Down, leaving the game or moved by the server (a respawn, the host bringing them): the flag drops where
 //   they were. A teammate of the carrier picks it up by touch; the flag's own team touching it sends it home at once;
 //   left alone for RETURN_MS it goes home by itself.
-// - Down: back at your own base after BACK_MS, protected for SAFE_MS (ends at your first shot, as always, and when you
-//   take or return a flag).
+// - Down: back at your own base after BACK_MS (the small field: longer with more than ten players, backMs), protected
+//   for SAFE_MS (ends at your first shot, as always, and when you take or return a flag).
 // - The clock: the programme's minutes (12 by default). Most captures wins. Level with a flag away from its stand: sudden
 //   death while one is away, SUDDEN_MS at most, the next capture wins. Level with both flags home (at the time, or again
 //   in sudden death): the tie-break at once (flagTie): the team that got the other flag furthest towards its own stand
@@ -52,7 +52,7 @@ import { loadBounds } from '../shared/bounds.mjs';
 import { homeAt } from '../shared/homes.mjs';
 import { STAGE } from './vehicleDamage.mjs';
 import { FlagBazooka } from './flagBazooka.mjs';
-import { FIELDS, FLAG_COLORS, FLAG_TEAMS, baseOf, fieldEdge, fieldOf, vehicleTeam } from '../shared/flagFields.mjs';
+import { FIELDS, FLAG_COLORS, FLAG_TEAMS, baseOf, coreOf, fieldEdge, fieldOf, vehicleTeam } from '../shared/flagFields.mjs';
 import { shareOfWay } from '../shared/assaultFields.mjs';
 
 export { FIELDS, FLAG_COLORS, FLAG_TEAMS };
@@ -94,8 +94,9 @@ export const ASSIST_MS = 10_000;
 const HINT_MS = 20_000;
 /** ms a dropped flag lies before it goes home by itself. */
 export const RETURN_MS = 30_000;
-/** ms down before you are back at your base. */
+/** ms down before you are back at your base; on the small field longer the more there are (backMs), BACK_MOST at most. */
 export const BACK_MS = 5000;
+export const BACK_MOST = 16_000;
 /** ms of protection when back (ends at your first shot: game.mjs). */
 export const SAFE_MS = 3000;
 /** ms before whoever dropped a flag may pick it up again (past a reconnect's spawn protection). */
@@ -222,6 +223,19 @@ export class FlagGame {
     return baseOf(this.field, team, this.swapped);
   }
 
+  /**
+   * ms down before a player is back at their base: BACK_MS, and on a field that says so (shared/flagFields.mjs `back`)
+   * more for each player in the game now past ten, as the tags to win of a team deathmatch follow their number. The
+   * server's own count (guards apart); a page neither sends nor changes it.
+   */
+  get backMs() {
+    const b = this.field.back;
+    if (!b) return BACK_MS;
+    let n = 0;
+    for (const name of this.game.players.keys()) if (this.teams[name] && !this.game.flagGuards?.has(name)) n++;
+    return Math.min(BACK_MOST, BACK_MS + Math.max(0, n - b.from) * b.per);
+  }
+
   /** The team playing from the base the field gives `side` (blue's or red's) now. */
   sideOf(side) {
     return this.swapped ? other(side) : side;
@@ -338,7 +352,7 @@ export class FlagGame {
    * free ground reached without crossing a wall, out of the water, the homes (1.5 m from their walls) and their gardens,
    * inside the field (EDGE_IN m from its edge), clear of what stands at the base (keepOf), never nearer the other base
    * than the base's own start places are (FORE m of slack: the rings grow back and to the sides, not towards the
-   * opponents), no further from the stand than its furthest own start place and REACH m (REACH_MIN m at least), BASE_GAP
+   * opponents), no further from the base's middle than its furthest own start place and REACH m (REACH_MIN m at least), BASE_GAP
    * m apart, each facing the way out of the base (wayOut). Worked out from the server's own map once for each base while
    * the server runs (PLACES: the ground never changes; a car standing there now is checked as a place is picked).
    */
@@ -356,10 +370,10 @@ export class FlagGame {
     const base = this.field.bases[side];
     const ts = this.game.teamStarts;
     if (ts) {
-      const [sx, sz] = base.stand;
-      const [ox, oz] = this.field.bases[other(side)].stand;
+      const [sx, sz] = coreOf(base);
+      const [ox, oz] = coreOf(this.field.bases[other(side)]);
       const d = Math.hypot(ox - sx, oz - sz) || 1;
-      const ux = (ox - sx) / d, uz = (oz - sz) / d; // from this stand towards the other base
+      const ux = (ox - sx) / d, uz = (oz - sz) / d; // from this base towards the other one
       const fore = (x, z) => (x - sx) * ux + (z - sz) * uz;
       const max = Math.max(...base.spawns.map(([x, z]) => fore(x, z))) + FORE;
       const reach = Math.max(REACH_MIN, ...base.spawns.map(([x, z]) => Math.hypot(x - sx, z - sz) + REACH));
@@ -394,7 +408,7 @@ export class FlagGame {
     const downs = this.downs.filter((d) => d.team === team && now - d.at < DOWN_MS);
     const room = (q) => Math.min(Infinity, ...live.map(({ s }) => Math.hypot(s.x - q.x, s.z - q.z)));
     // A car standing on a place now (one somebody parked there): not that place.
-    const [bx, bz] = this.baseOf(team).stand;
+    const [bx, bz] = this.baseOf(team).spawns[0]; // the start places may lie far from the flag
     const cars = Object.values(this.game.cars ?? {}).filter((c) => Math.hypot(c.x - bx, c.z - bz) < 60);
     const free = places.filter((q) => room(q) >= FREE_R && cars.every((c) => Math.hypot(c.x - q.x, c.z - q.z) >= CLEAR.car));
     if (!free.length) {

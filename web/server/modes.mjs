@@ -8,7 +8,7 @@
 
 import { DONE_MS as ZOMBIES_DONE_MS, RECONNECT_MS as ZOMBIES_RECONNECT_MS, ZombieGame } from './zombies.mjs';
 import { arenaOf, portalOf } from '../shared/arenas.mjs';
-import { BACK_MS, FIELDS, FLAG_COLORS, FLAG_MS, FLAG_TEAMS, FlagGame, SAFE_MS, SUDDEN_MS, flagTie } from './flags.mjs';
+import { FIELDS, FLAG_COLORS, FLAG_MS, FLAG_TEAMS, FlagGame, SAFE_MS, SUDDEN_MS, flagTie } from './flags.mjs';
 import { AssaultGame } from './assault.mjs';
 import { placeName } from './teamStarts.mjs';
 import { NEAR_M, RESULTS_MS, results } from './awards.mjs';
@@ -120,7 +120,7 @@ export class Modes {
 
   /** ms down before coming back: Steal the flag's own, else null (game.mjs keeps its own). */
   get backMs() {
-    return this.flag ? BACK_MS : null;
+    return this.flag?.backMs ?? null;
   }
 
   /** ms of protection after coming back: Steal the flag's own, else null. */

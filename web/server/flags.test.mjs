@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Game } from './game.mjs';
 import { RESULTS_MS } from './awards.mjs';
-import { ASSIST_MS, BACK_MS, BEACON_MS, CAPTURE, FLAG_MS, GUARD_R, RETURN_MS, SAFE_MS, SUDDEN_MS, TOUCH, WORTH, flagTie } from './flags.mjs';
-import { FIELDS, fieldOf } from '../shared/flagFields.mjs';
+import { ASSIST_MS, BACK_MOST, BACK_MS, BEACON_MS, CAPTURE, FLAG_MS, GUARD_R, RETURN_MS, SAFE_MS, SUDDEN_MS, TOUCH, WORTH, flagTie } from './flags.mjs';
+import { FIELDS, coreOf, fieldOf } from '../shared/flagFields.mjs';
 import { NO_SHOOT, noShoot } from '../shared/zones.mjs';
 import { PORTALS, REACH } from '../shared/portals.mjs';
 import { HOMES, homeAt } from '../shared/homes.mjs';
@@ -58,9 +58,11 @@ function four(field = 'compact', opts = {}) {
   const red = Object.keys(teams).filter((n) => teams[n] === 'red');
   const f = fieldOf(field);
   const stand = (team) => f.bases[team].stand;
+  /** The middle of `team`'s base: its players start round it (its flag stands there, or on the small field out on the street). */
+  const core = (team) => coreOf(f.bases[team]);
   /** Stand `name` on `team`'s stand. */
   const onStand = (name, team) => s.put(name, stand(team)[0], stand(team)[1], stand(team)[2]);
-  return { ...s, blue, red, f, stand, onStand, flag: () => s.game.modes.state.f };
+  return { ...s, blue, red, f, stand, core, onStand, flag: () => s.game.modes.state.f };
 }
 
 test('the game starts: two even teams, everyone at their own base, a fight between the teams only', () => {
@@ -72,7 +74,7 @@ test('the game starts: two even teams, everyone at their own base, a fight betwe
   assert.equal(s.game.fenced(), false, 'not fenced round the houses: its field is the edge');
   assert.equal(s.game.fence(), s.flag().edge);
   for (const team of ['blue', 'red']) {
-    const [sx, sz] = s.stand(team);
+    const [sx, sz] = s.core(team);
     for (const n of team === 'blue' ? s.blue : s.red) {
       const st = s.game.players.get(n).state;
       assert.ok(Math.hypot(st.x - sx, st.z - sz) < 25, `${n} starts at the ${team} base`);
@@ -192,7 +194,7 @@ test('drop: the carrier down drops it where they fell; a teammate picks it up by
   s.at(BACK_MS);
   s.game.tick();
   assert.equal(victim.alive, true);
-  const [rx, rz] = s.stand('red');
+  const [rx, rz] = s.core('red');
   assert.ok(Math.hypot(victim.state.x - rx, victim.state.z - rz) < 25, 'back at red\'s base');
   assert.ok(victim.protectedUntil - Date.now() === SAFE_MS, 'protected for SAFE_MS');
   // The teammate picks it up.
@@ -358,7 +360,7 @@ test('the tie-break: the team that got the other flag furthest (the share of the
   const [bx, bz] = s.stand('blue');
   s.onStand(b, 'red');
   s.tick();
-  s.put(b, rx + (bx - rx) * 0.8, rz + (bz - rz) * 0.8, ry);
+  s.put(b, rx + (bx - rx) * 0.8001, rz + (bz - rz) * 0.8001, ry);
   s.tick();
   assert.equal(s.flag().view(Date.now(), true).way.blue, 80, 'the share of the way, whole per cent, with the counts');
   assert.equal(s.flag().view().way, undefined, 'not in what every page gets while the game plays: it would tell how far a carried flag has come');
@@ -695,7 +697,7 @@ test('a late joiner gets a team (the smaller one) and starts at its base', () =>
   const team = s.game.modes.state.teams.eve;
   assert.ok(team === 'blue' || team === 'red');
   const st = s.game.players.get('eve').state;
-  const [x, z] = s.stand(team);
+  const [x, z] = s.core(team);
   assert.ok(Math.hypot(st.x - x, st.z - z) < 25);
   s.join('fay');
   assert.notEqual(s.game.modes.state.teams.fay, team, 'the other, now smaller, team');
@@ -809,7 +811,7 @@ test('the host moves a player during the game: at once, the flag and the bazooka
   assert.equal(rack.at, 'rack', 'the launcher back on the red rack at once');
   assert.equal(rack.next, undefined, 'its reload clock gone with it');
   assert.equal(s.game.players.get(r).weapons.has('bazooka'), false);
-  const [bx, bz] = s.stand('blue');
+  const [bx, bz] = s.core('blue');
   assert.ok(Math.hypot(st.x - bx, st.z - bz) < 30 && Math.hypot(st.x - was.x, st.z - was.z) > 1, 'at the blue base');
   assert.ok(s.game.players.get(r).protectedUntil > s.now(), 'protected');
   const roster = s.out.filter((m) => m.t === 'colors').at(-1).list;
@@ -882,8 +884,8 @@ test('the host swaps the sides: flags home, launchers on their racks, bases, rac
     assert.equal(f.owner('heli', 'church'), 'red');
     for (const n of s.blue) {
       const st = s.game.players.get(n).state;
-      const [x, z] = s.f.bases.red.stand;
-      // A base's places reach up to 10 m past its own six start places (server/teamStarts.mjs), which lie up to 22 m from the stand.
+      const [x, z] = s.core('red');
+      // A base's places reach up to 10 m past its own six start places (server/teamStarts.mjs), which lie up to 22 m from its middle.
       assert.ok(Math.hypot(st.x - x, st.z - z) < 35, `${field}: ${n} at blue's new base`);
       assert.ok(s.game.players.get(n).protectedUntil - s.now() === SAFE_MS, 'protected');
     }
@@ -933,7 +935,7 @@ test('swap: a downed player is not brought back early; they come back at their n
   s.at(back - s.now());
   s.game.tick();
   assert.equal(R.alive, true, 'back on their clock');
-  const [x, z] = s.f.bases.blue.stand; // red plays from the church now
+  const [x, z] = s.core('blue'); // red plays from the church now
   assert.ok(Math.hypot(R.state.x - x, R.state.z - z) < 25, 'at their new base');
 });
 
@@ -994,10 +996,11 @@ test('both teams alike on each field: start places 12 m or more off, the same sp
   for (const field of Object.values(FIELDS).filter((f) => !f.assault)) { // Attack and defend's camps have rules of their own (server/assault.test.mjs)
     const d = {};
     for (const team of ['blue', 'red']) {
-      const { stand, spawns, rack } = field.bases[team];
-      d[team] = spawns.map(([x, z]) => Math.hypot(x - stand[0], z - stand[1]));
+      const { spawns, rack } = field.bases[team];
+      const core = coreOf(field.bases[team]); // the base's middle: its flag stands there, or further out on the street
+      d[team] = spawns.map(([x, z]) => Math.hypot(x - core[0], z - core[1]));
       assert.ok(Math.min(...d[team]) >= 12, `${field.id}, ${team}: no start place nearer than 12 m`);
-      assert.ok(Math.abs(Math.hypot(rack[0] - stand[0], rack[1] - stand[1]) - 6) < 0.05, `${field.id}, ${team}: the rack 6 m off`);
+      assert.ok(Math.abs(Math.hypot(rack[0] - core[0], rack[1] - core[1]) - 6) < 0.05, `${field.id}, ${team}: the rack 6 m off`);
       assert.equal(field.vehicles[team].bikes.length, field.vehicles.blue.bikes.length);
       assert.equal(field.vehicles[team].cars.length, field.vehicles.blue.cars.length);
     }
@@ -1084,14 +1087,14 @@ test('no helicopter at a base: one low near a stand goes back to its spot, whoev
   assert.deepEqual([h.x, h.z], [bx, bz]);
 });
 
-test('the fields: red\'s compact base 150 to 250 m from the church, the same room behind both stands, no start on a portal or the school grounds', () => {
+test('the fields: red\'s compact base 150 to 250 m from the church, the same room behind both, no start on a portal or the school grounds', () => {
   const s = four();
   const edge = s.flag().edge;
-  const [bx, bz] = FIELDS.compact.bases.blue.stand;
-  const [rx, rz] = FIELDS.compact.bases.red.stand;
+  const [bx, bz] = s.core('blue');
+  const [rx, rz] = s.core('red');
   const d = Math.hypot(rx - bx, rz - bz);
   assert.ok(d >= 150 && d <= 250, `${d} m`);
-  // Each end of the band as far past its team's stand (the school's grounds partly inside: open in a team match).
+  // Each end of the band as far past its team's base (the school's grounds partly inside: open in a team match).
   const { from, to } = FIELDS.compact.edge;
   assert.ok(Math.abs(Math.hypot(from[0] - bx, from[1] - bz) - Math.hypot(to[0] - rx, to[1] - rz)) < 0.5, 'the same room behind each base');
   assert.ok(NO_SHOOT[0].poly.some(([x, z]) => edge.inside(x, z)), 'part of the school grounds in the field');
@@ -1104,6 +1107,53 @@ test('the fields: red\'s compact base 150 to 250 m from the church, the same roo
         if (field.id === 'compact') assert.ok(edge.inside(x, z));
       }
     }
+  }
+});
+
+test('the small field: both flags out on the street, as far from their start places, clear of the traffic, room to go round to the south only', () => {
+  const f = FIELDS.compact;
+  const s = four();
+  const edge = s.flag().edge;
+  const mean = (team, k) => f.bases[team].spawns.reduce((a, q) => a + q[k], 0) / f.bases[team].spawns.length;
+  const out = (team) => Math.hypot(f.bases[team].stand[0] - mean(team, 0), f.bases[team].stand[1] - mean(team, 1));
+  assert.ok(Math.abs(out('blue') - out('red')) < 4, `blue's flag ${out('blue').toFixed(1)} m from its start places, red's ${out('red').toFixed(1)}`);
+  const [b, r] = [f.bases.blue.stand, f.bases.red.stand];
+  const apart = Math.hypot(b[0] - r[0], b[1] - r[1]);
+  assert.ok(apart > 90 && apart < 110, `${apart.toFixed(1)} m between the flags`);
+  for (const [x, z, y] of [b, r]) {
+    const st = s.game.standAt(x, z);
+    assert.ok(st.ok && Math.abs(st.y - y) < 0.05, `on the ground, in no wall: ${x}, ${z}, ${y} (${st.y})`);
+    // Room round it, so that somebody can stand on it and shoot past it.
+    for (let a = 0; a < 16; a++) for (const d of [1, 2, 3]) assert.ok(s.game.standAt(x + Math.sin((a * Math.PI) / 8) * d, z + Math.cos((a * Math.PI) / 8) * d).ok, `${d} m from ${x}, ${z}`);
+  }
+  // The band round the street: 30 m to the north (the school's side) everywhere, more to the south between the bases.
+  const [ax, az] = f.edge.from, [cx, cz] = f.edge.to;
+  const l = Math.hypot(cx - ax, cz - az), ux = (cx - ax) / l, uz = (cz - az) / l;
+  for (let q = 0.05; q < 1; q += 0.05) {
+    const x = ax + (cx - ax) * q, z = az + (cz - az) * q;
+    assert.ok(!edge.inside(x + uz * 31, z - ux * 31), 'no further north than it was');
+    assert.ok(edge.inside(x + uz * 29, z - ux * 29));
+    assert.ok(edge.inside(x - uz * 60, z + ux * 60), 'a way round to the south');
+  }
+});
+
+test('the small field: down longer the more players there are, from 5 s with ten to 16 s at most; the other fields 5 s', () => {
+  for (const [field, n, ms] of [['compact', 4, BACK_MS], ['compact', 10, BACK_MS], ['compact', 16, 8000], ['compact', 30, 15_000], ['compact', 40, BACK_MOST], ['village', 30, BACK_MS]]) {
+    const s = setup();
+    for (let i = 0; i < n; i++) s.join(`p${i}`);
+    s.game.modes.start('flag', 'admin', field, {});
+    assert.equal(s.game.modes.backMs, ms, `${field}, ${n} players`);
+    // Somebody who leaves counts no longer, and a watcher on no team never does.
+    if (n === 16) {
+      s.leave('p3');
+      assert.equal(s.game.modes.backMs, 7500);
+    }
+    const [a] = Object.keys(s.game.modes.state.teams).filter((k) => s.game.modes.state.teams[k] === 'red' && s.game.players.has(k));
+    const [b] = Object.keys(s.game.modes.state.teams).filter((k) => s.game.modes.state.teams[k] === 'blue' && s.game.players.has(k));
+    const p = s.game.players.get(b);
+    p.protectedUntil = 0;
+    s.game.damage(a, s.game.players.get(a), b, p, 500, false, 'rifle', s.now());
+    assert.equal(p.respawnAt - s.now(), n === 16 ? 7500 : ms, 'the server\'s own clock for them');
   }
 });
 
@@ -1295,8 +1345,8 @@ test('credit: a flag brought home, a carrier stopped, a guard\'s tag (own flag h
   assert.equal(count(b2).guards, 1);
   // Far from both: no guard's tag.
   s.game.players.get(r2).alive = true;
-  s.put(r2, 600, -740, 6);
-  s.put(b2, 605, -740, 6);
+  s.put(r2, 640, -740, 6);
+  s.put(b2, 645, -740, 6);
   s.game.damage(b2, s.game.players.get(b2), r2, s.game.players.get(r2), 500, false, 'rifle', s.now());
   assert.equal(count(b2).guards, 1, 'not near the stand');
   assert.equal(count(b2).tags, 2);

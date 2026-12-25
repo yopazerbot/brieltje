@@ -249,10 +249,13 @@ export class FlagGuards {
     const f = this.f;
     const field = f.field;
     // The stand as the game has it now (shared/flagFields.mjs, or the game's own when it swaps the bases), and the
-    // Zombies place round it (shared/arenas.mjs: the nearest whose middle it is near).
+    // Zombies place round it (shared/arenas.mjs: the nearest whose middle it is near). A flag out on the street, past the
+    // edge of that place: a small circle of its own round the stand, made for this game.
     const base = this.baseOf(team);
     const [sx, sz] = base.stand;
-    const arena = ARENAS.filter((a) => a.center).sort((a, b) => hyp(a.center[0], a.center[1], sx, sz) - hyp(b.center[0], b.center[1], sx, sz))[0];
+    const off = (a) => hyp(a.center[0], a.center[1], sx, sz);
+    let arena = ARENAS.filter((a) => a.center).sort((a, b) => off(a) - off(b))[0];
+    if (off(arena) > arena.radius - RING / 2) arena = { id: `flag:${Math.round(sx)},${Math.round(sz)}`, center: [sx, sz], home: [sx, sz], radius: RING + 5 };
     const { nav } = this.game.zombieGround(arena);
     const edge = f.edge;
     const g = this.game;
