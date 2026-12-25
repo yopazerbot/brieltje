@@ -197,11 +197,11 @@ function chalet(spot: ChaletSpot, rand: () => number): Parts {
   // the bulbs and the lit paving reach them, dim in their dark stain; as plain wood the fronts stood black under the counters.
   // Not their foot: the pool of light on the paving lies over that already.
   const foot = 0.04;
-  p.outside.push(box(W, foot, 0.034, 0, FLOOR + foot / 2, -0.017, 0, col('#1c140e')));
+  p.outside.push(box(W, foot, 0.034, 0, FLOOR + foot / 2, -0.017, 0, col('#2a1d15')));
   for (const s of [-1, 1]) p.inside.push(box(0.1, EAVE - FLOOR - foot, 0.1, s * (hw - 0.05), (FLOOR + foot + EAVE) / 2, -0.05, 0, col('#2e2017')));
   boards(p.inside, -hw + 0.1, -0.014, hw - 0.1, -0.014, FLOOR + foot, () => COUNTER - FLOOR - foot - 0.03, rand, stain);
   // Behind those boards a dark one, or the lit inside shines through between them.
-  p.outside.push(box(W - 0.2, COUNTER - FLOOR - 0.03, 0.01, 0, (COUNTER + FLOOR - 0.03) / 2, -0.034, 0, col('#1c140e')));
+  p.outside.push(box(W - 0.2, COUNTER - FLOOR - 0.03, 0.01, 0, (COUNTER + FLOOR - 0.03) / 2, -0.034, 0, col('#2a1d15')));
   p.inside.push(box(W + 0.12, 0.05, 0.5, 0, COUNTER, -0.03, 0, col('#5c4230')));
   p.inside.push(box(W, EAVE - OPEN_TOP, 0.04, 0, (EAVE + OPEN_TOP) / 2, -0.02, 0, col('#33241a')));
   // The sign stands on the front of the roof, over the garland, in a dark frame.
@@ -217,8 +217,11 @@ function chalet(spot: ChaletSpot, rand: () => number): Parts {
   p.roof.push(box(W + OVER_SIDE * 2 + 0.02, 0.07, 0.18, 0, RIDGE + 0.1, -D / 2, 0, col('#2b231d')));
   // Inside: a lighter lining on the walls, the floor's boards, two shelves and a table at the back.
   const lining = '#8a6646';
-  p.inside.push(box(W - 0.08, EAVE - FLOOR, 0.012, 0, FLOOR + (EAVE - FLOOR) / 2, -D + 0.036, 0, col(lining)));
-  for (const s of [-1, 1]) p.inside.push(box(0.012, EAVE - FLOOR, D - 0.08, s * (hw - 0.036), FLOOR + (EAVE - FLOOR) / 2, -D / 2, 0, col(lining, 0.92)));
+  p.inside.push(box(W - 0.08, EAVE - FLOOR, 0.012, 0, FLOOR + (EAVE - FLOOR) / 2, -D + 0.041, 0, col(lining)));
+  for (const s of [-1, 1]) p.inside.push(box(0.012, EAVE - FLOOR, D - 0.08, s * (hw - 0.041), FLOOR + (EAVE - FLOOR) / 2, -D / 2, 0, col(lining, 0.92)));
+  // Dark between it and the boards outside, or it shows through their joints in pale dashes.
+  p.outside.push(box(W - 0.06, EAVE - FLOOR, 0.006, 0, FLOOR + (EAVE - FLOOR) / 2, -D + 0.031, 0, col('#2a1d15')));
+  for (const s of [-1, 1]) p.outside.push(box(0.006, EAVE - FLOOR, D - 0.06, s * (hw - 0.031), FLOOR + (EAVE - FLOOR) / 2, -D / 2, 0, col('#2a1d15')));
   p.inside.push(box(W - 0.08, 0.012, D - 0.08, 0, FLOOR + 0.006, -D / 2, 0, col('#5e4532')));
   for (const y of [1.3, 1.65]) p.inside.push(box(W - 0.12, 0.03, 0.26, 0, y, -D + 0.17, 0, col('#6e5038')));
   p.inside.push(box(W - 0.2, 0.04, 0.5, 0, 0.83, -D + 0.33, 0, col('#5c4230')), box(W - 0.3, 0.7, 0.03, 0, 0.47, -D + 0.56, 0, col('#4a3426')));
