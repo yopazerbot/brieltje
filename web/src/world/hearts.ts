@@ -115,7 +115,7 @@ float heartBeat(float t) {
 }
 `;
 
-function glass(low: boolean, uniforms: { uTime: { value: number }; uInner: { value: number }; uGround: { value: number } }): THREE.MeshStandardMaterial {
+function glass(low: boolean, uniforms: { uTime: { value: number }; uInner: { value: number }; uAfar: { value: number }; uGround: { value: number } }): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ color: low ? '#5a0309' : '#260104', roughness: low ? 0.25 : 0.05, metalness: 0, envMapIntensity: 0.75, transparent: true, premultipliedAlpha: true });
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, uniforms);
@@ -150,7 +150,7 @@ function glass(low: boolean, uniforms: { uTime: { value: number }; uInner: { val
           gl_Position.z = nearer.z / nearer.w * gl_Position.w;
         }`);
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uInner;\nuniform float uGround;\nvarying float vGlow;\nvarying vec2 vDisc;\nvarying float vBeat;\nvarying vec3 vIn;')
+      .replace('#include <common>', '#include <common>\nuniform float uInner;\nuniform float uAfar;\nuniform float uGround;\nvarying float vGlow;\nvarying vec2 vDisc;\nvarying float vBeat;\nvarying vec3 vIn;')
       .replace('#include <emissivemap_fragment>', /* glsl */ `
         #include <emissivemap_fragment>
         if (vGlow < 0.5) {
@@ -164,8 +164,8 @@ function glass(low: boolean, uniforms: { uTime: { value: number }; uInner: { val
             if (dot(on, on) < 0.5) on = reflect(bent, back);
             totalEmissiveRadiance += textureCubeUV(envMap, envMapRotation * on, 0.12).rgb * envMapIntensity * exp(-vec3(3.2, 34.0, 40.0) * 2.0 * deep) * 0.85;
           #endif`}
-          /* The light inside: small and warm, in a wider red that fills the glass. */
-          totalEmissiveRadiance += uInner * (0.24 + 0.66 * vBeat) * (exp(-past * 520.0) * vec3(1.35, 0.2, 0.075) + exp(-past * 75.0) * vec3(0.55, 0.01, 0.012));
+          /* The light inside: small and warm, in a wider red that fills the glass. From afar it is a spark of a few pixels: brighter, or nobody finds it at night. */
+          totalEmissiveRadiance += (uInner + uAfar * smoothstep(14.0, 55.0, length(vViewPosition))) * (0.24 + 0.66 * vBeat) * (exp(-past * 520.0) * vec3(1.35, 0.2, 0.075) + exp(-past * 75.0) * vec3(0.55, 0.01, 0.012));
         }`)
       .replace('#include <opaque_fragment>', /* glsl */ `
         #include <opaque_fragment>
@@ -189,7 +189,7 @@ interface Flying {
 
 export class HeartsLook {
   readonly mesh: THREE.InstancedMesh;
-  private uniforms = { uTime: { value: 0 }, uInner: { value: 1 }, uGround: { value: 0.06 } };
+  private uniforms = { uTime: { value: 0 }, uInner: { value: 1 }, uAfar: { value: 0 }, uGround: { value: 0.06 } };
   /** The hearts that hang now (`slope`: how the ground under it rises to +x and +z, once you were near), and those just taken */
   private hang: { x: number; y: number; z: number; at: number; slope?: [number, number] }[] = [];
   private slopes: THREE.InstancedBufferAttribute;
@@ -246,6 +246,7 @@ export class HeartsLook {
     this.uniforms.uTime.value = now / 1000;
     // By day the light inside has the sun to beat; at night the same would be a lamp.
     this.uniforms.uInner.value = 1.5 - 1.05 * mood.night;
+    this.uniforms.uAfar.value = 0.5 + 1.1 * mood.night;
     this.uniforms.uGround.value = 0.055 + 0.02 * mood.night;
     let n = 0;
     for (const h of this.hang) {
