@@ -114,6 +114,25 @@ def eased(light, faces):
     return np.maximum(light, 0.4 * total / np.maximum(n, 1)[:, None])
 
 
+def lonely(light, n, faces):
+    """One corner in the dark on a face that is lit all round it: there another layer of cloth touched it from behind. It takes
+    what the corners beside it have that look the same way."""
+    f = np.concatenate([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]])
+    f = np.concatenate([f, f[:, ::-1]])
+    f = f[(n[f[:, 0]] * n[f[:, 1]]).sum(axis=1) > 0.7]
+    lum = light[:, :3].mean(axis=1) + light[:, 3:].sum(axis=1)
+    many = np.bincount(f[:, 0], minlength=len(light))
+    mean = np.bincount(f[:, 0], lum[f[:, 1]], len(light)) / np.maximum(many, 1)
+    dark = np.bincount(f[:, 0], lum[f[:, 1]] < 0.45 * mean[f[:, 0]], len(light))
+    alone = (many >= 8) & (lum < 0.45 * mean) & (dark <= 2)                # each side counts twice, from its two faces
+    if not alone.any():
+        return light
+    out, i = light.astype(float), np.flatnonzero(alone)
+    for c in range(light.shape[1]):
+        out[i, c] = (np.bincount(f[:, 0], light[f[:, 1], c], len(light)) / np.maximum(many, 1))[i]
+    return out
+
+
 def evened(light, pts, n, faces, rounds=3):
     """The light at a thing's corners without its grain: each takes from those it shares a side with, the more the nearer they
     are, the more they look the same way and the more alike they are lit (a shadow's edge stays)."""
@@ -197,10 +216,10 @@ def sides_of(head, p, x):
     return out
 
 
-def uncovered(rows, at, n, leaves, near=0.03):
-    """What a shut leaf covers (its frame, the strip it closes against) got no light, and stood black round the open doorway: it
-    takes that of the nearest corners in sight. `at`, `n`: a piece's corners in the home (u, height, d); `leaves`: the doors'
-    places, each with its leaf's own size."""
+def uncovered(rows, at, n, leaves, near=0.03, slit=0.012):
+    """What a shut leaf covers got no light, and stood black round the open doorway: the strip it closes against, and the frame
+    beside and behind it, seen shut only through a slit. It takes that of the nearest corners in sight that look the same way.
+    `at`, `n`: a piece's corners in the home (u, height, d); `leaves`: the doors' places, each with its leaf's own size."""
     hid = np.zeros(len(at), bool)
     for p in leaves:
         a = math.radians(p["turn"])
@@ -210,15 +229,23 @@ def uncovered(rows, at, n, leaves, near=0.03):
         q, m = (at - np.array([p["u"], p["y"], p["d"]])) @ turn.T, n @ turn.T
         if (q.min(axis=0) > hi + near).any() or (q.max(axis=0) < lo - near).any():
             continue
+        mine = np.zeros(len(at), bool)
         for e in (0.004, 0.008, 0.016, near):
             v = q + m * e
-            hid |= ((v > lo) & (v < hi)).all(axis=1)
-    if not hid.any() or hid.all():
+            mine |= ((v > lo) & (v < hi)).all(axis=1)
+        # The strip looks to the side the leaf opens to: what stands before the leaf's face there is in sight.
+        front = np.sign(m[mine & (np.abs(m[:, 2]) > 0.9), 2].sum())
+        beside = ((q[:, :2] > lo[:2] - slit) & (q[:, :2] < hi[:2] + slit)).all(axis=1)
+        hid |= mine | (beside & (np.abs(q[:, 2]) < half + slit) & ((q[:, 2] * front < half + 0.002) if front else True))
+    see = np.flatnonzero(~hid & (np.abs(n[:, 1]) < 0.9))      # an end that stands on the floor or under the ceiling is as dark
+    if not hid.any() or not len(see):
         return rows
-    out, see = rows.copy(), np.flatnonzero(~hid)
+    out = rows.copy()
     for i in np.flatnonzero(hid):
-        far = np.linalg.norm(at[see] - at[i], axis=1)
-        out[i] = rows[see[far < far.min() + 0.02]].mean(axis=0)
+        alike = see[n[see] @ n[i] > 0.5]
+        mine = alike if len(alike) else see
+        far = np.linalg.norm(at[mine] - at[i], axis=1)
+        out[i] = 0.85 * rows[mine[far < far.min() + 0.02]].mean(axis=0)
     return out
 
 
@@ -679,7 +706,7 @@ def pack(work, path):
                 a = math.radians(p["turn"])
                 turn = np.array([[math.cos(a), 0, -math.sin(a)], [0, 1, 0], [math.sin(a), 0, math.cos(a)]])
                 rows = uncovered(rows, P @ turn.T + np.array([p["u"], p["y"], p["d"]]), N @ turn.T, leaves)
-            rows = evened(eased(rows, F), pts, N, F)
+            rows = evened(eased(lonely(rows, N, F), F), pts, N, F)
             thing = head_["pieces"][p["piece"]]
             if thing.get("slim"):
                 # A piece put in its place looks to -z in its own axes; a room's own bunch ("frames:hall", and "frames:stairs in
