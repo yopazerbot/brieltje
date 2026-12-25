@@ -51,7 +51,7 @@ function officerCloth(row: number, pal: THREE.Texture, colour: THREE.Texture, no
       .replace('#include <common>', `#include <common>
 attribute vec2 cAt;
 attribute vec2 cWhat;
-attribute float cShade;
+attribute vec4 cLock;
 uniform float uRow;
 varying vec2 vAt;
 varying float vSky;
@@ -62,7 +62,7 @@ flat varying float vRow;
 flat varying float vLayer;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 vAt = cAt;
-vSky = cShade;
+vSky = cLock.x;
 vFade = 1.0;
 vRest = position;
 vRow = uRow;

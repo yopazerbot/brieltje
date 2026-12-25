@@ -134,7 +134,7 @@ def main():
             made.append(crowd.build(look, F))
         near, mid = made[0], crowd.lighter(made[1], look + "_mid", MID_TRIS)
         extras = dict(kind="player", bones=bones, armsDown=ARMS_DOWN)
-        meshes = [(n, extras, hair_cards.grow(LOOKS[look][5], crowd.arrays(o, crowd.shade(o, set()), bones), share)) for o, n, share in ((near, look, 1.0), (mid, look + "_mid", 0.28))]
+        meshes = [(n, extras, *hair_cards.grow(LOOKS[look][5], crowd.arrays(o, crowd.shade(o, set()), bones), share)) for o, n, share in ((near, look, 1.0), (mid, look + "_mid", 0.28))]
         path = os.path.join(a.out, f"everyday_{look}.glb")
         crowd.write(path, meshes)
         print(f"LOOK {look}: near {crowd.tris(near)}, mid {crowd.tris(mid)}, points {len(meshes[0][2][0])}, size {size:.3f}, tall {max(p.z for p in F.co):.3f}")

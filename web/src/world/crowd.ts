@@ -1,7 +1,9 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { figureLights } from '../net/figureLook';
+import { type GLTF, GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { HAIR_FRAG, HAIR_SKY, HAIR_VERT_PARS, HAIR_WAY, hairColour, hairLights, hairVert } from '../net/hairLook';
+import { type Locks, stripsOf } from '../net/hairLocks';
 import { figureTone } from './figureTone';
+import { softCut } from './softCut';
 import { loadArray } from './textureFiles';
 import type { Kind } from './villagers';
 
@@ -41,24 +43,24 @@ export interface Look {
 const VERT = /* glsl */ `
 attribute vec2 cAt;
 attribute vec2 cWhat;
-attribute float cShade;
 varying vec2 vAt;
 flat varying float vLayer;
 varying float vSky;
-`;
+${HAIR_VERT_PARS}`;
 const SKIN = /* glsl */ `
 mat4 vSkin = vSkinAt(aAnim.x) * (1.0 - aAnim.z) + vSkinAt(aAnim.y) * aAnim.z;
 objectNormal = normalize(mat3(vSkin) * objectNormal);
 // 31 is a colour of its own, in no group (tools/crowd_layout.py FIXED)
 float vGroup = cWhat.x > 30.5 && cWhat.x < 31.5 ? 0.0 : floor(cWhat.x / 16.0);
-// 9 is hair that a hat covers: the other way round, gone while the hat is on
-bool vHidden = vGroup > 8.5 ? (int(aLook.y + 0.5) & 4) != 0 : vGroup > 0.5 && ((int(aLook.y + 0.5) >> (int(vGroup) - 1)) & 1) == 0;
+// Hair under a hat (tools/hair_cuts.py): gone while the hat is on (9), or pressed down (from 10 on, by 6 mm more each)
+bool vHat = (int(aLook.y + 0.5) & 4) != 0;
+bool vHidden = vGroup > 8.5 ? vHat && vGroup < 9.5 : vGroup > 0.5 && ((int(aLook.y + 0.5) >> (int(vGroup) - 1)) & 1) == 0;
 vSlot = cWhat.x > 30.5 && cWhat.x < 31.5 ? 31.0 : mod(cWhat.x, 16.0);
 vRow = aAnim.w;
 vAt = cAt;
 vLayer = cWhat.y;
-vSky = cShade;
 vFade = aLook.x;
+${hairVert('mat3(instanceMatrix) * mat3(vSkin) * s')}
 `;
 
 export const CROWD_FRAG = /* glsl */ `
@@ -211,19 +213,19 @@ function crowdMaterial(base: CrowdBase, colour: THREE.Texture, normal: THREE.Tex
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${base.vertPars}\n${VERT}`)
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${SKIN}`)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed = vHidden ? vec3(0.0) : (vSkin * vec4(transformed, 1.0)).xyz;');
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed = vHidden ? vec3(0.0) : (vSkin * vec4(vHat && vGroup > 9.5 ? transformed - normal * 0.006 * (vGroup - 9.0) : transformed, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${CROWD_FRAG}`)
+      .replace('#include <common>', `#include <common>\n${CROWD_FRAG}\n${HAIR_FRAG}`)
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
 if (vFade < 0.999 && fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453) > vFade) discard;`)
-      .replace('#include <color_fragment>', `#include <color_fragment>\n${CROWD_COLOUR}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${hairColour(CROWD_COLOUR)}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${CROWD_ROUGH}`)
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${CROWD_NORMAL}`)
-      .replace('#include <lights_physical_pars_fragment>', figureLights)
-      .replace('#include <aomap_fragment>', `#include <aomap_fragment>\n${CROWD_SKY}`);
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${CROWD_NORMAL}\n${HAIR_WAY}`)
+      .replace('#include <lights_physical_pars_fragment>', hairLights)
+      .replace('#include <aomap_fragment>', `#include <aomap_fragment>\n${CROWD_SKY}\n${HAIR_SKY}`);
   };
   m.customProgramCacheKey = () => 'crowd';
-  return m;
+  return softCut(m); // the strands' ends
 }
 
 let pictures: Promise<{ colour: THREE.Texture; normal: THREE.Texture } | null> | null = null;
@@ -244,6 +246,37 @@ export function ownPictures(renderer: THREE.WebGLRenderer): Promise<{ colour: TH
   });
 }
 
+type Attr = THREE.BufferAttribute | THREE.InterleavedBufferAttribute;
+/** An attribute as it is in the file with `more` behind it, `size` numbers a point. */
+function longer(a: Attr, more: THREE.TypedArray, size = a.itemSize): Attr {
+  const [from, step, first] = 'data' in a ? [a.data.array, a.data.stride, a.offset] : [a.array, a.itemSize, 0];
+  const all = new (more.constructor as new (n: number) => THREE.TypedArray)(a.count * size + more.length);
+  for (let i = 0; i < a.count; i++) for (let c = 0; c < a.itemSize; c++) all[i * size + c] = from[i * step + first + c];
+  all.set(more, a.count * size);
+  return size === a.itemSize ? new THREE.BufferAttribute(all, size, a.normalized) : new THREE.InterleavedBufferAttribute(new THREE.InterleavedBuffer(all, size), a.itemSize, 0, a.normalized);
+}
+
+/** The file with its people's hair on: their locks are only lines in it (net/hairLocks.ts). */
+export async function withHair(gltf: GLTF): Promise<GLTF> {
+  const all: THREE.Mesh[] = [];
+  gltf.scene.traverse((o) => void (o.userData.locks && all.push(o as THREE.Mesh)));
+  for (const mesh of all) {
+    const locks = mesh.userData.locks as Locks & { view: number };
+    const s = stripsOf(await (gltf.parser.getDependency('bufferView', locks.view) as Promise<ArrayBuffer>), locks);
+    const g = mesh.geometry, at = g.attributes as Record<string, Attr>, n = at.position.count;
+    const joints = at.skinIndex ? 'skinIndex' : 'joints_0';
+    const old = g.index!.array, index = new (n + s.position.length / 3 < 65536 ? Uint16Array : Uint32Array)(old.length + s.index.length);
+    index.set(old);
+    for (let i = 0; i < s.index.length; i++) index[old.length + i] = s.index[i] + n;
+    for (const [name, more, size] of [['position', s.position, 3], ['normal', s.normal, 4], ['uv', s.at, 2], ['uv1', s.what, 2], ['color', s.lock, 4], [joints, s.joints, 4], ['skinWeight', s.weights, 4]] as const) {
+      g.setAttribute(name, longer(at[name], more, size));
+    }
+    g.setIndex(new THREE.BufferAttribute(index, 1));
+    delete mesh.userData.locks;
+  }
+  return gltf;
+}
+
 /** A figure's shape from the file (tools/crowd.py): `bone` gives a bone's number in the bone picture for its name in the file. */
 export function crowdGeometry(src: THREE.Mesh, bone: (name: string) => number): THREE.BufferGeometry {
   const from = src.geometry.attributes;
@@ -258,10 +291,10 @@ export function crowdGeometry(src: THREE.Mesh, bone: (name: string) => number): 
   const ids = new Uint8Array(n * 4);
   const joint = (from.skinIndex ?? from.joints_0) as THREE.BufferAttribute;
   for (let i = 0; i < n; i++) {
-    for (let c = 0; c < 4; c++) shade[i * 4 + c] = Math.round(from.color.getComponent(i, c) * 255); // the sky it sees; the rest is the players' hair's (net/hairLook.ts)
+    for (let c = 0; c < 4; c++) shade[i * 4 + c] = Math.round(from.color.getComponent(i, c) * 255); // the sky it sees; the rest is the hair's (net/hairLook.ts)
     for (let c = 0; c < 4; c++) ids[i * 4 + c] = map[joint.getComponent(i, c)] ?? 0;
   }
-  geo.setAttribute('cShade', new THREE.InterleavedBufferAttribute(new THREE.InterleavedBuffer(shade, 4), 1, 0, true));
+  geo.setAttribute('cLock', new THREE.BufferAttribute(shade, 4, true));
   geo.setAttribute('skinIndex', new THREE.BufferAttribute(ids, 4));
   geo.setAttribute('skinWeight', from.skinWeight);
   geo.setIndex(src.geometry.index);
@@ -270,7 +303,7 @@ export function crowdGeometry(src: THREE.Mesh, bone: (name: string) => number): 
 
 /** The crowd's looks per kind of villager (its name), or null where the pictures can't be used. */
 export async function loadCrowd(base: CrowdBase, renderer: THREE.WebGLRenderer, url = URL_GLB): Promise<{ looks: Map<string, Look[]>; group: THREE.Group } | null> {
-  const [gltf, pictures] = await Promise.all([new GLTFLoader().loadAsync(url), crowdPictures(renderer)]);
+  const [gltf, pictures] = await Promise.all([new GLTFLoader().loadAsync(url).then(withHair), crowdPictures(renderer)]);
   if (!pictures) return null;
   const material = crowdMaterial(base, pictures.colour, pictures.normal);
   const group = new THREE.Group();

@@ -44,7 +44,7 @@ function palette(): THREE.DataTexture {
 const VERT = /* glsl */ `
 attribute vec2 cAt;
 attribute vec2 cWhat;
-attribute float cShade;
+attribute vec4 cLock;
 varying vec2 vAt;
 varying vec3 vRest;
 flat varying float vLayer;
@@ -121,7 +121,7 @@ export async function loadSantaPerson(figure: THREE.SkinnedMesh, renderer: THREE
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${VERT}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-vAt = cAt; vLayer = cWhat.y; vSlot = cWhat.x; vRow = ${ROW}.0; vSky = vSlot == 2.0 || vSlot == 6.0 ? mix(.5, 1., cShade) : cShade; vFade = 1.0; vRest = position;`);
+vAt = cAt; vLayer = cWhat.y; vSlot = cWhat.x; vRow = ${ROW}.0; vSky = vSlot == 2.0 || vSlot == 6.0 ? mix(.5, 1., cLock.x) : cLock.x; vFade = 1.0; vRest = position;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${CROWD_FRAG}\n${FRAG}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${CROWD_COLOUR}\n${COLOUR}`)

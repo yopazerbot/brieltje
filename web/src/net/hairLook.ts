@@ -1,7 +1,8 @@
 import { figureLights } from './figureLook';
 
 /**
- * Hair that shines as hair does, on the players in everyday clothes (net/everyday.ts; Medium and up).
+ * Hair that shines as hair does, on the players in everyday clothes (net/everyday.ts) and the villagers near by
+ * (world/crowd.ts); Medium and up.
  *
  * Hair lights up in bands across its strands, not in a round spot as a ball does. So each lock (tools/hair_cards.py)
  * carries the way its strands run, and the light goes by that (Kajiya and Kay's way, with Scheuermann's two shifted
@@ -9,24 +10,23 @@ import { figureLights } from './figureLook';
  * own colour from inside them. With the sun behind the head the edge glows. Deep between the locks it is dark.
  */
 export const HAIR_VERT_PARS = /* glsl */ `
-attribute vec4 cLock; // how much sky it sees; which way its strands run (two numbers); its own tone. 1 where it is no lock
+// How much sky it sees; which way its strands run (two numbers); its own tone. 1 where it is no lock. On skin the second is less
+// where the finest hairs of a hairline shade it, the third where the stubble of its picture is gone (a bald crown).
+attribute vec4 cLock;
 varying vec3 vStrand;
 varying float vTone;
 `;
 
-/** After the skinning (\`skinMatrix\`). */
-export const HAIR_VERT = /* glsl */ `
+/** After the skinning: `turn` turns a direction `s` with the bones (and the instance). */
+export const hairVert = (turn: string): string => /* glsl */ `
 vSky = cLock.x;
-vTone = cLock.w > 0.998 ? 0.5 : cLock.w;
-vStrand = vec3(0.0);
+vTone = cLock.w > 0.998 ? 0.5 * cLock.y : cLock.w;
+vStrand = vec3(1.0 - cLock.z, 0.0, 0.0);
 if (cLock.w < 0.998) {
   vec2 e = cLock.yz * 2.0 - 1.0;
   vec3 s = vec3(e, 1.0 - abs(e.x) - abs(e.y));
   if (s.z < 0.0) s.xy = (1.0 - abs(s.yx)) * vec2(s.x < 0.0 ? -1.0 : 1.0, s.y < 0.0 ? -1.0 : 1.0);
-#ifdef USE_SKINNING
-  s = (skinMatrix * vec4(s, 0.0)).xyz;
-#endif
-  vStrand = normalMatrix * s;
+  vStrand = normalMatrix * (${turn});
 }
 `;
 
@@ -57,10 +57,13 @@ const SOFT = /* glsl */ `if (vLayer > 9.5) {
   }`;
 /** The villagers' eyes go by their number; a player's by what goes with the skin and the hair (everyday.ts irisOf), in the palette. */
 const EYES = /vec3 cEye = [^;]+;/;
+/** The stubble a scalp has in its picture. */
+const STUBBLE = 'cHairy * 0.9);';
 /** The clothes' colour (world/crowd.ts CROWD_COLOUR) with such edges, a tone of its own for each lock, and the dark between them. */
-export const hairColour = (colour: string): string => {
-  if (!colour.includes(CUT) || !EYES.test(colour)) console.warn('hairLook: the colour shader changed, hair keeps its hard edges');
-  return `${colour.replace(CUT, SOFT).replace(EYES, 'vec3 cEye = texelFetch(uPal, ivec2(5, 0), 0).rgb * 3.0;')}
+export const hairColour = (colour: string, player = false): string => {
+  if (!colour.includes(CUT) || !colour.includes(STUBBLE) || !EYES.test(colour)) console.warn('hairLook: the colour shader changed, hair keeps its hard edges');
+  const soft = colour.replace(CUT, SOFT).replace(STUBBLE, 'cHairy * 0.9 * (1.0 - vStrand.x));');
+  return `${player ? soft.replace(EYES, 'vec3 cEye = texelFetch(uPal, ivec2(5, 0), 0).rgb * 3.0;') : soft}
 bool cHair = cSlot == 1 && vLayer > 15.5;
 if (cHair) {
   cDull = 0.0; // its own light has this in it
@@ -73,6 +76,9 @@ if (cHair) {
   float cFair = smoothstep(0.03, 0.4, dot(cOwn, vec3(0.3, 0.6, 0.1)));
   diffuseColor.rgb = cOwn * 0.84 * (1.0 + cPart * mix(1.0, 0.72, cFair));
   diffuseColor.rgb *= mix(mix(0.22, 0.45, cFair), 1.0, smoothstep(0.05, 0.85, vSky)) * (1.0 + (vTone - 0.5) * mix(0.56, 0.44, cFair)) * mix(vec3(1.04, 1.0, 0.95), vec3(0.97, 1.0, 1.02), vTone);
+} else if (cSlot == 0) {
+  // At a hairline the finest hairs, as a shade of its colour on the skin.
+  if (vTone < 0.499) diffuseColor.rgb = mix(diffuseColor.rgb, texelFetch(uPal, ivec2(1, int(vRow + 0.5)), 0).rgb * 0.62, (1.0 - 2.0 * vTone) * mix(1.0, smoothstep(0.35, 0.75, cPores.a), 0.35));
 } else if (cSlot == 1 || (cSlot == 10 && vLayer > 9.5)) {
   // Brows are darker than fair hair and lighter than black hair; lashes go some way with them.
   vec3 cOwn = texelFetch(uPal, ivec2(1, int(vRow + 0.5)), 0).rgb;
@@ -105,6 +111,7 @@ if ( figHair > 0.5 ) {
   float hOut = pow( max( 0.0, 1.0 - hA * hA ), 42.0 ), hThrough = pow( max( 0.0, 1.0 - hB * hB ), 9.0 );
   vec3 hOwn = material.diffuseContribution;
   float hSide = smoothstep( -0.25, 0.6, hNL );
+  if ( vLayer > 19.5 && vAt.y > 0.5 && vAt.y < 0.75 ) { hOut *= 0.3; hThrough *= 0.7; } // short hair stands every which way: no sheen all over it
   float hEdge = 1.0 - saturate( dot( geometryNormal, geometryViewDir ) );
   float hBack = pow( saturate( - dot( geometryViewDir, directLight.direction ) ), 3.0 ) * hEdge * hEdge;
   vec3 hLight = figCool( directLight.color );

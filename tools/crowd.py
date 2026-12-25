@@ -41,6 +41,8 @@ from mathutils.bvhtree import BVHTree
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 sys.path.insert(0, HERE)
+import bike_helmet  # noqa: E402
+import hair_cuts  # noqa: E402
 import shod  # noqa: E402
 from crowd_layout import CLOTH, FIXED, HAIR_AT, KIT_AT, KNIT, PLAIN, SHOE_AT, SKIN_LAYER, skin_place  # noqa: E402
 
@@ -51,44 +53,46 @@ SIDES = (("L", "l", 1), ("R", "r", -1))
 
 M = dict(gender=1.0, age=0.5, muscle=0.55, weight=0.5, proportions=0.5, height=0.5, cupsize=0.5, firmness=0.5)
 W = dict(M, gender=0.0, muscle=0.45, weight=0.45, proportions=0.65)
-# look: (kind, MPFB's sliders, skin, clothes, shoes, hair)
+# look: (kind, MPFB's sliders, skin, clothes, shoes, hair: a cut of tools/hair_cuts.py, or one of MakeHuman's by its own name)
 LOOKS = {
-    "man_jacket": ("man", dict(M, age=0.62, weight=0.56), "mid_m", "jacket", "derby", "short02"),
-    "man_shirt": ("man", dict(M, age=0.5, muscle=0.6), "young_m", "shirt", "boot", "short01"),
-    "man_jumper": ("man", dict(M, age=0.45, weight=0.45), "young_m", "jumper", "sneaker", "short04"),
-    "woman_jacket": ("woman", dict(W, age=0.45), "young_f", "jacket", "boot", "ponytail01"),
-    "woman_jumper": ("woman", dict(W, age=0.58, weight=0.52), "mid_f", "jumper", "sneaker", "long01"),
-    "woman_skirt": ("woman", dict(W, age=0.6), "mid_f", "skirt", "derby", "bob02"),
-    "elder_suit": ("elder", dict(M, age=0.9, muscle=0.4, weight=0.62), "old_m", "suit", "derby", "short02"),
-    "elder_jacket": ("elder", dict(W, age=0.88, weight=0.6), "old_f", "jacket", "derby", "ponytail01"),
-    "teen_jumper": ("teen", dict(M, age=0.38, muscle=0.45, weight=0.38, height=0.6), "young_m", "jumper", "sneaker", "short03"),
-    "teen_stripes": ("teen", dict(W, age=0.38, weight=0.38, height=0.7), "young_f", "stripes", "sneaker", "long01"),
-    "child_jumper": ("child", dict(M, age=0.14, gender=0.6, muscle=0.5), "young_m", "jumper", "sneaker", "short03"),
-    "child_jacket": ("child", dict(W, age=0.14, gender=0.3, muscle=0.5), "young_f", "jacket", "sneaker", "ponytail01"),
-    "cyclist_jacket": ("cyclist", dict(M, age=0.55), "mid_m", "jacket", "sneaker", "short01"),
+    "man_jacket": ("man", dict(M, age=0.62, weight=0.56), "mid_m", "jacket", "derby", "parted"),
+    "man_shirt": ("man", dict(M, age=0.5, muscle=0.6), "young_m", "shirt", "boot", "cropped"),
+    "man_jumper": ("man", dict(M, age=0.45, weight=0.45), "young_m", "jumper", "sneaker", "swept"),
+    "woman_jacket": ("woman", dict(W, age=0.45), "young_f", "jacket", "boot", "pony"),
+    "woman_jumper": ("woman", dict(W, age=0.58, weight=0.52), "mid_f", "jumper", "sneaker", "long"),
+    "woman_skirt": ("woman", dict(W, age=0.6), "mid_f", "skirt", "derby", "bob"),
+    "elder_suit": ("elder", dict(M, age=0.9, muscle=0.4, weight=0.62), "old_m", "suit", "derby", "thin"),
+    "elder_jacket": ("elder", dict(W, age=0.88, weight=0.6), "old_f", "jacket", "derby", "set"),
+    "teen_jumper": ("teen", dict(M, age=0.38, muscle=0.45, weight=0.38, height=0.6), "young_m", "jumper", "sneaker", "mop"),
+    "teen_stripes": ("teen", dict(W, age=0.38, weight=0.38, height=0.7), "young_f", "stripes", "sneaker", "wavy"),
+    "child_jumper": ("child", dict(M, age=0.14, gender=0.6, muscle=0.5), "young_m", "jumper", "sneaker", "mop"),
+    "child_jacket": ("child", dict(W, age=0.14, gender=0.3, muscle=0.5), "young_f", "jacket", "sneaker", "pony"),
+    "cyclist_jacket": ("cyclist", dict(M, age=0.55), "mid_m", "jacket", "sneaker", "crew"),
 }
 # The zombies of tools/zombies.py the same way, on their own skeletons (web/public/models/zombies.glb): shabby, no wounds.
 HORDE = {
-    "zombie_shirt": ("shirt", dict(M, age=0.6, weight=0.3, muscle=0.35), "dead", "suit", "derby", "short02"),
-    "zombie_hoodie": ("hoodie", dict(M, age=0.42, weight=0.32, muscle=0.4), "dead", "jumper", "sneaker", "short03"),
-    "zombie_overall": ("overall", dict(M, age=0.75, weight=0.68), "dead", "work", "boot", "short04"),
-    "zombie_farmer": ("farmer", dict(M, age=0.8, weight=0.95, muscle=0.4), "dead", "stripes", "boot", "short01"),
-    "zombie_big": ("big", dict(M, age=0.6, weight=0.72, muscle=0.95), "dead", "jacket", "boot", "short01"),
+    "zombie_shirt": ("shirt", dict(M, age=0.6, weight=0.3, muscle=0.35), "dead", "suit", "derby", "thin"),
+    "zombie_hoodie": ("hoodie", dict(M, age=0.42, weight=0.32, muscle=0.4), "dead", "jumper", "sneaker", "mop"),
+    "zombie_overall": ("overall", dict(M, age=0.75, weight=0.68), "dead", "work", "boot", "thin"),
+    "zombie_farmer": ("farmer", dict(M, age=0.8, weight=0.95, muscle=0.4), "dead", "stripes", "boot", "crew"),
+    "zombie_big": ("big", dict(M, age=0.6, weight=0.72, muscle=0.95), "dead", "jacket", "boot", "crew"),
 }
 # The young footballers: the same people in a kit (`kit`), for a figure whose colours name its socks' (villagers.ts lookOf).
 KIT = {
-    "child_kit_a": ("child", dict(M, age=0.14, gender=0.6, muscle=0.5), "young_m", "kit", "sneaker", "short02"),
-    "child_kit_b": ("child", dict(W, age=0.14, gender=0.3, muscle=0.5), "young_f", "kit", "sneaker", "ponytail01"),
-    "child_kit_c": ("child", dict(M, age=0.15, gender=0.6, muscle=0.5, weight=0.42), "young_m", "kit", "sneaker", "short01"),
-    "teen_kit_a": ("teen", dict(M, age=0.38, muscle=0.5, weight=0.4, height=0.6), "young_m", "kit", "sneaker", "short04"),
-    "teen_kit_b": ("teen", dict(W, age=0.38, weight=0.4, height=0.7), "young_f", "kit", "sneaker", "ponytail01"),
+    "child_kit_a": ("child", dict(M, age=0.14, gender=0.6, muscle=0.5), "young_m", "kit", "sneaker", "mop"),
+    "child_kit_b": ("child", dict(W, age=0.14, gender=0.3, muscle=0.5), "young_f", "kit", "sneaker", "pony"),
+    "child_kit_c": ("child", dict(M, age=0.15, gender=0.6, muscle=0.5, weight=0.42), "young_m", "kit", "sneaker", "crew"),
+    "teen_kit_a": ("teen", dict(M, age=0.38, muscle=0.5, weight=0.4, height=0.6), "young_m", "kit", "sneaker", "cropped"),
+    "teen_kit_b": ("teen", dict(W, age=0.38, weight=0.4, height=0.7), "young_f", "kit", "sneaker", "pony"),
 }
 EVERY = {**LOOKS, **HORDE, **KIT}
 FEET = "shoes05"  # MakeHuman's pair that says where the feet are
 BROW = "eyebrow001"  # everyone's: the one whose picture is in the stack (another's shape lies beside it: half of the villagers had one brow or none)
 BROAD = {"big": 1.3, "overall": 1.06, "farmer": 1.04}  # how much broader than its own height asks for a trunk is
 HEAD = {"child": 1.13, "teen": 1.05, "big": 1.16}  # how much bigger a head is made: a child's is a larger part of it
-NEAR_TRIS, MID_TRIS = 15000, 4200
+NEAR_TRIS, MID_TRIS = 12300, 2950  # without the hair of tools/hair_cuts.py
+MOST, MOST_HORDE = (19500, 4200), (17000, 4200)  # with it: a game draws dozens of zombies near by
+ASSET_TRIS = 2600, 850  # what MakeHuman's own hair has of a figure's, where a cut begins with it: most of that goes
 # The bone of ours each of MPFB's belongs to (its share, for one between two).
 TO = {"Root": {"Hips": 1}, "pelvis": {"Hips": 1}, "spine_01": {"Hips": 0.35, "Spine": 0.65}, "spine_02": {"Spine": 0.6, "Chest": 0.4}, "spine_03": {"Chest": 1},
       "neck_01": {"Neck": 1}, "head": {"Head": 1}}
@@ -173,6 +177,7 @@ def person(look, pack, bend=True):
     from bl_ext.blender_org.mpfb.services.targetservice import TargetService
 
     kind, sliders, skin, suit, _, hair = EVERY[look]
+    hair = hair_cuts.ASSETS.get(hair) if hair in hair_cuts.CUTS else hair
     before = set(bpy.data.objects)
     m = TargetService.get_default_macro_info_dict()
     m.update(sliders)
@@ -183,6 +188,8 @@ def person(look, pack, bend=True):
     parts = {"body": h}
     for name, sort, path in (("eyes", "Eyes", "eyes/low-poly/low-poly"), ("brows", "Eyebrows", f"eyebrows/{BROW}/{BROW}"), ("lashes", "Eyelashes", "eyelashes/eyelashes01/eyelashes01"),
                              ("hair", "Hair", f"hair/{hair}/{hair}"), ("cloth", "Clothes", "clothes/{0}/{0}".format(KIT_AT[4] if suit == "kit" else CLOTH[suit][1])), ("shoes", "Clothes", f"clothes/{FEET}/{FEET}")):
+        if name == "hair" and not hair:
+            continue
         had = set(bpy.data.objects)
         HumanService.add_mhclo_asset(os.path.join(pack, path + ".mhclo"), h, asset_type=sort, material_type="MAKESKIN", set_up_rigging=True, interpolate_weights=True, import_weights=True, subdiv_levels=0)
         parts[name] = next(o for o in bpy.data.objects if o not in had and o.type == "MESH")
@@ -577,16 +584,23 @@ def things(F, got, T, base, kind):
     c = Vector((0, (min(p.y for p in cran) + max(p.y for p in cran)) / 2, ez + 0.3 * (top - ez)))
     k = (top - ez) / 0.115  # this head against a grown-up's
     if kind != "cyclist":
-        # A knitted hat, pulled over this very hair: as far out as the hair or the skull is in each direction.
-        tree = BVHTree.FromPolygons([p[:] for p in head["co"]] + [p[:] for p in got["hair"]["co"]], head["faces"] + [[len(head["co"]) + i for i in f] for f in got["hair"]["faces"]])
+        # A knitted hat, pulled over the head (and MakeHuman's hair, for who has it): as far out as that is in each direction.
+        # A cut's locks lie pressed under it (world/crowd.ts).
+        hair = got.get("hair", dict(co=[], faces=[]))
+        tree = BVHTree.FromPolygons([p[:] for p in head["co"]] + [p[:] for p in hair["co"]], head["faces"] + [[len(head["co"]) + i for i in f] for f in hair["faces"]])
         rows, seg = 9, 28
         out = np.zeros((rows, seg))
+        # Its edge: over the ears' tops and lower still behind; over a tail, if there is one, that comes out under it.
+        tail = [p.z for p in hair["co"] if p.y > max(q.y for q in cran) + 0.035 * k]
+        edge = ((max(tail) - c.z) / (0.105 * k) + 0.24, 0.0) if tail else (-0.24, -0.14)
         dirs = {}
         for r in range(rows):
             up = -0.12 + (math.pi / 2 + 0.12) * r / (rows - 1)
             for s in range(seg):
                 a = 2 * math.pi * s / seg
-                d = Vector((math.cos(a) * math.cos(up), math.sin(a) * math.cos(up), math.sin(up) + (0.05 * math.sin(a) if r < 3 else 0))).normalized()
+                b = math.sin(a)  # 1 behind, -1 in front
+                low = (edge[1] + (edge[0] - 0.095) / 2 * b + ((edge[0] + 0.095) / 2 - edge[1]) * b * b) * (1 - r / (rows - 1))
+                d = Vector((math.cos(a) * math.cos(up), math.sin(a) * math.cos(up), math.sin(up) + low)).normalized()
                 hit = tree.ray_cast(c + d * 0.4, -d, 0.4)
                 out[r, s] = 0.4 - hit[3] if hit[0] else 0.09 * k
                 dirs[r, s] = d
@@ -646,25 +660,22 @@ def things(F, got, T, base, kind):
         co += [p + Vector((-hw, 0.004 * k, 0)), p + Vector((-hw * 0.4, -0.006 * k, 0)), p + Vector((hw * 0.4, -0.006 * k, 0)), p + Vector((hw, 0.004 * k, 0)), p + Vector((hw * 0.5, 0.008 * k, 0)), p + Vector((-hw * 0.5, 0.008 * k, 0))]
     faces = [[i * 6 + j, (i + 1) * 6 + j, (i + 1) * 6 + (j + 1) % 6, i * 6 + (j + 1) % 6] for i in range(6) for j in range(6)] + [[36 + j for j in range(6)][::-1]]
     F.add(co, [{"Chest": 1.0}] * len(co), faces, [[(co[i].x / 0.09, co[i].z / 0.09) for i in f] for f in faces], ACC2, KNIT, SCARF)
-    # From the villagers' own figure: the umbrella, the bag, the stick, the bike and the helmet.
+    if kind == "cyclist":
+        co, faces, slots = bike_helmet.helmet((head["co"], head["faces"]), c, ez, k, (ACC2, DARK, TYRE))
+        F.add(co, [{"Head": 1.0}] * len(co), faces, [[(0.5, 0.5)] * len(f) for f in faces], slots, PLAIN, HAT)
+        under_hat(F, BVHTree.FromPolygons([p[:] for p in co], faces), Vector((0, c.y, ez + 0.05 * k)))
+    # From the villagers' own figure: the umbrella, the bag, the stick and the bike.
     ride = ("Bike", "Crank", "WheelF", "WheelR")
     take = []
     for vs, slot, group, shade in base["faces"]:
         machine = any(b in ride for i in vs for b in base["w"][i])
-        if group in (UMB, BAG) or (group == 0 and (machine or slot == LEATHER)) or (kind == "cyclist" and group == HAT):
+        if group in (UMB, BAG) or (group == 0 and (machine or slot == LEATHER)):
             take.append((vs, slot, group))
     for group in sorted({g for _, _, g in take}):
         mine = [t for t in take if t[2] == group]
         ids = sorted({i for vs, _, _ in mine for i in vs})
         at = {i: n for n, i in enumerate(ids)}
         co = [base["co"][i].copy() for i in ids]
-        if group == HAT:  # the helmet, on this head
-            lo, hi = min(p.z for p in co), max(p.z for p in co)
-            mid = Vector((0, (min(p.y for p in co) + max(p.y for p in co)) / 2, lo))
-            half = max(abs(p.x) for p in co)
-            want = max(abs(p.x) for p in cran) * 1.24 / half
-            to = Vector((0, c.y + 0.004, ez + 0.026 * k))
-            co = [to + (p - mid) * want for p in co]
         w, faces, slots = [dict(base["w"][i]) for i in ids], [[at[i] for i in vs] for vs, _, _ in mine], [s for _, s, _ in mine]
         if group == BAG:
             same = {}
@@ -672,8 +683,6 @@ def things(F, got, T, base, kind):
             faces = [[one[i] for i in f] for f in faces]
             faces, slots = refined(co, w, faces, slots)
             carried(co, faces, w, worn)
-        if group == HAT:
-            under_hat(F, BVHTree.FromPolygons([p[:] for p in co], faces), Vector((0, c.y, ez + 0.05 * k)))
         F.add(co, w, faces, [[(0.5, 0.5)] * len(f) for f in faces], slots, PLAIN, group)
     return ez, k
 
@@ -702,6 +711,21 @@ def covered(co, faces, over, reach, tilt):
     for _ in range(2):  # two rows of faces are left along each edge, so that no gap shows there when the figure moves
         open_ = {i for f, u in zip(faces, out) if not u for i in f}
         out = [u and not any(i in open_ for i in f) for f, u in zip(faces, out)]
+    return out
+
+
+def sunk(co, faces, over, deep=0.009):
+    """Where the skin along the edge of a garment is for a lighter copy: what lies under it a little further in, or its few
+    faces would come through."""
+    tree, nrm = BVHTree.FromPolygons([v[:] for v in over[0]], over[1]), {}
+    for f in faces:
+        n = (co[f[1]] - co[f[0]]).cross(co[f[2]] - co[f[0]])
+        for i in f:
+            nrm[i] = nrm.get(i, Vector()) + n
+    out = [p.copy() for p in co]
+    for i, n in nrm.items():
+        if n.length > 1e-12 and tree.ray_cast(co[i] - n.normalized() * 0.002, n.normalized(), 0.03)[0]:
+            out[i] -= n.normalized() * deep
     return out
 
 
@@ -910,7 +934,7 @@ def dress(look, got, pack, T, fine=1, socks=False):
         under = covered(b["co"], faces, (got["cloth"]["co"], got["cloth"]["faces"]), lambda z: 0.05 if z > knee else 0.1, 0.9)
         under = [u and not (socks and k == KNIT) for u, k in zip(under, layer)]
         faces, uv, slot, layer = ([x for x, u in zip(a, under) if not u] for a in (faces, uv, slot, layer))
-        F.add(b["co"], b["w"], faces, uv, slot, layer)
+        F.add(b["co"] if fine else sunk(b["co"], faces, (got["cloth"]["co"], got["cloth"]["faces"])), b["w"], faces, uv, slot, layer)
     for part, s, place in (("eyes", FIXED, "eye"), ("brows", HAIR, "brow"), ("lashes", DARK, "lash")):
         p = got[part]
         F.add(p["co"], p["w"], p["faces"], [skin_place(u, place) for u in p["uv"]], s, SKIN_LAYER[skin])
@@ -932,9 +956,10 @@ def dress(look, got, pack, T, fine=1, socks=False):
         if turned:
             F.add(*turned, BOTTOM, layer)
     shod.add(F, shoes, fine, SHOE_AT[style], SHOES, FIXED, (got["cloth"]["co"], got["cloth"]["faces"]) if turned and not fine else None)
-    p = got["hair"]
-    layer, x0, y0, size = HAIR_AT[hair]
-    F.add(p["co"], p["w"], p["faces"], [[(x0 + size * min(1, max(0, u)), y0 + size * min(1, max(0, v))) for u, v in f] for f in p["uv"]], HAIR, layer)
+    if "hair" in got:
+        p = got["hair"]
+        layer, x0, y0, size = HAIR_AT[hair_cuts.ASSETS.get(hair, hair)]
+        F.add(p["co"], p["w"], p["faces"], [[(x0 + size * min(1, max(0, u)), y0 + size * min(1, max(0, v))) for u, v in f] for f in p["uv"]], HAIR, layer)
     print(f"  {look}: skin faces outside the pictures {lost}")
     return F
 
@@ -1084,7 +1109,8 @@ def arrays(o, ao, bones):
 
 
 def write(path, meshes):
-    """A GLB with a mesh a look: positions as floats, the rest packed small (KHR_mesh_quantization)."""
+    """A GLB with a mesh a look: positions as floats, the rest packed small (KHR_mesh_quantization); its hair's locks beside
+    it, if it has them (`Head.packed` of tools/hair_cards.py)."""
     buf = bytearray()
     j = dict(asset=dict(version="2.0", generator="tools/crowd.py"), extensionsUsed=["KHR_mesh_quantization"], extensionsRequired=["KHR_mesh_quantization"], scene=0,
              scenes=[dict(nodes=[])], nodes=[], meshes=[], accessors=[], bufferViews=[], buffers=[{}])
@@ -1106,7 +1132,7 @@ def write(path, meshes):
         j["accessors"].append(acc)
         return len(j["accessors"]) - 1
 
-    for name, extras, (pos, nor, tex, kind, jo, we, col, idx) in meshes:
+    for name, extras, (pos, nor, tex, kind, jo, we, col, idx), *locks in meshes:
         n8 = np.zeros((len(nor), 4), np.int8)
         n8[:, :3] = np.clip(np.round(nor * 127), -127, 127)
         k8 = np.zeros((len(kind), 4), np.int16)
@@ -1116,6 +1142,12 @@ def write(path, meshes):
         small = len(pos) < 65536
         ind = put(idx.astype(np.uint16 if small else np.uint32).reshape(-1, 1), 5123 if small else 5125, "SCALAR", 34963)
         j["meshes"].append(dict(name=name, primitives=[dict(attributes=at, indices=ind)]))
+        for k in locks:
+            while len(buf) % 4:
+                buf.append(0)
+            j["bufferViews"].append(dict(buffer=0, byteOffset=len(buf), byteLength=len(k["raw"])))
+            buf.extend(k["raw"])
+            extras = dict(extras, locks=dict(view=len(j["bufferViews"]) - 1, n=k["n"], r=k["r"], binds=k["binds"]))
         j["nodes"].append(dict(name=name, mesh=len(j["meshes"]) - 1, extras=extras))
         j["scenes"][0]["nodes"].append(len(j["nodes"]) - 1)
     while len(buf) % 4:
@@ -1125,6 +1157,57 @@ def write(path, meshes):
     head += b" " * (-len(head) % 4)
     with open(path, "wb") as f:
         f.write(struct.pack("<III", 0x46546C67, 2, 28 + len(head) + len(buf)) + struct.pack("<II", len(head), 0x4E4F534A) + head + struct.pack("<II", len(buf), 0x004E4942) + bytes(buf))
+
+
+def marks(b):
+    """Where the marks of tools/hair_cuts.py are on this body's skin, in the page's axes; None for one that is hidden."""
+    at = {}
+    for f, u in zip(b["faces"], b["uv"]):
+        for i, (x, y) in zip(f, skin_place(u) or ()):
+            at[x, 1 - y] = i
+    keys, ids, out = np.array(list(at)), list(at.values()), []
+    for mark in hair_cuts.MARKS:
+        far = np.linalg.norm(keys - mark[0], axis=1)
+        p = b["co"][ids[int(far.argmin())]]
+        out.append((p.x, p.z, -p.y) if far.min() < 0.002 else None)
+    return out
+
+
+def figures(look, looks, kinds, pack):
+    """A look's two meshes, near and further off, their hair still to be cut: (name, what the file says of it, `arrays`), and
+    where its head and its neck are."""
+    kind = looks[look][0]
+    base = kinds[kind]
+    T = base["joints"]
+    got, S, tips = person(look, pack)
+    size = fit(got, S, tips, T, kind)
+    made = []
+    for fine in (1, 0):  # near the eye; and for its lighter copy, whose shoes are simple from the start
+        mine = copy.deepcopy(got)
+        F = dress(look, mine, pack, T, fine)
+        if looks is HORDE:  # without toes; the names as in its own file
+            for w in F.w:
+                for s in "LR":
+                    if "Toe" + s in w:
+                        w["Foot" + s] = w.get("Foot" + s, 0) + w.pop("Toe" + s)
+        elif looks is not KIT:
+            things(F, mine, T, base, kind)
+        made.append(build(look, F))
+    o = made[0]
+    full = tris(o)
+    want, want_mid = (n + m * (looks[look][5] in hair_cuts.ASSETS) for n, m in zip((NEAR_TRIS, MID_TRIS), ASSET_TRIS))
+    near = lighter(o, look + "_near", want) if full > want else o
+    bones = [b for b in BONES] + (["Bike", "Crank", "WheelF", "WheelR"] if kind == "cyclist" else [])
+    out = []
+    for ob, name in ((near, look), (lighter(made[1], look + "_mid", want_mid), look + "_mid")):
+        hidden = {p.index for p in ob.data.polygons if ob.data.uv_layers["uv1"].data[p.loop_indices[0]].uv[0] >= 16 and int(ob.data.uv_layers["uv1"].data[p.loop_indices[0]].uv[0]) not in (FIXED, HAIR + 16 * UNDER_HAT)}
+        out.append((name, dict(kind=kind, bones=bones, shoes=looks[look][4]), arrays(ob, shade(ob, hidden), bones)))
+    top = max(p.z for p in got["body"]["co"])
+    print(f"LOOK {look}: {full} triangles, near {tris(near)}, mid {len(out[1][2][7]) // 3}, points {len(out[0][2][0])}, size {size:.3f}, tall {top:.3f}")
+    where = dict(marks=marks(got["body"]), woman=looks[look][1]["gender"] < 0.5, joints=[(T[b].x, T[b].z, -T[b].y) for b in ("Neck", "Head")])
+    for ob in list(bpy.data.objects):
+        bpy.data.objects.remove(ob, do_unlink=True)
+    return out, where
 
 
 def main():
@@ -1142,35 +1225,8 @@ def main():
     a.out = a.out or os.path.join(ROOT, "web/public/models", "horde.glb" if a.horde else "crowd_kit.glb" if a.kit else "crowd.glb")
     meshes = []
     for look in a.only or looks:
-        kind = looks[look][0]
-        base = kinds[kind]
-        T = base["joints"]
-        got, S, tips = person(look, pack)
-        size = fit(got, S, tips, T, kind)
-        made = []
-        for fine in (1, 0):  # near the eye; and for its lighter copy, whose shoes are simple from the start
-            mine = copy.deepcopy(got)
-            F = dress(look, mine, pack, T, fine)
-            if a.horde:  # without toes; the names as in its own file
-                for w in F.w:
-                    for s in "LR":
-                        if "Toe" + s in w:
-                            w["Foot" + s] = w.get("Foot" + s, 0) + w.pop("Toe" + s)
-            elif not a.kit:
-                things(F, mine, T, base, kind)
-            made.append(build(look, F))
-        o = made[0]
-        full = tris(o)
-        near = lighter(o, look + "_near", NEAR_TRIS) if full > NEAR_TRIS else o
-        bones = [b for b in BONES] + (["Bike", "Crank", "WheelF", "WheelR"] if kind == "cyclist" else [])
-        for ob, name in ((near, look), (lighter(made[1], look + "_mid", MID_TRIS), look + "_mid")):
-            hidden = {p.index for p in ob.data.polygons if ob.data.uv_layers["uv1"].data[p.loop_indices[0]].uv[0] >= 16 and int(ob.data.uv_layers["uv1"].data[p.loop_indices[0]].uv[0]) not in (FIXED, HAIR + 16 * UNDER_HAT)}
-            arr = arrays(ob, shade(ob, hidden), bones)
-            meshes.append((name, dict(kind=kind, bones=bones, shoes=looks[look][4]), arr))
-        top = max(p.z for p in got["body"]["co"])
-        print(f"LOOK {look}: {full} triangles, near {tris(near)}, mid {len(meshes[-1][2][7]) // 3}, points {len(meshes[-2][2][0])}, size {size:.3f}, tall {top:.3f}")
-        for ob in list(bpy.data.objects):
-            bpy.data.objects.remove(ob, do_unlink=True)
+        two, where = figures(look, looks, kinds, pack)
+        meshes += hair_cuts.cut(looks[look][5], two, where, MOST_HORDE if a.horde else MOST, shabby=a.horde)
     write(a.out, meshes)
     print("WROTE %s %.0f KB" % (a.out, os.path.getsize(a.out) / 1024))
 

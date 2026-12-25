@@ -11,6 +11,7 @@ A cropped head (`Cropped`) is measured from its middle: the skull is what a line
 each place on it how thick the hair lies, how long it is and which way it goes; the cap itself goes down onto the skull,
 dark: what shows between the locks. A ponytail (`pony`) keeps its cap, a little fuller; the locks run over it to the tie.
 """
+import heapq
 import json
 import math
 import os
@@ -23,7 +24,7 @@ from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from crowd_layout import HAIR, HAIR_AT, SOLID, STRANDS, lock_at  # noqa: E402
+from crowd_layout import HAIR, HAIR_AT, SKIN_LAYER, SOLID, STRANDS, lock_at  # noqa: E402
 
 SKIN, DARK = 0, 10  # colour slots of tools/crowd.py
 THICK, LOOSE, SHORT, COMBED = 0, 8, 16, 24  # the first cell of each row of the picture (tools/hair_strands.py)
@@ -45,6 +46,14 @@ def octa(v):
     if v[2] < 0:
         x, y = (1 - abs(v[1])) * (1 if v[0] >= 0 else -1), (1 - abs(v[0])) * (1 if v[1] >= 0 else -1)
     return int(round((x * 0.5 + 0.5) * 255)), int(round((y * 0.5 + 0.5) * 255))
+
+
+def coarse(bind):
+    """How a place moves with the bones, its weights in steps of 1/32: a head has a few dozen ways then, not hundreds."""
+    joints, w = bind[0], np.round(np.asarray(bind[1], float) / 8) * 8
+    w[np.argmax(w)] += 255 - w.sum()
+    order = np.argsort(-w, kind="stable")
+    return (*(int(joints[i]) if w[i] else 0 for i in order), *(int(w[i]) for i in order))
 
 
 class Noise:
@@ -94,46 +103,58 @@ class Head:
         self.tri = idx.reshape(-1, 3)
         layer, slot = self.kind[self.tri[:, 0], 1], self.kind[self.tri[:, 0], 0] % 16
         self.hair = np.isin(layer, sorted({v[0] for v in HAIR_AT.values()})) & (slot == HAIR)
-        self.skin = (layer >= 10) & (layer < 16) & (slot == SKIN)
+        self.skin = np.isin(layer, list(SKIN_LAYER.values())) & (slot == SKIN)
         self.drop = np.zeros(len(self.tri), bool)
+        self.bald = np.zeros(len(self.tri), bool)  # skin where none grows
         self.sky = self.col[:, 0].astype(float) / 255  # as it was before any of this
         self.share, self.wider = share, share ** -0.5  # a lighter copy has so many of the locks, and wider ones
         self.rnd, self.noise = np.random.default_rng(seed), Noise(seed)
-        self.more = dict(pos=[], nor=[], tex=[], kind=[], jo=[], we=[], col=[], idx=[])
-        self.made = 0
+        self.more = dict(pos=[], nor=[], tex=[], kind=[], jo=[], we=[], col=[], idx=[])  # single points and faces that come to it
+        self.locks = []
+        self.frame = None  # what brought it to the head its cut was made on (tools/hair_cuts.py)
+
+    made = property(lambda self: len(self.locks))
 
     def lock(self, rows, wide, cell, at, depth=1.0, full=1.0, end=0.85, sky=None, root=None, tones=(60, 195), down=None):
         """One strip. `rows`: (place, the head's outward side there, across the strip: longer where it is wider) from root to
-        tip; `at`: the point (or one for each row) whose bones it follows; `depth`: 0 under the others, 1 on top; `full`: 0
-        lies flat between its neighbours, 1 is a tuft of its own; `sky`: how much of it it sees, if not as much as that point
-        did; `root`: how much darker it is there; `tones`: between which its own tone lies (of 1 to 252); `down`: how far down
-        its picture each row is, if not evenly."""
-        rnd, m = self.rnd, self.more
-        u0, v0, u1, v1 = lock_at(cell)
-        if rnd.random() < 0.5:
-            u0, u1 = u1, u0
-        first, tone = len(self.pos) + len(m["pos"]), int(rnd.integers(*tones))
-        n_rows = len(rows)
+        tip; `at`: the point (or one for each row) whose bones it follows, or the bones and their weights; `depth`: 0 under
+        the others, 1 on top; `full`: 0 lies flat between its neighbours, 1 is a tuft of its own; `sky`: how much of it it
+        sees (or for each row), if not as much as that point did; `root`: how much darker it is there; `tones`: between which
+        its own tone lies (of 1 to 252); `down`: how far down its picture each row is, if not evenly."""
+        flip, tone, mine = self.rnd.random() < 0.5, int(self.rnd.integers(*tones)), []
         for r, (p, n, w) in enumerate(rows):
-            q = r / (n_rows - 1)
-            f = unit(rows[min(r + 1, n_rows - 1)][0] - rows[max(r - 1, 0)][0])
-            half = wide / 2 * (1.0 if q < 0.8 else end)
+            q = r / (len(rows) - 1)
+            v = at[r] if isinstance(at, (list, tuple)) else at
+            bind = v if isinstance(v, np.ndarray) else np.stack([self.jo[v], self.we[v]])
+            dark = (1 - (0.3 + 0.35 * full if root is None else root) * (1 - min(1.0, q / 0.6))) * (1 - (0.16 + 0.22 * full) * (1 - depth))
+            light = sky[r] if isinstance(sky, (list, np.ndarray)) else sky or max(0.5, self.sky[v])
+            mine.append((p, n, w, bind, int(255 * min(1, light * dark)), q if down is None else down[r], 0))
+        self.locks.append((cell, flip, tone, full, end, wide, mine))
+
+    def strip(self, lock, m):
+        """The points and faces of a lock, as web/src/net/hairLocks.ts makes them in the page for who has only its middle line."""
+        first = len(self.pos) + len(m["pos"])
+        cell, flip, tone, full, end, wide, rows = lock
+        u0, v0, u1, v1 = lock_at(cell)
+        if flip:
+            u0, u1 = u1, u0
+        last = len(rows) - 1
+        for r, (p, n, w, bind, light, down, group) in enumerate(rows):
+            f = unit(rows[min(r + 1, last)][0] - rows[max(r - 1, 0)][0])
+            half = wide / 2 * (1.0 if r / last < 0.8 else end)
             face = unit(np.cross(f, w))
             face = face if face @ n > 0 else -face
-            v = at[r] if isinstance(at, (list, tuple)) else at
-            dark = (1 - (0.3 + 0.35 * full if root is None else root) * (1 - min(1.0, q / 0.6))) * (1 - (0.16 + 0.22 * full) * (1 - depth))
             for sd in (-1, 1):
                 m["pos"].append(p + w * half * sd)
                 m["nor"].append(unit(n * (1 - 0.3 * full) + face * 0.3 * full + w * sd * min(0.32, 0.6 * full)))
-                m["tex"].append((u0 if sd < 0 else u1, v0 + (v1 - v0) * (q if down is None else down[r])))
-                m["kind"].append((HAIR, STRANDS))
-                m["jo"].append(self.jo[v])
-                m["we"].append(self.we[v])
-                m["col"].append((int(255 * min(1, (sky or max(0.5, self.sky[v])) * dark)), *octa(f), tone))
+                m["tex"].append((u0 if sd < 0 else u1, v0 + (v1 - v0) * down))
+                m["kind"].append((HAIR + 16 * group, STRANDS))
+                m["jo"].append(bind[0])
+                m["we"].append(bind[1])
+                m["col"].append((light, *octa(f), tone))
             if r:
                 i = first + r * 2
                 m["idx"] += [i - 2, i - 1, i, i - 1, i + 1, i]
-        self.made += 1
 
     def spots(self, faces, many, tries=6):
         """Places spread evenly over those faces of the figure, `many` of them (a number for each face), until as many locks
@@ -162,16 +183,97 @@ class Head:
         a, b, c = (self.pos[self.tri[faces][:, i]] for i in range(3))
         return np.linalg.norm(np.cross(b - a, c - a), axis=1) / 2
 
-    def mesh(self):
-        old, base, more = self.tri[~self.drop], len(self.pos), self.more
-        tri = np.concatenate([old, np.array(more["idx"], np.int64).reshape(-1, 3)])
-        put = lambda a, k: np.concatenate([a, np.array(more[k], dtype=a.dtype).reshape(-1, a.shape[1])])
-        pos, nor, col = put(np.round(self.pos * 8192) / 8192, "pos"), put(self.nor, "nor"), self.col
-        head = np.unique(old[self.skin[~self.drop] & (pos[old[:, 0], 1] > 1.55)])
+    def bare(self, tri, slot):
+        """Which of those faces cast shade on the head: not what a villager may wear over it (a hat, a scarf)."""
+        s = slot[tri[:, 0]]
+        return (s < 16) | (s == 31) | (s >= 16 * 9) if self.frame else np.ones(len(tri), bool)
+
+    def mesh(self, locks=True):
+        """All of it as one mesh, the locks too (or without them: `packed`)."""
+        all_ = {k: list(v) for k, v in self.more.items()}
+        for lock in self.locks:
+            self.strip(lock, all_)
+        old = self.tri[~self.drop]
+        faces = lambda m: np.concatenate([old, np.array(m["idx"], np.int64).reshape(-1, 3)])
+        put = lambda a, k, m: np.concatenate([a, np.array(m[k], dtype=a.dtype).reshape(-1, a.shape[1])])
+        pos, nor, tri, col = put(np.round(self.pos * 8192) / 8192, "pos", all_), put(self.nor, "nor", all_), faces(all_), self.col
+        near = self.skin[~self.drop] & (pos[old[:, 0], 1] > 1.55)
+        if self.frame:  # a villager's hair may hang over the shoulders
+            solid = self.bare(tri, put(self.kind, "kind", all_)[:, 0])
+            low = min([1.55] + [r[0][1] for k in self.locks for r in k[-1]]) - 0.04
+            near = near | (solid[:len(old)] & ~self.hair[~self.drop] & (pos[old[:, 0], 1] > low))
+            tri = tri[solid]
+        head = np.unique(old[near])
         col[head, 0] = np.round(255 * sky(pos, nor, tri, head))  # the skin was measured under the old hair
-        out = [pos, nor, put(self.tex, "tex"), put(self.kind, "kind"), put(self.jo, "jo"), put(self.we, "we"), put(col, "col")]
+        m = all_ if locks else self.more
+        pos, nor, tri = put(np.round(self.pos * 8192) / 8192, "pos", m), put(self.nor, "nor", m), faces(m)
+        if self.frame:
+            pos, nor = np.round(self.frame.here(pos) * 8192) / 8192, nor @ self.frame.a.T
+            nor /= np.maximum(1e-9, np.linalg.norm(nor, axis=1, keepdims=True))
+        out = [pos.astype(np.float32), nor.astype(np.float32), put(self.tex, "tex", m), put(self.kind, "kind", m), put(self.jo, "jo", m), put(self.we, "we", m), put(col, "col", m)]
         used, back = np.unique(tri, return_inverse=True)  # the points no face has any more go
         return (*[x[used] for x in out], back.reshape(-1).astype(np.uint32))
+
+    def slim(self, most):
+        """Takes places out of the locks, the least missed first, until all of them together have `most` triangles or fewer."""
+        heap, ready, left = [], [], sum(len(k[-1]) - 1 for k in self.locks)
+
+        def missed(i, k):
+            """How far off the lock is, at worst, without its place `k`: in metres, all that a place says counted in."""
+            what, along, before, after = ready[i]
+            a, b = before[k], after[k]
+            t = ((along[a + 1:b] - along[a]) / max(1e-9, along[b] - along[a]))[:, None]
+            return float(np.linalg.norm(what[a + 1:b] - what[a] * (1 - t) - what[b] * t, axis=1).max())
+
+        for i, (*_, wide, rows) in enumerate(self.locks):
+            p, n, w = (np.array([r[k] for r in rows], float) for k in range(3))
+            along = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]
+            joints = sorted({int(j) for r in rows for j in r[3][0]})
+            moves = np.array([[sum(int(x) for j, x in zip(*r[3]) if j == b) for b in joints] for r in rows]) / 255
+            light, down, press = (np.array([f(r) for r in rows], float)[:, None] for f in (lambda r: r[4] / 255, lambda r: r[5], lambda r: max(0, r[6] - 9) * 0.006))
+            what = np.concatenate([p, w * wide / 2, n * 0.004, light * 0.004, down * along[-1] * 0.1, moves * 0.02, press], 1) * (0.4 + light.mean())
+            ready.append((what, along, list(range(-1, len(rows) - 1)), list(range(1, len(rows) + 1))))
+            heap += [(missed(i, k), i, k) for k in range(1, len(rows) - 1)]
+        heapq.heapify(heap)
+        gone = set()
+        while left * 2 > most and heap:
+            far, i, k = heapq.heappop(heap)
+            if (i, k) in gone:
+                continue
+            now = missed(i, k)
+            if now > far + 1e-9:  # its neighbours have gone since
+                heapq.heappush(heap, (now, i, k))
+                continue
+            before, after = ready[i][2:]
+            before[after[k]], after[before[k]] = before[k], after[k]
+            gone.add((i, k))
+            left -= 1
+        self.locks = [(*lock, [r for k, r in enumerate(rows) if (i, k) not in gone]) for i, (*lock, rows) in enumerate(self.locks)]
+        return left * 2
+
+    def packed(self):
+        """The mesh without its locks, and those as `crowd.write` puts them in the file: of each only its middle line, a
+        quarter of what the finished strips take. The page makes them (web/src/net/hairLocks.ts, which says how it reads this)."""
+        binds, first, line, place, small = {}, [], [], [], []
+        size = self.frame.size if self.frame else 1.0
+        for cell, flip, tone, full, end, wide, rows in self.locks:
+            line.append((len(rows), cell + 32 * flip, tone, round(255 * full), round(255 * end)))
+            first.append(round(wide * size * 40000))
+            p, n, w = (np.array([r[k] for r in rows], float) for k in range(3))
+            if self.frame:
+                p, n, w = self.frame.here(p), n @ self.frame.a.T, w @ self.frame.b / size
+            p = np.round(p * 8192).astype(int)
+            place.append(np.diff(p, axis=0, prepend=np.zeros((1, 3), int)))
+            here = []
+            for r, a, b in zip(rows, n, w):
+                bind = binds.setdefault(coarse(r[3]), len(binds))
+                here.append((*octa(a), *octa(b), min(255, round(160 * float(np.linalg.norm(b)))), r[4], round(255 * r[5]), bind, r[6]))
+            small.append(np.diff(np.array(here), axis=0, prepend=np.zeros((1, 9), int)) % 256)
+        if len(binds) > 256:
+            raise SystemExit(f"{len(binds)} ways to move with the bones: more than a byte")
+        place, small = np.concatenate(place), np.concatenate(small)
+        raw = np.array(first, "<u2").tobytes() + place.T.astype("<i2").tobytes() + np.array(line, np.uint8).T.tobytes() + small.T.astype(np.uint8).tobytes()
+        return self.mesh(False), dict(n=len(first), r=len(place), binds=[list(b) for b in binds], raw=raw)
 
 
 def sky(pos, nor, tri, which, n=40):
@@ -202,6 +304,9 @@ class Cropped:
     middle = np.array([0.0, 1.69, 0.065])
     line = Line([(-0.03, 1.594), (0.02, 1.600), (0.040, 1.612), (0.046, 1.640), (0.051, 1.672), (0.064, 1.682), (0.078, 1.674), (0.083, 1.645), (0.088, 1.632),
                  (0.101, 1.634), (0.107, 1.660), (0.116, 1.690), (0.127, 1.713), (0.141, 1.729), (0.153, 1.736), (0.166, 1.739)])
+    # Of its locks on top: how thick they stand, their points, how far they wave to and fro, how far their ends come down
+    # again, how many of them are the outermost, a few strands each, and how thick wide flat ones lie under them all.
+    many, rows, curl, settle, loose, lining = 1.0, 6, 0.0, 0.0, 0.16, 0.0
 
     def __init__(self, h):
         faces = h.tri[h.skin & (h.pos[h.tri].mean(1)[:, 1] > 1.5)]
@@ -256,8 +361,8 @@ class Cropped:
         return unit(f * math.cos(a) + np.cross(n, f) * math.sin(a))
 
 
-def cropped(h):
-    cut, rnd = Cropped(h), h.rnd
+def cropped(h, cut=None):
+    cut, rnd = cut or Cropped(h), h.rnd
     # The cap, onto the skull under a third of the hair, and not as far as the hairline: there the skin shows between the hairs.
     caps, keep, ways = np.unique(h.tri[h.hair]), set(), []
     for v in caps:
@@ -270,28 +375,33 @@ def cropped(h):
             keep.add(v)
         h.pos[v], h.nor[v] = s + n * max(0.0006, 0.3 * cut.thick(s)), n
         ways.append(cut.way(s, n, 0))
-    h.drop = h.hair & ~np.array([all(v in keep for v in t) if on else True for t, on in zip(h.tri, h.hair)])
-    h.under(caps, 0.62, ways)
+    if len(caps):  # (tools/hair_cuts.py makes its own)
+        h.drop = h.hair & ~np.array([all(v in keep for v in t) if on else True for t, on in zip(h.tri, h.hair)])
+        h.under(caps, 0.62, ways)
 
     def strip(p, at, long, wide, cell, low, high, n_rows, roll, wild, **more):
         """A strip along the way the hair goes there, from `low` to `high` over the skull (parts of the hair's thickness)."""
         s, n = cut.skull(p)
-        rows = []
+        rows, turn = [], rnd.uniform(0, 1.6) + 3 * cut.noise(s + 9, 0.03) if cut.curl else 0.0
         for r in range(n_rows):
             q = r / (n_rows - 1)
             f = cut.way(s, n, wild)
             w = unit(np.cross(n, f))
-            rows.append((s + n * (0.0008 + cut.thick(s) * (low + (high - low) * math.sin(min(1.0, q / 0.6) * math.pi / 2))), n, w * math.cos(roll) + n * math.sin(roll)))
+            wave = (w * math.sin(turn + 5.2 * q) + n * (0.6 + 0.6 * math.cos(turn + 5.2 * q))) * (cut.curl * min(1, q * 2) * high) if cut.curl else 0
+            up = math.sin(min(1.0, q / 0.6) * math.pi / 2) * (1 - cut.settle * step(0.6, 1.0, q))
+            rows.append((s + wave + n * (0.0008 + cut.thick(s) * (low + (high - low) * up)), n, w * math.cos(roll) + n * math.sin(roll)))
             nxt = cut.skull(s + f * long / (n_rows - 1))
             if nxt is None:
                 return
             s, n = nxt
-        h.lock(rows, wide * h.wider, cell, at, **more)
+        h.lock(rows, wide, cell, at, **more)
 
-    faces = np.flatnonzero(h.skin & (h.pos[h.tri].mean(1)[:, 1] > 1.58))
+    faces = np.flatnonzero(h.skin & ~h.bald & (h.pos[h.tri].mean(1)[:, 1] > 1.58))
     size, mid = h.area(faces), [cut.skull(h.pos[h.tri[f]].mean(0)) for f in faces]
     # The short hair, back and sides: strips with short hairs all over them, in layers. Sparse at the hairline, then ever more.
-    many = np.array([0 if m is None else a * 8.5 * (1 - cut.top(m[0])) * step(-0.012, 0.0, cut.line(m[0])) / (0.022 * 0.012) for a, m in zip(size, mid)])
+    # (Who has fewer and wider ones keeps narrow ones at the hairline, or its edge would show their ends.)
+    edge = lambda d: 1 - step(0.004, 0.022, d)
+    many = np.array([0 if m is None else a * 8.5 * (1 - cut.top(m[0])) * step(-0.012, 0.0, cut.line(m[0])) / (0.022 * 0.012) * (1 + (min(3, 1 / h.share) - 1) * edge(cut.line(m[0]))) for a, m in zip(size, mid)])
     for _, p, at in h.spots(faces, many):
         hit = cut.skull(p)
         d = -1 if hit is None else cut.inside(hit[0])
@@ -301,19 +411,30 @@ def cropped(h):
             continue
         long, depth = rnd.uniform(0.018, 0.026) * (0.6 + 0.4 * step(0.0, 0.02, d)), rnd.random()
         cell = SHORT + int(np.clip(rnd.normal(6.6 - 6.2 * step(-0.002, 0.009, d) + 1.4 * depth, 0.6), 0, 7))
-        strip(hit[0] - f * long / 2, at, long, rnd.uniform(0.009, 0.014), cell, 0.1 + 0.55 * depth, 0.3 + 0.8 * depth, 3, rnd.normal(0, 0.06), 0.5, depth=depth, full=0.03, end=1.0, root=0.0, tones=(108, 148))
+        strip(hit[0] - f * long / 2, at, long, rnd.uniform(0.009, 0.014) * (1 + (h.wider - 1) * (1 - 0.8 * edge(d))), cell, 0.1 + 0.55 * depth, 0.3 + 0.8 * depth, 3, rnd.normal(0, 0.06), 0.5, depth=depth, full=0.03, end=1.0, root=0.0, tones=(108, 148))
+    if cut.lining:
+        many = np.array([0 if m is None else a * cut.lining * step(0.05, 0.6, cut.top(m[0])) * step(0.0, 0.008, cut.line(m[0])) / (0.024 * 0.036 * h.share) for a, m in zip(size, mid)])
+        for _, p, at in h.spots(faces, many):
+            hit = cut.skull(p)
+            if hit is None or cut.inside(hit[0]) < 0.004:
+                continue
+            f, back_ = cut.way(*hit), min(0.018, cut.inside(hit[0]) - 0.004)
+            end = cut.skull(hit[0] + f * (0.036 - back_))
+            if end is None or cut.inside(end[0]) < 0.004:  # a wide blunt end on the forehead
+                continue
+            strip(hit[0] - f * back_, at, 0.036, rnd.uniform(0.020, 0.027), COMBED + int(rnd.integers(0, 4)), 0.06, 0.16, 3, rnd.normal(0, 0.03), 0.6, depth=0.1, full=0.05, end=1.0, root=0.0, tones=(90, 165), down=[0.12, 0.55, 1.0])
     # The top: locks, each over the next.
-    many = np.array([0 if m is None else a * 4.6 * step(0.02, 0.5, cut.top(m[0])) * step(-0.004, 0.004, cut.line(m[0])) * (1 + 0.7 * step(0.11, 0.14, m[0][2])) * cut.dense(m[0]) / (cut.long(m[0]) * 0.0095 * 0.7) for a, m in zip(size, mid)])
+    many = np.array([0 if m is None else a * 4.6 * cut.many * step(0.02, 0.5, cut.top(m[0])) * step(-0.004, 0.004, cut.line(m[0])) * (1 + 0.7 * step(0.11, 0.14, m[0][2])) * cut.dense(m[0]) / (cut.long(m[0]) * 0.0095 * 0.7) for a, m in zip(size, mid)])
     for _, p, at in h.spots(faces, many):
         hit = cut.skull(p)
         if hit is None or cut.inside(hit[0]) < 0.0:
             continue
         s, t = hit[0], cut.top(hit[0])
-        loose = rnd.random() < 0.16  # the outermost, a few strands
+        loose = rnd.random() < cut.loose  # the outermost, a few strands
         depth = rnd.random() ** 0.7 if not loose else 1.0
         cell = LOOSE + int(rnd.integers(0, 6)) if loose else THICK + int(min(7, rnd.integers(0, 6) + (2 if depth > 0.7 else 0)))
         lift = (0.45 + 0.6 * depth) * (rnd.uniform(1.0, 1.15) if loose else 1.0)
-        strip(s, at, cut.long(s) * rnd.uniform(1 - cut.uneven(s), 1 + cut.uneven(s)), rnd.uniform(0.0075, 0.0125) * (0.85 if loose else 1.0), cell, 0.1, lift * rnd.uniform(0.92, 1.08), 6, rnd.normal(0, 0.2), 1,
+        strip(s, at, cut.long(s) * rnd.uniform(1 - cut.uneven(s), 1 + cut.uneven(s)), rnd.uniform(0.0075, 0.0125) * (0.85 if loose else 1.0) * h.wider, cell, 0.1, lift * rnd.uniform(0.92, 1.08), cut.rows, rnd.normal(0, 0.2), 1,
               depth=depth, full=0.35 + 0.45 * t, root=0.04 + 0.38 * t, tones=(50, 205) if t > 0.3 else (90, 165))
 
 
@@ -367,6 +488,8 @@ def pony(h):
     mine = np.unique(h.tri[cap])
     back = pos[mine][:, 2].min()
     tie = pos[mine][pos[mine][:, 2] < back + 0.012].mean(0)
+    left = h.tri[~h.drop]
+    h.sky[mine] = sky(pos, h.nor, left[h.bare(left, h.kind[:, 0])], mine)  # it was measured under those strips, which are gone
 
     # Its hairline: the edge of the mesh, but not where it goes into the tie.
     seen = {}
@@ -375,10 +498,23 @@ def pony(h):
             k = tuple(sorted((same[a], same[b])))
             seen[k] = seen.get(k, 0) + 1
     edge = [k for k, n in seen.items() if n == 1 and np.linalg.norm(pos[k[0]] - tie) > 0.035]
-    rim = KDTree(len(edge) * 3)
-    for i, (a, b) in enumerate(edge):
-        for k, t in enumerate((0, 1 / 3, 2 / 3)):
-            rim.insert(Vector(pos[a] + (pos[b] - pos[a]) * t), i * 3 + k)
+    # The long way round, not a crack that fewer faces left in it.
+    up = {v: v for k in edge for v in k}
+
+    def root(v):
+        while up[v] != v:
+            v = up[v]
+        return v
+    for a, b in edge:
+        up[root(b)] = root(a)
+    way_round = {}
+    for a, b in edge:
+        way_round[root(a)] = way_round.get(root(a), 0) + np.linalg.norm(pos[a] - pos[b])
+    edge = [k for k in edge if way_round[root(k[0])] > 0.12]
+    round_it = [pos[a] + (pos[b] - pos[a]) * t for a, b in edge for t in np.arange(0, 1, 0.002 / max(0.002, np.linalg.norm(pos[b] - pos[a])))]
+    rim = KDTree(len(round_it))
+    for i, p in enumerate(round_it):
+        rim.insert(Vector(p), i)
     rim.balance()
     inside = lambda p: rim.find(Vector(p))[2]
 
@@ -403,8 +539,13 @@ def pony(h):
         a = wild * (0.7 * h.noise(p, 0.03) + 0.3 * h.noise(p + 5, 0.011))
         return unit(f * math.cos(a) + np.cross(n, f) * math.sin(a))
 
-    # The cap is what lies under it all; not as far as the hairline: there the skin shows between the hairs.
-    h.drop[cap] = [min(inside(pos[v]) for v in f) < 0.007 and far(pos[f[0]]) > 0.03 for f in h.tri[cap]]
+    # The cap is what lies under it all; not as far as the hairline: there the skin shows between the hairs, itself in a
+    # shade of theirs that is gone a finger's breadth further: the finest ones, too small for a lock.
+    for v in np.unique(h.tri[skin]):
+        q, _, off, _ = near(pos[v])
+        d = inside(q)
+        h.col[v, 1] = int(255 * (1 - (0.5 + 0.35 * step(0.002, 0.010, d) if d > 0.002 else 0.5 * (1 - step(0.0, 0.014, off)))))
+    h.drop[cap] = [min(inside(pos[v]) for v in f) < 0.009 and far(pos[f[0]]) > 0.03 for f in h.tri[cap]]
     h.under(mine, 0.92, [way(pos[v], h.nor[v], 0) for v in mine])
 
     def combed(p, wide, cell, lift, wild, depth, tones, n_rows=9):
@@ -417,7 +558,7 @@ def pony(h):
             at.append(v)
             left = max(0.0, far(p) - 0.006)
             p, n, _, v = on(p + f * (min(0.01, left / 3) if r == 0 else left * (1 + 1.6 * left) / max(1, n_rows - 1 - r)))
-        if min(ears.find(Vector(p))[2] for p, _, _ in rows) < 0.004:  # through an ear: no
+        if min(ears.find(Vector(p + w * (wide * h.wider * 0.5 * sd)))[2] for p, _, w in rows for sd in (-1, 0, 1)) < 0.0035:  # through an ear: no
             return
         h.lock(rows, wide * h.wider, cell, at, depth, 0.2, end=1.0, root=0.0, tones=tones, down=[0, *np.linspace(0.16, 1, n_rows - 1)])
 
@@ -431,7 +572,8 @@ def pony(h):
             rows.append((p + n * (0.0012 + lift * (r / (n_rows - 1)) ** 1.3), n, unit(np.cross(n, f))))
             at.append(v)
             p, n, _, v = on(p + f * long / (n_rows - 1))
-        h.lock(rows, wide * h.wider, cell, at, 1.0, full, root=0.0)
+        if min(ears.find(Vector(p + w * (wide * h.wider * 0.5 * sd)))[2] for p, _, w in rows for sd in (-1, 0, 1)) > 0.0035:
+            h.lock(rows, wide * h.wider, cell, at, 1.0, full, root=0.0)
 
     long = np.array([np.linalg.norm(pos[b] - pos[a]) for a, b in edge])
     order = np.cumsum(long) / long.sum()
@@ -455,6 +597,22 @@ def pony(h):
         combed(back(p, rnd.uniform(0.003, 0.018)), rnd.uniform(0.012, 0.017), COMBED + int(rnd.integers(0, 4)), rnd.uniform(0.001, 0.0022), 0.12, 0.8, (80, 176))
     for p in hairline(int(round_ / 0.005)):
         combed(back(p, rnd.uniform(-0.003, 0.012)), rnd.uniform(0.008, 0.013), COMBED + int(rnd.integers(4, 8)), rnd.uniform(0.0014, 0.0044), 0.22, 1.0, (56, 200))
+    # No bare spot of the cap between them.
+    lower = 0.0022 if h.share < 1 else 0  # how much further in it goes at the end
+    for _ in range(4):
+        points, quads = [], []
+        for *_, wide, rows in h.locks:
+            quads += [(i, i + 1, i + 3, i + 2) for i in range(len(points), len(points) + 2 * len(rows) - 2, 2)]
+            points += [Vector(p + w * (wide * 0.45 * sd)) for p, _, w, *_ in rows for sd in (-1, 1)]
+        tree, bare = BVHTree.FromPolygons(points, quads), []
+        for _, p, _ in h.spots(cap, h.area(cap) * 26000):
+            q, n, _, _ = on(p)
+            if inside(q) > 0.012 and far(q) > 0.03 and tree.ray_cast(Vector(q + n * 0.02), Vector(-n), 0.0198 + lower)[0] is None and all(np.linalg.norm(q - b) > 0.009 for b in bare):
+                bare.append(q)
+        for q in bare:
+            combed(back(q, -min(0.012, inside(q) - 0.002)), 0.016, COMBED + int(rnd.integers(0, 4)), 0.0012, 0.05, 0.75, (92, 164), 7)
+        if not bare:
+            break
     # What got away: along the hairline, and over the head.
     for p in hairline(int(110 * h.share)):
         stray(back(p, rnd.uniform(-0.003, 0.004)), rnd.uniform(0.01, 0.026), rnd.uniform(0.004, 0.007), LOOSE + int(rnd.integers(2, 8)), rnd.uniform(0.001, 0.004), 0.3, rnd.choice((-1, 1)) * rnd.uniform(0.1, 1.0), 4)
@@ -484,7 +642,8 @@ def pony(h):
     line = [tie + np.array([0, 0.004, 0.006])]
     for a, b in zip(marks[1:], marks[2:]):
         m = q[(q[:, 1] <= (a + marks[0]) / 2) & (q[:, 1] > b)] if len(line) == 1 else q[(q[:, 1] <= a + 0.012) & (q[:, 1] > b)]
-        line.append(np.array([m[:, 0].mean() * 0.6, a, (m[:, 2].min() + m[:, 2].max()) / 2]))
+        if len(m):  # a lighter copy may have none there
+            line.append(np.array([m[:, 0].mean() * 0.6, a, (m[:, 2].min() + m[:, 2].max()) / 2]))
     line.append(np.array([line[-1][0] * 0.8, y0 - 0.01, line[-1][2] + 0.004]))
     line = np.array(line)
     line[1] = [line[1][0], tie[1] - 0.012, tie[2] - 0.018]  # out of the tie before it falls
@@ -520,18 +679,22 @@ def pony(h):
             at.append(near.find(Vector(rows[-1][0]))[1])
         h.lock(rows, rnd.uniform(0.012, 0.018) * (0.7 if loose else 1) * h.wider, LOOSE + int(rnd.integers(0, 5)) if loose else THICK + int(rnd.integers(0, 8)), at, depth, 1.0, 0.6, 0.95, 0.3 if a == 0 else 0.0, (50, 205))
 
+    if lower:  # wide locks over few faces: what lies under them has to lie lower
+        for v in mine:
+            pos[v] = pos[v] - h.nor[v] * lower * step(0.004, 0.016, inside(pos[v]))
+
     # The tie itself, a dark elastic.
     f = unit(mid(0.05) - mid(0))
     x = unit(side - f * (side @ f))
     y = np.cross(f, x)
     at, m, first = near.find(Vector(tie))[1], h.more, len(pos) + len(h.more["pos"])
-    A, B = 14, 6
+    A, B = (14, 6) if h.share == 1 else (8, 4) if h.share > 0.3 else (6, 3)
     for i in range(A):
         for j in range(B):
             t, u = 2 * math.pi * i / A, 2 * math.pi * j / B
             r = x * math.cos(t) + y * math.sin(t)
             n = r * math.cos(u) + f * math.sin(u)
-            m["pos"].append(mid(0.035) + r * 0.0125 + n * 0.0036)
+            m["pos"].append(mid(0.022) + r * 0.0130 + n * 0.0048)
             m["nor"].append(n)
             m["tex"].append((0.0, 0.0))
             m["kind"].append((DARK, -1))
@@ -543,16 +706,19 @@ def pony(h):
 
 
 CUTS = {"short02": cropped, "ponytail01": pony}
+FAR_TRIS = 3900  # a lighter copy's locks
 
 
 def grow(hair, mesh, share=1.0, seed=3):
-    """`mesh` with its hair made of locks, where there is a cut for it."""
+    """`mesh` and the locks that are its hair (`Head.packed`), where there is a cut for it: what `crowd.write` takes."""
     if hair not in CUTS:
-        return mesh
+        return (mesh,)
     h = Head(mesh, share, seed)
     CUTS[hair](h)
-    print(f"  {hair}: {h.made} locks, {len(h.more['idx']) // 3} triangles; the cap {int(h.hair.sum())} -> {int((h.hair & ~h.drop).sum())}")
-    return h.mesh()
+    if share < 1:
+        h.slim(FAR_TRIS)
+    print(f"  {hair}: {h.made} locks, {sum(2 * len(k[-1]) - 2 for k in h.locks)} triangles; the cap {int(h.hair.sum())} -> {int((h.hair & ~h.drop).sum())}")
+    return h.packed()
 
 
 def read(path):
@@ -581,7 +747,7 @@ def main():
     src, dst, hair = sys.argv[sys.argv.index("--") + 1:][:3]
     meshes = []
     for name, extras, m in read(src):
-        meshes.append((name, extras, grow(hair, m, 0.28 if name.endswith("_mid") else 1.0)))
+        meshes.append((name, extras, *grow(hair, m, 0.28 if name.endswith("_mid") else 1.0)))
     crowd.write(dst, meshes)
     print("WROTE", dst, os.path.getsize(dst) // 1024, "KB")
 

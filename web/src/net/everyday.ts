@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { figureTone } from '../world/figureTone';
-import { CROWD_COLOUR, CROWD_FRAG, CROWD_NORMAL, CROWD_ROUGH, CROWD_SKY, crowdGeometry, crowdPictures, ownPictures } from '../world/crowd';
-import { HAIR_FRAG, HAIR_SKY, HAIR_VERT, HAIR_VERT_PARS, HAIR_WAY, hairColour, hairLights } from './hairLook';
+import { CROWD_COLOUR, CROWD_FRAG, CROWD_NORMAL, CROWD_ROUGH, CROWD_SKY, crowdGeometry, crowdPictures, ownPictures, withHair } from '../world/crowd';
+import { HAIR_FRAG, HAIR_SKY, HAIR_VERT_PARS, HAIR_WAY, hairColour, hairLights, hairVert } from './hairLook';
 import { softCut } from '../world/softCut';
 
 /**
@@ -77,10 +77,10 @@ vFade = 1.0;
 vRow = 0.0;
 vSlot = cWhat.x > 30.5 && cWhat.x < 31.5 ? 31.0 : mod(cWhat.x, 16.0);
 vLayer = cWhat.y;
-${HAIR_VERT}`);
+${hairVert('(skinMatrix * vec4(s, 0.0)).xyz')}`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${CROWD_FRAG}\n${HAIR_FRAG}`)
-      .replace('#include <color_fragment>', `${hairColour(CROWD_COLOUR)}\n#include <color_fragment>`) // before it: the paint look's splats come right after (world/paintOn.ts)
+      .replace('#include <color_fragment>', `${hairColour(CROWD_COLOUR, true)}\n#include <color_fragment>`) // before it: the paint look's splats come right after (world/paintOn.ts)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${CROWD_ROUGH}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${CROWD_NORMAL}\n${HAIR_WAY}`)
       .replace('#include <lights_physical_pars_fragment>', hairLights)
@@ -105,7 +105,7 @@ export async function forScreen(of: Everyday, renderer: THREE.WebGLRenderer): Pr
  * Body `i`'s person on the bones of `skeleton` (the figure's, at rest), or null where the pictures can't be used.
  */
 export async function loadEveryday(i: number, renderer: THREE.WebGLRenderer, skeleton: THREE.Skeleton): Promise<Everyday | null> {
-  const [gltf, pictures] = await Promise.all([new GLTFLoader().loadAsync(`/models/${FILES[i]}.glb`), crowdPictures(renderer)]);
+  const [gltf, pictures] = await Promise.all([new GLTFLoader().loadAsync(`/models/${FILES[i]}.glb`).then(withHair), crowdPictures(renderer)]);
   if (!pictures) return null;
   const names = skeleton.bones.map((b) => b.name);
   const inverses = skeleton.boneInverses.map((m) => m.clone());
@@ -129,9 +129,6 @@ export async function loadEveryday(i: number, renderer: THREE.WebGLRenderer, ske
     const src = meshes.find((m) => m.name.endsWith('_mid') === mid);
     if (!src) throw new Error(`${FILES[i]}.glb: a mesh is missing`);
     const geo = crowdGeometry(src, (b) => names.indexOf(b));
-    const own = geo.getAttribute('cShade') as THREE.InterleavedBufferAttribute;
-    geo.deleteAttribute('cShade');
-    geo.setAttribute('cLock', new THREE.InterleavedBufferAttribute(own.data, 4, 0, true));
     geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 1.9); // any pose, lying down too
     // Where each point is with the arms straight out: the paint's spots are kept in that pose (world/paintOn.ts).
     const { position, normal, skinIndex, skinWeight } = geo.attributes;

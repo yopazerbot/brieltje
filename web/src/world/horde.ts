@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { figureLights } from '../net/figureLook';
-import { CROWD_COLOUR, CROWD_FRAG, CROWD_NORMAL, CROWD_ROUGH, CROWD_SKY, crowdGeometry, crowdPictures } from './crowd';
+import { HAIR_FRAG, HAIR_SKY, HAIR_VERT_PARS, HAIR_WAY, hairColour, hairLights, hairVert } from '../net/hairLook';
+import { CROWD_COLOUR, CROWD_FRAG, CROWD_NORMAL, CROWD_ROUGH, CROWD_SKY, crowdGeometry, crowdPictures, withHair } from './crowd';
 import { figureTone } from './figureTone';
+import { softCut } from './softCut';
 
 /**
  * The Zombies game's zombies on Medium and up: people gone grey, in dirty clothes, made as the villagers near by are
@@ -77,7 +78,7 @@ function material(base: HordeBase, kind: number, pal: THREE.Texture, colour: THR
 ${base.skinPars}
 attribute vec2 cAt;
 attribute vec2 cWhat;
-attribute float cShade;
+${HAIR_VERT_PARS}
 uniform float uKind;
 varying vec3 vRestN;
 varying vec2 vAt;
@@ -93,7 +94,7 @@ vRest = position;
 vLook = aLook;
 vLook.x *= zHitGlow(position, aAnim.w);
 vAt = cAt;
-vSky = cShade;
+${hairVert('mat3(instanceMatrix) * mat3(zSkin) * s')}
 vSlot = cWhat.x > 30.5 && cWhat.x < 31.5 ? 31.0 : mod(cWhat.x, 16.0);
 vLayer = cWhat.y;
 // Its set of colours is the part of its paint row's number behind the point (world/zombies.ts).
@@ -102,6 +103,7 @@ vRow = uKind * ${HORDE_SETS}.0 + floor(fract(aLook.w) * ${HORDE_SETS}.0);`)
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
 ${CROWD_FRAG}
+${HAIR_FRAG}
 uniform float uFlashLight;
 varying vec3 vRest;
 varying vec3 vRestN;
@@ -110,7 +112,7 @@ ${base.paintPars}`)
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
 if (vLook.y < 0.999 && fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453) > vLook.y) discard;`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-${CROWD_COLOUR}
+${hairColour(CROWD_COLOUR)}
 figSkin *= 0.35; // little blood under this skin
 // Dirt: earth on the clothes, most at the knees, the hems and the elbows' height, some on the skin and the hair.
 float zDirt = texture(uColour, vec3(vec2(vRest.x + vRest.z * 0.8, vRest.y) * 0.9 + vRow * 0.37, 19.0)).r;
@@ -119,18 +121,18 @@ float zMud = smoothstep(0.34, 0.74, zDirt + 0.35 * zLow) * (cSlot == 0 ? 0.42 : 
 diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.3 + vec3(0.030, 0.023, 0.014), zMud);
 ${base.paint}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${CROWD_ROUGH}\nroughnessFactor = mix(roughnessFactor, 0.95, zMud);`)
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${CROWD_NORMAL}`)
-      .replace('#include <lights_physical_pars_fragment>', figureLights)
-      .replace('#include <aomap_fragment>', `#include <aomap_fragment>\n${CROWD_SKY}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${CROWD_NORMAL}\n${HAIR_WAY}`)
+      .replace('#include <lights_physical_pars_fragment>', hairLights)
+      .replace('#include <aomap_fragment>', `#include <aomap_fragment>\n${CROWD_SKY}\n${HAIR_SKY}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${base.glow}`);
   };
   m.customProgramCacheKey = () => 'horde';
-  return m;
+  return softCut(m); // the strands' ends
 }
 
 /** The zombies' shapes and material by kind, in `base`'s order, or null where the pictures can't be used. */
 export async function loadHorde(base: HordeBase, renderer: THREE.WebGLRenderer): Promise<HordeKind[] | null> {
-  const [gltf, pictures] = await Promise.all([new GLTFLoader().loadAsync(URL_GLB), crowdPictures(renderer)]);
+  const [gltf, pictures] = await Promise.all([new GLTFLoader().loadAsync(URL_GLB).then(withHair), crowdPictures(renderer)]);
   if (!pictures) return null;
   const pal = palette(base.kinds);
   const plain = (s: string) => s.replace(/_\d+$/, '').replace(/[._\s]/g, '').replace('Clavicle', 'Shoulder').toLowerCase();
