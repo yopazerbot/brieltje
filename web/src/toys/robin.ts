@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { bow, clear } from '../world/airWay';
 import { SONGS } from '../world/birdsong';
 import { sound } from '../sound';
 import { closedWing, faceParts, feathers, HIP, legs, merged, NECK, openWing, SHOULDER, skin, step01, tail } from './robinModel';
@@ -148,14 +149,18 @@ export class Robin {
     const at = this.group.position.clone();
     const back = from ? Math.atan2(at.x - from.x, at.z - from.z) : this.yaw;
     let best: [V3, V3] | null = null;
-    for (let i = 0; i < 9 && !best; i++) {
-      const q = back + any(-0.9, 0.9);
-      const end = v3(at.x + Math.sin(q) * 17, at.y + any(4.5, 7), at.z + Math.cos(q) * 17);
-      const mid = at.clone().lerp(end, 0.4);
-      mid.y = at.y + 0.9;
-      if (i === 8 || this.clear(at, mid, end)) best = [mid, end];
+    for (let i = 0; i < 24 && !best; i++) {
+      // The way it was sent first, then any way round, higher and higher over what stands there.
+      const q = back + (i < 9 ? any(-0.9, 0.9) : any(-Math.PI, Math.PI));
+      const up = i < 9 ? 0 : (i - 8) * 1.6;
+      const end = v3(at.x + Math.sin(q) * 17, at.y + any(4.5, 7) + up, at.z + Math.cos(q) * 17);
+      const mid = at.clone().lerp(end, i < 9 ? 0.4 : 0.1);
+      mid.y = at.y + 0.9 + up;
+      if (this.clear(at, mid, end)) best = [mid, end];
     }
-    this.start('out', at, best![0], best![1], 8);
+    // Walled in on every side: straight up, where the sky is (it only ever comes to one who sits out of doors).
+    best ??= [at.clone().setY(at.y + 15), at.clone().setY(at.y + 32)];
+    this.start('out', at, best[0], best[1], 8);
     flutter(0.8, at);
   }
 
@@ -167,13 +172,9 @@ export class Robin {
     this.group.visible = true;
   }
 
+  /** Nothing in its way: no house, not in by an open door of one either, and no trunk or fence (world/airWay.ts). */
   private clear(a: V3, b: V3, c: V3): boolean {
-    const p = v3();
-    for (let i = 1; i < 12; i++) {
-      this.along(i / 12, a, b, c, p);
-      if (!this.world.boxFree(p.x, p.z, 0, 0.12, 0.12, p.y + 0.02, p.y + 0.3)) return false;
-    }
-    return true;
+    return clear((x, z) => this.world.groundAt(x, z, 1e4, 0).y, bow(a, b, c), (...box) => this.world.boxFree(...box));
   }
 
   private along(s: number, a: V3, b: V3, c: V3, out: V3): V3 {

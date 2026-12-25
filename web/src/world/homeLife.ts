@@ -70,7 +70,7 @@ export class HomeLife {
         fresh.add(this.mower.mesh);
       }
       if (models.has('Bird')) {
-        this.birds = new Birds(models.get('Bird')!, this.groundY);
+        this.birds = new Birds(models.get('Bird')!, this.groundY, (x, z) => this.world.groundAt(x, z, 1e4, 0).y, (...box) => this.world.boxFree(...box));
         fresh.add(this.birds.group);
         const birds = this.birds;
         this.song = new Birdsong((at, radius) => birds.sitting(at, radius), [HOUSE, BUNGALOW]);
