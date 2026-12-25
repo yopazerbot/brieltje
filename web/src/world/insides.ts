@@ -90,6 +90,8 @@ export class Insides {
 
   /** What the panes hold back seen from outside */
   private readonly held: [THREE.Material, number][];
+  /** When the glass last went on clearing (s) */
+  private then = 0;
 
   constructor(private deps: InsideDeps) {
     this.held = deps.panes.map((m) => [m, m.opacity]);
@@ -160,9 +162,13 @@ export class Insides {
   update(eye: THREE.Vector3, night: number, fine: boolean, fill: IndoorLight, look?: THREE.Vector3): void {
     // From the street a pane goes dark by a sixth a face; from within a lit room the garden is as clear as it is.
     const within = this.inRooms;
-    for (const [m, held] of this.held) m.opacity += THREE.MathUtils.clamp((within ? CLEAR : held) - m.opacity, -0.02, 0.02);
-    glass.clear.value += THREE.MathUtils.clamp((within ? MIRRORED : 1) - glass.clear.value, -0.05, 0.05);
-    glass.indoors.value += THREE.MathUtils.clamp((within ? 0 : 1) - glass.indoors.value, -0.05, 0.05);
+    const now = performance.now() / 1000;
+    const on = Math.min(6, Math.max(0, now - this.then) * 60); // sixtieths of a second since the last picture
+    this.then = now;
+    const step = (from: number, to: number, most: number) => from + THREE.MathUtils.clamp(to - from, -most * on, most * on);
+    for (const [m, held] of this.held) m.opacity = step(m.opacity, within ? CLEAR : held, 0.02);
+    glass.clear.value = step(glass.clear.value, within ? MIRRORED : 1, 0.05);
+    glass.indoors.value = step(glass.indoors.value, within ? 0 : 1, 0.05);
     for (const h of this.lit.values()) {
       if (h.rooms) h.rooms.update(eye, night, fine, fill, look);
       else if (fine && !h.asked && h.spec.open() && Math.hypot(eye.x - h.spec.at[0], eye.z - h.spec.at[1]) < LIT_FROM) {
@@ -205,12 +211,6 @@ export class Insides {
     return null;
   }
 
-  /** Whether the eye is in a home's rooms with their light: there the light has its own soft corners (lazyPasses.ts soften). */
-  get inRooms(): boolean {
-    for (const { rooms } of this.lit.values()) if (rooms?.room) return true;
-    return false;
-  }
-
   /** What an eye at (x, y, z) in a home's lit rooms sees of out of doors, or null: it is in none, or right before a window (world/hidden.ts). */
   outlook(x: number, y: number, z: number): Outlook | null {
     for (const { rooms } of this.lit.values()) {
@@ -218,6 +218,12 @@ export class Insides {
       if (out) return out;
     }
     return null;
+  }
+
+  /** Whether the eye is in a home's rooms with their light: there the light has its own soft corners (lazyPasses.ts soften). */
+  get inRooms(): boolean {
+    for (const { rooms } of this.lit.values()) if (rooms?.room) return true;
+    return false;
   }
 
   /** The lit rooms that show through the windows of the home nearest an eye outside, or null (aoReach.ts). */
