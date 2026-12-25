@@ -26,8 +26,8 @@
 //   empty  true: none of the villagers in it (nobody put there either); calm: true: no car drives by
 //   me     your own figure in the picture: { x, z, yaw, h, look, js }
 //   keep   of what is left out of the pictures, what this one shows: portals, pickups, rewards, goals, games, flagWorld
-//   js     what else happens before the picture: still.heli, chute, horse, car, party, spirit, zombies, mist, torch, race,
-//          players, paint (inPage below), put back after it, or a line of its own (undo: and what puts that back)
+//   js     what else happens before the picture: still.heli, chute, horse, car, party, onRope, spirit, zombies, mist, torch,
+//          race, players, paint (inPage below), put back after it, or a line of its own (undo: and what puts that back)
 //   wait   seconds at least before the picture; until: and until this holds
 //   expose  a longer exposure than the game's own, for a dark room (1.5 is half as long again)
 //   scale    drawn so many times larger than the picture, instead of --scale
@@ -339,6 +339,17 @@ function inPage() {
     keep(() => (k().since = performance.now() / 1000 - at)); // the lamps stand still there
     S.stay();
   };
+  /** Weight on the rope bridge at (x, z) for whom the view's `cast` puts there: it gives under them, and its small lights light
+   *  who is on it (roofs/ways.ts). */
+  S.onRope = (x, z) => {
+    const { way } = B.player.ways.ways.ropes.find(({ way }) => {
+      const [along, aside] = way.local(x, z);
+      return along > 0 && along < way.length && Math.abs(aside) < 0.6;
+    });
+    const u = way.local(x, z)[0] / way.length, load = { u, w: 1, dip: way.give(u), lat: 0 };
+    way.loads.push(load);
+    undo.push(() => way.loads.splice(way.loads.indexOf(load), 1));
+  };
   /** The Brook Spirit up in its grove, its shell so far open. */
   S.spirit = async (open, anger, yaw) => {
     await B.spiritLook({ open, anger, yaw });
@@ -431,6 +442,11 @@ function inPage() {
     if (now !== was) (was = now), (since = performance.now());
     return performance.now() - since;
   };
+  /** Somebody walks right before the lens, within 3 m of it. */
+  S.inFront = () => {
+    const e = eye.matrixWorld.elements, [x, y, z] = S.pose.from;
+    return !S.empty && B.villagers.order.some((v) => v.speed > 0.2 && y > v.y - 0.5 && y < v.y + 2.5 && Math.hypot(v.x - x, v.z - z) < 3 && (x - v.x) * e[8] + (z - v.z) * e[10] > -0.5);
+  };
 }
 
 const t0 = Date.now();
@@ -458,12 +474,21 @@ const browser = async () => {
 };
 try {
   let mood = '', day = null, play = '', taken = 0;
-  /** The game opened on a date (it places the sun, and dresses the village, as it starts), ready for pictures. */
-  const open = async (date) => {
+  /** The game opened on a date (it places the sun, and dresses the village, as it starts), ready for pictures. A browser that
+   *  never answers, as now and then on a busy PC: once `again`, with a new one. */
+  const open = async (date, again = true) => {
     if (day !== null) await errors();
-    if (!b || taken >= Number(o.fresh)) await browser(), (taken = 0);
-    await startGame(b, date ? `${url}?day=${date}` : url, { village: true, noAsk: true });
-    await b.waitFor('!!window.briel', 60000);
+    try {
+      if (!b || taken >= Number(o.fresh)) await browser(), (taken = 0);
+      await startGame(b, date ? `${url}?day=${date}` : url, { village: true, noAsk: true });
+      await b.waitFor('!!window.briel', 60000);
+    } catch (e) {
+      if (!again) throw e;
+      say(`once more with a new browser: ${e.message}`);
+      (day = null), (taken = Infinity);
+      await new Promise((r) => setTimeout(r, 5000)); // the port free again
+      return open(date, false);
+    }
     // Only this script picks the weather from here.
     await b.evaluate(`briel.three.holdQuality(true); (${inPage.toString()})(); (() => { const w = briel.three.weather; still.mood = w.setSolo.bind(w); w.setSolo = () => {}; })(); true`, false);
     await b.sleep(3000);
@@ -557,6 +582,7 @@ try {
     }
     taken++;
     if (v.until) await b.waitFor(v.until, 30000).catch(() => say(`${v.name}: ${v.until} never held`));
+    for (let i = 0; i < 40 && (await b.evaluate('still.inFront()', false)); i++) await b.sleep(400); // until they are past
     try {
       const sizes = o.draft ? [[v.set === 'slides' ? 1280 : files(v)[0][1], v.set === 'slides' ? 720 : files(v)[0][2], 400]] : files(v).map(([, w, h, kb]) => [w, h, kb]);
       const made = await b.evaluate(`still.shoot(${JSON.stringify({ sizes, scale: o.draft ? 1 : Number(v.scale ?? o.scale), samples: o.draft ? 2 : Number(v.samples ?? o.samples), png: o.png })})`);
