@@ -8,6 +8,7 @@ import type { World } from './collision';
 import { daylight } from './daylight';
 import { mood } from './mood';
 import { rewardSign } from './rewards';
+import { reachAlong } from './reachAlong';
 import { ITEM_X, ITEM_Z, stallPick } from './stallAim';
 
 /**
@@ -232,38 +233,24 @@ function lampParts(): THREE.BufferGeometry[] {
 /**
  * The lamp's light on the model's canvas and valance: the awning's points moved up to the canvas's underside, the
  * flaps' points out to the valance's inside (`ranges`: their first point and count in `lamp`). A point that misses
- * (past the canvas's edge, under a scallop) gets no light. Rays in the stall's frame, against its model only.
+ * (past the canvas's edge, under a scallop) gets no light. In the stall's frame, against its model only: the farthest
+ * thing met is the cloth's outer face (the rails, the lamp and the cord lie before it).
  */
 function fitLamp(lamp: THREE.BufferGeometry, model: THREE.BufferGeometry, awning: [number, number], flaps: [number, number]): void {
-  const probe = new THREE.Mesh(model, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
-  probe.updateMatrixWorld(true);
-  const ray = new THREE.Raycaster();
   const pos = lamp.attributes.position as THREE.BufferAttribute;
   const bright = lamp.attributes.bright as THREE.BufferAttribute;
-  const p = new THREE.Vector3();
-  const fit = ([first, n]: [number, number], from: (p: THREE.Vector3) => THREE.Vector3, dir: THREE.Vector3, set: (p: THREE.Vector3, hit: THREE.Vector3) => void) => {
-    for (let i = first; i < first + n; i++) {
-      p.fromBufferAttribute(pos, i);
-      ray.set(from(p.clone()), dir);
-      ray.far = 1.2;
-      const hits = ray.intersectObject(probe, false);
-      // The farthest hit is the cloth's outer face (the rails, the lamp and the cord lie before it).
-      const last = hits[hits.length - 1];
-      if (!last) {
-        bright.setX(i, 0);
-        continue;
-      }
-      set(p, last.point);
-      pos.setXYZ(i, p.x, p.y, p.z);
-    }
+  const fit = ([first, n]: [number, number], w: 1 | 2, from: number, to: number, inside: number) => {
+    const other = w === 1 ? 2 : 1;
+    const points = Array.from({ length: n }, (_, i): [number, number] => [pos.getX(first + i), pos.getComponent(first + i, other)]);
+    reachAlong(model, points, w, from, to).forEach((met, i) => {
+      if (met === null) bright.setX(first + i, 0);
+      else pos.setComponent(first + i, w, met + inside);
+    });
   };
-  const up = new THREE.Vector3(0, 1, 0);
-  fit(awning, (q) => q.setY(1.5), up, (q, hit) => q.setY(hit.y - 0.006)); // the canvas is 4 mm thick
-  const out = new THREE.Vector3(0, 0, -1);
-  fit(flaps, (q) => q.setZ(-0.5), out, (q, hit) => q.setZ(hit.z + 0.005)); // the valance 3 mm
+  fit(awning, 1, 1.5, 2.7, -0.006); // up: the canvas is 4 mm thick
+  fit(flaps, 2, -0.5, -1.7, 0.005); // out to the front: the valance 3 mm
   pos.needsUpdate = bright.needsUpdate = true;
   lamp.computeBoundingSphere();
-  (probe.material as THREE.Material).dispose();
 }
 
 export class MarketStall {
@@ -338,12 +325,13 @@ export class MarketStall {
 
   /**
    * The stall made in Blender in place of the boxes: its frame (the canvas, the table, the lamp) and its tarp, one
-   * textured material each. Fetched once, the first time a game shows the stall; the boxes stay if it fails.
+   * textured material each. Fetched once, the first time a game shows the stall; the boxes stay if it fails, and until
+   * the model's shaders are built (drawn sooner, it stopped the game just as a Zombies game began).
    */
   private loadModel(): void {
     if (this.model !== 'none') return;
     this.model = 'loading';
-    new GLTFLoader().loadAsync(MODEL_URL).then((gltf) => {
+    new GLTFLoader().loadAsync(MODEL_URL).then(async (gltf) => {
       const stall = gltf.scene.getObjectByName('Stall') as THREE.Mesh | undefined;
       const cover = gltf.scene.getObjectByName('Cover') as THREE.Mesh | undefined;
       if (!stall?.isMesh || !cover?.isMesh) throw new Error('market stall: no Stall or Cover');
@@ -351,6 +339,9 @@ export class MarketStall {
         const mat = m.material as THREE.MeshStandardMaterial;
         for (const t of [mat.map, mat.normalMap, mat.roughnessMap]) if (t) t.anisotropy = 4;
       }
+      const goods = this.goodsOf(gltf.scene);
+      const aside = new THREE.Group().add(...[stall, cover].map((m) => new THREE.Mesh(m.geometry, m.material)));
+      await Promise.all([this.precompile(aside), goods && this.precompile(goods)]);
       this.openGeo.dispose();
       this.shutGeo.dispose();
       this.frameMat.dispose();
@@ -365,9 +356,8 @@ export class MarketStall {
       const [awning, flaps] = this.lampRanges;
       fitLamp(this.lamp.geometry, stall.geometry, awning, flaps);
       if (this.spot) this.groundPool(this.spot);
-      this.addGoods(gltf.scene);
+      if (goods) this.addGoods(goods);
       this.model = 'in';
-      void this.precompile(this.frame);
     }).catch(() => {
       this.model = 'failed';
     });
@@ -377,9 +367,9 @@ export class MarketStall {
    * The model's goods in the signs' place (Good_<kind>, in place on the table; the laser rifle its own model, on the
    * cradle there). Without one of them the signs stay.
    */
-  private addGoods(scene: THREE.Object3D): void {
+  private goodsOf(scene: THREE.Object3D): THREE.Group | null {
     const meshes = STALL.items.map(([kind]) => scene.getObjectByName(`Good_${kind}`) as THREE.Mesh | undefined);
-    if (meshes.some((m) => !m?.isMesh)) return;
+    if (meshes.some((m) => !m?.isMesh)) return null;
     const base = meshes[0]!.material as THREE.MeshStandardMaterial;
     base.emissiveMap = base.map;
     this.goodsMats = [base, base.clone()];
@@ -400,12 +390,14 @@ export class MarketStall {
       g.add(t);
     }
     g.traverse((o) => (o.userData.ignoreRay = true));
+    return g;
+  }
+  private addGoods(g: THREE.Group): void {
     g.visible = this.open === true;
     this.goodsModel = g;
     this.group.add(g);
     this.goods.geometry.dispose();
     this.goods.geometry = this.goodsGeo(false); // the bulb alone
-    void this.precompile(g);
   }
 
   /** The goods paintball paints: bright paint pink all over (their texture is dark olive: a tint would stay dark), or as baked. */
