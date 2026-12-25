@@ -222,6 +222,52 @@ test('put somewhere, out of a seat: anew from there; after flying the first way 
   assert.equal(seen(next, f).length, 1, 'and the next one counts again');
 });
 
+test('no clock of a page makes the list grow: steps of a thousandth of a ms, of less than one, of one', () => {
+  // Resource exhaustion: the list is the server's memory, and only the page's own times let go of what was in it.
+  for (const step of [0.001, 0.4, 1]) {
+    const w = new FallWatch();
+    let most = 0;
+    for (let k = 0; k < 100_000; k++) {
+      w.feed(5000 + k * step, 20 - (k % 400) * 0.05);
+      most = Math.max(most, w.s.length);
+    }
+    assert.ok(most <= 256, `${step} ms apart: ${most} kept`);
+  }
+  // Standing still, one a ms: the most there can be, and it stays there.
+  const w = new FallWatch();
+  for (let k = 0; k < 5000; k++) w.feed(k, 9);
+  assert.equal(w.s.length, 256);
+  // A landing it still waits to be sure of goes along as the list moves on: no fall is lost by a full one.
+  const list = page(off(9), { fps: 60 });
+  for (const { t, y } of list) for (const k of [0, 1, 2]) if (w.feed(6000 + t + k * 0.2, y)) w.fell = true;
+  assert.ok(w.fell);
+});
+
+test('older than seven seconds by when the server got it: let go, whatever the page calls the time', () => {
+  const w = new FallWatch();
+  for (let k = 0; k < 2000; k++) w.feed(5000 + k, 9, { t: 1e12 + k * 50 });
+  assert.ok(w.s.length <= 141, `${w.s.length}`);
+  assert.ok(w.s[0].mark.t >= 1e12 + 1999 * 50 - 7000);
+});
+
+test('a time that is no number is none: nothing kept, nothing lost', () => {
+  const w = new FallWatch();
+  const list = page(off(9), { fps: 60 });
+  const got = list.flatMap(({ t, y }) => [NaN, Infinity, -Infinity, '5000', undefined, null, {}].map((no) => w.feed(no, 0)).concat(w.feed(t, y))).filter(Boolean);
+  assert.equal(got.length, 1);
+  assert.equal(fallCost(got[0].height), 66);
+});
+
+test('9 m costs 66 at 20, 60 and 144 pictures a second, with and without the time the server got it', () => {
+  for (const fps of [20, 60, 144]) {
+    for (const mark of [() => null, (t) => ({ t: 1e12 + t })]) {
+      const w = new FallWatch();
+      const got = page(off(9), { fps }).map(({ t, y }) => w.feed(t, y, mark(t))).filter(Boolean);
+      assert.deepEqual(got.map((f) => fallCost(f.height)), [66], `${fps} a second`);
+    }
+  }
+});
+
 test('what was kept with the positions comes along, from the edge to the ground', () => {
   const w = new FallWatch();
   const list = page(off(6), { fps: 60 });

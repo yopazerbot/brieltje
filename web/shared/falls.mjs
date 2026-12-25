@@ -28,6 +28,11 @@ const PICTURE = 50;
 const GAP = 250;
 /** ms of positions kept: from the highest tower at the fastest fall, on a slow page too */
 const KEEP = 7000;
+/**
+ * And never more of them than this, whatever the times say: a page's clock is its own, the list is the server's memory. The
+ * server takes 30 positions a second at most (Game.handle), so 210 in that time, two seconds' worth of them in one heap.
+ */
+const MOST = 256;
 /** m a position may be off the fall's own curve, and m more for each second of it: positions come in centimetres, times in ms */
 const OFF = 0.05;
 const OFF_S = 0.05;
@@ -105,16 +110,18 @@ export class FallWatch {
   }
 
   /**
-   * At `t` ms (their page's clock) their feet were at `y`; `mark`: anything to keep with it. As soon as they have landed from
-   * a fall: { height, marks (of the positions of the fall and the one they landed at, oldest first) }, else null.
+   * At `t` ms (their page's clock) their feet were at `y`; `mark`: anything to keep with it, its own `t` (ms) being when the
+   * server got it. As soon as they have landed from a fall: { height, marks (of the positions of the fall and the one they
+   * landed at, oldest first) }, else null.
    */
   feed(t, y, mark = null) {
+    if (!Number.isFinite(t)) return null; // no time at all
     if (t < this.s[this.s.length - 1]?.t) this.reset(); // another clock
     const s = this.s;
     const last = s[s.length - 1];
-    if (last && t === last.t) return null; // the same moment again
+    if (last && t - last.t < 1) return null; // the same moment again
     s.push({ t, y, mark });
-    while (s[0].t < t - KEEP) {
+    while (s.length > MOST || s[0].t < t - KEEP || s[0].mark?.t < mark?.t - KEEP) {
       s.shift();
       if (this.hit) this.hit.i--;
     }

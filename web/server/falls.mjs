@@ -16,6 +16,9 @@
 // Damage avoidance: a changed page can come down slowly, or say it hung in the air, and pay nothing, as it could always
 // stand in the air (the server knows no drawn roofs). It gains that and no more: it is in plain sight up there, it can hurt
 // nobody with a fall, and nothing here ever gives health.
+//
+// Resource exhaustion (a history bounded by the client's clock): what is kept of someone's way is let go of by their page's
+// times, by our own, and past a fixed number of positions, so no clock makes it grow (shared/falls.mjs MOST).
 import { fallCost, FallWatch, softness } from '../shared/falls.mjs';
 
 /** m under the ground's own height from which feet are in deep water (world/water.ts: you float 1.8 m under a pond's bank; a ditch is 1 m deep) */

@@ -273,6 +273,31 @@ test('in Zombies: down, where they fell, until they are helped up', () => {
   assert.equal(s.told.find((m) => m.t === 'kill').w, 'fall');
 });
 
+test('a page with a clock of its own makes nothing grow here, and falls as anyone after it', () => {
+  // Resource exhaustion (a history bounded by the client's clock): thousandths of a ms, one ms, no number at all, back and forth.
+  const s = setup();
+  const g = s.ground(s.open.x, s.open.z);
+  for (const [what, ct] of Object.entries({
+    'a thousandth of a ms': (k) => 9000 + k * 0.001, 'one ms': (k) => 9000 + k, 'the same always': () => 9000, 'back and forth': (k) => 9000 + (k % 2) * 60,
+    'no number': (k) => ['9000', null, {}, [k], true][k % 5], 'far too much': (k) => 1e300 + k,
+  })) {
+    const p = s.player('ann');
+    let most = 0;
+    for (let k = 0; k < 4000; k++) {
+      s.at('ann', p, s.open.x, g + 2 + (k % 3) * 0.05, s.open.z, { ct: ct(k) }, 34); // 30 a second: all the server takes
+      most = Math.max(most, p.fallWatch.s.length);
+    }
+    assert.ok(most <= 256, `${what}: ${most} kept`);
+    assert.equal(p.hp, 100, what);
+    s.fall('ann', p, 9);
+    assert.ok(Math.abs(p.hp - 34) <= 1, `${what}, then a fall of 9 m: ${p.hp}`);
+  }
+  // Without a clock the server's own times it.
+  const q = s.player('bob');
+  s.fall('bob', q, 9, { more: () => ({ ct: 'soon' }) });
+  assert.ok(Math.abs(q.hp - 34) <= 1, `${q.hp}`);
+});
+
 test('what a page says it lost or fell is not listened to', () => {
   const s = setup();
   const p = s.player('ann');
