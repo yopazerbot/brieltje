@@ -8,6 +8,7 @@
 //   node tools/dev/film/film.mjs shots.json --look             no film: does a camera go through a wall, or jerk?
 //   node tools/dev/film/film.mjs shots.json --at 0,0.5,1       no film: the picture at the start, halfway and at the end
 //   … --at 0,0.5,1 --whole nave  pictures of all of them, but this one finished: a test shot and a first look in one go
+//   … --missing --most 330     only what is not there yet, and nothing new begun after 330 s (it ends with 3: run it again)
 //   … --live 300               after that, for 300 s, every shot that is changed in shots.json at once again: to find a way by looking
 //
 // shots.json: { size: [1920, 1080], fps: 60, shots: [shot, …] }. A shot (all but `name`, `seconds` and `keys` may be left out):
@@ -38,7 +39,7 @@
 //
 // The master is nearly lossless (4:4:4, bt709): cut.mjs makes the film to give away. Run it with nothing else heavy on the chip.
 import { spawn } from 'node:child_process';
-import { createReadStream, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -50,7 +51,7 @@ const HERE = fileURLToPath(new URL('.', import.meta.url));
 const o = options({
   dist: '', url: '', out: '', port: '9345', serve: '8795', quality: 'ultra', ffmpeg: 'ffmpeg', opening: '',
   size: '', fps: '', moments: '8', shutter: '0.5', scale: '1.5', samples: '', grain: '0.8', at: '', each: '6', crf: '9',
-  draft: false, look: false, keep: false, live: '0', whole: '',
+  draft: false, look: false, keep: false, live: '0', whole: '', missing: false, most: '0',
 });
 const [file, ...names] = o._;
 if (!file) throw new Error('which shots? node tools/dev/film/film.mjs shots.json [name …]');
@@ -139,7 +140,16 @@ let b = null, opened = null, filmed = 0, failed = 0;
 async function open(shot) {
   b?.close();
   if (b) await new Promise((r) => setTimeout(r, 1500));
-  b = await launch({ port: Number(o.port), width: 1280, height: 860, extra: ['--hide-scrollbars'] });
+  for (let i = 0; ; i++) {
+    try {
+      b = await launch({ port: Number(o.port) + i, width: 1280, height: 860, extra: ['--hide-scrollbars'] });
+      break;
+    } catch (e) {
+      if (i === 2) throw e; // a busy PC may take longer than launch waits: twice more, each on a port of its own
+      say(`${e.message}: once more`);
+      await new Promise((r) => setTimeout(r, 5000));
+    }
+  }
   await b.send('Page.setBypassCSP', { enabled: true });
   const page = finished.size ? full : how;
   await b.send('Emulation.setDeviceMetricsOverride', { width: page.W, height: page.H, deviceScaleFactor: 1, mobile: false });
@@ -155,6 +165,12 @@ async function open(shot) {
   filmed = 0;
   say(`in the game (${await b.evaluate('briel.three.quality()')}${shot.day ? `, ${shot.day}` : ''})`);
 }
+/** How much of a shot the list's own cut shows (cut.mjs): the rest of it is not filmed. */
+const used = (s) => {
+  if (s.part || !list.cuts) return s.part ?? [0, s.seconds];
+  const u = list.unit ?? 1, end = Math.max(0, ...list.cuts.map((c, i) => (c.shot === s.name ? (c.from ?? 0) + (c.for + (list.cuts[i + 1]?.over ?? 0)) * u : 0)));
+  return [0, end ? Math.min(s.seconds, end + 2 / how.fps) : s.seconds];
+};
 const keyOf = (s) => [s.day ?? '', s.play ?? '', s.spawn ?? ''].join('|');
 const keys = shots.map(keyOf), queue = [...shots].sort((a, c) => keys.indexOf(keyOf(a)) - keys.indexOf(keyOf(c))); // what needs the same page, together
 /** One shot filmed, or looked over. */
@@ -167,14 +183,14 @@ async function take(shot) {
     if (r.trouble.length) failed++;
     return;
   }
-  const [from, until] = shot.part ?? [0, shot.seconds], own = finished.has(shot.name) ? full : how;
+  const [from, until] = used(shot), own = finished.has(shot.name) ? full : how;
   const only = o.at && own === how ? o.at.split(',').map((k) => from + Number(k) * (until - from - 1 / how.fps)) : null;
-  const f = join(out, only ? `${shot.name}-%02d.jpg` : `${shot.name}.mp4`);
+  const f = join(out, only ? `${shot.name}-%02d.jpg` : `${shot.name}.going.mp4`), there = join(out, `${shot.name}.mp4`);
   const e = only ? pictures(f, own) : master(f, own);
   const walls = await b.evaluate(`film.clear(${JSON.stringify(shot)})`, false);
   if (walls.length) say(`${shot.name}: TROUBLE: ${walls.map(([t, what]) => `${t} s ${what}`).join(', ').slice(0, 400)}`);
   taking = e.stdin;
-  await b.evaluate(`void film.roll(${JSON.stringify(shot)}, ${JSON.stringify({ ...own, only, to: `${mine}/film/picture?of=${encodeURIComponent(shot.name)}` })}); 1`, false);
+  await b.evaluate(`void film.roll(${JSON.stringify({ ...shot, part: [from, until] })}, ${JSON.stringify({ ...own, only, to: `${mine}/film/picture?of=${encodeURIComponent(shot.name)}` })}); 1`, false);
   let said = Date.now(), s;
   for (;;) {
     await b.sleep(400);
@@ -190,11 +206,18 @@ async function take(shot) {
     failed++;
     say(`${shot.name} FAILED: ${s.error}`);
     if (!only) rmSync(f, { force: true });
-  } else say(`${shot.name}: ${s.done} pictures of ${own.W} x ${own.H} (ready in ${Math.round(s.dressed / 1000)} s, filmed in ${Math.round(s.rolled / 1000)} s, ${Math.round(s.rolled / s.done)} ms each)${only ? '' : `, ${(statSync(f).size / 1e6).toFixed(1)} MB`}`);
+  } else if (!only) renameSync(f, there);
+  if (s.stage !== 'failed') say(`${shot.name}: ${s.done} pictures of ${own.W} x ${own.H} (ready in ${Math.round(s.dressed / 1000)} s, filmed in ${Math.round(s.rolled / 1000)} s, ${Math.round(s.rolled / s.done)} ms each)${only ? '' : `, ${(statSync(there).size / 1e6).toFixed(1)} MB`}`);
   if (errors.length) say(`errors in the page: ${errors.join(' | ').slice(0, 500)}`);
 }
+let left = 0; // not begun: there was no time for them
 try {
-  for (const shot of queue) await take(shot);
+  for (const shot of queue) {
+    if (o.missing && existsSync(join(out, `${shot.name}.mp4`))) continue;
+    if (Number(o.most) && Date.now() - t0 > Number(o.most) * 1000) left++;
+    else await take(shot);
+  }
+  if (left) say(`${left} of the shots still to do`);
   // The list read again as it is changed, and what changed in it filmed again: a way is found by looking.
   const till = Date.now() + Number(o.live) * 1000, done = new Map(whole(list).map((s) => [s.name, JSON.stringify(s)])), stop = join(out, 'stop');
   rmSync(stop, { force: true });
@@ -221,4 +244,4 @@ try {
   server.close();
   server.closeAllConnections();
 }
-process.exit(failed ? 1 : 0);
+process.exit(failed ? 1 : left ? 3 : 0);

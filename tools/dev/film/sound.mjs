@@ -278,6 +278,21 @@ export function birds(dur, many = 2.2, g = 1, rnd = chance(73)) {
   }
   return out;
 }
+/** Crickets of a summer night: each its own note and its own beat, near and far. */
+export function crickets(dur, many = 6, g = 1, rnd = chance(79)) {
+  const out = [0, 1].map(() => new Float32Array(Math.round(dur * SR))), u = () => rnd() * 0.5 + 0.5;
+  for (let i = 0; i < many; i++) {
+    const f = 4000 + 900 * u(), gap = 0.45 + 0.35 * u(), side = rnd() * 0.8, v = 0.005 + 0.016 * u() ** 2, beats = 3 + Math.floor(2 * u());
+    for (let at = u() * gap; at < dur; at += gap * (1 + 0.06 * rnd()))
+      for (let b = 0; b < beats; b++) {
+        const i0 = Math.floor((at + b * 0.043) * SR), n = Math.floor(0.027 * SR), loud = v * g * (0.6 + 0.4 * u());
+        for (let k = 0; k < n && i0 + k < out[0].length; k++) { const s = Math.sin((TAU * f * k) / SR) * Math.sin((Math.PI * k) / n) ** 2 * loud; out[0][i0 + k] += s * (1 - side), (out[1][i0 + k] += s * (1 + side)); }
+      }
+  }
+  return out;
+}
+/** A front door that opens: its latch goes back, and the leaf comes out of its frame. */
+export const latch = (g = 1, rnd = chance(83)) => { const a = ring(1750, 8), b = ring(3100, 10), l = low(), h = low(); return make(0.7, (t) => { const x = rnd(), late = t - 0.09; return (a(x * Math.exp(-t / 0.002)) * 9 + b(late > 0 ? x * Math.exp(-late / 0.0016) : 0) * 7 + (late > 0 ? l(x, 0.03) * Math.exp(-late / 0.05) * 2.2 + h(x, 0.12) * Math.sin(Math.PI * Math.min(1, late / 0.6)) ** 2 * 0.05 : 0)) * g * 0.5; }); };
 
 // ---- The desk ------------------------------------------------------------------------------------------------------------
 /** A Fourier transform in place (n a power of two). */

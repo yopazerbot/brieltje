@@ -4,6 +4,7 @@
 //
 //   node tools/dev/film/cut.mjs cut.json --clips <film.mjs's folder> --sound sound.wav --out film.mp4 [--crf 16]
 //   node tools/dev/film/cut.mjs cut.json --clips … --cover cover.jpg      only its cover (cut.json `cover`)
+//   … --size 2560x1440                                                    larger than the list says: the words grow with it
 //
 // cut.json: { size: [1080, 1920], fps: 30, unit: 0.5, cuts: [{ shot, for: 4, from: 0, over: 0 }], words: [{ kind, at, until, … }], fade: [0, 0] }
 //   unit    seconds in one of the numbers below (a beat of the music; 1: plain seconds)
@@ -21,9 +22,9 @@ import { launch, options } from '../cdp.mjs';
 import { facts } from './facts.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
-const o = options({ clips: '.', sound: '', out: 'film.mp4', cover: '', ffmpeg: 'ffmpeg', ffprobe: '', port: '9346', crf: '16', preset: 'slow', maxrate: '', words: true, trial: false });
+const o = options({ clips: '.', sound: '', out: 'film.mp4', cover: '', ffmpeg: 'ffmpeg', ffprobe: '', port: '9346', crf: '16', preset: 'slow', maxrate: '', words: true, trial: false, size: '' });
 const film = JSON.parse(readFileSync(o._[0], 'utf8'));
-const [W, H] = film.size, fps = film.fps, unit = film.unit ?? 1;
+const [W0, H0] = film.size, [W, H] = o.size ? o.size.split('x').map(Number) : film.size, fps = film.fps, unit = film.unit ?? 1;
 
 const fact = /\{(date|hour|place)\}/.test(JSON.stringify(film)) ? facts() : {};
 const told = (v) => (typeof v === 'string' ? v.replace(/\{(\w+)\}/g, (all, k) => fact[k] ?? all) : Array.isArray(v) ? v.map(told) : v);
@@ -31,14 +32,14 @@ const words = (o.words ? (o.cover ? film.cover?.words : film.words) ?? [] : []).
 
 /** The page with the words on it, see-through. */
 async function page() {
-  const b = await launch({ port: Number(o.port), width: W, height: H, extra: ['--hide-scrollbars', '--force-device-scale-factor=1', '--allow-file-access-from-files'] });
-  await b.send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false });
+  const b = await launch({ port: Number(o.port), width: W0, height: H0, extra: ['--hide-scrollbars', '--force-device-scale-factor=1', '--allow-file-access-from-files'] });
+  await b.send('Emulation.setDeviceMetricsOverride', { width: W0, height: H0, deviceScaleFactor: W / W0, mobile: false });
   await b.send('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } });
   await b.send('Page.navigate', { url: pathToFileURL(join(HERE, 'titles.html')).href });
   await b.waitFor('typeof window.seek === "function"');
   await b.evaluate(`say(${JSON.stringify(words)})`, false);
   await b.evaluate("Promise.all(['600 90px Fredoka', '500 40px \"Alegreya Sans\"', '800 40px \"Alegreya Sans\"'].map((f) => document.fonts.load(f))).then(() => true)");
-  const [l, t, r, d] = film.safe ?? [0, 0, W, H];
+  const [l, t, r, d] = film.safe ?? [0, 0, W0, H0];
   for (const [text, x0, y0, x1, y1] of await b.evaluate('places()', false)) if (x0 < l || y0 < t || x1 > r || y1 > d) console.log(`"${text}" is not all in the safe part: ${x0}, ${y0} to ${x1}, ${y1} (${l}, ${t} to ${r}, ${d})`);
   let was = '', png = null; // most of the time the words only stand there: one picture of them does for all that time
   const shoot = async (seconds) => {

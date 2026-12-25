@@ -261,12 +261,19 @@ function hold() {
   eye.updateMatrixWorld(true);
 }
 
+/** The clowns that walk about in a garden: gone too where a shot is to be empty (world/clowns.ts knows them by a mark on their inside). */
+let clowns = [];
+const findClowns = () => {
+  clowns = [];
+  scene.traverse((o) => o.userData.clown !== undefined && o.parent && clowns.push(o.parent));
+};
+
 const draw = composer.render.bind(composer);
 let ownExposure = 1, setExposure = NaN;
 composer.render = (dt) => {
   if (S.blind) return;
   for (const k of MARKS) if (B[k]?.group) B[k].group.visible = S.keep.includes(k);
-  if (S.empty) B.villagers.group.visible = false;
+  if (S.empty) for (const g of [B.villagers.group, ...clowns]) g.visible = false;
   hold();
   for (const f of S.late) f(S.t);
   if (renderer.toneMappingExposure !== setExposure) ownExposure = renderer.toneMappingExposure;
@@ -331,6 +338,18 @@ async function settle(t, least = 2, most = 25) {
     gl.finish();
     await clock.wait(4);
   }
+}
+
+/** The café by the church gets its full look when the eye comes near (world/keet.ts); until then its walls are flat and its windows white. */
+async function cafeIn(most = 90) {
+  const K = B.keetLife, o = K?.frame?.o, from = clock.real();
+  if (!o || K.look !== null || Math.hypot(S.pose.x - o[0], S.pose.z - o[1]) > 150) return;
+  while (K.look === null && (clock.real() - from) / 1000 < most) {
+    step(S.t, 1 / 30);
+    gl.finish();
+    await clock.wait(60);
+  }
+  if (K.look === null) S.errors.push('the café by the church has no full look yet');
 }
 
 // ---- What a shot can put on the stage (its `js` calls these as stage.x); all of it is put back after the shot. ----
@@ -452,6 +471,9 @@ async function dress(asked, how) {
     gl.finish();
     await clock.wait(10);
   }
+  await cafeIn();
+  for (const g of clowns) g.visible = true;
+  findClowns();
   await settle(from, 0.5, how.draft ? 12 : 30);
   if (shot.cast) S.people(shot.cast);
   if (shot.js) await run(shot.js);

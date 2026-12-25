@@ -116,6 +116,7 @@ export function props(S, B) {
       const p = route(t);
       if (Math.hypot(p.vx, p.vz) > 0.1 || yaw === null) yaw = Math.atan2(-p.vx, -p.vz) + turn;
       car.place(p.x, ground(p.x, p.z), p.z, yaw);
+      if (car.lamps) car.lamps.on = 1; // someone drives it: its lamps burn as soon as it is dark
     });
     return car;
   };

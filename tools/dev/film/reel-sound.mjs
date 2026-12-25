@@ -1,7 +1,7 @@
 // The music of the game night's reel, and the sounds of what is seen in it (reel.json `sounds`), all made in code (sound.mjs).
 // 120 beats a minute, fifteen bars in D: the tower's bell and a held chord; the church, wide and almost still; up the stairs
-// to a first full beat over the village and in the cafés; rain, with only a piano; the beat again in the air; two bars darker
-// for the paint and the zombies; and the bell once more under the last words, from where it can start again.
+// to a first full beat over the village and in the cafés; rain, with only a piano; the beat again in the air and in the wood; a
+// roll down into one dark bar for the zombies; and the bell once more under the last words, from where it can start again.
 //
 //   node tools/dev/film/reel-sound.mjs --out reel.wav [--film tools/dev/film/reel.json] [--only music|sounds]
 import { readFileSync } from 'node:fs';

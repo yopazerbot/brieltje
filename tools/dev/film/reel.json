@@ -58,18 +58,18 @@
         { "at": [541.4, 1.24, -719.92], "look": [539.5, 0.86, -720.5], "lens": 24 },
         { "at": [541.18, 1.12, -720.0], "look": [539.5, 0.86, -720.5], "lens": 24 }
       ] },
-    { "name": "party", "seconds": 2.6, "mood": "night", "room": "sparrenhof", "expose": 1.7, "spawn": "church",
+    { "name": "party", "seconds": 2.6, "mood": "night", "room": "sparrenhof", "expose": 2, "spawn": "church",
       "js": "await stage.party(17);",
       "cast": [["woman", 3.5, 20.7, -1.57, "Cheer", 0.5], ["man", 3.7, 21.8, -1.5, "Cheer", 1.3], ["teen", 3.6, 22.8, -1.8, "Wave", 0.9], ["child", 3.1, 21.3, -1.57, "Cheer", 0.3], ["teen", 4.6, 21.3, -1.4, "Cheer", 0.1], ["woman", 4.7, 22.4, -1.7, "Talk", 1], ["man", 4.5, 20.1, -1.2, "Wave", 0.4], ["woman", 5.6, 21.8, -1.57, "Cheer", 0.8], ["man", 5.7, 20.7, -1.4, "Talk2", 2], ["elder", 5.5, 23.3, -1.8, "Talk", 0.6]],
       "keys": [
         { "at": [0.8, 1.95, 19.3], "look": [4.4, 1.7, 21.9], "lens": 22 },
         { "at": [1.4, 1.9, 19.8], "look": [4.6, 1.8, 22.0], "lens": 22 }
       ] },
-    { "name": "rain", "seconds": 2.6, "mood": "nightrain", "base": "ground", "expose": 1.35,
-      "js": "stage.car([[728, -724.6], [744.5, -723.3]]);",
+    { "name": "rain", "seconds": 2.6, "mood": "nightrain", "base": "ground", "expose": 1.5,
+      "js": "stage.car([[731, -724.4], [748.6, -723.2]]);",
       "keys": [
-        { "at": [752.5, 0.9, -721.0], "look": [738, 1.9, -723.4], "lens": 30 },
-        { "at": [751.3, 0.95, -721.1], "look": [738, 1.95, -723.5], "lens": 30 }
+        { "at": [752.9, 0.5, -720.9], "look": [738, 1.75, -723.2], "lens": 28 },
+        { "at": [752.1, 0.55, -720.95], "look": [738, 1.85, -723.3], "lens": 28 }
       ] },
     { "name": "drop", "seconds": 2.6, "evening": 0.15, "base": 0, "calm": { "speed": 8, "gain": 6 },
       "js": "stage.players([{ name: 'Rood', look: 'b0s1o1c1h1', chute: true, way: [[484, 49.5, -697], [494, 45.5, -704.5]], yaw: -1.05 }]);",
@@ -84,14 +84,14 @@
         { "at": [561, 28.0, -786], "look": [543, 31.0, -765], "lens": 26 }
       ] },
     { "name": "paint", "seconds": 2.6, "mood": "sunny", "play": "paintball", "base": "ground",
-      "js": "stage.team = stage.players([{ name: 'Blauw', look: 'b0s1o1c1h1', weapon: 'rifle', way: [[-202.9, 397.2], [-201.2, 393.9]], to: [-207, 1.2, 392.3] }, { name: 'Oranje', look: 'b1s2o1c2h2', weapon: 'rifle', at: [-206.52, 392.88], to: [-201.5, 1.3, 394.6] }, { name: 'Groen', look: 'b0s3o2c3h0', weapon: 'rifle', way: [[-209, 401], [-206.5, 397]], to: [-206.5, 1.2, 392.9] }]); stage.paint([[0.53, 0.43, '#1f7bff', 0.5], [0.52, 0.3, '#ff7a14', 0.42], [0.55, 0.36, '#1f7bff', 0.3], [0.36, 0.4, '#ff7a14', 0.45], [0.37, 0.31, '#1f7bff', 0.35], [0.77, 0.36, '#1f7bff', 0.4], [0.3, 0.6, '#1f7bff', 0.5], [0.62, 0.66, '#ff7a14', 0.6], [0.4, 0.76, '#1f7bff', 0.45]]);",
-      "cues": [{ "t": 0.25, "js": "stage.team.Oranje.shoot([-201.9, 1.5, 396.2], '#ff7a14')" }, { "t": 0.55, "js": "stage.team.Blauw.shoot([-206.9, 1.7, 392.1], '#1f7bff')" }, { "t": 0.85, "js": "stage.team.Oranje.shoot([-199.6, 2.0, 394.4], '#ff7a14')" }, { "t": 1.1, "js": "stage.team.Blauw.shoot([-206.6, 1.2, 392.8], '#1f7bff')" }, { "t": 1.35, "js": "stage.team.Groen.shoot([-206.4, 1.4, 392.6], '#1f7bff')" }, { "t": 1.6, "js": "stage.team.Blauw.shoot([-207.4, 1.9, 392.4], '#1f7bff')" }, { "t": 1.85, "js": "stage.team.Oranje.shoot([-200.4, 1.2, 394.0], '#ff7a14')" }],
+      "js": "stage.team = stage.players([{ name: 'Oranje', look: 'b1s2o1c2h2', weapon: 'rifle', at: [-206.52, 392.88], to: [-208, 1.3, 396.6] }, { name: 'Blauw', look: 'b0s1o1c1h1', weapon: 'rifle', way: [[-209.6, 398.2], [-207.9, 396.5]], to: [-206.5, 1.3, 392.9] }, { name: 'Achter', look: 'b0s3o2c3h0', weapon: 'rifle', at: [-199.9, 391.6], to: [-204.4, 1.6, 394] }]); stage.paint([[0.35, 0.36, '#1f7bff', 0.75], [0.37, 0.58, '#ff7a14', 0.7], [0.33, 0.69, '#1f7bff', 0.6], [0.6, 0.8, '#ff7a14', 0.8], [0.8, 0.72, '#1f7bff', 0.8]]);",
+      "cues": [{ "t": 0.05, "js": "stage.team.Achter.shoot([-204.4, 1.62, 394], '#ff7a14', 0.8)" }, { "t": 0.3, "js": "stage.team.Oranje.shoot([-207.9, 1.3, 396.5], '#ff7a14')" }, { "t": 0.5, "js": "stage.team.Achter.shoot([-204.42, 1.3, 394.05], '#1f7bff', 0.75)" }, { "t": 0.75, "js": "stage.team.Blauw.shoot([-206.1, 0.4, 393.4], '#1f7bff', 0.7)" }, { "t": 1.0, "js": "stage.team.Achter.shoot([-204.38, 1.85, 393.95], '#ff7a14', 0.8)" }, { "t": 1.25, "js": "stage.team.Oranje.shoot([-204.5, 1.5, 394.2], '#ff7a14', 0.6)" }],
       "keys": [
-        { "at": [-197.9, 1.45, 391.3], "look": [-204.2, 1.45, 393.9], "lens": 26 },
-        { "at": [-198.6, 1.4, 391.9], "look": [-204.4, 1.4, 394.1], "lens": 26 }
+        { "at": [-201.97, 1.45, 393.08], "look": [-204.52, 1.5, 393.67], "lens": 26 },
+        { "at": [-202.25, 1.42, 393.2], "look": [-204.55, 1.5, 393.65], "lens": 26 }
       ] },
     { "name": "zombies", "seconds": 2.6, "mood": "night", "base": 5.9, "empty": true,
-      "js": "stage.mist(0.55); stage.torch(1.4, 0.55, 0.02); await stage.zombies([[0, [[540.6, -764], [540.2, -767.4]]], [3, [[538.6, -763.3], [539.4, -766.5]]], [1, [[537.7, -765.1], [539, -768]]], [4, [[535.0, -762], [536.4, -765]]], [2, [[541.0, -760.4], [540.6, -763.6]]], [0, [[535.6, -760], [537, -763]]], [1, [[538, -758], [538.4, -761.3]]], [3, [[541.3, -755], [541, -758.4]]]]);",
+      "js": "stage.mist(0.4); stage.torch(2.2, 0.6, 0.02); await stage.zombies([[0, [[540.6, -764], [540.2, -767.4]]], [3, [[538.6, -763.3], [539.4, -766.5]]], [1, [[537.7, -765.1], [539, -768]]], [4, [[535.0, -762], [536.4, -765]]], [2, [[541.0, -760.4], [540.6, -763.6]]], [0, [[535.6, -760], [537, -763]]], [1, [[538, -758], [538.4, -761.3]]], [3, [[541.3, -755], [541, -758.4]]]]);",
       "keys": [
         { "at": [541.0, 1.35, -771.0], "look": [537.0, 2.2, -756], "lens": 26 },
         { "at": [541.3, 1.4, -772.4], "look": [537.2, 2.2, -757], "lens": 26 }
@@ -107,7 +107,7 @@
   "cuts": [
     { "shot": "tower", "for": 4 }, { "shot": "nave", "for": 5 }, { "shot": "nave-night", "for": 3, "from": 0.1 }, { "shot": "climb", "for": 4 }, { "shot": "view", "for": 4 },
     { "shot": "cafe", "for": 4 }, { "shot": "darts", "for": 2 }, { "shot": "pool", "for": 2 }, { "shot": "party", "for": 4 }, { "shot": "rain", "for": 4 },
-    { "shot": "drop", "for": 4 }, { "shot": "heli", "for": 4 }, { "shot": "paint", "for": 4 }, { "shot": "zombies", "for": 4 }, { "shot": "end", "for": 8 }
+    { "shot": "drop", "for": 4 }, { "shot": "heli", "for": 4 }, { "shot": "paint", "for": 3 }, { "shot": "zombies", "for": 5 }, { "shot": "end", "for": 8 }
   ],
   "words": [
     { "kind": "veil", "at": 0, "until": 52, "side": "top", "dark": 0.42, "reach": 40, "in": 0.01 },
@@ -122,8 +122,8 @@
     { "kind": "line", "at": 32.4, "until": 35.8, "y": 300, "text": "Of ga gewoon wandelen." },
     { "kind": "line", "at": 36.2, "until": 39.9, "y": 300, "text": "Spring met je parachute." },
     { "kind": "line", "at": 40.2, "until": 43.9, "y": 300, "text": "Vlieg over de kerk." },
-    { "kind": "line", "at": 44.2, "until": 47.9, "y": 300, "text": "Speel ploeg tegen ploeg." },
-    { "kind": "line", "at": 48.2, "until": 51.9, "y": 300, "text": "Hou samen de zombies tegen." },
+    { "kind": "line", "at": 44.15, "until": 46.9, "y": 300, "text": "Speel ploeg tegen ploeg." },
+    { "kind": "line", "at": 47.6, "until": 51.9, "y": 300, "text": "Hou samen de zombies tegen." },
     { "kind": "veil", "at": 52, "until": 60.1, "side": "all", "dark": 0.5, "in": 0.5, "out": 0.01 },
     { "kind": "card", "at": 52.2, "until": 60.1, "y": 330, "lines": [["kicker", "BRIELTJE"], ["pill", "GAME NIGHT"], ["date", "{date}"], ["time", "{hour}"], ["place", "{place}"], ["free", "Gratis. Schrijf je in op"], ["web", "brieltje.be/inschrijven"]] }
   ],
@@ -138,9 +138,10 @@
     { "at": 32, "sound": "rain", "with": [2.0], "gain": 0.5 },
     { "at": 36, "sound": "wind", "with": [2.0], "gain": 0.8 },
     { "at": 40, "sound": "chopper", "with": [2.0], "gain": 0.5 },
-    { "at": 44, "sound": "puff", "gain": 0.8 }, { "at": 44.25, "sound": "splat", "gain": 0.8, "pan": 0.3 }, { "at": 44.75, "sound": "puff", "gain": 0.7, "pan": -0.3 }, { "at": 45, "sound": "splat", "gain": 0.7, "pan": -0.4 },
-    { "at": 45.5, "sound": "puff", "gain": 0.8, "pan": 0.2 }, { "at": 45.75, "sound": "splat", "with": [1, 48], "gain": 0.8 }, { "at": 46.5, "sound": "puff", "gain": 0.8 }, { "at": 46.75, "sound": "splat", "gain": 0.8, "pan": 0.35 },
-    { "at": 48.5, "sound": "groan", "with": [1.0, 40], "gain": 0.7, "pan": -0.35, "hall": 0.3 }, { "at": 50, "sound": "groan", "with": [0.95, 36], "gain": 0.75, "pan": 0.35, "hall": 0.3 }
+    { "at": 44.15, "sound": "puff", "gain": 0.8, "pan": 0.3 }, { "at": 44.45, "sound": "splat", "gain": 0.8, "pan": -0.2 }, { "at": 44.7, "sound": "puff", "gain": 0.7, "pan": -0.3 }, { "at": 45, "sound": "splat", "gain": 0.7, "pan": 0.35 },
+    { "at": 45.2, "sound": "puff", "gain": 0.8, "pan": 0.3 }, { "at": 45.5, "sound": "splat", "with": [1, 48], "gain": 0.8 }, { "at": 45.7, "sound": "puff", "gain": 0.8, "pan": -0.3 }, { "at": 46, "sound": "splat", "gain": 0.8, "pan": 0.35 },
+    { "at": 46.2, "sound": "puff", "gain": 0.7 }, { "at": 46.5, "sound": "splat", "gain": 0.7, "pan": -0.3 },
+    { "at": 47.5, "sound": "groan", "with": [1.0, 40], "gain": 0.7, "pan": -0.35, "hall": 0.3 }, { "at": 49.5, "sound": "groan", "with": [0.95, 36], "gain": 0.75, "pan": 0.35, "hall": 0.3 }
   ],
   "cover": { "picture": "cover-01.jpg", "at": 0.9, "words": [
     { "kind": "veil", "at": 0, "until": 9, "side": "all", "dark": 0.28, "in": 0.01 },
