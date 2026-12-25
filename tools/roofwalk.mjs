@@ -181,7 +181,7 @@ async function open() {
   page = { b, at: null };
   return page;
 }
-/** The page over a place, once no more roofs come in with its tiles. */
+/** The page over a place, once no more roofs come in with its tiles, and the church is open: a solid block until its rooms come. */
 async function over(id, x, z) {
   const p = await open();
   if (p.at === id) return p.b;
@@ -192,6 +192,7 @@ async function over(id, x, z) {
     last = n;
     await p.b.sleep(500);
   }
+  if (id === 'church') await p.b.waitFor('!!briel.church()?.installed', 120000);
   p.at = id;
   return p.b;
 }
