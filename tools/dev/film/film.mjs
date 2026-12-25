@@ -41,7 +41,7 @@
 import { spawn } from 'node:child_process';
 import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { extname, join, normalize, resolve } from 'node:path';
+import { extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { launch, localOnly, options, startGame } from '../cdp.mjs';
 import { ownClock } from './clock.mjs';
@@ -107,7 +107,7 @@ function serve(dir, port) {
     if (!p || /[/\\]$/.test(p)) p += 'index.html';
     const root = own ? HERE : resolve(dir || '.'), f = resolve(root, p);
     try {
-      if (!f.startsWith(resolve(root)) || (own && extname(f) !== '.mjs') || (!own && !dir)) throw new Error('not here');
+      if (!f.startsWith(resolve(root) + sep) || (own && extname(f) !== '.mjs') || (!own && !dir)) throw new Error('not here');
       const s = statSync(f);
       r.writeHead(200, { ...free, 'content-type': TYPES[extname(f)] ?? 'application/octet-stream', 'content-length': s.size, 'cache-control': own ? 'no-store' : 'max-age=600' });
       createReadStream(f).pipe(r);

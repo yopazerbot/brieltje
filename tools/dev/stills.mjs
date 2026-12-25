@@ -41,7 +41,7 @@ import { spawnSync } from 'node:child_process';
 import { createReadStream, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { extname, join, normalize, resolve } from 'node:path';
+import { extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launch, options, startGame } from './cdp.mjs';
 
@@ -89,7 +89,7 @@ function serve(dir, port) {
     if (!p || p.endsWith('\\') || p.endsWith('/')) p += 'index.html';
     const file = resolve(dir, p);
     try {
-      if (!file.startsWith(resolve(dir))) throw new Error('outside the build');
+      if (!file.startsWith(resolve(dir) + sep)) throw new Error('outside the build');
       const s = statSync(file);
       r.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'content-length': s.size, 'cache-control': 'max-age=600' });
       createReadStream(file).pipe(r);
