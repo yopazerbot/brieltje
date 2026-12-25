@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { HALF, R } from '../../shared/pool.mjs';
 import type { AtPlay, PlayHand } from './held';
+import { offPlan, onPlan, type Round } from './round';
 
 /**
  * How someone plays pool (toys/pool.ts): bent over the cloth behind the white, the left hand on it as a bridge, the cue
@@ -8,13 +9,6 @@ import type { AtPlay, PlayHand } from './held';
  * hands are in the world, for the figure (net/swat.ts PLAY), and where the cue is.
  */
 
-/** The table as they walk round it (toys/pool.ts): half its length and width with the room a body needs, its middle, its turn. */
-export interface Round {
-  x: number;
-  z: number;
-  yaw: number;
-  half: readonly [number, number];
-}
 /** The shot they are at: the white's middle, the way it goes (level, 1 long), how far the cue is drawn back (m), how high it strikes (-1 to 1), its slope (slopeFor). */
 export interface Aim {
   white: THREE.Vector3;
@@ -107,16 +101,14 @@ const gripAt = (hand: number, slope: number): number => Math.min(LONG - 0.1, han
  */
 export function standFor(r: Round, white: { x: number; z: number }, dx: number, dz: number, slope = 0, from: readonly [number, number] | null = null): [number, number] {
   const c = Math.cos(r.yaw), s = Math.sin(r.yaw);
-  // On the table's own plan.
-  const local = (x: number, z: number): [number, number] => [(x - r.x) * c - (z - r.z) * s, (x - r.x) * s + (z - r.z) * c];
-  const [wx, wz] = local(white.x, white.z);
+  const [wx, wz] = onPlan(r, white.x, white.z);
   const [ux, uz] = [dx * c - dz * s, dx * s + dz * c];
   const rail = toCushion({ x: wx, y: wz }, ux, uz);
   const far = handAt(rail, BRIDGE)[0] + FEET - 0.2 * steep(slope);
   let [px, pz] = [wx - ux * far + uz * BESIDE, wz - uz * far - ux * BESIDE];
   const [X, Z] = r.half;
   if (Math.abs(px) < X && Math.abs(pz) < Z) {
-    const now = from && local(from[0], from[1]);
+    const now = from && onPlan(r, from[0], from[1]);
     let least = Infinity;
     const at = (x: number, z: number) => {
       const [ox, oz] = [wx - x, wz - z];
@@ -128,7 +120,7 @@ export function standFor(r: Round, white: { x: number; z: number }, dx: number, 
       at(e * X, k * Z);
     }
   }
-  return [r.x + px * c + pz * s, r.z - px * s + pz * c];
+  return offPlan(r, px, pz);
 }
 
 /** One player at the table, as their figure stands there. */

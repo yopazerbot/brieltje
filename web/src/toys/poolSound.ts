@@ -1,5 +1,4 @@
-import { sound } from '../sound';
-import { noiseOf, puff, ring, type At } from './tones';
+import { puff, ring, type At } from './tones';
 
 /** The pool table's sounds (toys/pool.ts), made in code: the cue's tip, ball on ball, a cushion, a pocket, the balls rolling over the cloth, the rack. `v`: how hard, m/s. */
 
@@ -60,48 +59,4 @@ export function racked(at: At): void {
 export function put(at: At): void {
   ring(at, 300, 210, 0.12, 0.05, 0, 'triangle');
   puff(at, 900, 1, 0.07, 0.001, 0.03);
-}
-
-/** The balls rolling over the cloth: a soft rumble that follows them. */
-export class Rumble {
-  private nodes: { source: AudioBufferSourceNode; low: BiquadFilterNode; gain: GainNode } | null = null;
-  private quiet = 0;
-
-  /** `speed`: that of all balls together (m/s) */
-  set(at: At, speed: number, dt: number): void {
-    const loud = Math.min(0.16, speed * 0.02);
-    if (!this.nodes && loud > 0.004) this.start(at);
-    const n = this.nodes;
-    const ctx = sound.context();
-    if (!n || !ctx) return;
-    n.gain.gain.setTargetAtTime(Math.max(0.0001, loud), ctx.currentTime, 0.05);
-    n.low.frequency.setTargetAtTime(170 + Math.min(420, speed * 42), ctx.currentTime, 0.08);
-    this.quiet = loud > 0.002 ? 0 : this.quiet + dt;
-    if (this.quiet > 0.6) this.stop();
-  }
-
-  private start(at: At): void {
-    const ctx = sound.context();
-    const dest = sound.at(at.x, at.y, at.z, 2.5);
-    if (!ctx || !dest) return;
-    const source = ctx.createBufferSource();
-    source.buffer = noiseOf(ctx);
-    source.loop = true;
-    const low = ctx.createBiquadFilter();
-    low.type = 'lowpass';
-    low.frequency.value = 200;
-    const gain = ctx.createGain();
-    gain.gain.value = 0.0001;
-    source.connect(low).connect(gain).connect(dest);
-    source.start();
-    this.nodes = { source, low, gain };
-    this.quiet = 0;
-  }
-
-  stop(): void {
-    if (!this.nodes) return;
-    this.nodes.source.stop();
-    this.nodes.gain.disconnect();
-    this.nodes = null;
-  }
 }

@@ -60,31 +60,34 @@ const key = async (b, code, k, vk) => {
   }
 };
 const use = (b) => key(b, 'KeyE', 'e', 69);
-/** Walked to (x, z) round what stands there, at 3.5 m/s (the server lets no one go faster), then turned to `yaw`; how far off it ended. `straight`: from further away than it looks for a way, straight there. */
-const walk = (b, x, z, floor, yaw, pitch = -0.05, straight = false) => b.evaluate(`(async () => {
-  const p = briel.player, G = 0.2, to = [${x}, ${z}];
-  // The way over a grid of free places, a door's opening and all.
+/** Walked to (x, z) round what stands there, at 3.5 m/s (the server lets no one go faster), then turned to `yaw`; how far off it ended. */
+const walk = (b, x, z, floor, yaw, pitch = -0.05) => b.evaluate(`(async () => {
+  const p = briel.player, to = [${x}, ${z}];
+  // The way over a grid of free places, a door's opening and all; from far off a wider one over streets and paths, up and down with the ground.
+  const G = Math.hypot(p.x - to[0], p.z - to[1]) > 25 ? 0.4 : 0.2, MOST = 400;
   const id = (i, k) => i * 4096 + k, at = (i, k) => [to[0] + i * G, to[1] + k * G];
   const si = Math.round((p.x - to[0]) / G), sk = Math.round((p.z - to[1]) / G), from = new Map([[id(0, 0), null]]);
-  const free = (i, k) => { const [a, c] = at(i, k); const y = briel.world.groundAt(a, c, ${floor}, 0.5).y; return Math.abs(y - ${floor}) < 1.2 && briel.world.boxFree(a, c, 0, 0.24, 0.24, y + 0.35, y + 1.7); };
-  let edge = [[0, 0]];
-  while (edge.length && !from.has(id(si, sk)) && from.size < 60000) {
+  const step = (i, k, feet) => { const [a, c] = at(i, k); const y = briel.world.groundAt(a, c, feet, 0.5).y; return Math.abs(y - feet) < 0.45 && briel.world.boxFree(a, c, 0, 0.24, 0.24, y + 0.35, y + 1.7) ? y : null; };
+  let edge = [[0, 0, ${floor}]], late = performance.now();
+  while (edge.length && !from.has(id(si, sk)) && from.size < 400000) {
     const next = [];
-    for (const [i, k] of edge) for (const [di, dk] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    for (const [i, k, feet] of edge) for (const [di, dk] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const [ni, nk] = [i + di, k + dk];
-      if (from.has(id(ni, nk)) || Math.abs(ni) > 220 || Math.abs(nk) > 220) continue;
-      if (!(ni === si && nk === sk) && !free(ni, nk)) continue;
+      if (from.has(id(ni, nk)) || Math.abs(ni) > MOST || Math.abs(nk) > MOST) continue;
+      const y = ni === si && nk === sk ? p.feet : step(ni, nk, feet);
+      if (y === null) continue;
       from.set(id(ni, nk), [i, k]);
-      next.push([ni, nk]);
+      next.push([ni, nk, y]);
     }
     edge = next;
+    if (performance.now() - late > 30) { await new Promise((r) => setTimeout(r, 0)); late = performance.now(); } // the page goes on meanwhile
   }
   const way = [];
   if (from.has(id(si, sk))) for (let c = [si, sk]; c; c = from.get(id(c[0], c[1]))) way.push(at(...c));
-  else if (!${straight}) return Math.hypot(p.x - to[0], p.z - to[1]);
+  else return Math.hypot(p.x - to[0], p.z - to[1]);
   way.push(to);
   let last = performance.now();
-  for (const [wx, wz] of way) for (;;) {
+  for (const [wx, wz] of way) for (let n = 0; n < 200; n++) {
     const d = Math.hypot(wx - p.x, wz - p.z);
     if (d < 0.02) break;
     await new Promise((r) => requestAnimationFrame(r));
@@ -296,7 +299,7 @@ try {
   })()`);
   const front = [door.at[0] - door.inwards[0] * 1.4, door.at[1] - door.inwards[1] * 1.4];
   const facing = Math.atan2(-door.inwards[0], -door.inwards[1]);
-  const [there] = await Promise.all([walk(alice, ...front, door.floor, facing, -0.05, true), walk(bob, front[0] - door.inwards[0] * 1.6, front[1] - door.inwards[1] * 1.6, door.floor, facing, -0.05, true)]);
+  const [there] = await Promise.all([walk(alice, ...front, door.floor, facing), walk(bob, front[0] - door.inwards[0] * 1.6, front[1] - door.inwards[1] * 1.6, door.floor, facing)]);
   ok('Alice walks to the front door', there < 0.3, `${there.toFixed(2)} m off`);
   if (!(await alice.evaluate(`briel.doors.isOpen('${door.id}')`))) await use(alice);
   await alice.sleep(1500);

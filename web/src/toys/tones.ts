@@ -1,6 +1,6 @@
 import { sound } from '../sound';
 
-/** What the games' sounds are made of (toys/dartSound.ts, poolSound.ts): a puff of noise through a band, and a tone that rings out. */
+/** What the games' sounds are made of (toys/dartSound.ts, poolSound.ts, kickerSound.ts): a puff of noise through a band, and a tone that rings out. */
 
 export type At = { x: number; y: number; z: number };
 let noise: AudioBuffer | null = null;
@@ -65,5 +65,58 @@ export function applause(at: At, hands: number, long: number): void {
     for (let t = 0.1 + Math.random() * 0.35; t < long * (0.6 + Math.random() * 0.4); t += every * (0.92 + Math.random() * 0.16)) {
       puff(from, f * (0.95 + Math.random() * 0.1), 1.1, 0.13 * Math.min(1, (long - t) / (long * 0.45)), 0.002, 0.03, t);
     }
+  }
+}
+
+/** Something that rolls or slides as long as it goes: noise under a low edge. How loud per m/s and at most; the edge at rest, how much higher per m/s and at most (Hz). */
+export interface Rolling {
+  loud: readonly [number, number];
+  edge: readonly [number, number, number];
+}
+/** Balls over cloth */
+const CLOTH: Rolling = { loud: [0.02, 0.16], edge: [170, 42, 420] };
+
+export class Rumble {
+  constructor(private readonly of: Rolling = CLOTH) {}
+  private nodes: { source: AudioBufferSourceNode; low: BiquadFilterNode; gain: GainNode } | null = null;
+  private quiet = 0;
+
+  /** `speed`: that of all of them together (m/s) */
+  set(at: At, speed: number, dt: number): void {
+    const { loud: [per, most], edge: [low, up, far] } = this.of;
+    const loud = Math.min(most, speed * per);
+    if (!this.nodes && loud > 0.004) this.start(at);
+    const n = this.nodes;
+    const ctx = sound.context();
+    if (!n || !ctx) return;
+    n.gain.gain.setTargetAtTime(Math.max(0.0001, loud), ctx.currentTime, 0.05);
+    n.low.frequency.setTargetAtTime(low + Math.min(far, speed * up), ctx.currentTime, 0.08);
+    this.quiet = loud > 0.002 ? 0 : this.quiet + dt;
+    if (this.quiet > 0.6) this.stop();
+  }
+
+  private start(at: At): void {
+    const ctx = sound.context();
+    const dest = sound.at(at.x, at.y, at.z, 2.5);
+    if (!ctx || !dest) return;
+    const source = ctx.createBufferSource();
+    source.buffer = noiseOf(ctx);
+    source.loop = true;
+    const low = ctx.createBiquadFilter();
+    low.type = 'lowpass';
+    low.frequency.value = this.of.edge[0];
+    const gain = ctx.createGain();
+    gain.gain.value = 0.0001;
+    source.connect(low).connect(gain).connect(dest);
+    source.start();
+    this.nodes = { source, low, gain };
+    this.quiet = 0;
+  }
+
+  stop(): void {
+    if (!this.nodes) return;
+    this.nodes.source.stop();
+    this.nodes.gain.disconnect();
+    this.nodes = null;
   }
 }

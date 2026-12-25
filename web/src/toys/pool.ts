@@ -10,9 +10,10 @@ import type { AtPlay, Held, Rider, ToyInput } from './held';
 import { Room } from './own';
 import type { Film, PlayDeps, Table } from './play';
 import { Aids, ballSet, cueStick, lit, tableTop } from './poolLook';
-import { CuePlayer, slopeFor, standFor, toCushion, type Aim, type Round } from './poolPose';
-import { click, cushion, pocket, put, racked, Rumble, strike } from './poolSound';
-import { applause } from './tones';
+import { CuePlayer, slopeFor, standFor, toCushion, type Aim } from './poolPose';
+import { click, cushion, pocket, put, racked, strike } from './poolSound';
+import { wayRound, type Round } from './round';
+import { applause, Rumble } from './tones';
 
 /**
  * Pool on the table in the church café (Yoshi, 24 Dec 2026: "fun but in-theme things to include in the game for people to
@@ -48,6 +49,8 @@ const SAY = 2.6;
 const KEEP = 'briel.pool';
 /** m from which you no longer hear how a game stands (server/toyTables.mjs HEAR) */
 const GONE = 29;
+/** m from which our table takes the café's own one's place, and from which that one will do again: nobody sees the difference through the windows */
+const OURS = [13, 16] as const;
 /** The camera as you aim, from low behind the cue (0) to high over it (1): [m behind the white, m over the cloth, m ahead of it that it looks at, degrees] */
 const VIEW: [number, number, number, number, number][] = [
   [0, 0.6, 0.27, 0.62, 44],
@@ -349,7 +352,7 @@ export class PoolTable implements Table {
     const slope = slopeFor(this.game.balls, dx, dy, this.top);
     if (up) this.place = standFor(this.round, white, ax, az, slope, [p.x, p.z]);
     else if (this.game.shooter && this.game.shooter !== this.name) this.place = this.aside(p);
-    const [nx, nz] = this.way([p.x, p.z], this.place);
+    const [nx, nz] = wayRound(this.round, [p.x, p.z], this.place);
     const [gx, gz] = [nx - p.x, nz - p.z];
     const next = Math.hypot(gx, gz);
     const left = Math.hypot(this.place[0] - p.x, this.place[1] - p.z);
@@ -483,38 +486,6 @@ export class PoolTable implements Table {
     return now > 1.35 && this.there ? this.place : best;
   }
   private readonly others = new Map<string, [number, number]>();
-
-  /** The next point on the way from a to b round the table (world). */
-  private way(a: [number, number], b: [number, number]): [number, number] {
-    const [X, Z] = [this.round.half[0] - 0.03, this.round.half[1] - 0.03];
-    const on = ([x, z]: [number, number]) => this.plan(x - this.b.x, z - this.b.z);
-    const [from, to] = [on(a), on(b)];
-    if (!crosses(from, to, X, Z)) return b;
-    const C: [number, number][] = [[X + 0.03, Z + 0.03], [X + 0.03, -Z - 0.03], [-X - 0.03, -Z - 0.03], [-X - 0.03, Z + 0.03]];
-    const far = (p: [number, number], q: [number, number]) => Math.hypot(p[0] - q[0], p[1] - q[1]);
-    let best: [number, number] | null = null;
-    let least = Infinity;
-    C.forEach((c, i) => {
-      if (far(from, c) < 0.05 || crosses(from, c, X, Z)) return; // (there already: on to the next)
-      if (!crosses(c, to, X, Z)) {
-        const l = far(from, c) + far(c, to);
-        if (l < least) [least, best] = [l, c];
-      }
-      for (const d of [C[(i + 1) % 4], C[(i + 3) % 4]]) {
-        const l = far(from, c) + far(c, d) + far(d, to);
-        if (!crosses(d, to, X, Z) && l < least) [least, best] = [l, c];
-      }
-    });
-    const at = best as [number, number] | null;
-    if (!at) {
-      // Inside its edge: straight out of it first.
-      const out: [number, number] = X - Math.abs(from[0]) < Z - Math.abs(from[1]) ? [Math.sign(from[0] || 1) * (X + 0.04), from[1]] : [from[0], Math.sign(from[1] || 1) * (Z + 0.04)];
-      const [x, z] = this.world(...out);
-      return [this.b.x + x, this.b.z + z];
-    }
-    const [x, z] = this.world(at[0], at[1]);
-    return [this.b.x + x, this.b.z + z];
-  }
 
   /** The aim goes to the ball that is easiest to pot, to its middle: the rest is up to you. */
   private easiest(): void {
@@ -687,15 +658,22 @@ export class PoolTable implements Table {
     // Everything is made with the table itself; the cues come with whoever plays.
   }
 
-  /** The café's own table top out of the way, once ours is there; looked for now and then, as its rooms are made anew. */
+  /** The café's own table top out of the way while you are near, once ours is there; looked for now and then, as its rooms are made anew. */
   private swap(camera: THREE.Vector3): void {
-    if (!this.made || this.clock - this.looked < 1.5 || Math.hypot(camera.x - this.b.x, camera.z - this.b.z) > 14) return;
+    const far = Math.hypot(camera.x - this.b.x, camera.z - this.b.z);
+    if (this.ours && far > OURS[1]) {
+      this.ours = false;
+      this.room.out(false);
+    }
+    if (!this.made || this.clock - this.looked < 1.5 || far > OURS[this.ours ? 1 : 0]) return;
     const scene = this.deps.scene();
     this.looked = this.clock;
     if (!scene) return;
+    this.ours = true;
     this.room.out(true);
     this.room.find(scene);
   }
+  private ours = false;
 
   /** The end of a shot under way, at once. */
   private finish(): void {
@@ -709,7 +687,7 @@ export class PoolTable implements Table {
   update(dt: number, camera: THREE.Vector3): void {
     this.clock += dt;
     this.swap(camera);
-    this.root.visible = this.made && this.room.there;
+    this.root.visible = this.made && this.ours && this.room.there;
     this.people.visible = this.root.visible;
     if (this.local?.step(performance.now())) this.hear({ s: this.local.state() });
     if (!this.on) {
@@ -883,21 +861,6 @@ export class PoolTable implements Table {
 const LIGHT = { fine: [[0.78, 0.8], [0.45, 1]], plain: [[0.42, 0.7], [0.4, 0.9]], low: [[0.25, 0.45], [0.45, 0.4]] } as const;
 /** Of the café's own table: its cloth, rails, cushions and balls, and the cloth's sides under them where our pockets go down; its apron and legs stay. */
 const inTop = (v: THREE.Vector3): boolean => v.y < 0.075 && (v.y > -0.012 ? Math.abs(v.x) < 1.135 && Math.abs(v.z) < 0.65 : v.y > -0.135 && Math.abs(v.x) < 1.01 && Math.abs(v.z) < 0.525);
-
-/** Whether the straight way from a to b goes through the rectangle ±X, ±Z. */
-function crosses(a: readonly [number, number], b: readonly [number, number], X: number, Z: number): boolean {
-  let [t0, t1] = [0, 1];
-  for (const [p, d, m] of [[a[0], b[0] - a[0], X], [a[1], b[1] - a[1], Z]]) {
-    if (Math.abs(d) < 1e-9) {
-      if (Math.abs(p) >= m) return false;
-      continue;
-    }
-    const [u, v] = [(-m - p) / d, (m - p) / d];
-    t0 = Math.max(t0, Math.min(u, v));
-    t1 = Math.min(t1, Math.max(u, v));
-  }
-  return t1 - t0 > 1e-6;
-}
 
 const _up = new THREE.Vector3(0, 1, 0);
 const _white = new THREE.Vector3();
