@@ -53,9 +53,12 @@ try {
     ok(`${id}: E opens it`, s.target === 1 && s.open > 0.9, JSON.stringify(s));
     ok(`${id}: opening it is heard`, opens > 0, `${opens} sounds`);
   };
-  await b.evaluate(`__stand('house-out-2', 1.2)`);
-  await b.sleep(900);
-  const home = await line();
+  let home = '';
+  for (const m of [-1.2, 1.2]) { // (its outside: from within, where a guest has no business, it says nothing)
+    await b.evaluate(`__stand('house-out-2', ${m})`);
+    await b.sleep(900);
+    if ((home = await line())) break;
+  }
   ok('the home, locked for a guest: the line says what the key does', /Open|access code/.test(home), `"${home}"`);
   await b.evaluate(`briel.travel('church')`);
   await b.waitFor(`!!__door('keet-toilets')`, 120000);
