@@ -7,6 +7,7 @@ import { nextFrame } from '../pause';
 import { sound } from '../sound';
 import { figureShadowMesh } from './figureShadows';
 import type { CrowdBase, Look } from './crowd';
+import { SCREEN, solid, view } from '../net/seeThrough';
 import { hear, held, lot, STRAY_M, type Fright, type Hearer } from './fright';
 import { Leads } from './leads';
 import { LimpCrowd, limpRig, type Fallen, type LimpRig } from './limpCrowd';
@@ -375,12 +376,8 @@ flat varying float vSlot;
 flat varying float vRow;
 varying float vShade;
 varying float vFade;`)
-      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
-// Fading in or out: a dither, so no sorting is needed.
-if (vFade < 0.999) {
-  float n = fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453);
-  if (n > vFade) discard;
-}`)
+      // Fading in or out, or standing between the camera and you: a screen, so no sorting is needed.
+      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>${SCREEN('vFade')}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
 diffuseColor.rgb = texelFetch(uPal, ivec2(int(vSlot + 0.5), int(vRow + 0.5)), 0).rgb * vShade;`);
   };
@@ -1824,8 +1821,8 @@ export class Villagers {
       if (v.limp) rA = rB = v.limp.row;
       else if (!down) (v.rowA = rA), (v.rowB = rB), (v.rowMix = mix);
       k.anim.setXYZW(i, rA, rB, mix, v.pal);
-      k.look.setXYZW(i, fade, v.flags, 0, 0);
       const d = Math.hypot(v.x - eye.x, v.z - eye.z);
+      k.look.setXYZW(i, d < 6 && v.kind !== DOG ? Math.min(fade, solid(eye, view.you, v)) : fade, v.flags, 0, 0);
       if (d < 140 && patches < 96 && !down) {
         const r = (v.kind === DOG ? 0.55 : v.kind === BIKE ? 0.9 : v.kind === CHILD ? 0.6 : 0.75) * v.scale * Math.min(1, fade * 1.4);
         const ground = v.sit ? v.ground : v.y;
@@ -1852,7 +1849,7 @@ export class Villagers {
       if (e.from && (e.blend ?? 1) < 1) [rA, rB, mix] = [this.rows(k.clips.get(e.from), e.fromTime ?? 0)[0], rA, e.blend!];
       k.anim.setXYZW(i, rA, rB, mix, e.pal);
       const fade = Math.min(e.fade, this.shown);
-      k.look.setXYZW(i, fade, e.flags, 0, 0);
+      k.look.setXYZW(i, Math.min(fade, solid(eye, view.you, e)), e.flags, 0, 0);
       if (patches < 96 && Math.hypot(e.x - eye.x, e.z - eye.z) < 140 && e.clip !== 'Sit') {
         const r = (e.kind === CHILD ? 0.6 : 0.75) * e.scale * Math.min(1, fade * 1.4);
         _m.compose(_v.set(e.x, e.y + 0.03, e.z), _q.setFromAxisAngle(UP, e.yaw), _s.set(r, (e.kind === CHILD ? 1.2 : 1.75) * e.scale, r));

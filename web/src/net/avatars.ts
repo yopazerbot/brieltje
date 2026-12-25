@@ -13,6 +13,7 @@ import { muzzleFlash } from '../world/effects';
 import { hitBoxMaterial } from '../world/hitBox';
 import { figureShadowMesh } from '../world/figureShadows';
 import { handsUp } from './handsUp';
+import { solid, view } from './seeThrough';
 import type { Blow } from './limp';
 import { bodyReady, buildSwat, figureRenderer, figuresPlain, hasBody, hasSwat, previewMaps, restSkeleton, SEAT_HIP, swatReady, tinted, type Body, type Clothes, type Outfit as SwatOutfit, type Pose, type TeamLook } from './swat';
 import { FLAG_COLORS } from '../../shared/flagFields.mjs';
@@ -492,6 +493,7 @@ interface Avatar {
 const ANGLES = [false, false, false, true, true, true] as const; // x, y, z, yaw, pitch, the way the figure faces
 const JUMP = 60; // m between two states: a teleport (the admin's turbo covers 12 m in one)
 const APART = 0.6; // m: two figures closer than this are drawn nudged apart
+const TAG_NEAR = 1.3; // m from the camera: a name nearer than this isn't drawn
 const MAX_PUSH = 0.35; // m the most a figure is drawn aside
 const STAIR = 0.6; // m: the most a figure is over the ground on its way from one stair to the next (player.ts STEP_UP is 0.5)
 
@@ -1031,7 +1033,9 @@ export class Avatars {
       // Just respawned: blink while they can't be hurt (not under a parachute: it shows why). In a car in their seat (world/carPeople.ts) while
       // its full model shows, else only their name, above it.
       a.body.root.visible = (!t.d || !!sitting) && (!(t.safe && alive && !t.chute) || Math.floor(now / 120) % 2 === 0) && name !== this.hidden;
-      a.tag.visible = alive && this.showNames && name !== this.hidden && name !== this.tagless && !(play && this.toy?.play.busy); // (at a game with you: right by you, and the line says who)
+      // Not at a game with you: right by you, and the line says who.
+      a.tag.visible = alive && this.showNames && name !== this.hidden && name !== this.tagless && !(play && this.toy?.play.busy) && (!eye || Math.hypot(x - eye.x, y + 2 - eye.y, z - eye.z) > TAG_NEAR);
+      a.body.see?.(eye && far < 6 && !seat ? solid(eye, view.you, a.root.position) : 1); // between the camera and you: a thin screen
       // A sniper rifle aimed your way: its scope catches the light, a fair warning from 12 m out. It
       // is drawn in the world, so a wall between you hides it.
       const lookX = -Math.sin(yaw) * Math.cos(pitch);
@@ -1055,9 +1059,9 @@ export class Avatars {
       }
       for (const m of a.marks) m.visible = alive; // the part shows also when names are off (hide and seek)
       for (const h of a.body.hits) h.visible = alive && t.armed && !t.d && a.root.visible;
-      // The name keeps a readable size on screen (about a thirtieth of its height) from 4.5 m out
-      // to 45 m, then shrinks; always over the head.
-      const size = Math.min(10, Math.max(1, far / 4.5));
+      // The name keeps a readable size on screen (about a thirtieth of its height) from 1.8 m out
+      // to 45 m, then shrinks; always over the head. (It stayed as wide as a door close by: a friend's name over your view.)
+      const size = Math.min(10, Math.max(0.4, far / 4.5));
       const low = (a.body.crouched ?? 0) * 0.42;
       a.tag.scale.set(0.9 * size * a.tag.userData.width, 0.225 * size, 1);
       // In a car one name over each seat, the passenger's a line higher; straight up, not leaning back with the seat.

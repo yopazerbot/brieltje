@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { BIG, RUNNER, VARIANTS, type Horde } from '../../shared/zombies.mjs';
 import type { ZombieAct, ZombieSample } from '../../shared/wire.mjs';
+import { SCREEN, solid, view } from '../net/seeThrough';
 import { netClock, Track } from '../net/track';
 import { footstep, surfaceOf, type Surface } from '../footsteps';
 import { sound } from '../sound';
@@ -299,12 +300,8 @@ varying vec3 vRest;
 varying vec3 vRestN;
 varying vec4 vLook;
 ${PAINT_SPLAT_GLSL}`)
-      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
-// Fading out (fallen): a dither, so no sorting is needed.
-if (vLook.y < 0.999) {
-  float n = fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453);
-  if (n > vLook.y) discard;
-}`)
+      // Fading out (fallen), or standing between the camera and you: a screen, so no sorting is needed.
+      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>${SCREEN('vLook.y')}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
 ${PAINT}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${GLOW}`);
@@ -345,6 +342,9 @@ const TOE = 0.17; // m from the ankle to the ball of the foot
 const GRUNT_GAP = 0.7; // s: one hit again sooner stays quiet
 const SWING = 0.3; // s into a swipe its arm comes round (it lands at 0.45: shared/zombies.mjs impact)
 const POUND = 0.78; // s into the big one's pound its fists are on the ground (bigImpact)
+
+/** Of a zombie between the camera and you this much is drawn (net/seeThrough.ts): you see it, and yourself. */
+const AT_BACK = 0.4;
 
 /** 0 far off .. 1 right next to you. */
 const nearness = (d: number) => Math.max(0, Math.min(1, 1 - (d - 2) / (FAR_SOUND - 2)));
@@ -1634,7 +1634,8 @@ export class Zombies {
       const anim = mesh.geometry.attributes.aAnim as THREE.InstancedBufferAttribute;
       anim.setXYZW(i, dA, dB, dMix, z.spot);
       const look = mesh.geometry.attributes.aLook as THREE.InstancedBufferAttribute;
-      look.setXYZW(i, z.flash, z.fade, z.slot >= 0 ? z.spots.length : 0, Math.max(0, z.slot) + ((z.id % SETS) + 0.5) / SETS); // behind the point: its set of colours
+      const drawn = far < 6 && !z.downAt ? Math.min(z.fade, Math.max(AT_BACK, solid(eye, view.you, z))) : z.fade;
+      look.setXYZW(i, z.flash, drawn, z.slot >= 0 ? z.spots.length : 0, Math.max(0, z.slot) + ((z.id % SETS) + 0.5) / SETS); // behind the point: its set of colours
       // The hit boxes: the body upright where it stands, the head on its head bone (near model's rig at this frame).
       z.body.visible = z.head.visible = !z.downAt; // a fallen one takes no more shots
       if (!z.downAt) this.placeHits(z, k, _m);

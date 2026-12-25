@@ -271,6 +271,7 @@ import { seat, tellHost } from './seat';
 import { ViewGlide } from './viewGlide';
 import { motionStrength } from './viewMotion';
 import { CamWeight, sway, SWAY_MOST } from './camWeight';
+import { filmed } from './net/seeThrough';
 import { passing, seen } from './blows';
 import { afterInView, inView, soon } from './pause';
 import { drawAhead } from './world/drawAhead';
@@ -5578,6 +5579,7 @@ renderer.setAnimationLoop((now: number) => {
     const joint = driving || riding ? car.beat : bikes.beat;
     if (joint) camWeight.joint(joint);
     const afoot = !(driving || riding || helis.aboard || horses.mounted >= 0 || horseCall.behind >= 0 || bikes.mounted || watching || seat || watch) && player.chute === null && !dropView.outside;
+    filmed(afoot && footCam.behind > 0.5, player.x, player.feet, player.z);
     camWeight.step(dt, afoot ? {
       behind: footCam.behind, vx: player.velocity.x, vz: player.velocity.z, yaw: player.yaw, grounded: !player.flying && !player.water?.swimming && player.feet <= player.ground.y + 0.05,
       hips: footCam.hips, aim: weapon.enabled ? weapon.aimAmount : 0, scoped: weapon.scoped, room: footCam.free,

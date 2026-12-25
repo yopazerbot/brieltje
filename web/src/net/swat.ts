@@ -4,6 +4,7 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { gunModel, WEAPON_IDS, type WeaponId } from '../weapon';
 import { muzzleFlash } from '../world/effects';
 import { paintMaterial, wearPaint } from '../world/paintOn';
+import { seeThrough } from './seeThrough';
 import { halfSize, loadFile } from '../world/textureFiles';
 import type { Everyday } from './everyday';
 import { gripPose, fitGrip, newBar, slideBack, alignHand, type Bar } from './grip';
@@ -134,6 +135,8 @@ export interface Body {
   flinch?(by?: Blow): void;
   /** What puts them down now, or just did: which way they fall (net/limp.ts) */
   fell?(by: Blow): void;
+  /** How much of the figure is drawn (1 whole): a thin screen when it hides you (net/seeThrough.ts) */
+  see?(share: number): void;
   /** Down: where the body has come to lie, away from its root (net/limp.ts); null: at the root */
   lies?: { x: number; y: number; z: number } | null;
   /** Throwing a grenade (THROW) */
@@ -1121,8 +1124,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   const clipPose = touched.map((b) => ({ b, q: b.quaternion.clone(), p: b.position.clone() }));
 
   // The police's cap: a short peak over the eyes, on the head (it turns and nods with it). One shared shape and colour.
+  let peak: THREE.Mesh | null = null;
   if (team?.cap) {
-    const peak = new THREE.Mesh(capPeak(), capMaterial(team.mark));
+    peak = new THREE.Mesh(capPeak(), capMaterial(team.mark));
     peak.userData.ignoreRay = true;
     peak.castShadow = true;
     root.updateWorldMatrix(true, true);
@@ -1188,6 +1192,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     skinnedRaycast.call(this, raycaster, intersects);
   };
   wearPaint(figure, name, root); // the paint look's splats on the body (world/paintOn.ts)
+  const screens = [seeThrough(paint)];
 
   // In everyday clothes: a person on the same bones is drawn instead (net/everyday.ts), and this figure stays for the
   // rays that look for its body, and for Low.
@@ -1196,6 +1201,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     const cloth = dress.cloth(dress.of, skin ?? SKIN, hair ?? HAIR, outfit.main);
     cloth.shadowSide = THREE.DoubleSide;
     paintMaterial(cloth, name, 'restAt', 'restN');
+    screens.push(seeThrough(cloth));
     person = new THREE.SkinnedMesh(dress.of.near, cloth);
     person.name = 'EverydayFigure';
     person.bind(new THREE.Skeleton(figure.skeleton.bones, dress.of.inverses), figure.bindMatrix);
@@ -1498,6 +1504,11 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     },
     muzzle: () => (shownGun ? (shownGun.userData.flash as THREE.Object3D).getWorldPosition(new THREE.Vector3()) : null),
     gun: () => shownGun,
+    see(share) {
+      for (const s of screens) s.value = share;
+      if (shownGun) shownGun.visible = share > 0.6; // the guns' and caps' materials are everyone's: they go at once
+      if (peak) peak.visible = share > 0.6;
+    },
     land(depth, time) {
       landT = 0;
       hardLand = false;
