@@ -1045,12 +1045,32 @@ def lighter(o, name, want):
     return c
 
 
+APART = 0.6
+TRUNK = {"Root", "Hips", "Body", "Spine", "Abdomen", "Chest", "Neck", "Head", "Bike", "Crank", "WheelF", "WheelR"}
+
+
+def limb(bone):
+    """0, 1: the left and the right arm; 2, 3: the legs; None: the trunk. By our bones' names or the players'."""
+    if bone in TRUNK or bone.startswith(("Clavicle", "Shoulder")):
+        return None
+    return (2 if bone.startswith(("UpperLeg", "LowerLeg", "Foot", "Toe")) else 0) + (bone[-1] == "R")
+
+
 def shade(o, hidden):
-    """How much of the sky each point sees past the figure itself (a hat or a scarf it may not wear casts none)."""
+    """How much of the sky each point sees past the figure itself (a hat or a scarf it may not wear casts none). The arms
+    leave the trunk at every step, and one leg the other: they never hide more of each other's sky than APART lets through.
+    With all of it a black smudge stayed on a jacket's back, beside where the arm hung when this was measured."""
     me = o.data
     me.update()
     solid = [list(p.vertices) for p in me.polygons if p.index not in hidden]
     tree = BVHTree.FromPolygons([v.co[:] for v in me.vertices], solid)
+    names = {g.index: limb(g.name) for g in o.vertex_groups}
+    held = np.zeros((len(me.vertices), 4))
+    for v in me.vertices:
+        for g in v.groups:
+            if names[g.group] is not None:
+                held[v.index, names[g.group]] += g.weight
+    by = np.array([held[f].mean(0) for f in solid])
     n = 40
     dirs = []
     for i in range(n):  # evenly over the sky and a little below the horizon: the ground sends light back
@@ -1068,8 +1088,20 @@ def shade(o, hidden):
                 continue
             tot += w
             hit = tree.ray_cast(v.co + nrm * 0.003 + d * 0.002, d, 0.4)
-            got += w * (1 if hit[0] is None else 0.75 * min(1, hit[3] / 0.4))
+            if hit[0] is None:
+                got += w
+                continue
+            a, b = held[v.index], by[hit[2]]
+            apart = min(1, 2 * max(abs(a[0] - b[0]), abs(a[1] - b[1]), min(a[2], b[3]) + min(a[3], b[2])))
+            through = 0.75 * min(1, hit[3] / 0.4)
+            got += w * (through + apart * max(0, APART - through))
         out[v.index] = got / tot if tot else 0.5
+    # A point just under a collar or a flap sees nothing, and its dark ran on over the open cloth below it, to the next point.
+    was, near = out.copy(), round_about(solid, len(out))
+    for v, mine in enumerate(was):
+        open_ = [was[b] for b in near[v] if was[b] > 0.6]
+        if mine < 0.35 and open_:
+            out[v] = max(mine, 0.5 * sum(open_) / len(open_))
     return out
 
 
