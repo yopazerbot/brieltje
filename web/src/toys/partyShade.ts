@@ -109,14 +109,14 @@ vec3 hlGlint( vec3 n ) {
 /** The places in the café's shaders (world/cafeRoomsLook.ts), what stands there and what comes in its stead. */
 export const PLACES = [
   // The light worked out beforehand, and the spots on top of it.
-  ['vec3 light = spGain.x * a +', 'vec3 light = hlDim( spGain.x * a, vRoom ) +'],
+  ['vec3 light = SP_LAMPS( spRoom ) * a;', 'vec3 light = hlDim( SP_LAMPS( spRoom ) * a, vRoom );'],
   ['light *= 1.0 + spSheen * pow( 1.0 - facing, 3.0 );', 'light *= 1.0 + spSheen * pow( 1.0 - facing, 3.0 );\n  if ( hlParty > 0.0 ) light += hlParty * spGain.x * hlSpots( vRoom, vec3( dot( world_.xz, spAxes.xy ), world_.y, dot( world_.xz, spAxes.zw ) ) );'],
   // The room in what shines: dimmed as the wall is that is seen in it.
-  ['return spLampsSeen * mix( spTap( s, a, q ), spTap( s, a + 1.0, q ), f )', 'return hlDim( spLampsSeen * mix( spTap( s, a, q ), spTap( s, a + 1.0, q ), f ), p + r * t )'],
-  ['totalEmissiveRadiance += spGlow * spGain.x * RECIPROCAL_PI;', 'totalEmissiveRadiance += ( hlGlow( spGlow, vRoom ) + hlGlint( normal ) ) * spGain.x * RECIPROCAL_PI;'],
+  ['return SP_LAMPS_SEEN( room ) * mix( spTap( s, a, q ), spTap( s, a + 1.0, q ), f )', 'return hlDim( SP_LAMPS_SEEN( room ) * mix( spTap( s, a, q ), spTap( s, a + 1.0, q ), f ), p + r * t )'],
+  ['totalEmissiveRadiance += spGlow * SP_LAMPS( spRoom ) * RECIPROCAL_PI;', 'totalEmissiveRadiance += ( hlGlow( spGlow, vRoom ) + hlGlint( normal ) ) * SP_LAMPS( spRoom ) * RECIPROCAL_PI;'],
 ] as const;
 /** And on Low, where a thing is drawn as its colour times the light: a little more of it, for want of the ball's spots and the stage's lamps. */
-export const PLACES_LOW = [[PLACES[0][0], 'vec3 light = hlDim( spGain.x * a, vRoom ) * ( 1.0 + 0.45 * hlParty ) +'], ['light * RECIPROCAL_PI + spGlow * spGain.x * RECIPROCAL_PI;', 'light * RECIPROCAL_PI + hlGlow( spGlow, vRoom ) * spGain.x * RECIPROCAL_PI;']] as const;
+export const PLACES_LOW = [[PLACES[0][0], 'vec3 light = hlDim( SP_LAMPS( spRoom ) * a, vRoom ) * ( 1.0 + 0.45 * hlParty );'], ['light * RECIPROCAL_PI + spGlow * SP_LAMPS( spRoom ) * RECIPROCAL_PI;', 'light * RECIPROCAL_PI + hlGlow( spGlow, vRoom ) * SP_LAMPS( spRoom ) * RECIPROCAL_PI;']] as const;
 
 /** The party's light now. */
 export class PartyShade {
