@@ -248,6 +248,12 @@ export function patchFields(material: THREE.MeshStandardMaterial): void {
         float fieldCode = floor(vRow.z * 127.0 + 0.5);
         float fieldKind = floor(fieldCode / 8.0);
         float fieldHue = mod(fieldCode, 8.0) / 7.0;
+        // The soil's picture is 3 m wide, and from the air it lay over a field as a grid: further off it gives way to its
+        // own middle colour, its relief to the level field (below).
+        float fieldFar = fieldKind > 0.5 && fieldKind < 8.5 && rowDetail > 0.5 ? 0.9 * smoothstep(20.0, 80.0, length(vViewPosition)) : 0.0;
+        #ifdef USE_MAP
+        if (fieldFar > 0.0) diffuseColor.rgb *= mix(vec3(1.0), textureLod(map, vMapUv, 12.0).rgb / max(sampledDiffuseColor.rgb, vec3(0.004)), fieldFar);
+        #endif
         // The texture without the field's tint, to colour soil and plants from.
         vec3 texel = diffuseColor.rgb / max(vColor.rgb, vec3(0.05));
         float texelLum = dot(texel, vec3(0.3, 0.55, 0.15));
@@ -425,12 +431,21 @@ export function patchFields(material: THREE.MeshStandardMaterial): void {
             vec3 leaf = vec3(0.08, 0.14, 0.04) * (0.7 + 0.3 * texelLum / 0.13);
             float seedAt = texture2D(fieldNoise, vec2(along, across) / 9.3 + own * 5.0).r * 0.6
               + texture2D(fieldNoise, mat2(0.809, 0.588, -0.588, 0.809) * vFieldXZ / 23.0 + 0.4).r * 0.4;
-            float seed = own * smoothstep(0.45, 0.65, 0.5 + (seedAt - 0.5) * 1.6 + (texelLum - 0.13) * 2.0);
+            float seedy = smoothstep(0.45, 0.65, 0.5 + (seedAt - 0.5) * 1.6 + (texelLum - 0.13) * 2.0);
+            if (fieldFar > 0.0) {
+              // From the air those reads came back every 9 and 23 m, brown spots in rows from hedge to hedge: further off the
+              // clumps run together into soft stretches of some tens of metres, by two slow reads each turned its own way.
+              float slow = texture2D(fieldNoise, mat2(0.4848, 0.8746, -0.8746, 0.4848) * vFieldXZ / 83.0 + own * 3.7).r * 0.55
+                + texture2D(fieldNoise, mat2(0.9563, 0.2924, -0.2924, 0.9563) * vFieldXZ / 197.0 + 0.61).r * 0.45;
+              seedAt = mix(seedAt, slow, fieldFar);
+              seedy = mix(seedy, 0.8 * smoothstep(0.25, 0.85, slow), fieldFar);
+            }
+            float seed = own * seedy;
             vec3 c = mix(leaf * mix(0.9, 1.06, smoothstep(0.5, 0.0, tri) * fade), vec3(0.2, 0.14, 0.07), seed);
             if (own > 0.88) {
               // Rough grass on a plot no farmer declared (own over 0.88): never sown, so no drill rows; olive tussocks
               // and dead straw between them, mottled at a stride's scale rather than in flat blotches.
-              float tussock = texture2D(fieldNoise, vFieldXZ / 1.7 + 0.13).r;
+              float tussock = mix(texture2D(fieldNoise, vFieldXZ / 1.7 + 0.13).r, 0.5, fieldFar);
               vec3 grass = vec3(0.07, 0.105, 0.035) * (0.75 + 0.5 * tussock) * (0.8 + 0.2 * texelLum / 0.13);
               vec3 straw = vec3(0.16, 0.14, 0.075) * (0.8 + 0.4 * texelLum / 0.13);
               c = mix(grass, straw, 0.6 * smoothstep(0.35, 0.75, 0.5 + (seedAt - 0.5) * 1.2 + (tussock - 0.5) * 0.6));
@@ -492,7 +507,7 @@ export function patchFields(material: THREE.MeshStandardMaterial): void {
       .replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
-        normal = normalize(mix(normal, nonPerturbedNormal, fieldPlant * 0.7));
+        normal = normalize(mix(normal, nonPerturbedNormal, max(fieldPlant * 0.7, fieldFar)));
         if (fieldSlope != 0.0) normal = normalize(normal + fieldAcross * fieldSlope);
         normal = normalize(normal + fieldTilt);`,
       )

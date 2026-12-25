@@ -1011,6 +1011,13 @@ if (grassDetail > 0.0) {
     float gsUneven = (1.0 - 0.62 * smoothstep(10.0, 60.0, length(vViewPosition))) * (1.0 - 0.4 * smoothstep(0.52, 0.6, gs.a));
     if (bladeNear <= 0.0) gsUneven *= 0.4; // Low has no blades standing on it: there the clumps alone read as blotches
     gsLawn = mix(vec4(0.56, 0.42, 0.0, 0.0), lawnAt(vGroundXZ), vec4(gsUneven, 0.5 + 0.5 * gsUneven, gsUneven, gsUneven));
+    // The tile's wide read comes back every 22 m: from the air its dry patches stood in rows over a meadow. Further off
+    // they fade, and two slow reads take over, 71 and 113 m wide and each turned its own way: whole corners of a meadow drier
+    // or thicker than the next, with no edge to them.
+    float gsFar = smoothstep(30.0, 90.0, length(vViewPosition));
+    vec2 gsSlow = texture2D(lawnClumps, mat2(0.006828, -0.012316, 0.012316, 0.006828) * vGroundXZ + vec2(0.19, 0.83)).rg * 0.55
+      + texture2D(lawnClumps, mat2(0.008126, 0.003617, -0.003617, 0.008126) * vGroundXZ + vec2(0.71, 0.27)).rg * 0.45;
+    gsLawn.xy = mix(gsLawn.xy, vec2(0.56, 0.42) + (gsLawn.xy - vec2(0.56, 0.42)) * 0.3 + (gsSlow - vec2(0.53, 0.43)) * vec2(0.4, 0.9), gsFar);
   }`}
   // Patches a little yellower or greener, with the slow variation.
   diffuseColor.rgb *= mix(vec3(1.06, 1.0, 0.78), vec3(0.95, 1.02, 1.1), ${slowTone('gs')});
