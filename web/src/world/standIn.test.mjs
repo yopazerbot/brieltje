@@ -51,3 +51,17 @@ test('it starts in the other one\'s stance, ends in its own, without a jump, eac
   take.blend(dt, own.root);
   assert.ok(at(own.foot).distanceTo(goal) < 1e-9, 'and then it is left alone');
 });
+
+test('the other one stood elsewhere and faced another way (a horse, a car\'s seat): it starts where that one was in the world', () => {
+  const other = figure(1.1), own = figure(-0.2), take = new TakeOver();
+  other.root.position.set(4, 0.7, -2);
+  other.root.rotation.set(0.2, 1.3, 0);
+  other.pose();
+  own.root.position.set(4.1, 0.6, -2.1);
+  own.root.rotation.y = -0.4;
+  own.pose();
+  take.from(other.root);
+  take.blend(1e-6, own.root);
+  assert.ok(at(own.foot).distanceTo(at(other.foot)) < 0.001);
+  assert.ok(at(own.hip).distanceTo(at(other.hip)) < 0.001);
+});
