@@ -121,6 +121,17 @@ test('beds before the hand-made houses too, off their doors and their own paving
   }
 });
 
+test('nothing grows or stands before a door or a garage, its own house or another (25 Dec 2026: 45 beds, sheds and bins did)', () => {
+  const doors = [...village.openings, ...input.modelHouses.flatMap((h) => h.doors)].filter((o) => o.k === 'd' || o.k === 'g');
+  const upright = items.filter((i) => i.what !== 'terrace');
+  assert.ok(doors.length > 700 && upright.length > 1500, `${doors.length} doors, ${upright.length} things`);
+  for (const o of doors) {
+    const out = o.k === 'g' ? 4 : 1.4;
+    const way = [o.a, o.b, [o.b[0] + o.n[0] * out, o.b[1] + o.n[1] * out], [o.a[0] + o.n[0] * out, o.a[1] + o.n[1] * out]];
+    for (const i of upright) if (Math.abs(i.ring[0][0] - o.a[0]) < 20 && Math.abs(i.ring[0][1] - o.a[1]) < 20) assert.ok(!overlaps(i.ring, way), `${i.what} at ${middle(i.ring).map((v) => v.toFixed(1))} before a door at ${o.a}`);
+  }
+});
+
 test('nothing on a piece of road the streets draw beside their runs', () => {
   const on = (x, z) => input.fills.some(([ring, ...holes]) => inside(ring, x, z) && !holes.some((h) => inside(h, x, z)));
   for (const i of items) assert.ok(!on(...middle(i.ring)), `${i.what} on the road at ${middle(i.ring).map((v) => v.toFixed(1))}`);

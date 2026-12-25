@@ -310,7 +310,7 @@ export function* gardenSteps(input: PlotInput, options: GardenOptions = {}, slic
   const treeNear = (x: number, z: number, r: number) =>
     trees.some(x, z, (t) => Math.hypot(t[0] - x, t[1] - z) < r) || placedTrees.some((t) => Math.hypot(t[0] - x, t[1] - z) < r);
   const cars = new Points(input.cars, (c) => [c[0], c[1]]);
-  /** The way out of every door and garage door, a neighbour's too: no hedge or fence of a garden before one. */
+  /** The way out of every door and garage door, a neighbour's too: nothing of a garden stands or grows before one. */
   const outs = new Rings<Stop>();
   for (const o of [...input.openings, ...(input.modelHouses ?? []).flatMap((m) => m.doors)]) {
     if (o.k !== 'd' && o.k !== 'g') continue;
@@ -328,14 +328,15 @@ export function* gardenSteps(input: PlotInput, options: GardenOptions = {}, slic
     if (covers.at(x, z).some((c) => isWild(c) || c.m === 'road')) return 'edge';
     return null;
   };
-  /** Whether a rectangle (its outline) is free for a thing: nothing standing, kept clear, paved or put down within `margin`. */
-  const clear = (ring: Pt[], margin: number, paved = true, close = 0.5): boolean => {
+  /** Whether a rectangle (its outline) is free for a thing: nothing standing, kept clear, paved or put down within `margin`; nor a door's way out, unless it is something to walk on (`trod`). */
+  const clear = (ring: Pt[], margin: number, paved = true, close = 0.5, trod = false): boolean => {
     const b = box(ring);
     // Its edges and inside, sampled every `close` m.
     for (let x = b[0]; x <= b[2] + 1e-6; x += close) {
       for (let z = b[1]; z <= b[3] + 1e-6; z += close) {
         if (!inside(ring, x, z) && toRing(ring, x, z) > close * 0.75) continue;
         if (stopAt(x, z, margin) || flat.at(x, z, margin)) return false;
+        if (!trod && outs.at(x, z, margin)) return false;
         if (paved && covers.at(x, z).length) return false;
         if (treeNear(x, z, 0.8 + margin)) return false;
         if (things.some(x, z, (t) => Math.hypot(t[0] - x, t[1] - z) < t[2] + margin)) return false;
@@ -578,7 +579,7 @@ export function* gardenSteps(input: PlotInput, options: GardenOptions = {}, slic
       const [t0, t1] = h(204) < 0.5 ? [a0, a0 + w] : [a1 - w, a1];
       // From a hand's breadth off the back wall (its own walls stand at its edge: left out of the test, below).
       const r = rect(0.03, terrace, t0 + 0.05, t1 - 0.05);
-      if (clear(rect(0.3, terrace, t0 + 0.05, t1 - 0.05), 0, true)) {
+      if (clear(rect(0.3, terrace, t0 + 0.05, t1 - 0.05), 0, true, 0.5, true)) {
         const pick = h(205);
         out.covers.push(cover(pick < 0.45 ? 'pave_light' : pick < 0.7 ? 'pave_warm' : pick < 0.9 ? 'concrete' : 'gravel', r));
         keepFlat('terrace', r);
@@ -691,7 +692,7 @@ export function* gardenSteps(input: PlotInput, options: GardenOptions = {}, slic
         if (!light && h(237) < PATH) {
           const mid = (b0 + b1) / 2;
           const way = rect(Math.max(terrace, 0.4) + 0.02, back - sd - 0.35, mid - 0.32, mid + 0.32);
-          if (back - sd - terrace > 3 && clear(way, 0.02, true)) {
+          if (back - sd - terrace > 3 && clear(way, 0.02, true, 0.5, true)) {
             out.covers.push(cover(h(238) < 0.6 ? 'pave_light' : 'gravel', way));
             keepFlat('path', way);
           }
