@@ -139,6 +139,21 @@ async function drawAll({ renderer, scene, camera, target, extra = [], done, maki
   }
 }
 
+/**
+ * For a shape that comes in while the game is on: its whole numbers read as fractions (a bone's number in a byte) made
+ * floats. The graphics process can't hand such bytes to a shader as they are: inside the first draw it makes one more
+ * version of the shader that turns them, some 100 ms in which nothing at all is drawn. Floats fit the version made ahead,
+ * for 3 bytes more per number. What is in behind the waiting screen is drawn once there and can stay in bytes.
+ */
+export function asFloats(geo: THREE.BufferGeometry): void {
+  for (const [name, a] of Object.entries(geo.attributes)) {
+    if (!(a instanceof THREE.BufferAttribute) || a.normalized || a.gpuType !== THREE.FloatType) continue;
+    if (a instanceof THREE.InstancedBufferAttribute || a instanceof THREE.Float16BufferAttribute) continue;
+    const whole = [Uint8Array, Int8Array, Uint16Array, Int16Array].some((kind) => a.array instanceof kind);
+    if (whole) geo.setAttribute(name, new THREE.BufferAttribute(Float32Array.from(a.array), a.itemSize));
+  }
+}
+
 /** So many at a time as go in about HANDFUL_MS. */
 export class Handful {
   size: number;

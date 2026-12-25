@@ -1,0 +1,169 @@
+// Does the game stand still the first time something is seen? A shader is built as a thing is first drawn, and that picture
+// waits for it: 0.1 to 5 s on a busy PC. So everything that can show in play has its shader ready behind the waiting screen
+// (src/world/warmShaders.ts). This walks past what a new player meets and names each thing that was only built in play.
+//
+// Two kinds. LATE: a shader linked in the very draw that needed it. VERSION: the shader was there, but its vertex data are
+// whole numbers read as fractions (a bone's number in a byte); the graphics process then makes one more version of the
+// shader inside that first draw, some 100 ms in which nothing at all is drawn. Drawn once ahead (src/world/drawAhead.ts) or
+// given as floats, it costs nothing in play.
+//
+//   node tools/dev/late_shaders.mjs [--url http://localhost:5200/] [--port 9447] [--preset high] [--parts home,ride,guns,hits,places,sky,zombies]
+//
+// Needs a page with window.briel (the dev server, or a build made with NODE_ENV=development), about 5 minutes for all of it.
+// Exits 1 when anything was built or made in play. "nearest": the program most like it that was there, and where their keys differ
+// (three's own order; the last numbers but a few are sets of bits: normals, copies, shadow maps, both sides, ...).
+import { launch, options, startGame } from './cdp.mjs';
+
+const o = options({ url: 'http://localhost:5200/', port: '9447', preset: 'high', parts: 'home,ride,guns,hits,places,sky,zombies' });
+const parts = o.parts.split(',');
+
+/** In the page, as soon as the renderer is there: __late, what was drawn with a program linked in that very draw. */
+const HOOK = `{ const wait = setInterval(() => {
+  const three = window.briel?.three;
+  if (!three?.renderer) return;
+  clearInterval(wait);
+  const late = (window.__late = []), r = three.renderer, gl = r.getContext(), link = gl.linkProgram.bind(gl), draw = r.renderBufferDirect;
+  let linked = 0;
+  gl.linkProgram = (p) => (linked++, link(p));
+  const versions = new Set();
+  /** Whether this draw is the first of its shader with these data as whole numbers: a version made inside it. */
+  const version = (geometry, material) => {
+    const program = r.properties.get(material).currentProgram;
+    if (!program) return false;
+    const whole = Object.entries(program.getAttributes()).filter(([name, a]) => {
+      const given = geometry.attributes[name], array = given?.array ?? given?.data?.array;
+      return array && !given.normalized && !/^Float/.test(array.constructor.name) && [0x1406, 0x8B50, 0x8B51, 0x8B52].includes(a.type);
+    }).map(([name]) => name);
+    const key = program.id + ' ' + whole.join(' ');
+    if (!whole.length || versions.has(key)) return false;
+    versions.add(key);
+    return whole.join(', ');
+  };
+  const path = (o) => { const s = []; for (let q = o; q && s.length < 5; q = q.parent) s.push(q.name || q.type); return s.join(' < '); };
+  r.renderBufferDirect = function (camera, scene, geometry, material, object, group) {
+    const n = linked, t = performance.now();
+    draw.call(this, camera, scene, geometry, material, object, group);
+    const whole = version(geometry, material);
+    if (linked === n) {
+      if (whole) late.push({ whole, what: path(object), material: material.type + (material.name ? ' ' + material.name : '') });
+      return;
+    }
+    const all = r.info.programs, mine = all.at(-1)?.cacheKey.split(',') ?? [];
+    let near = null;
+    for (const q of all.slice(0, -1)) {
+      const k = q.cacheKey.split(',');
+      if (k.length !== mine.length || k[0] !== mine[0] || k[1] !== mine[1]) continue;
+      const d = k.flatMap((v, i) => (v === mine[i] ? [] : [i + ': ' + v.slice(0, 20) + ' > ' + mine[i].slice(0, 20)]));
+      if (!near || d.length < near.length) near = d;
+    }
+    const target = r.getRenderTarget();
+    late.push({ ms: Math.round(performance.now() - t), what: path(object), material: material.type + (material.name ? ' ' + material.name : '') + (material.map ? ', a picture' : ''), target: target ? target.width + ' x ' + target.height : 'the screen', near });
+  };
+}, 5); }`;
+
+const b = await launch({ port: Number(o.port), width: 960, height: 540, extra: ['--autoplay-policy=no-user-gesture-required'] });
+console.log('browser PID:', b.pid);
+const js = (s) => b.evaluate(`(() => { ${s} })()`);
+let seen = 0, count = 0, versions = 0, total = 0;
+/** One step of the walk, then `ms` to look; what it built. */
+const step = async (name, code, ms = 1500) => {
+  await js(code).catch((e) => console.log(`     (${name}: ${String(e.message).split('\n')[0].slice(0, 110)})`));
+  await b.sleep(ms);
+  const l = await js(`return __late.slice(${seen})`);
+  seen += l.length;
+  for (const e of l) {
+    if (e.whole) {
+      versions++;
+      console.log(`VERSION ${name}: ${e.what} | ${e.material} | whole numbers: ${e.whole}`);
+      continue;
+    }
+    count++;
+    total += e.ms;
+    console.log(`LATE ${name}: ${e.what} | ${e.material} | into ${e.target}, ${e.ms} ms | nearest ${e.near ? e.near.slice(0, 5).join(', ').slice(0, 170) : 'none'}`);
+  }
+};
+const beside = (thing, m) => `const q = ${thing}, x = q.x - ${m} * Math.cos(q.yaw), z = q.z + ${m} * Math.sin(q.yaw);
+  briel.teleport(x, z, briel.world.groundAt(x, z, (q.y ?? 60) + 0.6, 0).y, Math.atan2(x - q.x, z - q.z), -0.2);`;
+const use = 'once({ usePressed: true });';
+const round = `const y0 = briel.player.yaw; let i = 0; const turn = () => { briel.player.yaw = y0 + i++ * 0.1; if (i < 64) setTimeout(turn, 50); }; turn();`;
+
+try {
+  await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('briel.lang', 'en'); localStorage.setItem('briel.playMode', 'action'); localStorage.setItem('briel.graphics', '${o.preset}');
+    localStorage.setItem('briel.spawn', 'house'); localStorage.setItem('briel.feedback', 'later'); ${HOOK}` });
+  await startGame(b, o.url, { village: true, noAsk: true });
+  await js(`window.once = (h) => requestAnimationFrame(() => { briel.hold(h); requestAnimationFrame(() => briel.hold({})); });
+    window.at = (x, z, yaw, pitch = -0.1, up = 200) => briel.teleport(x, z, briel.world.groundAt(x, z, up, 0).y, yaw, pitch);
+    window.shoot = (n, dy = 0, dp = 0) => { let i = 0; const f = () => { once({ clickPressed: true, fireHeld: true }); briel.weapon.refill(); briel.player.yaw += dy; briel.player.pitch += dp; if (++i < n) setTimeout(f, 260); }; f(); };
+    window.gun = (w) => { if (w === 'bazooka') briel.weapon.giveLauncher(3); else if (w === 'laser') briel.weapon.giveLaser(); else briel.weapon.give?.(w); briel.weapon.select(w); briel.weapon.refill(); };`);
+  seen = await js('return __late.length');
+  console.log(`${await js('return __late.filter((e) => !e.whole).length')} built and ${await js('return __late.filter((e) => e.whole).length')} versions made before play, behind the waiting screen`);
+  await b.waitFor('briel.player.chute === null', 40000);
+  await step('landing', 'briel.three.holdQuality?.(true);', 5000);
+  await step('looking round', round, 4500);
+  if (parts.includes('home')) {
+    await step('sprinting', 'at(4.5, 19, 0); briel.hold({ moveY: 1, sprint: true });', 3000);
+    await step('the trampoline', 'briel.hold({}); const t = briel.toys()?.mats?.[0]; if (t) at(t.x, t.z, 0, -0.3, 5);', 3000);
+    await step('through your own eyes', 'once({ viewPressed: true });');
+    await step('from behind again', 'once({ viewPressed: true });');
+  }
+  if (parts.includes('ride')) {
+    await step('to the car', beside('briel.car', 1.9), 2500);
+    await step('into the car', use, 3000);
+    await step('driving', 'briel.hold({ throttle: 1 });', 8000);
+    await step('a slide', 'briel.hold({ brake: 1, handbrake: true, steer: 1 });', 2500);
+    await step('out of the car', use, 3000);
+    await step('to the bike', beside(`briel.bikes.bikes.find((k) => k.id === 'house')`, 1), 2500);
+    await step('on the bike', use, 2500);
+    await step('off the bike', use, 2500);
+    await step('to a horse', beside('[0, 1, 2, 3].map((i) => briel.horses.body(i)).find((k) => k && !k.state.rider)', 1.2), 3000);
+    await step('on the horse', use, 2500);
+    await step('riding', 'briel.hold({ throttle: 1, moveY: 1, sprint: true });', 4000);
+    await step('off the horse', use, 2500);
+    await step('to the helicopter', beside(`briel.helis.machines.find((k) => k.spec.id === 'house').s`, 1.9), 5000);
+    await step('into the helicopter', use, 6000);
+    await step('up', 'briel.hold({ heliUp: 1, jumpHeld: true });', 7000);
+    await step('jumping out', use, 4000);
+    await step('under the parachute', 'once({ jumpPressed: true });', 3000);
+    await b.waitFor('briel.player.chute === null', 60000).catch(() => {});
+  }
+  if (parts.includes('guns')) {
+    await step('an open street', 'at(640, 165, 0.15);', 7000);
+    for (const w of ['pistol', 'rifle', 'shotgun', 'sniper', 'bazooka', 'laser']) {
+      await step(`the ${w}`, `gun('${w}');`);
+      await step(`shooting the ${w}`, 'briel.player.pitch = -0.08; shoot(1);', w === 'bazooka' ? 5000 : 900);
+      await step(`aiming the ${w}`, 'briel.hold({ aimHeld: true });', 900);
+      await step(`reloading the ${w}`, 'briel.hold({}); briel.weapon.ammo[briel.weapon.current] = 0; once({ reloadPressed: true });');
+    }
+    await step('a grenade', `gun('pistol'); once({ throwPressed: true });`, 5000);
+    await step('hurt', 'briel.combat.hurt(30);');
+  }
+  if (parts.includes('hits')) {
+    await step('before the house', `at(4.5, 19, 0, 0); gun('rifle');`, 5000);
+    await step('shots along its front', 'shoot(26, 0.05);', 8000);
+    await step('shots higher up', 'briel.player.yaw = -0.6; briel.player.pitch = 0.25; shoot(26, 0.05);', 8000);
+    await step('shots at a car', `${beside('briel.car', 5)} setTimeout(() => shoot(8, 0.03, 0.01), 1200);`, 5000);
+    await step('shots at the grass', 'at(4.5, -8, Math.PI, -0.5); shoot(3);', 2500);
+    await step('a rocket at the house', `at(4.5, 19, 0, 0); gun('bazooka'); setTimeout(() => shoot(1), 1200);`, 6000);
+  }
+  if (parts.includes('places')) {
+    for (const id of ['church', 'school', 'sparrenhof', 'molenhoek', 'house']) {
+      await step(`arriving: ${id}`, `briel.travel('${id}');`, 9000);
+      await step(`looking round: ${id}`, round, 4500);
+    }
+  }
+  if (parts.includes('sky')) {
+    await step('the street again', 'at(640, 165, 0.15);', 4000);
+    for (const k of ['night', 'rain', 'snow', 'fog', 'storm', 'sunny']) await step(`weather: ${k}`, `briel.three.weather.setSolo('${k}');`, 14000);
+  }
+  if (parts.includes('zombies')) {
+    await step('to the church', `briel.travel('church');`, 8000);
+    await step('Zombies begins', `briel.zombiesSolo.start('church');`, 6000);
+    await step('the first wave', '', 9000);
+    for (const k of ['ammo', 'scope', 'claymore', 'stakes', 'turret', 'nades', 'medkit', 'armor', 'lull', 'gun', 'rifle', 'laser']) await step(`a drop: ${k}`, `briel.dropLoot('${k}');`, 1300);
+    await step('beaten', 'briel.combat.hurt(200);', 3500);
+  }
+  console.log(`${count || versions ? 'FAIL' : 'ok  '} ${count} built in play on ${o.preset}, ${total} ms of waiting; ${versions} versions made inside a draw`);
+} finally {
+  b.close();
+}
+process.exit(count || versions ? 1 : 0);

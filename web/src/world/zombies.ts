@@ -8,6 +8,7 @@ import { footstep, surfaceOf, type Surface } from '../footsteps';
 import { sound } from '../sound';
 import { paintball } from '../paintball';
 import { daylight } from './daylight';
+import { asFloats } from './drawAhead';
 import { type Foot, type Landing, landings, passed } from './footfalls';
 import { hitBoxMaterial } from './hitBox';
 import { figureSplat, PAINT_SPLAT_GLSL, paintSheet, splatLook } from './paintOn';
@@ -838,6 +839,7 @@ export class Zombies {
         this.plain = this.kinds.map((k) => ({ shapes: k.meshes.map((m) => m.geometry), materials: k.meshes.map((m) => m.material as THREE.Material) }));
         got.forEach((h, k) => h.shapes.forEach((geo, lod) => {
           const was = this.plain[k].shapes[lod];
+          asFloats(geo); // they come in during the game: no new version of their shader as the first one shows
           geo.setAttribute('aAnim', was.attributes.aAnim);
           geo.setAttribute('aLook', was.attributes.aLook);
           geo.boundingSphere = was.boundingSphere;

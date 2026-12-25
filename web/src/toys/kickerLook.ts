@@ -546,9 +546,9 @@ export class KickerLook {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(dirs.length), 3));
     g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(dirs.length), 3));
-    g.setAttribute('grain', new THREE.BufferAttribute(new Uint16Array(made.length * 2).fill(Math.round(0.1 / this.grain)), 2));
+    g.setAttribute('grain', new THREE.BufferAttribute(new Uint16Array(made.length * 2).fill(Math.round(0.1 / this.grain)), 2, true));
     g.setAttribute('lit', new THREE.BufferAttribute(new Uint8Array(made.length * 4), 4, true));
-    g.setAttribute('more', new THREE.BufferAttribute(Uint8Array.from({ length: made.length * 4 }, (_, i) => [0, 0, made[i >> 2], this.light.room][i & 3]), 4));
+    g.setAttribute('more', new THREE.BufferAttribute(Uint8Array.from({ length: made.length * 4 }, (_, i) => [0, 0, made[i >> 2], this.light.room][i & 3]), 4, true));
     g.setIndex(index);
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), R);
     this.ball = add(g);

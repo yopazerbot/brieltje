@@ -46,14 +46,16 @@ varying vec3 vRoom; varying vec2 vGrain; flat varying vec3 vTone; flat varying v
 `;
 const VERT = /* glsl */ `
 {
-  int n = int( more.z + 0.5 );
+  // The whole numbers come as shares of their most (bunchGeometry).
+  vec4 whole = more * 255.0;
+  int n = int( whole.z + 0.5 );
   vec4 a = texelFetch( spPalette, ivec2( n, 0 ), 0 ), b = texelFetch( spPalette, ivec2( n, 1 ), 0 );
   vTone = mix( a.rgb / 12.92, pow( ( a.rgb + 0.055 ) / 1.055, vec3( 2.4 ) ), step( 0.04045, a.rgb ) );
-  vMade = vec4( floor( a.a * 255.0 + 0.5 ), b.r, b.g, more.w );
+  vMade = vec4( floor( a.a * 255.0 + 0.5 ), b.r, b.g, whole.w );
   #ifdef SP_SHELL
   vGrain = metres; vSpot = spot; vTops = tops;
   #else
-  vGrain = grain * spGrain; vLit = lit; vMore = more.xy / 255.0;
+  vGrain = grain * 65535.0 * spGrain; vLit = lit; vMore = more.xy;
   if ( int( vMade.x ) == K_FLAME ) {
     // A candle's flame leans and wavers, its foot stays on the wick.
     float h = vGrain.x, t = spTime * 5.3 + dot( position.xz, vec2( 7.1, 5.3 ) );
@@ -452,14 +454,18 @@ ${sun}
 ${chunk.slice(end)}`;
 }
 
-/** A room's things as triangles for the graphics chip. */
+/**
+ * A room's things as triangles for the graphics chip. Its whole numbers (`grain`, `more`) go there as shares of their most,
+ * 0 to 1, and the shader multiplies them back: bytes a shader reads as they are cost one more version of it, made inside the
+ * first picture they are in, some 100 ms in which nothing at all is drawn (tools/dev/late_shaders.mjs).
+ */
 export function bunchGeometry(b: Bunch): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(b.position, 3));
   g.setAttribute('normal', new THREE.BufferAttribute(b.normal, 4, true));
-  g.setAttribute('grain', new THREE.BufferAttribute(b.grain, 2));
+  g.setAttribute('grain', new THREE.BufferAttribute(b.grain, 2, true));
   g.setAttribute('lit', new THREE.BufferAttribute(b.lit, 4, true));
-  g.setAttribute('more', new THREE.BufferAttribute(b.more, 4));
+  g.setAttribute('more', new THREE.BufferAttribute(b.more, 4, true));
   g.setIndex(new THREE.BufferAttribute(b.index, 1));
   g.boundingBox = new THREE.Box3(new THREE.Vector3(...b.box.slice(0, 3)), new THREE.Vector3(...b.box.slice(3)));
   g.boundingSphere = g.boundingBox.getBoundingSphere(new THREE.Sphere());
@@ -475,7 +481,7 @@ export function shellGeometry(s: PackHead['shell'][number], room: number): THREE
   f('metres', s.t, 2);
   f('spot', s.l, 2);
   f('tops', s.s, 4);
-  g.setAttribute('more', new THREE.BufferAttribute(Uint8Array.from({ length: s.m.length * 4 }, (_, i) => [s.a[i >> 2], 0, s.m[i >> 2], room][i & 3]), 4));
+  g.setAttribute('more', new THREE.BufferAttribute(Uint8Array.from({ length: s.m.length * 4 }, (_, i) => [s.a[i >> 2], 0, s.m[i >> 2], room][i & 3]), 4, true));
   g.setIndex(s.i);
   g.computeBoundingSphere();
   return g;

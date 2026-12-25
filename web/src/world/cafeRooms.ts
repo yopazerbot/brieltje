@@ -355,7 +355,7 @@ export class CafeRooms {
       m.receiveShadow = fine;
       if (hit) m.userData.material = hit;
       else m.userData.ignoreRay = true;
-      if (hit && use === 'things') m.userData.materialAt = (corner: number) => hitOf(head, g.attributes.more.getZ(corner)); // a room's things are one mesh
+      if (hit && use === 'things') m.userData.materialAt = (corner: number) => hitOf(head, g.attributes.more.array[corner * 4 + 2]); // a room's things are one mesh
       m.visible = false;
       return m;
     };

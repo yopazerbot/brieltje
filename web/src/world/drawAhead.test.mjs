@@ -1,8 +1,9 @@
 // node --test src/world/drawAhead.test.mjs (in web/): what is drawn once ahead of play, and how much at a time
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
 import * as THREE from 'three';
-import { Handful, samples } from './drawAhead.ts';
+import { asFloats, Handful, samples } from './drawAhead.ts';
 
 /** three's bookkeeping, as far as samples looks at it: a material's program, ready or not. */
 const books = (programs) => ({ get: (o) => (programs.has(o) ? { currentProgram: programs.get(o) } : {}) });
@@ -75,4 +76,39 @@ test('quick ones make the next handful bigger, slow ones smaller, never none', a
   assert.equal(hand.size, 4);
   for (let i = 0; i < 4; i++) await hand.time(() => new Promise((r) => setTimeout(r, 75)));
   assert.equal(hand.size, 1);
+});
+
+test('a shape that comes in during play: whole numbers become floats, the rest stays as it is', () => {
+  const geo = new THREE.BufferGeometry();
+  const given = {
+    position: new THREE.BufferAttribute(new Float32Array([1, 2, 3]), 3),
+    normal: new THREE.BufferAttribute(new Int8Array([0, 127, 0]), 3, true),
+    skinIndex: new THREE.BufferAttribute(new Uint8Array([3, 0, 255, 7]), 4),
+    cWhat: new THREE.BufferAttribute(new Int16Array([-2, 300]), 2),
+    half: new THREE.Float16BufferAttribute(new Uint16Array([15360]), 1),
+    each: new THREE.InstancedBufferAttribute(new Uint8Array([9]), 1),
+  };
+  for (const [name, a] of Object.entries(given)) geo.setAttribute(name, a);
+  asFloats(geo);
+  for (const name of ['position', 'normal', 'half', 'each']) assert.equal(geo.attributes[name], given[name], name);
+  assert.ok(geo.attributes.skinIndex.array instanceof Float32Array);
+  assert.deepEqual([...geo.attributes.skinIndex.array], [3, 0, 255, 7]);
+  assert.equal(geo.attributes.skinIndex.itemSize, 4);
+  assert.deepEqual([...geo.attributes.cWhat.array], [-2, 300]);
+});
+
+test("the cafés' look: whoever makes a shape for it hands its whole numbers over as shares, as its shader reads them", () => {
+  const src = new URL('../', import.meta.url);
+  const look = readFileSync(new URL('world/cafeRoomsLook.ts', src), 'utf8');
+  assert.match(look, /more \* 255\.0/);
+  assert.match(look, /grain \* 65535\.0/);
+  let makers = 0;
+  for (const file of readdirSync(src, { recursive: true }).filter((f) => /\.ts$/.test(f) && !/[\\/]cafeLook\.ts$/.test(f))) {
+    const lines = readFileSync(new URL(file.replaceAll('\\', '/'), src), 'utf8').split('\n');
+    for (const line of lines.filter((l) => /setAttribute\('(grain|more)'/.test(l))) {
+      makers++;
+      assert.match(line, /, [24], true\)\);$/, `${file}: ${line.trim().slice(0, 120)}`);
+    }
+  }
+  assert.ok(makers >= 7, `${makers} makers found`);
 });

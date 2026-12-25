@@ -176,9 +176,9 @@ export function dressed(s: Shape, grain: number, room: number, lay: (i: number, 
   }
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(s.p), 3));
   g.setAttribute('normal', new THREE.BufferAttribute(normal, 4, true));
-  g.setAttribute('grain', new THREE.BufferAttribute(along, 2));
+  g.setAttribute('grain', new THREE.BufferAttribute(along, 2, true));
   g.setAttribute('lit', new THREE.BufferAttribute(lit, 4, true));
-  g.setAttribute('more', new THREE.BufferAttribute(more, 4));
+  g.setAttribute('more', new THREE.BufferAttribute(more, 4, true));
   g.setIndex(s.i);
   g.computeBoundingSphere();
   return g;
