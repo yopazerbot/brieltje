@@ -105,6 +105,12 @@ export class Uplights {
     this.dirty = true;
   }
 
+  /** All models are in: the lights made now, unseen, for their shaders to be built before the first night (main.ts). */
+  ready(): THREE.Group {
+    if (this.dirty) this.build();
+    return this.group;
+  }
+
   /** Each frame: the night, 0 (day) to 1. */
   update(night: number): void {
     this.group.visible = night > 0.01 && (this.spots.length > 0 || this.lanterns.length > 0);

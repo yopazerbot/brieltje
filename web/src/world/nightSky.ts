@@ -185,6 +185,7 @@ export class NightSky {
   readonly group = new THREE.Group();
 
   constructor() {
+    this.group.visible = false; // until show
     for (const o of [stars(), moon()]) {
       o.frustumCulled = false; // round the eye, wherever it is
       o.renderOrder = 101; // after the sky

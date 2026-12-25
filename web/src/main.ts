@@ -511,6 +511,7 @@ async function getEverythingReady(at: Portal | null, zombiesStart: boolean): Pro
   if (at?.village) await loadVillage().catch(() => undefined);
   helis.warm(true); // the helicopter's rotor blur and far copy are compiled too, and its instruments laid out (src/heliPilot.ts)
   grassTufts.warm(renderer, scene.fog); // the pictures of the ground the grass stands on, for all that can come into them
+  weather.nightReady(); // the stars and the moon: made now, they are compiled with the rest, not as the first night falls
   // The walls' shadow pictures' shaders too: the noon ones are made as play begins (world/wallDusk.ts warm).
   await Promise.race([Promise.all([precompile(scene), wallNoon.warm(renderer, scene)]), new Promise((r) => setTimeout(r, Math.max(0, until - performance.now())))]);
   await firstDrawings(() => performance.now() >= until); // what came in with the village
@@ -6065,6 +6066,7 @@ async function buildVillage(): Promise<void> {
   if (friendsModel && !phone) fineParts.push(new FineParts(friendsModel, [-430.7, -388.2], '/models/friends_house_fine.glb', precompile, (own) => weather.lamps.addOwn(own)));
   const home6Model = models.find((m) => m.userData.landmark === 'molenhoek_home');
   if (home6Model) uplights.add(home6Model); // home 6 on Molenhoek: the lantern by its front door
+  void precompile(uplights.ready()); // not as the first night falls
   const kept = withoutLandmarks(data, models.map((m) => m.userData.landmark as string), models.flatMap((m) => (m.userData.replaces as Ring[] | undefined) ?? []));
   kept.unfiltered = data; // the roofs look behind them in the whole village, with the houses our models stand in for (world/roofPlan.ts)
   const drawn = withRoadDetail(kept);

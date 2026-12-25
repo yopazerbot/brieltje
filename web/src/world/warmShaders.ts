@@ -165,14 +165,16 @@ interface PmremInside {
 
 /**
  * The sky's light maps' shaders (three's PMREMGenerator) for a photo `width` pixels across, compiled while the photo
- * still downloads: a generator of the same size makes the same shaders. Call the returned function once the light
- * maps are made: until then the generator is kept, as disposing it would let three delete the programs.
+ * still downloads: a generator of the same size makes the same shaders. Kept for the session, as another sky's photo
+ * comes in with the weather in the middle of play: three deletes a program once its last material is let go of, and
+ * the night's light maps built them anew (0.4 s).
  */
-export const warmSkyLight = (renderer: THREE.WebGLRenderer, width: number): (() => void) => warmLight(renderer, width / 4, false);
-/** The same for light made of a cube `size` pixels a side (world/cafeLook.ts). */
+export const warmSkyLight = (renderer: THREE.WebGLRenderer, width: number): (() => void) => warmLight(renderer, width / 4, false, true);
+/** The same for light made of a cube `size` pixels a side (world/cafeLook.ts), let go of when it is called back. */
 export const warmCubeLight = (renderer: THREE.WebGLRenderer, size: number): (() => void) => warmLight(renderer, size, true);
 
-function warmLight(renderer: THREE.WebGLRenderer, size: number, cube: boolean): () => void {
+/** Compiles them; call the returned function once the light maps are made. `keep`: the programs stay (a few small geometries with them). */
+function warmLight(renderer: THREE.WebGLRenderer, size: number, cube: boolean, keep = false): () => void {
   const pmrem = new THREE.PMREMGenerator(renderer);
   const inside = pmrem as unknown as PmremInside;
   let target: THREE.WebGLRenderTarget | null = null;
@@ -195,7 +197,7 @@ function warmLight(renderer: THREE.WebGLRenderer, size: number, cube: boolean): 
   }
   return () => {
     target?.dispose();
-    pmrem.dispose();
+    if (!keep) pmrem.dispose();
   };
 }
 

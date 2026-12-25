@@ -350,6 +350,16 @@ export class Weather {
     });
   }
 
+  /**
+   * The stars and the moon hung in the sky, unseen until a night comes. Before play too (main.ts), so their shaders are
+   * built with the world's: the first night came with a stop for them (measured on a busy PC: 4.3 s).
+   */
+  nightReady(): void {
+    if (this.stars || !environment.sky) return;
+    this.stars = new NightSky();
+    environment.sky.mesh.add(this.stars.group);
+  }
+
   /** The sunny day's light by the day's noon sun (world/winterSun.ts): a low winter sun against a weaker sky. */
   private bySun(): void {
     if (this.noonDir.lengthSq() === 0) return;
@@ -652,7 +662,7 @@ export class Weather {
     );
     // The stars and the moon over the night's photo (world/nightSky.ts): once the sky is dark, as far as the fog lets them.
     const night = (la.sky === 'night' ? 1 - p.k : 0) + (lb.sky === 'night' ? p.k : 0);
-    if (night > 0 && !this.stars && environment.sky) environment.sky.mesh.add((this.stars = new NightSky()).group);
+    if (night > 0) this.nightReady();
     this.stars?.show(THREE.MathUtils.smoothstep(night, 0.7, 1) * (1 - Math.min(1, this.mist * 1.5)), (la.sky === 'night' ? sa : sb).bright);
     const lit = p.k < 0.5 ? sa : sb;
     // Each of these is a product of a mood's numbers, blended as one (world/blendLight.ts): blended apart and multiplied
