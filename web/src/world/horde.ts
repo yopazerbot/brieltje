@@ -73,7 +73,13 @@ function palette(kinds: HordeBase['kinds']): THREE.DataTexture {
   return t;
 }
 
-function material(base: HordeBase, kind: number, pal: THREE.Texture, colour: THREE.Texture, normal: THREE.Texture, joints?: number[][]): THREE.MeshStandardMaterial {
+/** How dirty a place is (`zMud`), and its colour with that on it. */
+export const EARTH = /* glsl */ `float zDirt = texture(uColour, vec3(vec2(vRest.x + vRest.z * 0.8, vRest.y) * 0.9 + vRow * 0.37, 19.0)).r;
+float zLow = 1.0 - smoothstep(0.1, 0.9, vRest.y);
+float zMud = smoothstep(0.34, 0.74, zDirt + 0.35 * zLow) * (cSlot == 0 ? 0.42 : cSlot == 31 ? (vLayer > 9.5 ? 0.0 : 0.6) : 0.8);
+diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.3 + vec3(0.030, 0.023, 0.014), zMud);`;
+
+export function hordeMaterial(base: HordeBase, kind: number, pal: THREE.Texture, colour: THREE.Texture, normal: THREE.Texture, joints?: number[][]): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, base.uniforms, { uPal: { value: pal }, uColour: { value: colour }, uNormal: { value: normal }, uKind: { value: kind }, uLimb: { value: limbWays(joints) } }, figureTone);
@@ -120,10 +126,7 @@ ${hairColour(CROWD_COLOUR)}
 figSkin *= 0.35; // little blood under this skin
 ${base.vest}
 // Dirt: earth on the clothes, most at the knees, the hems and the elbows' height, some on the skin and the hair.
-float zDirt = texture(uColour, vec3(vec2(vRest.x + vRest.z * 0.8, vRest.y) * 0.9 + vRow * 0.37, 19.0)).r;
-float zLow = 1.0 - smoothstep(0.1, 0.9, vRest.y);
-float zMud = smoothstep(0.34, 0.74, zDirt + 0.35 * zLow) * (cSlot == 0 ? 0.42 : cSlot == 31 ? (vLayer > 9.5 ? 0.0 : 0.6) : 0.8);
-diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.3 + vec3(0.030, 0.023, 0.014), zMud);
+${EARTH}
 ${base.paint}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${CROWD_ROUGH}\nroughnessFactor = mix(roughnessFactor, 0.95, zMud);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${CROWD_NORMAL}\n${HAIR_WAY}`)
@@ -149,6 +152,6 @@ export async function loadHorde(base: HordeBase, renderer: THREE.WebGLRenderer):
       return crowdGeometry(src, (b) => names.indexOf(plain(b)));
     }) as [THREE.BufferGeometry, THREE.BufferGeometry];
     const joints = gltf.scene.getObjectByName(`zombie_${name}`)?.userData.joints as number[][] | undefined;
-    return { shapes, material: material(base, k, pal, pictures.colour, pictures.normal, joints) };
+    return { shapes, material: hordeMaterial(base, k, pal, pictures.colour, pictures.normal, joints) };
   });
 }

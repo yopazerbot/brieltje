@@ -3931,7 +3931,7 @@ function followGame(view: ModeView): void {
   const beach = view.kind === 'zombies' && view.beach === true;
   if (beach !== beachCrew) {
     beachCrew = beach;
-    (zombies as { beach?: (on: boolean) => void }).beach?.(beach);
+    zombies.beach(beach);
   }
   // Zombies: an explorer is told how to join in; its zombies gone after it.
   if (games.zombies && before.kind !== 'zombies') {

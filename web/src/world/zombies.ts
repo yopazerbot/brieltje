@@ -13,7 +13,8 @@ import { type Foot, type Landing, landings, passed } from './footfalls';
 import { hitBoxMaterial } from './hitBox';
 import { figureSplat, PAINT_SPLAT_GLSL, paintSheet, splatLook } from './paintOn';
 import { figureShadowMesh } from './figureShadows';
-import type { HordeKind } from './horde';
+import type { HordeBase, HordeKind } from './horde';
+import { type Look, lookNow } from './zombieLook';
 import type { Climbers, Climbing } from './climbers';
 import type { Ended, Stones, StonesPage, Thrown } from './hurler';
 import { HEAD_UP, PART_BONES, PARTS, Ragdoll, segmentOf, SEGS, type RagdollWorld } from './ragdoll';
@@ -25,7 +26,8 @@ import { makeVoices, say } from './zombieVoice';
 
 /**
  * On Medium and up they are drawn as real-looking people gone grey (world/horde.ts, fetched as a game begins): other
- * shapes and another material on the same instanced meshes, so all of the below holds for them too.
+ * shapes and another material on the same instanced meshes, so all of the below holds for them too. So it does for the beach
+ * crew (world/beach.ts), which the host of a game night can switch on.
  *
  * The Zombies game's zombies on screen (shared/zombies.mjs runs them: the server together, the page
  * alone). Our own Blender models (tools/zombies.py, web/public/models/zombies.glb): four kinds and
@@ -860,7 +862,8 @@ export class Zombies {
   /** On Medium and up: real-looking zombies (world/horde.ts), fetched when a game's first zombie comes, worn from when their shaders are built. */
   private horde: HordeKind[] | null = null;
   private hordeJob: Promise<void> | null = null;
-  private worn = false;
+  private hordeBase: HordeBase | null = null;
+  private look: Look = 'plain';
   private nearM = LOD_FAR;
   /** Per kind, its plain shapes, material and rest pose, for when the preset goes down to Low. */
   private plain: { shapes: THREE.BufferGeometry[]; materials: THREE.Material[] }[] = [];
@@ -890,6 +893,7 @@ export class Zombies {
     const arm = r.bones.findIndex((b) => /^upperarm[._ ]?r$/i.test(b.name.replace(/_\d+$/, '')));
     const at = (b: number) => inverses[b].clone().multiply(bind).invert(); // where a bone is at rest, in its shape's own space
     if (hand < 0 || arm < 0 || r.chest < 0) return;
+    const look = this.look;
     const stones = new h.Stones(this.boneTex!, { points: k.rest, chest: at(r.chest), hand: at(hand), shoulder: at(arm).elements[13], bones: { chest: r.chest, hand } }, this.stonesTo, !this.cheap());
     this.group.add(stones.mesh);
     if (this.compile) {
@@ -902,7 +906,7 @@ export class Zombies {
     this.loadAt = { hand, takes: h.TAKES, leaves: h.LEAVES };
     this.hears = h;
     this.stones = stones;
-    if (this.horde) this.stones.refit(this.horde[HURLER].shapes[0].attributes.position as THREE.BufferAttribute);
+    if (look !== this.look) stones.refit(k.rest);
   }
 
   /** What a stone needs of the page: what it can break on, its dust, and what else comes of it (main.ts) */
@@ -989,41 +993,57 @@ export class Zombies {
     this.boneTex.needsUpdate = true;
   }
 
+  /** The beach crew (world/beach.ts, on Low world/beachLow.ts): fetched only while it is on. */
+  private crew: Partial<Record<Look, (HordeKind | null)[] | 'coming' | 'missing'>> = {};
+  private atBeach = false;
+
+  /** The beach crew in the others' place, as the host has it for this game (the part of a game night for 16 and older), or the usual ones again at once. */
+  beach(on: boolean): void {
+    if (on && !this.atBeach) for (const look of ['beach', 'beachLow'] as const) if (this.crew[look] === 'missing') delete this.crew[look]; // each game tries once more
+    this.atBeach = on;
+  }
+
+  private bringBeach(look: 'beach' | 'beachLow', renderer: THREE.WebGLRenderer): void {
+    if (this.crew[look]) return;
+    this.crew[look] = 'coming';
+    const usual = this.hordeJob; // the runner stays as it is there
+    this.ready.then(async (ok) => {
+      if (!ok || !this.boneTex) return;
+      const got = look === 'beach'
+        ? await (await import('./beach')).loadBeach(Promise.resolve(usual).then(() => this.horde && this.hordeBase), renderer)
+        : await (await import('./beachLow')).loadBeachLow(KINDS.map((name, k) => ({ name, bones: this.kinds[k].rigs[0].bones.map((b) => b.name) })), (this.plain[0]?.materials[0] ?? this.kinds[0].meshes[0].material) as THREE.MeshStandardMaterial);
+      if (!got) return;
+      await this.fit(got);
+      this.crew[look] = got;
+    }).catch((e) => console.warn('zombies: the beach crew not loaded', e)).finally(() => {
+      if (this.crew[look] === 'coming') this.crew[look] = 'missing'; // the usual ones stay
+    });
+  }
+
   /** Fetches them ahead (a Zombies game is about to begin). Low and phones never do. */
   bringHorde(): void {
     this.soon = true;
     this.bringClimbers();
+    this.bringReal();
+    if (this.atBeach && this.renderer) this.bringBeach(this.cheap() ? 'beachLow' : 'beach', this.renderer);
+  }
+
+  private bringReal(): void {
     if (this.hordeJob || this.cheap() || !this.renderer) return;
     const renderer = this.renderer;
     this.hordeJob = this.ready.then(async (ok) => {
       if (!ok || !this.boneTex) return;
       try {
         const { HORDE_NEAR_M, loadHorde } = await import('./horde');
-        const got = await loadHorde({
+        const got = await loadHorde(this.hordeBase = {
           kinds: KINDS.map((name, k) => ({ name, bones: this.kinds[k].rigs[0].bones.map((b) => b.name) })),
           uniforms: { uBones: { value: this.boneTex }, uPaint: { value: this.paintTex }, uPaintMap: { value: paintSheet() }, uFlashLight: flashLight },
           skinPars: SKIN_PARS, skinMatrix: SKIN_MATRIX, glow: `${GLOW}\n${VEST_SHINE}`, paintPars: `uniform highp sampler2D uPaint;\n${VEST_GLSL}\n${PAINT_SPLAT_GLSL}`, paint: PAINT, vest: VEST,
         }, renderer);
         if (!got) return;
-        this.plain = this.kinds.map((k) => ({ shapes: k.meshes.map((m) => m.geometry), materials: k.meshes.map((m) => m.material as THREE.Material) }));
-        got.forEach((h, k) => h.shapes.forEach((geo, lod) => {
-          const was = this.plain[k].shapes[lod];
-          asFloats(geo); // they come in during the game: no new version of their shader as the first one shows
-          geo.setAttribute('aAnim', was.attributes.aAnim);
-          geo.setAttribute('aLook', was.attributes.aLook);
-          geo.boundingSphere = was.boundingSphere;
-        }));
-        if (this.compile) {
-          const stand = new THREE.Group();
-          const one = new THREE.InstancedMesh(got[0].shapes[1], got[0].material, 1);
-          one.receiveShadow = true;
-          one.frustumCulled = false;
-          stand.add(one);
-          await this.compile(stand);
-        }
+        await this.fit(got);
         this.nearHorde = HORDE_NEAR_M;
         this.horde = got;
-        this.stones?.refit(got[HURLER].shapes[0].attributes.position as THREE.BufferAttribute);
       } catch (e) {
         console.warn('zombies: the real-looking ones not loaded', e);
       }
@@ -1031,15 +1051,43 @@ export class Zombies {
   }
   private nearHorde = LOD_FAR;
 
-  /** Puts them on, or the plain ones back (Low). */
-  private wear(real: boolean): void {
-    if (!this.horde || real === this.worn) return;
-    this.worn = real;
+  /** Makes shapes that came in ready for the instanced meshes, and builds their shaders. */
+  private async fit(got: (HordeKind | null)[]): Promise<void> {
+    if (!this.plain.length) this.plain = this.kinds.map((k) => ({ shapes: k.meshes.map((m) => m.geometry), materials: k.meshes.map((m) => m.material as THREE.Material) }));
+    got.forEach((h, k) => h?.shapes.forEach((geo, lod) => {
+      const was = this.plain[k].shapes[lod];
+      asFloats(geo); // they come in during the game: no new version of their shader as the first one shows
+      geo.setAttribute('aAnim', was.attributes.aAnim);
+      geo.setAttribute('aLook', was.attributes.aLook);
+      geo.boundingSphere = was.boundingSphere;
+    }));
+    if (!this.compile) return;
+    const stand = new THREE.Group(), made = new Set<string>();
+    for (const h of got) {
+      if (!h || made.has(h.material.customProgramCacheKey())) continue;
+      made.add(h.material.customProgramCacheKey());
+      const one = new THREE.InstancedMesh(h.shapes[1], h.material, 1);
+      one.receiveShadow = true;
+      one.frustumCulled = false;
+      stand.add(one);
+    }
+    await this.compile(stand);
+  }
+
+  /** Puts on what they should look like now (world/zombieLook.ts). */
+  private wear(): void {
+    if (this.look === 'plain' && !this.horde && !this.atBeach) return;
+    const crew = (l: Look) => (Array.isArray(this.crew[l]) ? this.crew[l] as (HordeKind | null)[] : null);
+    const look = lookNow(this.look, !!this.lite, this.atBeach, (l) => (l === 'plain' || crew(l) || (l === 'real' && this.horde) ? 'there' : this.crew[l] === 'coming' ? 'coming' : undefined));
+    if (look === this.look) return;
+    this.look = look;
+    const real = look === 'real' || look === 'beach';
     this.nearM = real ? this.nearHorde : LOD_FAR;
     this.kinds.forEach((k, i) => {
+      const to = crew(look)?.[i] ?? (real ? this.horde![i] : null);
       k.meshes.forEach((m, lod) => {
-        m.geometry = real ? this.horde![i].shapes[lod] : this.plain[i].shapes[lod];
-        m.material = real ? this.horde![i].material : this.plain[i].materials[lod];
+        m.geometry = to ? to.shapes[lod] : this.plain[i].shapes[lod];
+        m.material = to ? to.material : this.plain[i].materials[lod];
       });
       // Where a shot's paint lands is looked up on the shape that is seen.
       const near = k.meshes[0].geometry;
@@ -1048,6 +1096,7 @@ export class Zombies {
       k.skinIndex = near.attributes.skinIndex as THREE.BufferAttribute;
       k.skinWeight = near.attributes.skinWeight as THREE.BufferAttribute;
     });
+    this.stones?.refit(this.kinds[HURLER].rest);
   }
 
   /** The pictures the shaders read (the bone matrices, the paint), to upload before a wave comes. */
@@ -1598,7 +1647,9 @@ export class Zombies {
     const bary = new THREE.Vector3();
     const normal = new THREE.Vector3();
     let flip = false;
-    const idx = k.index;
+    // Of a shape that two looks share only what this one shows (world/beachShape.ts): the first two sets of colours are the first
+    // look's, and who throws cobblestones has the second (VEST_AT).
+    const idx = (k.meshes[0].geometry.userData.looks as Uint32Array[] | undefined)?.[z.stones ? 1 : Math.floor(((z.id % SETS) / SETS) * 2)] ?? k.index;
     for (let t = 0; t < idx.length; t += 3) {
       a.fromArray(posed, idx[t] * 3);
       b.fromArray(posed, idx[t + 1] * 3);
@@ -1623,9 +1674,9 @@ export class Zombies {
     } else {
       let near = 0;
       let nd = Infinity;
-      for (let i = 0; i < n; i++) {
-        const d = ray.distanceSqToPoint(a.fromArray(posed, i * 3));
-        if (d < nd) [nd, near] = [d, i];
+      for (let t = 0; t < idx.length; t++) {
+        const d = ray.distanceSqToPoint(a.fromArray(posed, idx[t] * 3));
+        if (d < nd) [nd, near] = [d, idx[t]];
       }
       rest.fromBufferAttribute(k.rest, near);
       normal.set(rest.x, 0, rest.z).normalize(); // out from the middle of the body
@@ -1760,7 +1811,7 @@ export class Zombies {
     if (!this.boneTex) return;
     if (this.zs.size) this.bringHorde();
     if (this.soon) makeVoices();
-    this.wear(!this.lite);
+    this.wear();
     const counts = this.kinds.map(() => [0, 0]);
     let patches = 0;
     this.stones?.begin();
