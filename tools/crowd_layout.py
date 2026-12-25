@@ -51,7 +51,31 @@ CLOTH = {
 SHOE_AT = {"boot": (7, 0, 0), "sneaker": (7, 0, 0.5), "derby": (8, 0, 0)}
 # A football kit's shirt and shorts, in what the shoes leave free (picture, x, y (up), size, the asset): a white T-shirt and trousers
 KIT_AT = (8, 0, 0.5, 0.5, "male_casualsuit06")
-KNIT = 9  # a repeating picture of knitting
+KNIT = -2  # none either, but knitted: the page has the stitches (web/src/net/figureFine.ts), 8 across and 12 up to each step of u and v,
+KNIT_TALL = 1.125  # which is so much higher than wide
+# MakeHuman's pictures hold a whole outfit each. These garments have one of their own, laid out afresh (tools/cloth_pack.py found
+# the places, tools/cloth_net.py uses them): how many metres it is wide, and by a piece's number in the old net the middle of
+# where it lies (x, y up) and how far it is turned, in degrees. The outfit that isn't here keeps MakeHuman's.
+JEANS = 9  # the trousers of three outfits are one pair of jeans: its two legs, by their numbers in each
+JEANS_OF = {"male_casualsuit02": (0, 1), "male_casualsuit03": (9, 10), "male_casualsuit05": (19, 20)}
+SAME = {"male_elegantsuit01": {**{k: 11 for k in range(12, 17)}, 22: 21}}  # pieces that lie on another one: buttons
+MIRROR = {"male_casualsuit05": {1: 0, 10: 4, 11: 5, 13: 7, 14: 8}}  # and those that are another's mirror and use its place: a lapel, the pockets
+KNITTED = ("jumper",)
+PLACES = {
+    "shirt": (1.7279, {0: (0.3694, 0.0513, 86.5), 1: (0.4339, 0.2082, 93.4), 2: (0.5438, 0.6917, 203.9), 3: (0.2268, 0.7038, 23.2), 4: (0.852, 0.4965, -15.4), 5: (0.8985, 0.8349, 21.7)}),
+    "jumper": (1.2370, {2: (0.2316, 0.2808, 0.0), 3: (0.7888, 0.7291, 0.0), 4: (0.4245, 0.7652, -2.6), 5: (0.6298, 0.2287, -1.7)}),
+    "stripes": (1.2944, {0: (0.5992, 0.9403, 86.5), 1: (0.6124, 0.6882, 88.4), 2: (0.1883, 0.2444, 180.1), 3: (0.8605, 0.2536, 4.7), 4: (0.1408, 0.747, 185.2),
+        5: (0.6591, 0.3724, -95.3), 6: (0.9202, 0.6909, 10.2), 7: (0.3915, 0.7126, 102.9), 8: (0.4909, 0.2933, 89.0)}),
+    "jacket": (1.3872, {0: (0.7895, 0.2481, -7.0), 2: (0.1854, 0.2617, 3.0), 3: (0.5072, 0.7243, -12.4), 4: (0.3927, 0.448, -90.4), 5: (0.6732, 0.026, 178.3),
+        6: (0.5346, 0.2088, 153.2), 7: (0.3622, 0.954, -1.5), 8: (0.6213, 0.9279, 181.8), 9: (0.8546, 0.7306, 2.4), 12: (0.1453, 0.7784, 59.0), 15: (0.686, 0.8351, 3.2),
+        16: (0.1596, 0.5394, 359.3), 17: (0.6822, 0.607, -11.9), 18: (0.8981, 0.2327, 10.9)}),
+    "suit": (1.7113, {0: (0.571, 0.3072, 2.6), 1: (0.2115, 0.3075, 180.5), 2: (0.8905, 0.2102, -17.0), 3: (0.8642, 0.4549, 22.5), 4: (0.3232, 0.7809, 188.6),
+        5: (0.8397, 0.7677, 186.3), 6: (0.3918, 0.0317, 104.8), 7: (0.4725, 0.7419, 13.7), 8: (0.5947, 0.7226, 172.4), 9: (0.0794, 0.8447, 94.2), 10: (0.1806, 0.7437, 166.6),
+        11: (0.0112, 0.0856, 172.8), 17: (0.0173, 0.7546, 5.6), 18: (0.3901, 0.0941, 350.1), 19: (0.02, 0.0396, 173.6), 20: (0.0231, 0.533, 9.5), 21: (0.0524, 0.0131, -43.2)}),
+    "skirt": (1.2375, {0: (0.4116, 0.2057, 3.0), 1: (0.1402, 0.4441, 86.6), 2: (0.846, 0.0217, -90.9), 3: (0.1576, 0.7898, 5.2), 4: (0.8833, 0.3737, 186.1),
+        5: (0.3798, 0.5627, 10.0), 6: (0.7265, 0.7959, -90.5), 7: (0.6221, 0.5659, 174.7), 8: (0.8893, 0.8055, 282.8), 9: (0.5451, 0.7778, -80.6)}),
+    "jeans": (1.1508, {0: (0.7048, 0.5651, -1.1), 1: (0.271, 0.4377, 181.8)}),
+}
 SKINS = {
     "young_m": "young_caucasian_male", "young_f": "young_caucasian_female", "mid_m": "middleage_caucasian_male", "mid_f": "middleage_caucasian_female",
     "old_m": "old_caucasian_male", "old_f": "old_caucasian_female",

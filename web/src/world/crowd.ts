@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { type GLTF, GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { FINE, FINE_LEAN } from '../net/figureFine';
 import { HAIR_FRAG, HAIR_SKY, HAIR_VERT_PARS, HAIR_WAY, hairColour, hairLights, hairVert } from '../net/hairLook';
 import { type Locks, stripsOf } from '../net/hairLocks';
 import { addLimbs, FOLD_FRAG_PARS, FOLD_NORMAL, FOLD_SKY, FOLD_VERT_PARS, foldVert, limbWays, loadFolds } from './clothFolds';
+import { weaveFrag } from './clothWeave';
 import { figureTone } from './figureTone';
 import { softCut } from './softCut';
 import { loadArray } from './textureFiles';
@@ -79,6 +81,7 @@ varying float vSky;
 varying float vFade;
 ${FOLD_FRAG_PARS}
 float figSkin = 0.0, figFuzz = 0.0;
+${weaveFrag(FINE, FINE_LEAN)}
 // A face lies on its side in its picture (u from the brow down to the chin, v across, the same in every skin): how far a place is
 // from a spot in it, its size being 1.
 float cSpot(vec2 at, vec2 size) { vec2 d = (vec2(vAt.x, abs(vAt.y - 0.5)) - at) / size; return exp(-dot(d, d)); }
@@ -88,6 +91,7 @@ export const CROWD_COLOUR = /* glsl */ `
 int cSlot = int(vSlot + 0.5);
 float cHairy = 0.0, cLid = 1.0, cPx1 = 1.0, cMatt = -1.0, cNail = 0.0;
 bool cHand = vLayer > 20.5; // a bare hand (tools/hand_paint.py)
+int cLay = int(floor(vLayer + 0.5)), cOf = weaveOf(cLay, cSlot); // which cloth (world/clothWeave.ts)
 vec4 cPores = vec4(0.5, 0.5, 0.07, 0.6), cFlesh = vec4(0.5, 0.5, 0.01, 0.5); // net/figureFine.ts: far off, only how rough they make it
 vec3 cBase = cSlot == 31 ? vec3(0.5) : texelFetch(uPal, ivec2(cSlot, int(vRow + 0.5)), 0).rgb;
 if (vLayer > -0.5) {
@@ -100,7 +104,13 @@ if (vLayer > -0.5) {
     cMatt = cPic.a;
     if (cSlot == 4 && (vLayer > 7.5 || vAt.y > 0.5) && cBase.g > 0.3) cBase = vec3(0.25, 0.125, 0.052); // no white leather ones: tan
   }
+  if (cOf >= 0 && cSlot != 31) cPic.rgb = vec3(dot(cPic.rgb, vec3(0.3, 0.6, 0.1))); // cloth to be dyed is grey; the picture's compression gave it a tinge here and there
+  if (weaveOther(cLay, cSlot)) cPic = vec4(mix(vec3(0.5), cPic.rgb, 0.4), 1.0); // the jeans' cut in another cloth: no fades, no copper thread
   cBase *= cPic.rgb * 2.0;
+  if (cOf >= 0) { // where it is worn the dye is gone; thread and rivets of another colour
+    cBase += WEAVE_TONE[cOf].w * max(cPic.rgb * 2.0 - 1.0, 0.0);
+    cBase = mix(vec3(0.36, 0.19, 0.075), cBase, cPic.a);
+  }
   if (cSlot == 0 && vLayer > 9.5) {
     float cTile = 1.0;
     if (cHand) { // four times as large in its picture as a face is; its palm and nails are lighter than a dark skin
@@ -136,6 +146,7 @@ if (vLayer > -0.5) {
     cBase = mix(cBase * vec3(0.8, 0.76, 0.73), cLum * cEye, cIris); // the white of an eye is no white: a dark face's eyes seemed lit
   }
 }
+if (cOf >= 0) cBase = woven(cOf, cLay, vAt, cBase);
 // The palette's light skins were picked for the plain figures: a real one sends back about half of the light at most.
 if (cSlot == 1) cBase.gb = max(cBase.gb, cBase.r * vec2(0.36, 0.13)); // red hair is copper, never pure red (a warm lamp made it so)
 if (cSlot == 0) {
@@ -145,9 +156,9 @@ if (cSlot == 0) {
 }
 if (cHairy > 0.0) cBase = mix(cBase, texelFetch(uPal, ivec2(1, int(vRow + 0.5)), 0).rgb * 0.7, cHairy * 0.9);
 diffuseColor.rgb = cBase;
-bool cCloth = cSlot == 2 || cSlot == 3 || cSlot == 5 || cSlot == 6;
+bool cCloth = cSlot == 2 || cSlot == 3 || cSlot == 5 || cSlot == 6 || (cSlot == 31 && cOf >= 0);
 figSkin = cSlot == 0 ? 1.0 : 0.0;
-figFuzz = cCloth ? 1.0 : 0.0;
+figFuzz = cOf >= 0 ? WEAVE_FUZZ[cOf] : cCloth ? 1.0 : 0.0;
 figHair = cSlot == 1 && vLayer > 15.5 ? 1.0 : 0.0;
 // Skin has down and pores, hair and cloth end in fibres: seen along them they mirror far less than a smooth thing. At full
 // strength every jaw, collar and cap had a line of light round it.
@@ -156,6 +167,7 @@ float cDull = cSlot == 0 ? 0.8 : cSlot == 1 ? 0.9 : cCloth ? 0.6 : 0.0;
 export const CROWD_ROUGH = /* glsl */ `
 roughnessFactor = cSlot == 0 ? 0.6 : cSlot == 1 ? 0.52 : cSlot == 4 ? 0.55 : cSlot == 31 ? (vLayer > 9.5 ? mix(0.1, 0.42, smoothstep(2.0, 12.0, cPx1)) : 0.8) : cSlot == 10 ? 0.4 : cSlot == 11 || cSlot == 8 ? 0.35 : 0.9;
 if (cMatt >= 0.0) roughnessFactor = cMatt;
+if (cOf >= 0) roughnessFactor = WEAVE[cOf].w;
 if (cSlot == 0) roughnessFactor -= 0.27 * cNail;
 if (cSlot == 0 && vLayer > 9.5 && vAt.x < 0.55 && !cHand) { // a face: oilier on the nose and the middle of the brow, wet on the lips and the lids' edge
   float cLips = cSpot(vec2(0.402, 0.0), vec2(0.017, 0.027));
@@ -168,7 +180,7 @@ float cFace = faceDirection;
 // Cloth pushed over itself in the hollow of an arm shows a face's back there: it is the outside all the same, not a lining.
 if (cCloth && cFace < 0.0 && dot(normal, vViewPosition) < 0.0) { normal = -normal; cFace = 1.0; }
 bool cFine = cSlot == 0 && vLayer > 9.5;
-if ((vLayer > -0.5 && vLayer < 9.5) || cFine) {
+if ((vLayer > -0.5 && vLayer < 9.5) || cFine || cOf >= 0) {
   figPlain = normal;
   vec3 cN;
   if (cFine) {
@@ -182,7 +194,14 @@ if ((vLayer > -0.5 && vLayer < 9.5) || cFine) {
       vec3 cFold = texture(uNormal, vec3(vAt, 10.0)).xyz * 2.0 - 1.0;
       cN.xy += cFold.xy / max(cFold.z, 0.3);
     }
-  } else cN = texture(uNormal, vec3(vAt, vLayer)).xyz * 2.0 - 1.0;
+  } else {
+    cN = vLayer > -0.5 ? texture(uNormal, vec3(vAt, vLayer)).xyz * 2.0 - 1.0 : vec3(0.0, 0.0, 1.0);
+    if (cOf >= 0) { // the threads on it, and as on skin: what a pixel can't show of them makes it rougher
+      vec2 cLean = cThreads.xy * 2.0 - 1.0;
+      cN = vec3(cN.xy / max(cN.z, 0.3) + cLean * WEAVE[cOf].z, 1.0);
+      roughnessFactor = pow(pow(roughnessFactor, 4.0) + WEAVE[cOf].z * WEAVE[cOf].z * max(0.0, cThreads.z - dot(cLean, cLean)), 0.25);
+    }
+  }
   // The picture's own ways over the surface, from how it runs across the pixels (as three.js does it); v runs down in it.
   vec3 q0 = dFdx(-vViewPosition), q1 = dFdy(-vViewPosition);
   vec2 st0 = dFdx(vAt) * vec2(1.0, -1.0), st1 = dFdy(vAt) * vec2(1.0, -1.0);

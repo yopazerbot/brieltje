@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CROWD_COLOUR, CROWD_FRAG, CROWD_NORMAL, CROWD_ROUGH, CROWD_SKY, crowdGeometry, crowdPictures } from '../world/crowd';
+import { trousersOf } from '../world/clothWeave';
 import { FOLD_SKINNED, FOLD_VERT_PARS, limbWays } from '../world/clothFolds';
 import { figureLights } from './figureLook';
 import { figureTone } from '../world/figureTone';
@@ -45,6 +46,7 @@ function palette(): THREE.DataTexture {
 
 function officerCloth(row: number, pal: THREE.Texture, colour: THREE.Texture, normal: THREE.Texture, limbs: THREE.Vector3[]): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
+  m.defines = { ...m.defines, ...trousersOf('wool') };
   m.emissive = FIGURE_GLOW; // shared: the night's strength (net/swat.ts setTeamGlow)
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, { uPal: { value: pal }, uColour: { value: colour }, uNormal: { value: normal }, uRow: { value: row }, uLimb: { value: limbs } }, figureTone);

@@ -10,10 +10,11 @@ A villager's colours are its own (the palette), so a picture holds how much ligh
 redder, each point is than its garment's (or the skin's) own middle: half of that, so that twice as light still fits.
 What keeps its own colour (eyes, a tie) is there as it is. Alpha: the hair's, the brows' and the lashes' edges; the shoes'
 roughness.
-MakeHuman's emblem and stripes on the jumper are taken out, and it is knitted. The shoes are drawn (tools/shoe_paint.py), and
-the hands (tools/hand_paint.py).
+The clothes are painted by tools/cloth_paint.py, a picture a garment; the shoes (tools/shoe_paint.py) and the hands
+(tools/hand_paint.py) are drawn. Threads and stitches are not in these pictures: the page makes them (web/src/world/clothWeave.ts).
 """
 import argparse
+import concurrent.futures
 import subprocess
 import sys
 import tempfile
@@ -23,7 +24,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from crowd_layout import CLOTH, DEAD, DIRT, FACE_AT, FIXED, HAIR_AT, HANDS, HANDS_RELIEF, KIT_AT, KNIT, LAYERS, NORMALS, PATCH, SHOE_AT, SKIN_LAYER, SKIN_RECTS, SKINS, STRANDS, TOP  # noqa: E402
+from crowd_layout import CLOTH, DEAD, DIRT, FACE_AT, HAIR_AT, HANDS, HANDS_RELIEF, JEANS, KIT_AT, LAYERS, NORMALS, PATCH, PLACES, SHOE_AT, SKIN_LAYER, SKIN_RECTS, SKINS, STRANDS  # noqa: E402
 import hair_strands  # noqa: E402
 import shoe_paint  # noqa: E402
 from ktx2 import RUNNER, fetch_encoder  # noqa: E402
@@ -35,7 +36,6 @@ EYE_MIDDLES = ((0.293, 0.297), (0.706, 0.7))  # the pupils in MakeHuman's pictur
 MIDDLE_V = 0.4832
 BROW_AT = ((0.8285, 0.4961), (0.8268, 0.5034), (0.8247, 0.5097), (0.8242, 0.5165), (0.8248, 0.5233), (0.8274, 0.5354), (0.8312, 0.5480))
 SCALP_AT = ((0.0, 0.767), (0.04, 0.773), (0.06, 0.78), (0.08, 0.798), (0.10, 0.83), (0.12, 0.838), (0.16, 0.839), (0.18, 0.855), (0.20, 0.876), (0.22, 0.892), (0.36, 0.888))
-DEEP = 0.4  # the darkest the jacket's own picture gets, against its middle: the rest of a shade is the figure's (tools/crowd.py `shade`)
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "web/public/models/crowd"
 
@@ -102,19 +102,6 @@ def to_normal(h, k):
     gy = (np.roll(h, 1, 0) - np.roll(h, -1, 0)) * 0.5 * k  # up the picture
     n = np.dstack([-gx, -gy, np.ones_like(h)])
     return n / np.linalg.norm(n, axis=-1, keepdims=True)
-
-
-def knitting(size, across, up):
-    """Stocking stitch: columns of V's. Its height, 0 to 1."""
-    y, x = np.mgrid[0:size, 0:size].astype(np.float32) + 0.5
-    u, v = x / size * across, y / size * up
-    f = u % 1
-    left = f < 0.5
-    s = np.where(left, f * 2, 2 - f * 2)  # 0 at a column's side, 1 in its middle
-    w = (v + 0.75 * s) % 1  # the strands lean down to the middle
-    strand = np.sqrt(np.clip(1 - ((w - 0.5) / 0.52) ** 2, 0, 1)) * np.sqrt(np.clip(1 - ((s - 0.5) / 0.56) ** 2, 0, 1))
-    twist = 0.06 * np.sin((w * 3 + s * 2) * 2 * np.pi)
-    return np.clip(strand + twist * strand, 0, 1)
 
 
 def cloud(size, cells, octaves, seed=7):
@@ -207,25 +194,23 @@ def main():
     nor = np.zeros((NORMALS, N, N, 3), np.float32)
     nor[..., 2] = 1
     yy, xx = (np.mgrid[0:N, 0:N].astype(np.float32) + 0.5) / N
-    stitch = knitting(N, 12, 16)
-    fine = knitting(N, 150, 190)
 
-    for name, (layer, asset, rule) in CLOTH.items():
+    import cloth_paint  # (it uses this file's own)
+    with concurrent.futures.ProcessPoolExecutor(4) as workers:  # a garment is painted three times as large: half a minute each
+        for name, (c, n, mask) in zip(PLACES, workers.map(cloth_paint.paint, [pack] * len(PLACES), PLACES, [N] * len(PLACES))):
+            layer = JEANS if name == "jeans" else CLOTH[name][0]
+            col[layer] = np.dstack([spread(c[..., :3], mask), spread(c[..., 3:], mask)])
+            n = spread(n, mask)
+            nor[layer] = n / np.maximum(1e-4, np.linalg.norm(n, axis=-1, keepdims=True))
+            print(name, "used %.0f %%" % (100 * mask.mean()))
+
+    for name, (layer, asset, rule) in CLOTH.items():  # what still has MakeHuman's own places
+        if name in PLACES:
+            continue
         d = pack / "clothes" / asset
         c = load(only(d, "diffuse"), N)
-        if name == "jumper":
-            # The emblem on the front: the back's cloth in its place. The orange stripes: the cloth beside them, along the hem that above it.
-            back = np.roll(c, round(0.392 * N), 1)
-            r = np.hypot(xx - 0.558, yy - 0.168)
-            k = np.clip((0.082 - r) / 0.012, 0, 1)[..., None]
-            c = c * (1 - k) + back * k
-            hem = ((yy > 0.36) & (yy < 0.45) & (xx < 0.7))[..., None]
-            for _ in range(12):
-                odd = (c[..., 0] > c[..., 2] * 0.62) & (rule(xx, yy, c) == TOP)
-                odd = np.asarray(Image.fromarray((odd * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(5))) > 0
-                c = np.where(odd[..., None], np.where(hem, np.roll(c, 9, 0), np.roll(c, 9, 1)), c)
         soft = np.dstack([np.asarray(Image.fromarray((c[..., i] * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(N / 100)), np.float32) / 255 for i in range(3)])
-        slot = rule(xx, yy, c if name == "suit" else soft)
+        slot = rule(xx, yy, soft)
         mask = used(d / f"{asset}.obj", N)
         ao = only(d, "_ao")
         light = lin(c) * (0.35 + 0.65 * load(ao, N, "L")[..., None] if ao else 1)
@@ -233,23 +218,11 @@ def main():
         out = light.copy()
         for s in np.unique(slot):
             m = (slot == s) & mask
-            if s == -1 or not m.any() or (s == FIXED and name != "jacket"):
+            if s == -1 or not m.any():
                 continue
-            rel = np.clip(L[slot == s] / L[m].mean(), 0, 4)
-            if s == TOP and name == "jacket":  # what lies under the lapels and in the sleeves is pitch black in its picture: a deep shade
-                rel = (rel**4 + DEEP**4) ** 0.25  # now, for an edge of it does come to light, on a thinned copy or as the figure moves
-            if s == FIXED:  # the shirt under the jacket: off-white with soft grey stripes, whatever the jacket's colour
-                out[slot == s] = (0.36 * rel[:, None] ** 0.4) * np.array([1.0, 0.97, 0.9])
-                continue
-            # The two-tone shirts' stripes are softened: any colour of the palette goes with them then.
-            out[slot == s] = (rel ** (0.35 if name in ("stripes", "skirt") and s == TOP else 0.8) * 0.5)[:, None]
+            out[slot == s] = (np.clip(L[slot == s] / L[m].mean(), 0, 4) ** 0.8 * 0.5)[:, None]
         nm = only(d, "normal")
         n = load(nm, N) * 2 - 1 if nm else to_normal(L / max(1e-4, L[mask].mean()), 0.5)
-        if name == "jumper":
-            wool = (slot == TOP) & mask
-            out[wool] *= (0.74 + 0.4 * fine[wool])[:, None]
-            f = to_normal(fine, 1.6)
-            n = np.where(wool[..., None], np.dstack([n[..., 0] + f[..., 0], n[..., 1] + f[..., 1], n[..., 2]]), n)
         col[layer, ..., :3] = spread(out, mask)
         n = spread(n, mask)
         nor[layer] = n / np.maximum(1e-4, np.linalg.norm(n, axis=-1, keepdims=True))
@@ -259,7 +232,7 @@ def main():
         rows = slice(round((0.5 - y) * N), round((1 - y) * N))
         col[layer, rows], nor[layer, rows] = shoe_paint.paint(style, N)
 
-    # The kit: a plain cloth's folds and shadows only (no emblem, no denim), in a fine mesh weave; the shorts' folds are drawn.
+    # The kit: a plain cloth's folds and shadows only (no emblem, no denim); the shorts' folds are drawn.
     layer, x, y, s, asset = KIT_AT
     d = pack / "clothes" / asset
     mask, legs = used(d / f"{asset}.obj", N), yy > 0.43
@@ -268,15 +241,11 @@ def main():
     light = np.where(legs, light * (0.9 + 0.16 * folds), light)
     for part in (legs, ~legs):
         light = np.where(part, light / light[part & mask].mean(), light)
-    weave = 0.5 + 0.5 * np.sin(xx * 2 * np.pi * 170) * np.sin(yy * 2 * np.pi * 170)
-    out = np.repeat((np.clip(light, 0, 2) ** 0.8 * 0.5 * (0.97 + 0.05 * weave))[..., None], 3, 2)
+    out = np.repeat((np.clip(light, 0, 2) ** 0.8 * 0.5)[..., None], 3, 2)
     n = np.where(legs[..., None], to_normal(folds, N / 60), load(only(d, "normal"), N) * 2 - 1)
     n = spread(n, mask)
     put(col[layer, ..., :3], spread(out, mask), x, y, s, s)
     put(nor[layer], n / np.maximum(1e-4, np.linalg.norm(n, axis=-1, keepdims=True)), x, y, s, s)
-
-    col[KNIT, ..., :3] = ((0.55 + 0.62 * stitch) * 0.5)[..., None]
-    nor[KNIT] = to_normal(stitch, 14)
 
     lash = load(only(pack / "eyelashes/eyelashes01", ".png"), 512, "RGBA")
     lash[..., 3] = np.clip(hair_strands.lashes(pack / "eyelashes/eyelashes01/eyelashes01.obj", lash[..., 3], 512) * 1.25, 0, 1)
@@ -318,7 +287,7 @@ def main():
         skin *= 1 - 0.62 * np.exp(-r2)[..., None]
     x, y, s = FACE_AT["eye"]
     box = (xx > x) & (xx < x + s) & (1 - yy > y) & (1 - yy < y + s)
-    pale = grey[..., 0] ** 0.75
+    pale = np.clip(grey[..., 0], 0, None) ** 0.75
     skin[box] = (pale[..., None] * np.array([0.98, 0.95, 0.78]))[box]
     for key in ("brow", "lash"):
         x, y, s = FACE_AT[key]

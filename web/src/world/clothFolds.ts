@@ -201,7 +201,7 @@ if (foldOf >= 0 && figFolded > 0.0) {
   }
   vec2 foldP = vec2(cos(cLimb.y * 6.2587), sin(cLimb.y * 6.2587)); // a byte: 255 of the 256 steps round
   bool foldRight = foldOf == 4 || foldOf == 12; // not the same picture twice side by side
-  vFold = vec4(dot(foldP, inn), inn.x * foldP.y - inn.y * foldP.x, foldRight ? foldY * 0.92 - 0.03 : foldY, cLimb.z * figFolded * (foldOf == 16 ? 1.0 : mix(0.55, 1.0, smoothstep(2.0, 14.0, foldBend))));
+  vFold = vec4(dot(foldP, inn), inn.x * foldP.y - inn.y * foldP.x, foldRight ? foldY * 0.92 - 0.03 : foldY, cLimb.z * figFolded * (foldOf == 16 ? mix(0.3, 1.0, smoothstep(0.5, 6.0, abs(foldBend))) : mix(0.4, 1.0, smoothstep(4.0, 40.0, foldBend))));
   vFoldAt = foldOf < 8 ? foldArm(foldBend) : foldOf < 16 ? ${LEGS}.0 + foldLeg(foldBend) : ${TRUNK + 1}.0 + clamp(foldBend / ${FOLD_ANGLES.trunk[2]}.0, -1.0, 1.0);
 }
 `;
@@ -230,7 +230,7 @@ if (vFold.w > 0.004 && cCloth && cFace > 0.0) {
   vec2 foldDx = vec2((vFold.x * foldX.y - vFold.y * foldX.x) / foldR, foldX.z * 0.5), foldDy = vec2((vFold.x * foldY.y - vFold.y * foldY.x) / foldR, foldY.z * 0.5);
   float foldNo = min(floor(vFoldAt + 0.001), ${FOLD_LAYERS - 2}.0);
   vec4 foldIs = mix(textureGrad(figFolds, vec3(foldAt, foldNo), foldDx, foldDy), textureGrad(figFolds, vec3(foldAt, foldNo + 1.0), foldDx, foldDy), clamp(vFoldAt - foldNo, 0.0, 1.0));
-  float foldEase = vFoldAt > ${LEGS}.0 - 0.5 && vFoldAt < ${TRUNK}.0 - 0.5 ? smoothstep(0.12, 0.42, abs(vFold.z)) : 0.0;
+  float foldEase = vFoldAt < ${TRUNK}.0 - 0.5 ? smoothstep(0.12, 0.42, abs(vFold.z)) : 0.0;
   vec2 foldLean = (foldIs.xy * 2.0 - 1.0) * ${FOLD_LEAN.toFixed(1)} * vFold.w * (1.0 - 0.34 * foldEase);
   figEven = normal;
   vec3 foldQ0 = dFdx(-vViewPosition), foldQ1 = dFdy(-vViewPosition), foldP1 = cross(foldQ1, figPlain), foldP0 = cross(figPlain, foldQ0);

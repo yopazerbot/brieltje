@@ -42,10 +42,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 sys.path.insert(0, HERE)
 import bike_helmet  # noqa: E402
+import cloth_net  # noqa: E402
 import hair_cuts  # noqa: E402
 import hand_form  # noqa: E402
 import shod  # noqa: E402
-from crowd_layout import CLOTH, FIXED, HAIR_AT, HANDS, KIT_AT, KNIT, NAIL_AT, PLAIN, SHOE_AT, SKIN_LAYER, hand_place, skin_place  # noqa: E402
+from crowd_layout import CLOTH, FIXED, HAIR_AT, HANDS, KIT_AT, KNIT, KNIT_TALL, NAIL_AT, PLAIN, SHOE_AT, SKIN_LAYER, hand_place, skin_place  # noqa: E402
 
 SKIN, HAIR, TOP, BOTTOM, SHOES, ACC, ACC2, LEGS, FRAME, WHITE, DARK, METAL, TYRE, LEATHER, LIPS, SOLE = range(16)
 UMB, BAG, HAT, SCARF, SPECS = 1, 2, 3, 4, 5
@@ -463,13 +464,13 @@ def tube(pts, radius, seg=8, closed=False, squash=1.0):
     return co, faces
 
 
-def knit_uv(co, faces, centre, per=0.09):
-    """A knitted thing's place in the stitch picture (which repeats): round about its middle, and up."""
+def knit_uv(co, faces, centre, per=0.06):
+    """A knitted thing's place in the stitches (which repeat, every `per` metres): round about its middle, and up."""
     out = []
     for f in faces:
         a = [math.atan2(co[i].y - centre.y, co[i].x - centre.x) for i in f]
         a = [x + (2 * math.pi if x - a[0] < -math.pi else -2 * math.pi if x - a[0] > math.pi else 0) for x in a]
-        out.append([(x * 0.1 / per, co[i].z / per) for x, i in zip(a, f)])
+        out.append([(x * 0.1 / per, co[i].z / (KNIT_TALL * per)) for x, i in zip(a, f)])
     return out
 
 
@@ -647,7 +648,7 @@ def things(F, got, T, base, kind):
         ds = [max(d, sum(ds[(i + j) % n] for j in (-2, -1, 1, 2)) / 4) for i, d in enumerate(ds)]
         ring = [Vector((nk.x + math.cos(a) * (ds[i] + rad * 0.55 * k), nk.y + math.sin(a) * (ds[i] + rad * 0.55 * k), nk.z + dz * k + (0.024 * math.sin(a) + tilt * math.cos(a) * 0.5 + 0.004 * math.sin(3 * a + turn)) * k)) for i, a in enumerate(i * 2 * math.pi / n for i in range(n))]
         co, faces = tube(ring, [rad * k * (1 + 0.12 * math.sin(5 * i * 2 * math.pi / n + turn)) for i in range(n)], 8, closed=True, squash=0.7)
-        F.add(co, [{"Chest": 0.55, "Neck": 0.45}] * len(co), faces, knit_uv(co, faces, nk, 0.11), ACC2, KNIT, SCARF)
+        F.add(co, [{"Chest": 0.55, "Neck": 0.45}] * len(co), faces, knit_uv(co, faces, nk, 0.073), ACC2, KNIT, SCARF)
     end = []
     for i in range(7):
         z = nk.z + (0.0 - 0.045 * i) * k
@@ -660,7 +661,7 @@ def things(F, got, T, base, kind):
         hw = (0.03 + 0.002 * i) * k
         co += [p + Vector((-hw, 0.004 * k, 0)), p + Vector((-hw * 0.4, -0.006 * k, 0)), p + Vector((hw * 0.4, -0.006 * k, 0)), p + Vector((hw, 0.004 * k, 0)), p + Vector((hw * 0.5, 0.008 * k, 0)), p + Vector((-hw * 0.5, 0.008 * k, 0))]
     faces = [[i * 6 + j, (i + 1) * 6 + j, (i + 1) * 6 + (j + 1) % 6, i * 6 + (j + 1) % 6] for i in range(6) for j in range(6)] + [[36 + j for j in range(6)][::-1]]
-    F.add(co, [{"Chest": 1.0}] * len(co), faces, [[(co[i].x / 0.09, co[i].z / 0.09) for i in f] for f in faces], ACC2, KNIT, SCARF)
+    F.add(co, [{"Chest": 1.0}] * len(co), faces, [[(co[i].x / 0.06, co[i].z / (KNIT_TALL * 0.06)) for i in f] for f in faces], ACC2, KNIT, SCARF)
     if kind == "cyclist":
         co, faces, slots = bike_helmet.helmet((head["co"], head["faces"]), c, ez, k, (ACC2, DARK, TYRE))
         F.add(co, [{"Head": 1.0}] * len(co), faces, [[(0.5, 0.5)] * len(f) for f in faces], slots, PLAIN, HAT)
@@ -881,10 +882,10 @@ def kit(F, got, T, skin_faces, skin_uv, skin_layer):
     uv = []
     for f in faces:
         mid = calf(co[f[0]])
-        uv += knit_uv(co, [f], mid, 0.05)
+        uv += knit_uv(co, [f], mid, 0.033)
     F.add(co, w, faces, uv, LEGS, KNIT)
     top = turned_in(co, w, edge, calf, 0.008 * tall, -0.004 * tall)
-    F.add(*top, [[(0.0, 0.0), (0.2, 0.0), (0.2, 0.1), (0.0, 0.1)]] * len(top[2]), LEGS, KNIT)
+    F.add(*top, [[(0.0, 0.0), (0.3, 0.0), (0.3, 0.13), (0.0, 0.13)]] * len(top[2]), LEGS, KNIT)
 
     # Bare: what neither the shirt nor the shorts hide, down to just inside the socks.
     calves = {id(f) for f in around}
@@ -968,7 +969,7 @@ def dress(look, got, pack, T, fine=1, socks=False):
             for i in shod.socks(got, shoes, faces):
                 p = [b["co"][v] for v in faces[i]]
                 s = "L" if p[0].x * T["FootL"].x > 0 else "R"
-                slot[i], layer[i], uv[i] = TYRE, KNIT, knit_uv(b["co"], [faces[i]], T["Foot" + s], 0.05)[0]
+                slot[i], layer[i], uv[i] = TYRE, KNIT, knit_uv(b["co"], [faces[i]], T["Foot" + s], 0.033)[0]
         knee = T["LowerLegL"].z  # below it the trousers hang wide
         under = covered(b["co"], faces, (got["cloth"]["co"], got["cloth"]["faces"]), lambda z: 0.05 if z > knee else 0.1, 0.9)
         under = [u and not (socks and k == KNIT) for u, k in zip(under, layer)]
@@ -978,7 +979,7 @@ def dress(look, got, pack, T, fine=1, socks=False):
         p = got[part]
         F.add(p["co"], p["w"], p["faces"], [skin_place(u, place) for u in p["uv"]], s, SKIN_LAYER[skin])
     if suit != "kit":
-        layer, asset, rule = CLOTH[suit]
+        _, asset, rule = CLOTH[suit]
         p = got["cloth"]
         pic = picture(pack, asset)
         n = pic.shape[0]
@@ -991,9 +992,12 @@ def dress(look, got, pack, T, fine=1, socks=False):
         outer = [x[0] for x in keep if x[2] != FIXED]
         under = covered(p["co"], [x[0] for x in keep], (p["co"], outer), lambda z: 0.06, 0.4)
         keep = [x for x, u in zip(keep, under) if not (x[2] == FIXED and u)]
-        F.add(tucked(p["co"], [x[0] for x in keep], [x[2] == FIXED for x in keep]) if suit == "jacket" else p["co"], p["w"], [x[0] for x in keep], [x[1] for x in keep], [x[2] for x in keep], layer)
+        net = cloth_net.Net(pack, asset)
+        at, own = cloth_net.placed(net, [x[1] for x in keep])
+        F.add(tucked(p["co"], [x[0] for x in keep], [x[2] == FIXED for x in keep]) if suit == "jacket" else p["co"], p["w"], [x[0] for x in keep], at, [x[2] for x in keep], own)
         if turned:
-            F.add(*turned, BOTTOM, layer)
+            at, own = cloth_net.placed(net, turned[3])
+            F.add(*turned[:3], at, BOTTOM, own)
     shod.add(F, shoes, fine, SHOE_AT[style], SHOES, FIXED, (got["cloth"]["co"], got["cloth"]["faces"]) if turned and not fine else None)
     if "hair" in got:
         p = got["hair"]

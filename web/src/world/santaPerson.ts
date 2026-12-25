@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { figureLights } from '../net/figureLook';
 import { CROWD_COLOUR, CROWD_FRAG, CROWD_NORMAL, CROWD_ROUGH, CROWD_SKY, crowdGeometry, crowdPictures } from './crowd';
 import { FOLD_SKINNED, FOLD_VERT_PARS, limbWays } from './clothFolds';
+import { trousersOf } from './clothWeave';
 import { figureTone } from './figureTone';
 
 /**
@@ -111,6 +112,7 @@ export async function loadSantaPerson(figure: THREE.SkinnedMesh, renderer: THREE
   if (!src || !srcMid) return null;
   const { cheek, nose, scale } = src.userData as { cheek: number[]; nose: number[]; scale: number };
   const material = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
+  material.defines = { ...material.defines, ...trousersOf('wool') };
   const uniforms = {
     uPal: { value: palette() }, uColour: { value: pictures.colour }, uNormal: { value: pictures.normal },
     uCheek: { value: new THREE.Vector3(cheek[0], cheek[1], scale) }, uNose: { value: new THREE.Vector3().fromArray(nose) },
