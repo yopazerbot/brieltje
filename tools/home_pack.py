@@ -38,6 +38,9 @@ LEAST, DARK, LIGHT_ENOUGH = 0.16, 0.004, 0.045
 # A room that gets little of the sky's light gets up to so many times more of it: one's eyes get used to a dim room, and the
 # page's only go so far (web/src/world/roomEyes.ts). A room with glass all along a side has AIRY of itself.
 AIRY, MOST_HELP = 0.065, 5.0
+# How much counts of the colour the lamps' light takes up from floors and walls (Unreal calls it indirect lighting saturation),
+# and an ordinary lamp's own colour.
+BOUNCED, WARM = 0.55, (1.0, 0.77, 0.52)
 # The lamps' light is kept up to here: more is white on the screen anyhow, and the shade beside it would have to do with fewer
 # steps (a lamp close under a ceiling left bands on it).
 MOST = 2.0
@@ -70,9 +73,24 @@ def octa(n):
     return np.round((np.stack([x, z], 1) * 0.5 + 0.5) * 254).astype(int)
 
 
-def balanced(a, share=0.24):
-    """The lamps' warm light as a camera set for such a room takes it: part of its colour less."""
-    return a * (1 - share) + (a @ np.array([0.25, 0.6, 0.15]))[..., None] * share
+def balanced(a, own, share=0.24):
+    """The lamps' warm light as a camera set for such a room takes it: part of its colour less. `own`: the colour of the lamps
+    there. What the light takes up on its way counts less still (BOUNCED): between two narrow walls it falls on the oak floor
+    again and again, and white walls turned pinkish brown."""
+    a, own = np.asarray(a), np.asarray(own, a.dtype)
+    lum = np.array([0.25, 0.6, 0.15], a.dtype)
+    grey = (a @ lum)[..., None]
+    out = a * (1 - share) + grey * share
+    return out * BOUNCED + grey * (own / (own @ lum)[..., None] * (1 - share) + share) * (1 - BOUNCED)
+
+
+def own_colours(head):
+    """The colour of each room's own lamps together (the ordinary one is home_light.py's WARM)."""
+    out = []
+    for r in head["rooms"]:
+        mine = [(l.get("w") or 10, l.get("colour") or WARM) for l in head["lamps"] if l["room"] == r["key"]] or [(1, WARM)]
+        out.append(sum(w * np.array(c) for w, c in mine) / sum(w for w, _ in mine))
+    return np.array(out)
 
 
 def held(a, top):
@@ -217,9 +235,9 @@ def shrunk(picture, n):
 
 def slot(job):
     """One room's place on the sheet."""
-    work, room, what, axes, more = job
+    work, room, what, axes, more, own = job
     picture = np.minimum(np.load(Path(work) / "seen.npz")[f"{room}_{what}"].astype(float), 40)
-    picture = balanced(picture) if what == "lamps" else picture * SKY_SEEN * more
+    picture = balanced(picture, own) if what == "lamps" else picture * SKY_SEEN * more
     out = np.zeros((SLOT[1], SLOT[0], 3))
     for i in range(LEVELS):
         (x, y), side = level_at(i)
@@ -229,7 +247,8 @@ def slot(job):
 
 
 def seen(work, head, pool, more):
-    slots = [(str(work), room, what, (head["u"], head["d"]), more[room]) for what in ("lamps", "sky") for room in range(len(head["rooms"]))]
+    own = own_colours(head)
+    slots = [(str(work), room, what, (head["u"], head["d"]), more[room], own[room]) for what in ("lamps", "sky") for room in range(len(head["rooms"]))]
     sheet = np.zeros((math.ceil(len(slots) / ACROSS) * SLOT[1], ACROSS * SLOT[0], 3))
     for s, got in enumerate(pool.map(slot, slots)):
         y, x = s // ACROSS * SLOT[1], s % ACROSS * SLOT[0]
@@ -312,7 +331,7 @@ def charts(light, head, more):
     """The light's pictures, with `more` of the sky's light a room; back come the four scales each chart is kept against."""
     size, dens, pad = head["size"], head["dens"], head["pad"]
     raw = [light[f"shell_{k}"].astype(np.float32) for k in LIGHTS]
-    raw[0] = balanced(raw[0]).astype(np.float32)
+    own = own_colours(head)
     pages = [np.zeros((size, size, 3), np.float32) for _ in range(2)]
     ways = [np.zeros((size, size, 2), np.float32) for _ in range(2)]
     tops = []
@@ -322,7 +341,7 @@ def charts(light, head, more):
         w, h = max(1, int(np.ceil(w * k))), max(1, int(np.ceil(h * k)))
         inner = (slice(y + pad, y + pad + h), slice(x + pad, x + pad + w))
         whole = (slice(y, y + h + 2 * pad), slice(x, x + w + 2 * pad))
-        lamps = raw[0][inner]
+        lamps = balanced(raw[0][inner], own[room_no(head, c["room"])])
         day = np.stack([raw[i][inner].mean(axis=2) for i in (1, 2, 3)], axis=2)
         day[:, :, 0] *= more[room_no(head, c["room"])]
         if c["seen"]:
@@ -371,9 +390,9 @@ def air_of(light, head, more):
     """The grid of points: at each (y, d, u), six ways, what the lamps (three numbers), the sky, the flames and the sun's bounce
     give it. A point inside something takes its neighbours'. `more`: how many times a room's sky's light. And each point's room."""
     nu, ny, nd = head["probes"]["size"]
-    rows = np.concatenate([balanced(light["probes_lamps"].astype(float)), *[light[f"probes_{k}"].astype(float).mean(axis=2, keepdims=True) for k in LIGHTS[1:]]], axis=2)
-    a = rows.reshape(ny, nd, nu, 6, 6)
     of = rooms_at(head)
+    lamps = balanced(light["probes_lamps"].astype(float), own_colours(head)[of.ravel()][:, None])
+    a = np.concatenate([lamps, *[light[f"probes_{k}"].astype(float).mean(axis=2, keepdims=True) for k in LIGHTS[1:]]], axis=2).reshape(ny, nd, nu, 6, 6)
     a[..., 3] *= np.array(more)[of][..., None]
     ok = light["valid"].reshape(ny, nd, nu)
     for _ in range(12):
@@ -458,8 +477,9 @@ def pack(work, path):
     rooms = head_["rooms"]
     more = [head_.get("sky", {}).get(r["key"]) or helped(mean_seen(work, i, "sky")) for i, r in enumerate(rooms)]
     # The light of each piece in each of its places, in the order the pieces' corners were lit.
-    lit = np.concatenate([balanced(light["things_lamps"].astype(float)), *[light[f"things_{k}"].astype(float).mean(axis=1, keepdims=True) for k in LIGHTS[1:]]], axis=1)
+    lit = np.concatenate([light["things_lamps"].astype(float), *[light[f"things_{k}"].astype(float).mean(axis=1, keepdims=True) for k in LIGHTS[1:]]], axis=1)
     air, air_rooms = air_of(light, head_, more)
+    own = own_colours(head_)
     at, every = 0, []
     for p in head_["places"]:
         for kind, P, N, T, M, F in blobs[p["piece"]]:
@@ -467,6 +487,7 @@ def pack(work, path):
                 continue
             n = len(P)
             rows, pts = lit[at:at + n], data["things_P"][at:at + n]
+            rows[:, :3] = balanced(rows[:, :3], own[room_no(head_, p["room"])])
             rows[:, 3] *= more[room_no(head_, p["room"])]
             at += n
             rows = evened(eased(rows, F), pts, N, F)
