@@ -204,7 +204,7 @@ export class Rides {
   }
 
   goalOf(bot) {
-    return this.mode.stand(this.m.carries(bot) ? bot.side : bot.side === 'blue' ? 'red' : 'blue');
+    return this.m.carries(bot) ? this.mode.homeOf(bot) : this.mode.stand(bot.side === 'blue' ? 'red' : 'blue');
   }
 
   fly(bot, now, dt) {

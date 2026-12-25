@@ -137,7 +137,7 @@ function summary(ms, cfg) {
     matches: ms.length, seconds: mean(ms.map((m) => m.seconds)), won, codes: count(ms.map((m) => m.code)),
     score: ms.map((m) => `${m.score[0]}-${m.score[1]}`).join(' '), margins: ms.map((m) => `${m.tags[0]}-${m.tags[1]}`).join(' '),
     leadChanges: mean(ms.map((m) => m.leadChanges)), early: share(ms.filter((m) => m.decided !== null && m.decided < 1 / 3).length, ms.length),
-    captures: mean(ms.map((m) => m.captures ?? 0)), takes: mean(ms.map((m) => m.takes ?? 0)), takeWays: count(ms.flatMap((m) => m.takeWays ?? [])), capWays: count(ms.flatMap((m) => m.capWays ?? [])),
+    captures: mean(ms.map((m) => m.captures ?? 0)), furthest: mean(ms.map((m) => m.furthest).filter((v) => v !== undefined)), takes: mean(ms.map((m) => m.takes ?? 0)), takeWays: count(ms.flatMap((m) => m.takeWays ?? [])), capWays: count(ms.flatMap((m) => m.capWays ?? [])),
     ends: count(ms.flatMap((m) => m.flagEnds ?? [])), tagsPerMin: perMin(kills.length), everyone: one(all), kinds: Object.fromEntries(kinds.map((k) => [k, one(all.filter((p) => p.kind === k))])),
     first: { median: median(lives.filter((l) => l.first !== null).map((l) => l.first)), p90: part(lives.filter((l) => l.first !== null).map((l) => l.first), 0.9), start: median(all.flatMap((p) => p.lives.slice(0, 1).filter((l) => l.first !== null).map((l) => l.first))), never: share(lives.filter((l) => l.first === null).length, lives.length) },
     soon: share(kills.filter((k) => k.since < 5).length, kills.length), soon8: share(kills.filter((k) => k.since < 8).length, kills.length),
@@ -226,7 +226,7 @@ function brief(s, cfg) {
   const n = (v, d = 1) => (Number.isFinite(v) ? v.toFixed(d) : '-');
   const k = s.kinds;
   const what = `${cfg.mode}${cfg.starts ? ` ${cfg.starts.join('-')}` : ''} ${cfg.split ? cfg.split.join('v') : cfg.players}${cfg.better ? ` ${cfg.better}` : ''}${cfg.quit ? ` ${cfg.quit} quit` : ''}${cfg.late ? ` ${cfg.late} late` : ''}${cfg.goal ? ` goal ${cfg.goal}` : ''}${cfg.aim !== 1 ? ` aim ${cfg.aim}` : ''} ${cfg.set ?? ''}`;
-  const rounds = s.rounds ? ` brought in ${s.rounds.map((r) => `${r.place} ${r.taken}/${r.rounds}${r.taken ? ` after ${n(r.s, 0)} s` : ''}`).join(', ')};` : ` captures ${n(s.captures)}, taken ${n(s.takes)};`;
+  const rounds = s.rounds ? ` brought in ${s.rounds.map((r) => `${r.place} ${r.taken}/${r.rounds}${r.taken ? ` after ${n(r.s, 0)} s` : ''} (else ${p(r.far)})`).join(', ')};` : ` captures ${n(s.captures)}, taken ${n(s.takes)}, furthest ${p(s.furthest)};`;
   console.log(`${what.padEnd(50)} ${n(s.seconds / 60)} min, blue ${s.won.blue} red ${s.won.red} draw ${s.won.draw};${cfg.mode === 'teams' ? ` ${s.lead ? `leader after 2,4..: ${s.lead.filter((_, i) => i % 2 === 1).map((v) => n(v, 0)).join(' ')};` : ''}` : rounds} ${n(s.tagsPerMin)} tags a min; contact ${n(s.first.start, 0)} s, back ${n(s.first.median, 0)} (${n(s.first.p90, 0)}); on the way ${p(s.everyone.walk)}, fighting ${p(s.everyone.fight)}, waiting ${p(s.everyone.wait)}, down ${p(s.everyone.down)}, in the air ${p(s.everyone.air)}; none b ${p(k.beginner.none)} a ${p(k.average.none)}, nor helped b ${p(k.beginner.noHelp)}; tags b ${n(k.beginner.tags)} a ${n(k.average.tags)} g ${n(k.good.tags)}; soon ${p(s.soon)}; lead changes ${n(s.leadChanges)}, early ${p(s.early)}`);
 }
 /** One line, to put what-ifs under each other. */

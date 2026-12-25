@@ -93,6 +93,7 @@ export class Match {
     await this.mode.before?.();
     this.people();
     this.mode.start();
+    this.onStart?.();
     this.ground = this.mode.ground();
     this.coarse = this.ground.cell >= 1;
     this.mode.ready?.();
@@ -142,12 +143,19 @@ export class Match {
     const lates = Array.from({ length: cfg.late }, () => ({ at: this.start + (0.1 + 0.5 * this.rng()) * this.mode.length(), done: false }));
     let sampleAt = clock.now();
     const most = this.start + this.mode.most();
+    // Whose shot the server hears first when two fire in the same tick: another order every tick, never one team's always.
+    const turn = [];
     while (!this.mode.over() && clock.now() < most) {
       clock.advance(TICK);
       const now = clock.now();
       game.tick();
       this.mode.early?.(now);
-      for (const b of this.bots) if (!b.gone) b.step(now, TICK / 1000);
+      while (turn.length < this.bots.length) turn.push(turn.length);
+      for (let i = turn.length - 1; i > 0; i--) {
+        const j = Math.floor(this.rng() * (i + 1));
+        [turn[i], turn[j]] = [turn[j], turn[i]];
+      }
+      for (const i of turn) if (!this.bots[i].gone) this.bots[i].step(now, TICK / 1000);
       this.mode.tick?.(now);
       for (const q of quits) if (!q.done && now >= q.at) {
         q.done = true;
@@ -393,6 +401,10 @@ class FlagMode {
   stand(team) {
     return this.f.baseOf(team).stand;
   }
+  /** Where a carrier takes the flag. */
+  homeOf(bot) {
+    return this.stand(bot.side);
+  }
   /** Whose ways and posts of the field's ground these are (kept for the next match in this process). */
   side(team) {
     return this.f.sideOf(team);
@@ -412,7 +424,8 @@ class FlagMode {
     const { m } = this;
     const f = this.field();
     const edge = this.f.edge;
-    const pts = [this.stand('blue'), this.stand('red')];
+    // The stands and the places everybody starts at (with the flags moved further in these lie far behind them).
+    const pts = [this.stand('blue'), this.stand('red'), ...['blue', 'red'].flatMap((team) => this.f.baseOf(team).spawns)];
     const pad = f.edge ? 40 : 260;
     const box = [Math.min(...pts.map((p) => p[0])) - pad - 20, Math.min(...pts.map((p) => p[1])) - pad, Math.max(...pts.map((p) => p[0])) + pad + 40, Math.max(...pts.map((p) => p[1])) + pad];
     return groundOf(m, `flag:${f.id}`, { edge, box, cell: f.edge ? 0.5 : 1 });
@@ -511,14 +524,15 @@ class FlagMode {
     if (bot.seat === 'bike' && !m.game.bikeOf(bot.name)) bot.seat = null;
     if (bot.seat === 'heli' || (bot.seat === 'car' && !m.carries(bot))) return;
     if (m.carries(bot)) {
-      const [hx, hz] = this.stand(my);
+      const [hx, hz] = this.homeOf(bot);
       // A bike or a car close by takes them home sooner.
       if (!bot.seat && Math.hypot(hx - bot.pos.x, hz - bot.pos.z) > 60 && t - bot.hurtAt > 1500) {
         bot.homeRide ??= bot.rng() < bot.k.rideHome;
         if (bot.homeRide && ((this.f.field.vehicles.blue.cars.length && (bot.wantCar = true) && this.rides.toCar(bot, t)) || this.rides.toBike(bot, t, 22))) return;
       }
       if (bot.seat === 'car') return;
-      bot.flowTo(`stand:${this.side(my)}`, hx, hz, 0.6);
+      if (this.homeOf(bot) === this.stand(my)) bot.flowTo(`stand:${this.side(my)}`, hx, hz, 0.6);
+      else bot.walkTo(hx, hz, 0.6);
       bot.running = true;
       if (own.at !== 'home' && Math.hypot(hx - bot.pos.x, hz - bot.pos.z) < 12) {
         // Our own flag is away: near the stand, out of the way, until it is back.
@@ -643,6 +657,10 @@ class FlagMode {
     const c = this.f.counts.get(name);
     return c ? c.captures + c.returns + c.stops + c.guards + c.assists : 0;
   }
+  /** The furthest either team got the other's flag, 0 to 1 (server/flags.mjs way, server/assault.mjs best). */
+  furthest() {
+    return Math.max(this.f.way?.blue ?? 0, this.f.way?.red ?? 0);
+  }
   result() {
     const s = this.state;
     const seconds = (this.m.clock.now() - this.m.start) / 1000;
@@ -651,7 +669,7 @@ class FlagMode {
     const winner = s.resultArgs?.team ?? (blue > red ? 'blue' : red > blue ? 'red' : null);
     const by = blue !== red ? this.line : this.tagLine ?? [];
     return {
-      score: [blue, red], tags: [this.f.tags.blue, this.f.tags.red], code, winner, ...leads(by, seconds, winner), captures: blue + red, takes: this.runs.length, takeWays: this.ways.take, capWays: this.ways.cap, flagEnds: this.ends,
+      score: [blue, red], tags: [this.f.tags.blue, this.f.tags.red], code, winner, ...leads(by, seconds, winner), captures: blue + red, takes: this.runs.length, furthest: this.furthest(), takeWays: this.ways.take, capWays: this.ways.cap, flagEnds: this.ends,
       extra: { walkM: Math.round(this.walk), rides: { ...this.rides.count }, way: [`${Math.round(this.f.way.blue * 100)}/${Math.round(this.f.way.red * 100)}`] }, events: this.events,
     };
   }

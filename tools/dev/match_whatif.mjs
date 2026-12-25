@@ -11,16 +11,29 @@
 // The team games:
 //   back=10      s until a beaten player is back (Steal the flag 5, the deathmatch 3 and the drop)
 //   backDef=12   the same for the defenders of Attack and defend only
+//   defFar=40    the defenders of Attack and defend come back that many m from their flag (12 to 22)
+//   truckGoal=1  the flag also counts brought to the spawn truck while it is a start place
+//   truckMin=60  the spawn truck is a start place from that many m of the flag on (120)
+//   guards=0.2   not a rule but a guess of ours: the share of the defenders who stay at the flag (0.5)
+//   togetherAtt=20  the beaten attackers come back at the same moments, one every so many s
 //   together=15  everyone beaten comes back at the same moments, one every so many s
 //   parachute=0  the admin's rule off: back on foot at the start place
 //   dropHeight=90  m a return's drop starts over its place (170)
 //   half=70      m: half the width of the compact field's band (30)
 //   nearer=40    m: red's base of the compact field that much nearer to blue's
+//   flagsIn=50   m: both flags of the compact field that much further along the street, the start places where they are
+//                (30, 40, 50, 60 or 70)
 //   carrier=0.5  share of a hit's damage the flag's carrier takes
 import { KINDS } from './match_bots.mjs';
 
-export const KNOBS = ['last', 'lastPace', 'pace', 'quiet', 'quietNear', 'open', 'back', 'backDef', 'together', 'parachute', 'dropHeight', 'half', 'nearer', 'carrier'];
+export const KNOBS = ['last', 'lastPace', 'pace', 'quiet', 'quietNear', 'open', 'back', 'backDef', 'defFar', 'truckGoal', 'truckMin', 'togetherAtt', 'guards', 'together', 'parachute', 'dropHeight', 'half', 'nearer', 'flagsIn', 'carrier'];
 const web = new URL('../../web/', import.meta.url);
+
+/** Places on the street between the compact field's two stands, by the metres of way from each: [x, z, y]. */
+const IN = {
+  blue: { 30: [556.9, -759.1, 5.4], 40: [566.4, -757.6, 5.46], 50: [575.4, -756.1, 5.47], 60: [585.4, -754.6, 5.45], 70: [594.4, -753.1, 5.46] },
+  red: { 30: [725.9, -722.1, 6.79], 40: [715.9, -722.1, 6.79], 50: [705.9, -722.1, 6.96], 60: [695.9, -722.1, 7.07], 70: [687.4, -725.1, 6.88] },
+};
 
 /** `set` as { name: value }; what is no knob is a number of ZOMBIE. */
 function parse(set) {
@@ -38,6 +51,9 @@ export async function before(set) {
     KINDS.beginner.ways.push(5);
     KINDS.average.ways.push(5, 5);
     KINDS.good.ways.push(5, 5);
+  }
+  if (knob.flagsIn) {
+    for (const team of ['blue', 'red']) f.bases[team] = { ...f.bases[team], stand: IN[team][knob.flagsIn] };
   }
   if (knob.nearer) {
     const d = Number(knob.nearer);
@@ -72,13 +88,15 @@ export function each(m, set) {
   const knob = parse(set);
   const { game } = m;
   if (knob.parachute === '0') game.rules.parachute = false;
+  if (knob.guards) m.guards = Number(knob.guards);
   if (knob.carrier) {
     const damage = game.damage;
     game.damage = function (name, shooter, target, tp, amount, ...more) {
       return damage.call(this, name, shooter, target, tp, this.modes.carrying(target) ? Math.max(1, Math.round(amount * Number(knob.carrier))) : amount, ...more);
     };
   }
-  if (!knob.back && !knob.backDef && !knob.together) return;
+  if (knob.truckGoal || knob.defFar || knob.truckMin) m.onStart = () => assault(m, knob);
+  if (!knob.back && !knob.backDef && !knob.together && !knob.togetherAtt) return;
   const damage = game.damage;
   game.damage = function (name, shooter, target, tp, ...more) {
     const was = tp.alive;
@@ -87,11 +105,49 @@ export function each(m, set) {
     const now = m.clock.now();
     if (knob.back) tp.respawnAt = now + Number(knob.back) * 1000;
     if (knob.backDef && m.mode.attacks && !m.mode.attacks(m.byName.get(target))) tp.respawnAt = now + Number(knob.backDef) * 1000;
-    if (knob.together) {
-      const w = Number(knob.together) * 1000;
+    if (knob.together || (knob.togetherAtt && m.mode.attacks?.(m.byName.get(target)))) {
+      const w = Number(knob.together ?? knob.togetherAtt) * 1000;
       tp.respawnAt = m.start + (Math.floor((now + 2000 - m.start) / w) + 1) * w; // two seconds at least
     }
   };
+}
+
+/** Attack and defend, once its game is there: where the flag counts, where the defenders come back. */
+function assault(m, knob) {
+  const { f } = m.mode;
+  if (knob.truckMin) {
+    const least = Number(knob.truckMin);
+    m.mode.truckLeast = least;
+    f.truckSpawn = (now) => {
+      const c = f.truckCar();
+      if (!c || !f.truckStill(now) || m.game.vehicleDamage?.out('car', c.id)) return null;
+      const [sx, sz] = f.baseOf(f.defender()).stand;
+      return Math.hypot(c.x - sx, c.z - sz) < least || m.homeAt(c.x, c.z, c.y) ? null : c;
+    };
+  }
+  if (knob.truckGoal) {
+    const truck = () => (f.phase === 'break' ? null : f.truckSpawn(m.clock.now()));
+    const at = (c) => [c.x, c.z, c.y];
+    Object.defineProperty(f, 'camp', { get: () => (truck() ? at(truck()) : f.field.assault.camp.flag) });
+    m.mode.homeOf = (bot) => (m.mode.attacks(bot) && truck() ? at(truck()) : m.mode.stand(bot.side));
+  }
+  if (knob.defFar) {
+    const spot = f.baseSpot.bind(f);
+    const far = Number(knob.defFar);
+    f.baseSpot = (name) => {
+      const at = spot(name);
+      if (!at || f.teams[name] !== f.defender()) return at;
+      // Out along the line their own place lies on (behind the flag), the first free ground from there.
+      const [sx, sz] = f.baseOf(f.defender()).stand;
+      const turn = Math.atan2(at.x - sx, at.z - sz);
+      for (let i = 0; i < 60; i++) {
+        const a = turn + (m.rng() - 0.5) * (0.4 + i * 0.05), d = far + m.rng() * 10;
+        const x = sx + Math.sin(a) * d, z = sz + Math.cos(a) * d;
+        if (m.ground.free(x, z)) return { ...at, x, z, y: m.at(x, z) };
+      }
+      return at;
+    };
+  }
 }
 
 function zombies(Horde, Z, knob) {

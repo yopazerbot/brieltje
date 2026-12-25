@@ -78,7 +78,7 @@ export const assaultMode = (FlagMode) => class AssaultMode extends FlagMode {
   roleOf(bot) {
     const u = bot.rng();
     if (this.attacks(bot)) return u < 0.78 ? 'attack' : u < 0.95 ? 'mid' : 'roam';
-    return u < 0.5 ? 'defend' : u < 0.93 || bot.kind !== 'beginner' ? 'mid' : 'roam';
+    return u < (this.m.guards ?? 0.5) ? 'defend' : u < 0.93 || bot.kind !== 'beginner' ? 'mid' : 'roam';
   }
 
   began(bot, t) {
@@ -104,7 +104,8 @@ export const assaultMode = (FlagMode) => class AssaultMode extends FlagMode {
     bot.wantTruck = false;
     if (att && close && !this.m.bots.some((b) => b !== bot && !b.gone && b.side === bot.side && b.wantTruck) && !f.truckSpawn(t) && bot.rng() < how.truck) {
       bot.wantTruck = true;
-      bot.stopAt = how.stop[0] + bot.rng() * (how.stop[1] - how.stop[0]);
+      const less = this.truckLeast ? 120 - this.truckLeast : 0; // a what-if: the truck may stand closer (match_whatif.mjs)
+      bot.stopAt = how.stop[0] - less + bot.rng() * (how.stop[1] - how.stop[0]);
       bot.wantHeli = bot.wantCar = false;
     }
   }
