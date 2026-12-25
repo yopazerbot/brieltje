@@ -2774,7 +2774,10 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
             }
             if (kick && l.sign === kickLeg) {
               // KICK: from the hip through the ball, the way they look.
-              swimT.copy(worldPos(l.upper, v)).addScaledVector(kickWay, kick.ahead).setY(floorY + l.rest + l.off + kick.up);
+              // (no lower than its toes, pointed down, have room: they went 4 cm into the ground at the ball)
+              const down = Math.max(0, kick.toes * kick.w - Math.atan2(l.clipToe.y - l.planted.y, l.ball) + Math.atan2(l.toeRest - l.rest, l.ball));
+              const toes = 0.22 * Math.sin(Math.min(1.4, down)) - l.rest * (1 - Math.cos(Math.min(1.4, down)));
+              swimT.copy(worldPos(l.upper, v)).addScaledVector(kickWay, kick.ahead).setY(floorY + l.rest + l.off + Math.max(kick.up, toes));
               l.target.lerp(swimT, kick.w * live);
             }
           }
