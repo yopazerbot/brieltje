@@ -239,9 +239,10 @@ if (vFold.w > 0.004 && cCloth && cFace > 0.0) {
   cFoldLight = mix(1.0, foldIs.w, vFold.w * (1.0 - 0.5 * foldEase));
 }
 `;
-/** Of the lights, with world/crowd.ts CROWD_SKY: a fold's bottom gets less of what comes from all round, and a little less of a lamp's. */
+/** Of the lights, with world/crowd.ts CROWD_SKY: a fold's bottom gets less of what comes from all round, and a little less of a lamp's.
+ * Its own two sides still light it: with none at all the hollow of an elbow was a black smudge. */
 export const FOLD_SKY = /* glsl */ `
-reflectedLight.indirectDiffuse *= cFoldLight;
+reflectedLight.indirectDiffuse *= 0.3 + 0.7 * cFoldLight;
 reflectedLight.indirectSpecular *= cFoldLight * cFoldLight;
 reflectedLight.directDiffuse *= 0.4 + 0.6 * cFoldLight;
 reflectedLight.directSpecular *= cFoldLight;

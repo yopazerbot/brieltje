@@ -94,6 +94,19 @@ bool cHand = vLayer > 20.5; // a bare hand (tools/hand_paint.py)
 int cLay = int(floor(vLayer + 0.5)), cOf = weaveOf(cLay, cSlot); // which cloth (world/clothWeave.ts)
 vec4 cPores = vec4(0.5, 0.5, 0.07, 0.6), cFlesh = vec4(0.5, 0.5, 0.01, 0.5); // net/figureFine.ts: far off, only how rough they make it
 vec3 cBase = cSlot == 31 ? vec3(0.5) : texelFetch(uPal, ivec2(cSlot, int(vRow + 0.5)), 0).rgb;
+if (cSlot == 0) {
+  // The palette's skins were picked for the plain figures. A real one sends back two fifths of the light at most and a fifteenth at
+  // least, and green and blue with its red: without those a brown skin was orange, and a dark one black in the shade. With too much
+  // blue the palest was lilac under a clear sky. (The horde's are green or grey, and stay it.)
+  float cHow = max(dot(cBase, vec3(0.3, 0.6, 0.1)), 1e-3);
+  cBase.g = max(cBase.g, cBase.r * 0.545);
+  cBase.b = max(cBase.b, cBase.g * 0.64);
+  if (cBase.r > cBase.g * 1.2) {
+    cBase.g = min(cBase.g, cBase.r * 0.7);
+    cBase.b = min(cBase.b, cBase.g * 0.73);
+  }
+  cBase *= 0.478 * pow(cHow, 0.6) / max(dot(cBase, vec3(0.3, 0.6, 0.1)), 1e-3);
+}
 if (vLayer > -0.5) {
   vec4 cPic = texture(uColour, vec3(vAt, vLayer));
   // Hair and lashes: cut at their edge, which a smaller copy of the picture would thin.
@@ -105,6 +118,11 @@ if (vLayer > -0.5) {
     if (cSlot == 4 && (vLayer > 7.5 || vAt.y > 0.5) && cBase.g > 0.3) cBase = vec3(0.25, 0.125, 0.052); // no white leather ones: tan
   }
   if (cOf >= 0 && cSlot != 31) cPic.rgb = vec3(dot(cPic.rgb, vec3(0.3, 0.6, 0.1))); // cloth to be dyed is grey; the picture's compression gave it a tinge here and there
+  if (cSlot == 0 && vLayer > 9.5 && !cHand) { // so it did a face, lilac here and green there: only what is really red stays, lips and ears
+    float cGrey = dot(cPic.rgb, vec3(0.3, 0.6, 0.1));
+    vec3 cTint = cPic.rgb - cGrey;
+    cPic.rgb = cGrey + cTint * smoothstep(0.05, 0.3, length(cTint) / max(cGrey, 1e-3));
+  }
   if (weaveOther(cLay, cSlot)) cPic = vec4(mix(vec3(0.5), cPic.rgb, 0.4), 1.0); // the jeans' cut in another cloth: no fades, no copper thread
   cBase *= cPic.rgb * 2.0;
   if (cOf >= 0) { // where it is worn the dye is gone; thread and rivets of another colour
@@ -117,23 +135,24 @@ if (vLayer > -0.5) {
       cTile = 0.24;
       cNail = clamp((0.79 - cPic.a) * 16.0, 0.0, 1.0);
       float cTan = dot(texelFetch(uPal, ivec2(0, int(vRow + 0.5)), 0).rgb, vec3(0.3, 0.6, 0.1));
-      cBase = mix(cBase, cPic.rgb * vec3(0.78, 0.43, 0.32), clamp((1.0 - cPic.a) * 6.7, 0.0, 1.0) * 0.6 * (1.0 - smoothstep(0.05, 0.3, cTan)));
+      cBase = mix(cBase, cPic.rgb * vec3(0.64, 0.37, 0.27), clamp((1.0 - cPic.a) * 6.7, 0.0, 1.0) * 0.6 * (1.0 - smoothstep(0.05, 0.3, cTan)));
     } else cHairy = clamp((1.0 - cPic.a) * 2.5, 0.0, 1.0); // the scalp's stubble, a shade under the brows
     vec2 cDx = dFdx(vAt), cDy = dFdy(vAt);
     if (cPx1 < 9.0) {
       cPores = textureGrad(figFine, vec3(vAt * 28.0 * cTile, 0.0), cDx * 28.0 * cTile, cDy * 28.0 * cTile);
       cFlesh = textureGrad(figFine, vec3(vAt * 7.0 * cTile, 1.0), cDx * 7.0 * cTile, cDy * 7.0 * cTile);
-      // A crease or a pore in the picture is darker than what lies round it: no shine in there.
+      // A crease or a pore in the picture is darker than what lies round it: no shine in there, and less light, or a face is flat.
       float cRound = dot(textureLod(uColour, vec3(vAt, vLayer), log2(max(cPx1, 1.0)) + 3.5).rgb, vec3(1.0));
       figOil = clamp(dot(cPic.rgb, vec3(1.0)) / max(cRound, 0.05), 0.55, 1.1);
+      cBase *= pow(figOil, 0.65);
       figOil *= figOil * (0.72 + 0.56 * cFlesh.a) * (0.8 + 0.4 * cPores.a);
       // Blood runs nearer to the skin in some places than in others.
       cBase *= 1.0 + (cFlesh.a - 0.5) * vec3(0.06, -0.12, -0.13) + (cPores.a - 0.6) * 0.16;
     }
     // Every face has more of it in the cheeks, the nose and the ears, and least on the brow.
     if (vAt.x < 0.55 && !cHand) {
-      float cRed = cSpot(vec2(0.35, 0.08), vec2(0.035, 0.04)) + 0.9 * cSpot(vec2(0.338, 0.0), vec2(0.024, 0.02)) + 0.7 * cSpot(vec2(0.31, 0.2), vec2(0.04, 0.03));
-      cBase *= vec3(1.0, 1.0, 0.99) + cRed * vec3(0.02, -0.085, -0.075) + cSpot(vec2(0.24, 0.0), vec2(0.035, 0.09)) * vec3(0.0, 0.012, -0.03);
+      float cRed = cSpot(vec2(0.35, 0.08), vec2(0.035, 0.04)) + 0.55 * cSpot(vec2(0.338, 0.0), vec2(0.024, 0.02)) + 0.7 * cSpot(vec2(0.31, 0.2), vec2(0.04, 0.03));
+      cBase *= vec3(1.0, 1.0, 0.99) + cRed * vec3(0.015, -0.07, -0.06) + cSpot(vec2(0.24, 0.0), vec2(0.035, 0.09)) * vec3(0.0, 0.012, -0.03);
     }
   }
   // The eyes' picture has blue-green irises: brown ones for a dark skin and for half of the others, grey-blue for the rest.
@@ -142,19 +161,14 @@ if (vLayer > -0.5) {
     float cLum = dot(cBase, vec3(0.3, 0.6, 0.1));
     float cIris = smoothstep(0.1, 0.4, (cBase.g - cBase.r) / max(cLum, 0.004)); // by its hue, the dark ring round the pupil too
     float cTan = texelFetch(uPal, ivec2(0, int(vRow + 0.5)), 0).g;
-    vec3 cEye = cTan < 0.28 ? vec3(0.12, 0.052, 0.024) : fract(vRow * 0.618) < 0.5 ? vec3(0.21, 0.093, 0.04) : vec3(0.27, 0.37, 0.46);
+    vec3 cEye = cTan < 0.28 ? vec3(0.12, 0.052, 0.024) : fract(vRow * 0.618) < 0.5 ? vec3(0.21, 0.093, 0.04) : vec3(0.19, 0.245, 0.285);
     cBase = mix(cBase * vec3(0.8, 0.76, 0.73), cLum * cEye, cIris); // the white of an eye is no white: a dark face's eyes seemed lit
   }
 }
 if (cOf >= 0) cBase = woven(cOf, cLay, vAt, cBase);
-// The palette's light skins were picked for the plain figures: a real one sends back about half of the light at most.
 if (cSlot == 1) cBase.gb = max(cBase.gb, cBase.r * vec2(0.36, 0.13)); // red hair is copper, never pure red (a warm lamp made it so)
-if (cSlot == 0) {
-  float cPale = dot(cBase, vec3(0.3, 0.6, 0.1));
-  cBase *= mix(1.0, 0.68, smoothstep(0.08, 0.6, cPale));
-  cBase += vec3(0.012, 0.011, 0.01) * (1.0 - smoothstep(0.02, 0.14, cPale)); // no skin is as red and as dark as the darkest of the palette
-}
 if (cHairy > 0.0) cBase = mix(cBase, texelFetch(uPal, ivec2(1, int(vRow + 0.5)), 0).rgb * 0.7, cHairy * 0.9);
+figOil *= 1.0 - 0.8 * cHairy; // the roots of hair don't mirror the sky as skin does
 diffuseColor.rgb = cBase;
 bool cCloth = cSlot == 2 || cSlot == 3 || cSlot == 5 || cSlot == 6 || (cSlot == 31 && cOf >= 0);
 figSkin = cSlot == 0 ? 1.0 : 0.0;
@@ -231,7 +245,7 @@ ${FOLD_SKY}if (cSlot == 0) reflectedLight.indirectSpecular *= 0.75 * figOil;
 if (cSlot == 0 || cCloth) {
   // Neither skin nor cloth burns out: what a lamp close by gives it bends off under white and keeps its colour, as a camera's film does.
   float cLit = dot(reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + reflectedLight.directSpecular + reflectedLight.indirectSpecular, vec3(0.2126, 0.7152, 0.0722)) * figWhite;
-  float cFrom = cSlot == 0 ? 0.34 : 0.55, cOver = cSlot == 0 ? 0.4 : 0.65;
+  float cFrom = cSlot == 0 ? 0.46 : 0.55, cOver = cSlot == 0 ? 0.32 : 0.65;
   float cBend = cLit > cFrom ? (cFrom + cOver * (1.0 - exp((cFrom - cLit) / cOver))) / cLit : 1.0;
   reflectedLight.directDiffuse *= cBend;
   reflectedLight.indirectDiffuse *= cBend;

@@ -80,10 +80,11 @@ if (cHair) {
   // At a hairline the finest hairs, as a shade of its colour on the skin.
   if (vTone < 0.499) diffuseColor.rgb = mix(diffuseColor.rgb, texelFetch(uPal, ivec2(1, int(vRow + 0.5)), 0).rgb * 0.62, (1.0 - 2.0 * vTone) * mix(1.0, smoothstep(0.35, 0.75, cPores.a), 0.35));
 } else if (cSlot == 1 || (cSlot == 10 && vLayer > 9.5)) {
-  // Brows are darker than fair hair and lighter than black hair; lashes go some way with them.
+  // Brows are darker than fair hair, and less yellow, and lighter than black hair; lashes go some way with them.
   vec3 cOwn = texelFetch(uPal, ivec2(1, int(vRow + 0.5)), 0).rgb;
   float cFair = smoothstep(0.03, 0.4, dot(cOwn, vec3(0.3, 0.6, 0.1)));
-  diffuseColor.rgb = cSlot == 1 ? diffuseColor.rgb * mix(1.25, 0.72, cFair) * vec3(1.05, 1.0, 0.9) : mix(vec3(0.012, 0.009, 0.007), cOwn * 0.3, 0.6);
+  vec3 cBrow = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1)) * vec3(1.18, 0.98, 0.72), 0.55 * cFair);
+  diffuseColor.rgb = cSlot == 1 ? cBrow * mix(1.25, 0.5, cFair) * vec3(1.05, 1.0, 0.9) : mix(vec3(0.012, 0.009, 0.007), cOwn * 0.3, 0.6);
 }`;
 };
 
@@ -98,8 +99,8 @@ if (cHair) {
 }
 `;
 
-/** After the sky (CROWD_SKY): what is mirrored along strands is spread out thin. */
-export const HAIR_SKY = 'if (figHair > 0.5) reflectedLight.indirectSpecular *= 0.3;';
+/** After the sky (CROWD_SKY): what is mirrored along strands is spread out thin; in brows as well, or black ones are blue under the sky. */
+export const HAIR_SKY = 'if (figHair > 0.5 || cSlot == 1) reflectedLight.indirectSpecular *= 0.3;';
 
 const LIGHT = /* glsl */ `
 if ( figHair > 0.5 ) {

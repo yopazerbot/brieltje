@@ -102,7 +102,7 @@ float figSlot = floor( vMapUv.x * 16.0 );
 const SKIN_SUM = /* glsl */ `
   float figNL = dot( figPlain == vec3( 0.0 ) ? geometryNormal : normalize( geometryNormal + figPlain ), directLight.direction ); // light that went in comes out past the pores
   vec3 figIn = irradiance;
-  if ( figSkin > 0.5 ) figIn = saturate( ( vec3( figNL ) + vec3( 0.2, 0.11, 0.07 ) ) / vec3( 1.2, 1.11, 1.07 ) ) * directLight.color;
+  if ( figSkin > 0.5 ) figIn = saturate( ( vec3( figNL ) + vec3( 0.13, 0.07, 0.045 ) ) / vec3( 1.13, 1.07, 1.045 ) ) * directLight.color;
   else if ( figEven != vec3( 0.0 ) ) figIn = mix( irradiance, saturate( dot( figEven, directLight.direction ) ) * figTurned( directLight.direction ) * directLight.color, 0.3 ); // a fold's lit side lights its other one: it is never black
   if ( figFuzz > 0.0 ) {
     float rim = pow( 1.0 - saturate( dot( geometryNormal, geometryViewDir ) ), 4.0 );

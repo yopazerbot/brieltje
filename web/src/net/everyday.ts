@@ -38,9 +38,9 @@ const REST = ['', '', '', '#3a4150', '', '#6b6f76', '#6b6f76', '#34415a', '#2223
 export function irisOf(skin: string, hair: string): string {
   const [s, h] = [skin, hair].map((x) => new THREE.Color(x).getHSL({ h: 0, s: 0, l: 0 }, THREE.SRGBColorSpace));
   if (s.l < 0.42 || h.l < 0.1) return '#3c2617'; // dark brown
-  if (h.s < 0.1) return '#636e76'; // with grey hair: grey
-  if (h.l > 0.42) return '#5a6874'; // with blond: blue-grey
-  if (h.l > 0.3) return h.h < 0.06 ? '#5b6546' : '#665331'; // with red: green; with light brown: hazel
+  if (h.s < 0.1) return '#4f585e'; // with grey hair: grey
+  if (h.l > 0.42) return '#475157'; // with blond: blue-grey
+  if (h.l > 0.3) return h.h < 0.06 ? '#4a5238' : '#564628'; // with red: green; with light brown: hazel
   return '#50331f';
 }
 
