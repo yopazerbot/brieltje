@@ -15,7 +15,7 @@ export const WALK_IN_FILES = { molenhoek_end: 'molenhoek_end_inside.json', kapel
  * The homes whose rooms were also made with their light worked out beforehand (src/world/homeRooms.ts, for Medium and up):
  * each one's file in the private data (tools/home_pack.py). The only names GET /api/home/:id/rooms ever reads.
  */
-export const ROOM_FILES = { house: 'house_rooms.bin', friends_house: 'friends_house_rooms.bin' };
+export const ROOM_FILES = { house: 'house_rooms.bin', friends_house: 'friends_house_rooms.bin', molenhoek_home: 'molenhoek_home_rooms.bin' };
 
 /** The home ids that have a pack. */
 export const PACK_IDS = ['house', 'bungalow', ...Object.keys(WALK_IN_FILES)];
