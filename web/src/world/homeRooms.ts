@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { seatHeaders } from '../seat';
 import { bunchGeometry, CafeRoomsLook, shellGeometry } from './cafeRoomsLook';
+import type { Bunch } from './cafeRoomsPack';
 import { roomsSeen } from './cafeRoomsSight';
 import { hitBoxMaterial } from './hitBox';
 import { HomeAir } from './homeAir';
@@ -13,6 +14,7 @@ import type { Unrolled } from './homeRoomsWorker';
 import type { IndoorLight } from './indoorLight';
 import { roomEyes } from './roomEyes';
 import { dayNow, seasonOn } from './season';
+import { drawInCells, LEAST, mergeInCells } from './viewCells';
 
 /**
  * A home's rooms with their light worked out beforehand, for any home that opens with a code (Medium and up; never on a phone
@@ -73,10 +75,11 @@ const LAMPS_DAY = 0.16;
 const HOME_FILL = 1.8;
 const AGAIN = 20;
 
-/** One of its rooms, and whether what stands in it is drawn now */
+/** One of its rooms, whether what stands in it is drawn now, and whether it keeps the sun out: only for an eye that is in the home */
 export interface Sight {
   room: number;
   seen: boolean;
+  shade: boolean;
 }
 
 interface Drawn {
@@ -212,24 +215,37 @@ export class HomeRooms {
     glassware.renderOrder = -1; // before the windows' panes, whichever side you look from
     const mesh = (g: THREE.BufferGeometry, use: Parameters<CafeRoomsLook['material']>[0], hit: string | null, shade: boolean) => {
       const m = new THREE.Mesh(g, look.material(use));
-      m.castShadow = shade;
+      m.castShadow = m.userData.shade = shade;
       m.receiveShadow = true;
       if (hit) m.userData.material = hit;
       else m.userData.ignoreRay = true;
       m.visible = false;
       return m;
     };
+    // What stands in a room, in cells: only those in the picture are drawn (world/viewCells.ts).
+    const things = (b: Bunch, shade: boolean) => {
+      const g = bunchGeometry(b);
+      if (b.index.length < LEAST * 3) return mesh(g, 'things', 'wood', shade);
+      const { geometry, cells } = mergeInCells([[g]]);
+      geometry.boundingBox = g.boundingBox;
+      geometry.boundingSphere = g.boundingSphere;
+      const m = mesh(geometry, 'things', 'wood', shade);
+      drawInCells(m, cells);
+      return m;
+    };
     const shells = head.shell.map((s, i) => shellGeometry(s, i));
-    const rooms = got.rooms.map((r, i) => {
+    const rooms: Drawn['rooms'] = [];
+    for (const [i, r] of got.rooms.entries()) {
       const all = [mesh(shells[i], 'shell', 'plaster', false)];
       const small: THREE.Mesh[] = [];
-      if (r.big) all.push(mesh(bunchGeometry(r.big), 'things', 'wood', true));
+      if (r.big) all.push(things(r.big, true));
       if (r.cut) all.push(mesh(bunchGeometry(r.cut), 'cut', null, false));
-      if (r.small) small.push(mesh(bunchGeometry(r.small), 'things', 'wood', false));
+      if (r.small) small.push(things(r.small, false));
       if (r.glass) small.push(mesh(bunchGeometry(r.glass), 'glass', null, false));
       for (const m of [...all, ...small]) (m.material === look.material('glass') ? glassware : group).add(m);
-      return { all, small };
-    });
+      rooms.push({ all, small });
+      await idle(); // a room's cells a frame
+    }
     // The walls, floors and ceilings of every room keep the sun out of the others, drawn or not: once more, for the shadow alone.
     const walls = new THREE.Mesh(mergeGeometries(shells.map(thickened)), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
     walls.castShadow = true;
@@ -289,8 +305,8 @@ export class HomeRooms {
       });
       panel.add(l.mesh);
     }
-    for (const p of panes.doors) p.leaf.add(p.mesh);
-    this.drawn = { look, air, group, glassware, rooms, leaves: leaves.map((l) => l.mesh), panes, undo, head };
+    this.drawn = { look, air, group, glassware, rooms, leaves: leaves.map((l) => l.mesh), undo, head };
+    this.sights = rooms.map((_, room) => ({ room, seen: false, shade: false }));
     this.near = false;
     group.visible = glassware.visible = false;
     this.deps.scene.add(group, glassware);
@@ -388,7 +404,9 @@ export class HomeRooms {
       const [, , , u0, u1, d0, d1] = head.seen[i];
       const off = Math.hypot(Math.max(u0 - p.x, 0, p.x - u1), Math.max(d0 - p.z, 0, p.z - d1));
       const stands = (this.sights[i].seen = order >= 0 && off < THINGS);
+      this.sights[i].shade = inside;
       r.all.forEach((m, k) => {
+        if (m.userData.shade) m.castShadow = inside; // from outside nobody sees the shadow of a chair on the floor
         m.visible = k ? stands : order >= 0;
         m.renderOrder = order * 2 + (k ? 0 : 1); // the nearest room first, what stands in it before its walls
       });

@@ -1598,8 +1598,13 @@ export class Furnishing {
       else void this.swap(deps);
     }
     this.fine?.light(mood.night);
-    // What stands in a room that can't be seen from here isn't drawn either.
-    for (const { meshes, sight } of this.meshes.values()) for (const m of meshes) m.visible = sight?.seen ?? true;
+    // What stands in a room that can't be seen from here isn't drawn either, and from outside it throws no shadow in there.
+    for (const { meshes, sight } of this.meshes.values()) {
+      for (const m of meshes) {
+        m.visible = sight?.seen ?? true;
+        if (m.userData.shade) m.castShadow = sight?.shade ?? true;
+      }
+    }
   }
 
   /** Drawn anew once the graphics chip has the shaders for it: no frame waits. */
@@ -1721,7 +1726,7 @@ export class Furnishing {
         const finer = !!this.fine?.parts(item);
         const meshes = this.drawnWith(item, this.airOf(list[0])).map(({ use, geometry, material }, i) => {
           const mesh = new THREE.InstancedMesh(geometry, material, Math.max(4, list.length * 2));
-          mesh.castShadow = use === 'things';
+          mesh.castShadow = mesh.userData.shade = use === 'things';
           mesh.receiveShadow = true;
           mesh.userData.material = 'oak';
           mesh.name = `furniture:${item}${use === 'things' ? '' : ` ${use}`}`;
