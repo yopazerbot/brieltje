@@ -37,6 +37,8 @@
   const spring = (t, k = 1) => (t <= 0 ? 0 : 1 - Math.exp(-9.5 * t * k) * Math.cos(11 * t * k));
   const soft = (x) => { x = clamp(x); return x * x * (3 - 2 * x); };
   const el = (tag, cls, text) => { const e = document.createElement(tag); e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+  /** The text with every L nearer to a T behind it: Fredoka leaves a hole there, so that BRIELTJE reads as two words. */
+  const closer = (text) => text.split(/(L)(?=T)/).map((s, i) => { if (i % 2 === 0) return s; const l = el('span', '', s); l.style.letterSpacing = '-0.085em'; return l; });
   let all = [];
   const KINDS = {
     // A line over the picture: its words come up one after the other.
@@ -67,7 +69,7 @@
     },
     // The end: what, when, where, and how one comes along. w.lines: [[class, text], ...]
     card(box, w) {
-      const parts = w.lines.map(([cls, text]) => { const e = el('div', cls, text); box.append(e); return e; });
+      const parts = w.lines.map(([cls, text]) => { const e = el('div', cls); e.append(...closer(text)); box.append(e); return e; });
       return (t, left) => {
         box.style.opacity = soft(left / (w.out ?? 0.01));
         parts.forEach((e, i) => { const k = t - (w.lines[i][2] ?? i * 0.11), s = spring(k, 1.1); e.style.opacity = clamp(k / 0.1); e.style.transform = `translateY(${((1 - s) * 46).toFixed(2)}px) scale(${(0.9 + 0.1 * s).toFixed(4)})`; });
