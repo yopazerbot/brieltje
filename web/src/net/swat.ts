@@ -105,7 +105,7 @@ export interface Pose {
   /** Someone close by (their eyes, world): the head turns to them now and then (NOTICE) */
   notice?: { x: number; y: number; z: number } | null;
   /** On the play tower's ladder (world/playground.ts onLadder), facing it: climbing (LADDER) */
-  ladder?: { up: number; hold: number; rung: number; slant: number; off: number; rail: number; top: number } | null;
+  ladder?: { up: number; hold: number; rung: number; slant: number; off: number; rail: number; grab: number; top: number } | null;
   /**
    * Going down the play tower's slide (world/playground.ts onSlide), facing down it: sitting (SIT), its slope (rad). Or on
    * a swing (toys/toys.ts): sitting on its seat, the hands on its ropes (SWING); the caller turns the figure with them.
@@ -263,12 +263,13 @@ const HARD_LAND = { from: 6, most: 0.45, down: 0.12, time: 0.8, bend: 0.75 };
 const SWIM = { lie: 1.15, tread: 0.12, pivot: 1.38, rate: [0.45, 0.45], scull: 0.8, breathe: 0.16, head: [0.35, 0.4] };
 /**
  * On the play tower's ladder (world/playground.ts onLadder), as GTA's figure climbs one (Yoshi, 18 Dec 2026; filmed, it
- * stood upright and rose with the gun in its hand): facing it, leaning `lean` rad with it about the feet, each foot up
- * two rungs at a time one after the other (lifted `lift` m and drawn back off the rung on the way, the ankle `ankle` m
- * behind the rung), each hand up its rail with the other foot, `hands` m over the feet, the fingers closed. The head
- * tilts back `head` of the lean to look up the ladder. The gun put away.
+ * stood upright and rose with the gun in its hand): facing it, leaning `lean` rad with it about the feet (at its foot, and
+ * from `upright` m up, between the handles), each foot up two rungs at a time one after the other (lifted `lift` m and
+ * drawn back off the rung on the way, the ankle `ankle` m behind the rung), each hand up its handle with the other foot,
+ * `hands` m over the feet, closed round it, and off it on the way (`slack` m). The head tilts back `head` of the lean to
+ * look up the ladder. The gun put away.
  */
-const LADDER = { lean: 0.42, hands: 1.3, lift: 0.08, ankle: 0.1, head: 0.6 };
+const LADDER = { lean: [0.28, 0.1], upright: 0.6, hands: 1.05, slack: 0.03, lift: 0.08, ankle: 0.1, head: 0.6 };
 /**
  * Going down the play tower's slide (world/playground.ts onSlide): sitting, as a body goes down one (Yoshi, 18 Dec 2026;
  * filmed, the figure went down it in the crouch): the hips `hips` m over the slide, the legs out ahead down its slope
@@ -1428,7 +1429,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let playOf: AtPlay | null = null;
   let playStep = 0; // PLAY: the feet on their way to their places (0 to 1)
   const slopeFwd = new THREE.Vector3(); // SIT: ahead, down the slope
-  const ladS = { up: 0, rung: 0.26, slant: 0.54, off: 0.3, rail: 0.3, top: 2 }; // LADDER: the last one held (for letting go)
+  const ladS = { up: 0, rung: 0.26, slant: 0.54, off: 0.3, rail: 0.34, grab: 0.38, top: 1.8 }; // LADDER: the last one held (for letting go)
   const bodyAx = new THREE.Vector3(); // SWIM: along the body to the head, in the world
   const bodyFr = new THREE.Vector3(); // SWIM: the body's front
   const armAx = new THREE.Vector3(); // SWIM: the stroke's ahead: the body's along treading, level and a little down swimming
@@ -1631,7 +1632,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         if (sit.swing) [swingKick, swingA] = [sit.swing.kick, sit.swing.a];
       }
       ladW += ((lad ? lad.hold : 0) - ladW) * k(10);
-      if (lad) Object.assign(ladS, { up: lad.up, rung: lad.rung, slant: lad.slant, off: lad.off, rail: lad.rail, top: lad.top });
+      if (lad) Object.assign(ladS, { up: lad.up, rung: lad.rung, slant: lad.slant, off: lad.off, rail: lad.rail, grab: lad.grab, top: lad.top });
       const inAir = alive && !flying && !riding && !swimming && !lad && !sit && (p.air > 0.2 || (p.air > 0.06 && Math.abs(p.vy) > 1.5));
       const wasInAir = airW > 0.5;
       crouchW = settle(crouchS, p.crouch && alive && !riding && !sit ? 1 : 0, POSE.ease, dt); // on the slide they sit (SIT), not crouch
@@ -1777,7 +1778,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         const h = SWIM.pivot + 0.04 * breathe * swimW;
         model.position.set(0, h, 0).sub(swimT.set(0, h, 0).applyQuaternion(model.quaternion));
       }
-      const ladLean = ladW * LADDER.lean; // LADDER: with the ladder, about the feet
+      const ladLean = ladW * (LADDER.lean[0] + (LADDER.lean[1] - LADDER.lean[0]) * Math.min(1, ladS.up / LADDER.upright)); // LADDER: with the ladder, about the feet
       if (ladLean > 1e-3) model.quaternion.multiply(swimQ.setFromAxisAngle(swimX, ladLean));
 
       // The blend of the strides: by direction (relative to the legs) and by speed (walk to run).
@@ -2869,18 +2870,26 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         }
       }
       if (ladW > 0.01 && !shownGun) {
-        // LADDER: each hand up its rail with the other foot (the left with the right), the fingers closed round it.
-        for (const f of fingers) bendFinger(f, 'bar', ladW);
+        // LADDER: each hand up its handle with the other foot (the left with the right), closed round it while it is in reach.
         for (const [arm, s] of [[arms.l, -1], [arms.r, 1]] as const) {
           const c = ladS.up / (2 * ladS.rung) + (s < 0 ? 0.5 : 0);
           const f = c - Math.floor(c);
           const m = Math.min(1, 2 * f);
-          const hand = Math.min(LADDER.hands + 2 * ladS.rung * (m * m * (3 - 2 * m) - f), ladS.top - 0.08 - ladS.up); // no higher than the rail goes
+          const way = f < 0.5 && ladS.up + LADDER.hands < ladS.top ? Math.sin(2 * Math.PI * f) : 0; // on its way up
+          const hand = Math.min(LADDER.hands + 2 * ladS.rung * (m * m * (3 - 2 * m) - f), ladS.top - ladS.up); // no higher than the handle goes
           const shoulder = worldPos(arm.upper, v);
-          target.copy(worldPos(root, swimT)).addScaledVector(UP, hand).addScaledVector(fwd, ladS.off + ladS.slant * Math.min(hand, ladS.top - ladS.up) - 0.03).addScaledVector(right, s * ladS.rail);
-          target.lerp(worldPos(arm.wrist, swimA), 1 - ladW);
-          pole.copy(shoulder).addScaledVector(UP, -0.5).addScaledVector(right, s * 0.45).addScaledVector(fwd, -0.15);
+          worldPos(root, rope.at).addScaledVector(UP, hand).addScaledVector(fwd, ladS.off + ladS.grab - ladS.slant * ladS.up - LADDER.slack * way).addScaledVector(right, s * ladS.rail);
+          rope.along.copy(fwd).addScaledVector(UP, Math.min(0.3, Math.max(-0.7, rope.at.y - shoulder.y + 0.2)));
+          rope.palm.copy(right).multiplyScalar(-s);
+          t.grip.onBar(s < 0 ? 'left' : 'right', rope, target, barTurn, 0.031);
+          const w = ladW * (1 - smooth(1, 1.15, shoulder.distanceTo(target) / armLengths[s < 0 ? 1 : 0]));
+          for (const g of fingers) if (g.left === s < 0) bendFinger(g, 'bar', w * (1 - 0.4 * way));
+          target.lerp(worldPos(arm.wrist, swimA), 1 - w);
+          pole.copy(shoulder).addScaledVector(UP, -0.5).addScaledVector(right, s * 0.4).addScaledVector(fwd, -0.3);
           reach(arm.upper, arm.lower, arm.wrist, target, pole);
+          barFree.copy(arm.wrist.quaternion);
+          alignHand(arm.wrist, barTurn, noTurn);
+          arm.wrist.quaternion.slerp(barFree, 1 - w);
         }
       }
       if (!shownGun || dropGun) return plant();

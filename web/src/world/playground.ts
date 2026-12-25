@@ -32,6 +32,8 @@ export const MU = 0.15;
 export const MU_OUT = 0.8;
 /** m: your middle stands this far out from the ladder's rails, the way it leans */
 const OFF = 0.3;
+/** m: the grab handles at the ladder's top, bent tubes (tools/school.py), where your hands go: in from its foot, to each side, and as high as a hand holds them */
+const GRAB = { in: 0.378, side: 0.342, top: 1.8 };
 /** m: where you stand on the platform after the ladder, in from its edge */
 const ON = 0.35;
 /** The longest step taken at once (s); a longer frame is cut into steps this long, a very long one is cut short */
@@ -75,9 +77,9 @@ export interface LadderHold {
   slant: number;
   /** m their feet's line is out from the rails */
   off: number;
-  /** m from the middle to each rail */
+  /** The handles, upright on either side: m from the middle, m in from the ladder's foot towards the tower, and m over it a hand gets at most */
   rail: number;
-  /** m the rails' tops are over the ladder's foot (they go on up beside the platform as handles) */
+  grab: number;
   top: number;
   /** the heading that faces the ladder */
   yaw: number;
@@ -172,7 +174,7 @@ export class PlayTower {
     const up = feet - this.y;
     if (Math.abs(dv) > L.half + 0.15 || up > this.t.platform.y1 + 0.1 || (!sure && up < 0.04)) return null;
     const [[w0], [w1]] = this.lad;
-    const shape = { rung: L.rise / (L.rungs + 1), slant: (L.top - L.foot) / L.rise, off: OFF, rail: L.half, top: this.t.boards.y1, yaw: this.yaw };
+    const shape = { rung: L.rise / (L.rungs + 1), slant: (L.top - L.foot) / L.rise, off: OFF, rail: GRAB.side, grab: GRAB.in, top: GRAB.top, yaw: this.yaw };
     if (up < L.rise - 0.02) {
       const line = w0 + (w1 - w0) * clamp(up / L.rise, 0, 1);
       return sure || Math.abs(dw - line) < 0.2 ? { up: Math.max(0, up), hold: 1, ...shape } : null;
