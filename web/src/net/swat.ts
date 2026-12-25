@@ -1661,6 +1661,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let lie = 0; // SWIM: how far the body lies forward now (rad)
   let ladW = 0; // LADDER: how much they hold on
   let sitW = 0; // SIT: how much they sit on the slide
+  let sat = false; // SIT: whether they sat in the last picture
   let wadeW = 0; // WADE: how much the hands keep out of the water
   let wadeLine = 0; // WADE: the water's height over their feet (m)
   let sitSlope = 0; // SIT: its slope where they last were (rad)
@@ -1873,7 +1874,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       wadeW += (deep - wadeW) * k(6);
       if (deep > 0) wadeLine = p.wade ?? 0;
       const wet = swimming ? Infinity : p.wade ?? 0; // how deep they stand (m)
-      sitW += ((sit ? 1 : 0) - sitW) * k(12);
+      sitW += ((sit || sat ? 1 : 0) - sitW) * k(12); // (a picture later on their way up, as their feet's place goes down under them: player.ts UNFOLD)
+      sat = !!sit;
       const ropeW = settle(ropeS, sit?.swing ? 1 : 0, SWING.lets, dt);
       const round = Math.abs(p.flip ?? 0) / (Math.PI * 2);
       const over = round - Math.floor(round);
@@ -2609,7 +2611,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         const cycling = riding && p.bike ? p.bike : null;
         const deskLean = benchDesk ? deskW * Math.min(DESK.lean, BENCH.back + 0.05 + Math.max(0, benchDesk[1] + DESK.on - DESK.arm) * 1.9) : 0;
         const benchLean = benchW ? BENCH.bend * Math.sin(Math.PI * benchK) - BENCH.back * benchK + BENCH.fore.lean * benchWay[0] + BENCH.out.lean * benchWay[1] + deskLean : 0;
-        let lean = CROUCH_LEAN * crouchW * ownCrouch * live - (benchW ? -benchLean : swingW ? SWING.back + SWING.more * swingKick : SIT.back) * sitW - FALL.back * fallW + ROLL.bend * rollW * live + flyW * 0.35 * Math.max(0, Math.min(1, p.forward / 3)) + (cycling ? (cycling.lean ?? 0.3) + barLean : 0) + dip * 1.5; // on a bike, over the bars; landing, over the knees
+        let lean = CROUCH_LEAN * crouchW * ownCrouch * live - (benchW ? -benchLean : swingW ? (SWING.back + SWING.more * swingKick) * (ropeW / Math.max(sitW, 1e-6)) : SIT.back) * sitW - FALL.back * fallW + ROLL.bend * rollW * live + flyW * 0.35 * Math.max(0, Math.min(1, p.forward / 3)) + (cycling ? (cycling.lean ?? 0.3) + barLean : 0) + dip * 1.5; // on a bike, over the bars; landing, over the knees
         if (rollW > 0.01) rotateWorld(neck, right, -ROLL.chin * rollW * live);
         if (swingW && sitW > 0.01) {
           // SWING: the head stays nearer upright than the back and the ropes.
