@@ -3,6 +3,12 @@ gravel in web/src/data/village.json and, for the ring round home, web/src/data/h
 
 tools/straighten_pavings.py laid their sides along the walls. What it left, and nobody lays:
 
+- Steps: it took every side for one along a wall or square to it, so a side that really runs aslant or in a bend became a
+  staircase of blocks of 2 to 5 m. Such a run becomes one straight side, or two at a bend, with as much ground as before
+  (tools/yard_sides.py). A jog of less than about 1.5 m goes too; an L or a U with real legs stays. No new ground on a
+  wall, the street, other paving, a field or a tree, or past a hedge or a fence; and what lay against a wall, the street
+  or other paving still does.
+- Corners: two parts of a yard that touch at a corner only. A metre of paving joins them.
 - Points: paving that runs out into a lawn in a needle, or in a tail a hand wide. Such an end is cut square where it gets
   too narrow to walk on (END). A point at a wall, at the street or at other paving stays: there it is the way to a door,
   the edge of a terrace or the mouth of a drive. Nothing goes from before a door or a garage, or from under a parked car.
@@ -20,10 +26,12 @@ import sys
 from pathlib import Path
 
 from shapely import STRtree
-from shapely.geometry import Point, Polygon
+from shapely.affinity import rotate
+from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import unary_union
 
-from straighten_pavings import DATA, HOMES, KEEP, KINDS, RING, VILLAGE, Y1, parts, poly
+from straighten_pavings import DATA, HOMES, KEEP, KINDS, RING, VILLAGE, Y1, angle, parts, poly
+from yard_sides import clean, cm, straighter, turning
 
 CARS = DATA.parents[1] / "shared" / "car.json"
 POINT = 60  # degrees: a corner sharper than this is a point
@@ -33,31 +41,51 @@ MOST = (3.0, 0.35)  # m2, and a share of the yard: a cut takes no more
 WALL, KERB, BESIDE = 1.2, 0.5, 0.35  # m: this near a wall, the street or other paving a point stays
 FRONT = {"d": 1.6, "g": 5.5}  # m kept before a door and a garage, and FRONT_SIDE beside it
 FRONT_SIDE = 0.3
-
-
-def turning(r):
-    """Twice the area, with a sign: which way round the outline goes."""
-    return sum(x * r[(i + 1) % len(r)][1] - z * r[(i + 1) % len(r)][0] for i, (x, z) in enumerate(r))
-
-
-def cm(p):
-    return [round(p[0], 2), round(p[1], 2)]
+TOUCH = 0.3  # m: a side this near a wall, the street or other paving lies against it
+DEPTH = 2.0  # m: no piece that comes or goes sticks out further. A path may be thin, and still lead somewhere
+PAST = 0.25  # m: how far new ground may reach past the middle line of a hedge or a fence, as tools/tidy_fences.mjs has it
+JOIN = 0.5  # m: half the size of the square that joins two parts of a yard
+SOFT = ("field_soil", "field_dark", "field_crop", "forest", "track", "pool_water")
 
 
 class Ground:
     """All that lies and stands about, to look up what is near a place."""
 
-    def __init__(self, sets, runs, doors, cars):
-        self.walls = [q for s in sets for p in s if p["m"].startswith("nb_") and p["m"] not in ("nb_hedge", "nb_roof") and p["y1"] - p["y0"] >= 1.5 for q in parts(poly(p["p"]))]
-        self.street = [q for s in sets for p in s if p["m"] == "road" for q in parts(poly(p["p"]))] + [q for r in runs for q in strips(r)]
-        self.fronts = [front(d) for d in doors]
-        self.cars = cars
-        self.trees = {k: STRtree(v) for k, v in (("walls", self.walls), ("street", self.street), ("fronts", self.fronts), ("cars", self.cars))}
+    def __init__(self, village, near):
+        sets = (village["prisms"], near["prisms"])
+        read = lambda f: json.loads(f.read_text(encoding="utf-8"))  # noqa: E731
+        every = lambda ok: [q for s in sets for p in s if ok(p) for q in parts(poly(p["p"]))]  # noqa: E731
+        doors = [d for m in read(DATA / "modelDoors.json")["models"].values() for one in m["doors"] for d in one]
+        doors += [[*o["a"], *o["b"], *o["n"], o["k"]] for s in (village, near) for o in s["openings"] if o["k"] in FRONT and o["y"][0] < 3]
+        parked = [c[:3] for c in read(DATA / "roads.json")["parked"]] + [[c["park"][k] for k in ("x", "z", "yaw")] for c in read(CARS)["cars"].values()]
+        self.of = {
+            "walls": every(lambda p: p["m"].startswith("nb_") and p["m"] not in ("nb_hedge", "nb_roof") and p["y1"] - p["y0"] >= 1.5),
+            "street": every(lambda p: p["m"] == "road") + [q for r in read(DATA / "roadDetail.json")["runs"] for q in strips(r)],
+            "fronts": [front(d) for d in doors],
+            "cars": [car(*c) for c in parked],
+            "soft": every(lambda p: p["m"] in SOFT) + [Polygon(d["rim"]).buffer(0) for d in village.get("dips", []) if d.get("water")],
+            "bars": [middle(g) for g in every(lambda p: p["m"] in ("nb_hedge", "hedge", "fence"))],
+            "trees": [Point(t["x"], t["z"]) for t in village["trees"] + near["trees"]],
+        }
+        self.trees = {k: STRtree(v) for k, v in self.of.items()}
 
-    def near(self, what, g, within):
+    def near(self, what, g, within=0.0):
         """What of `what` comes within that many metres of g."""
-        of = getattr(self, what)
-        return [of[i] for i in self.trees[what].query(g, predicate="dwithin", distance=within)]
+        return [self.of[what][i] for i in self.trees[what].query(g, predicate="dwithin", distance=within)]
+
+
+def middle(block):
+    """The middle line of a hedge or a fence."""
+    r = list(block.minimum_rotated_rectangle.exterior.coords)
+    if math.dist(r[0], r[1]) < math.dist(r[1], r[2]):
+        r = r[1:]
+    return LineString([((r[0][k] + r[3][k]) / 2 for k in (0, 1)), ((r[1][k] + r[2][k]) / 2 for k in (0, 1))])
+
+
+def car(x, z, yaw):
+    """The ground under a parked car."""
+    c, s = math.cos(yaw), math.sin(yaw)
+    return Polygon([(x - s * f * 2.5 + c * r, z - c * f * 2.5 - s * r) for f, r in ((1, 1), (1, -1), (-1, -1), (-1, 1))])
 
 
 def strips(run):
@@ -139,40 +167,118 @@ def blunt(ring, stays, lost):
     return out
 
 
+def joined(rings, solid):
+    """A yard whose outline touches itself, with a metre of paving at that corner: its parts are one piece."""
+    if Polygon(rings[0]).is_valid:
+        return rings
+    whole = poly(rings)
+    pieces = parts(whole)
+    if len(pieces) > 1:
+        r = rings[0]
+        k = max(range(len(r)), key=lambda i: math.dist(r[i - 1], r[i]))
+        tile = rotate(box(-JOIN, -JOIN, JOIN, JOIN), angle(r[k - 1], r[k]), origin=(0, 0))
+        spots = [a.intersection(b) for i, a in enumerate(pieces) for b in pieces[i + 1 :] if a.distance(b) < 0.02]
+        for p in spots:
+            c = p.centroid if not p.is_empty else None
+            if c:
+                whole = unary_union([whole, Polygon([(c.x + x, c.y + z) for x, z in tile.exterior.coords]).difference(solid)])
+        pieces = parts(whole.buffer(0.02, join_style="mitre").buffer(-0.02, join_style="mitre"))
+    if len(pieces) != 1:
+        return rings
+    return [clean(list(q.coords)[:-1]) for q in (pieces[0].exterior, *(h for h in pieces[0].interiors if Polygon(h).area > 0.3))]
+
+
+def refused(old, new, around):
+    """The pieces of ground that may not come or go when a yard is drawn again."""
+    more, less = new.difference(old), old.difference(new)
+    out = [q for a, b in ((less, new), (more, old)) for q in parts(a.difference(b.buffer(DEPTH))) if q.area > 0.05]
+    out += [q for q in parts(more.intersection(around["solid"])) if q.area > 0.05]
+    out += [q for g in around["soft"] for q in parts(more.intersection(g)) if q.area > 0.15]
+    out += [t.buffer(0.45) for t in around["trees"] if more.distance(t) < 0.45]
+    # What lay against a wall, the street or other paving still does: the way on, and a terrace's edge. That may end a
+    # metre sooner.
+    still = new.intersection(around["edge"])
+    out += [q for q in parts(less.intersection(around["edge"])) if q.area > (0.6 if still.distance(q) < 0.05 else 0.35)]
+    out += [q for g in around["keep"] for q in parts(less.intersection(g)) if q.area > 0.04]
+    # A hedge or a fence may stand on the edge of a yard, not in it (tools/tidy_fences.mjs would cut a way through).
+    deep = new.buffer(-PAST).difference(old.buffer(-PAST))
+    out += [g.intersection(deep).buffer(0.3) for g in around["bars"] if g.intersection(deep).length > 0.2]
+    # Nowhere too narrow to walk where it wasn't.
+    wide = [[p for p in parts(g.buffer(-0.45)) if p.area > 0.5] for g in (old, new)]
+    if len(wide[1]) > len(wide[0]):
+        out.append(new.difference(unary_union(wide[1]).buffer(0.5)))
+    return out
+
+
+def straight(rings, around):
+    """The yard with its outline, and those of the lawns in it, without steps."""
+    out = list(rings)
+    for k in range(len(out)):
+        old = poly(out)
+
+        def wrong(ring):
+            new = Polygon(ring if k == 0 else out[0], [h for i, h in enumerate(out) if i not in (0, k) and len(h) > 2] + ([ring] if k else []))
+            return refused(old, new, around) if new.is_valid else [new.boundary]
+
+        out[k] = straighter(out[k], around["touch"], wrong)
+    return out
+
+
+def tidy(rings, others, ground):
+    """One yard drawn again, with the paving beside it in `others`: its rings, and whether steps and points went."""
+    about = poly(rings).buffer(5)
+    solid = unary_union([*ground.near("walls", about), *ground.near("street", about), *others])
+    fronts, cars = ground.near("fronts", about), ground.near("cars", about)
+    around = {"solid": solid.buffer(-0.02), "touch": solid.buffer(TOUCH), "edge": solid.buffer(0.5), "keep": fronts + [c.buffer(0.15) for c in cars],
+              **{k: ground.near(k, about) for k in ("soft", "bars", "trees")}}
+
+    def stays(x, z):
+        at = Point(x, z)
+        return any(q.distance(at) < BESIDE for q in others) or ground.near("walls", at, WALL) or ground.near("street", at, KERB)
+
+    def lost(piece):
+        return any(q.intersection(piece).area > 0.03 for q in fronts + cars)
+
+    out, steps, points = joined(rings, solid), False, False
+    for _ in range(6):
+        new = straight(out, around)
+        end = blunt(new[0], stays, lost)
+        steps, points = steps or new != out, points or end is not new[0]
+        new = [end, *new[1:]]
+        if new == out:
+            break
+        out = new
+    return out, steps, points
+
+
 def main():
     village, shell = (json.loads(f.read_text(encoding="utf-8")) for f in (VILLAGE, RING))
     near = shell["surroundings"]
-    sets = (village["prisms"], near["prisms"])
-    detail = json.loads((DATA / "roadDetail.json").read_text(encoding="utf-8"))
-    models = json.loads((DATA / "modelDoors.json").read_text(encoding="utf-8"))["models"]
-    doors = [d for m in models.values() for one in m["doors"] for d in one]
-    doors += [[*o["a"], *o["b"], *o["n"], o["k"]] for s in (village, near) for o in s["openings"] if o["k"] in FRONT and o["y"][0] < 3]
-    parked = [c[:3] for c in json.loads((DATA / "roads.json").read_text(encoding="utf-8"))["parked"]] + [[c["park"][k] for k in ("x", "z", "yaw")] for c in json.loads(CARS.read_text(encoding="utf-8"))["cars"].values()]
-    cars = [Polygon([(x - math.sin(a) * f * 2.5 + math.cos(a) * s, z - math.cos(a) * f * 2.5 - math.sin(a) * s) for f, s in ((1, 1), (1, -1), (-1, -1), (-1, 1))]) for x, z, a in parked]
+    ground = Ground(village, near)
     clear = [Polygon(r).buffer(0.35) for c in json.loads(HOMES.read_text(encoding="utf-8"))["clusters"].values() for r in c["clear"]]
-    ground = Ground(sets, detail["runs"], doors, cars)
-    # The yards, and whatever else is hard underfoot: a point that touches it stays.
-    flat = [p for s in sets for p in s if p.get("d") == 8 and p["y1"] <= 0 and p["m"] in (*KINDS, "road", "pave_grey", "pave_walk", "concrete")]
+    # The yards, and whatever else is hard underfoot.
+    flat = [p for s in (village["prisms"], near["prisms"]) for p in s if p.get("d") == 8 and p["y1"] <= 0 and p["m"] in (*KINDS, "road", "pave_grey", "pave_walk", "concrete")]
     shapes = [poly(p["p"]) for p in flat]
     beside = STRtree(shapes)
     yards = [i for i, p in enumerate(flat) if p["m"] in KINDS and p["y1"] == Y1 and "lm" not in p
              and not any(abs(q[0] - x) < 0.02 and abs(q[1] - z) < 0.02 for q in p["p"][0] for x, z in KEEP) and not any(c.contains(shapes[i]) for c in clear)]
-    cut, off = 0, 0.0
-    for i in yards:
-        ring = flat[i]["p"][0]
-        others = [shapes[j] for j in beside.query(shapes[i].buffer(1)) if j != i]
-
-        def stays(x, z):
-            at = Point(x, z)
-            return any(q.distance(at) < BESIDE for q in others) or ground.near("walls", at, WALL) or ground.near("street", at, KERB)
-
-        new = blunt(ring, stays, lambda piece: any(q.intersection(piece).area > 0.03 for q in ground.near("fronts", piece, 0) + ground.near("cars", piece, 0)))
-        if new is not ring:
-            cut += 1
-            off += (abs(turning(ring)) - abs(turning(new))) / 2
-            flat[i]["p"][0] = new
-            shapes[i] = poly(flat[i]["p"])
-    print(f"{len(yards)} yards: {cut} ended in a point, {off:.0f} m2 off")
+    before = {i: (sum(map(len, flat[i]["p"])), shapes[i].area) for i in yards}
+    steps, points, todo = set(), set(), yards
+    for _ in range(6):
+        again = set()
+        for i in todo:
+            by = [j for j in beside.query(shapes[i].buffer(8)) if j != i]
+            new, stepped, pointed = tidy(flat[i]["p"], [shapes[j] for j in by], ground)
+            if new != flat[i]["p"]:
+                flat[i]["p"], shapes[i] = new, poly(new)
+                again.update([i, *by])
+                steps |= {i} if stepped else set()
+                points |= {i} if pointed else set()
+        todo = [i for i in yards if i in again]  # what lies beside a yard that changed may fit another way now
+        if not todo:
+            break
+    corners, area = (sum(before[i][k] - (sum(map(len, flat[i]["p"])), shapes[i].area)[k] for i in yards) for k in (0, 1))
+    print(f"{len(yards)} yards: {len(steps)} had steps, {len(points)} ended in a point; {corners} corners and {area:.0f} m2 fewer")
     if "--dry" not in sys.argv:
         for file, data in ((VILLAGE, village), (RING, shell)):
             file.write_text(json.dumps(data, separators=(",", ":"), ensure_ascii=False), encoding="utf-8", newline="")

@@ -12,9 +12,10 @@ those lines the yard gets the ones it covers for the greater part. It never cros
 A small one of which that leaves too little becomes a rectangle as large as it was.
 
     tools/.venv/Scripts/python.exe tools/straighten_pavings.py [--dry]
-then tools/road_detail.py (the streets in detail hide the footpaths' gravel by its first corner; its test fails until it
-has run), tools/tidy_fences.mjs, tools/drive_cars.mjs and tools/farmland.py. The key `laid` in a file says it is done: run
-again, it leaves that file (a yard drawn from its own drawing would drift).
+then tools/tidy_yards.py (the steps and the points this leaves), tools/road_detail.py (the streets in detail hide the
+footpaths' gravel by its first corner; its test fails until it has run), tools/pasture_fences.mjs, tools/tidy_fences.mjs,
+tools/drive_cars.mjs, tools/farmland.py and tools/ring_beside.mjs. The key `laid` in a file says it is done: run again, it
+leaves that file (a yard drawn from its own drawing would drift).
 """
 import json
 import math
