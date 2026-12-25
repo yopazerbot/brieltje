@@ -143,6 +143,13 @@ if ( gl_FrontFacing ) {
 #endif
 `;
 
+/** For another roof's own patch (world/pantiles.ts): `m` gets ROOF_RELIEF with the presets, as the roofs here. */
+export function followRoofDetail(m: THREE.Material): void {
+  if (made.includes(m)) return;
+  made.push(m);
+  if (relief) m.defines = { ...m.defines, ROOF_RELIEF: '' };
+}
+
 /** Patch the roof tiles' material (once): the relief near the eye and the wash, on Medium and up. */
 export function roofRelief<T extends THREE.Material>(m: T): T {
   if (made.includes(m)) return m;

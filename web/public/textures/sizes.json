@@ -23,8 +23,9 @@
  "mixed_brick": 3.52,
  "microcement": 2.0,
  "brick_grey": 1.8,
-  "street_pavers": 2.4,
-  "house_brick": 2.1,
-  "litter": 1.6,
-  "slim_brick": 2.0
+ "street_pavers": 2.4,
+ "house_brick": 2.1,
+ "litter": 1.6,
+ "slim_brick": 2.0,
+ "moulded_brick": 2.24
 }
