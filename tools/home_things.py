@@ -202,11 +202,12 @@ def bar_stool(k, seat="leather", h=0.66):
     """A bar stool: a sledge of thin black steel, a leather seat with a low bent back."""
     m = "black_metal"
     for s in (-1, 1):
-        bent(k, [(s * 0.15, h - 0.02, -0.14), (s * 0.189, 0.06, -0.186), (s * 0.19, 0.016, -0.15), (s * 0.19, 0.011, 0), (s * 0.19, 0.016, 0.15), (s * 0.189, 0.06, 0.186), (s * 0.15, h - 0.02, 0.13)], 0.0085, m, 5, 7)
+        bent(k, [(s * 0.15, h - 0.001, -0.14), (s * 0.189, 0.06, -0.186), (s * 0.19, 0.016, -0.15), (s * 0.19, 0.011, 0), (s * 0.19, 0.016, 0.15), (s * 0.189, 0.06, 0.186), (s * 0.15, h + 0.024, 0.13)], 0.0085, m, 5, 7)   # up into the seat
     dowel(k, (-0.178, 0.22, -0.177), (0.178, 0.22, -0.177), 0.0085, m)
     dowel(k, (-0.176, 0.24, 0.174), (0.176, 0.24, 0.174), 0.0085, m)
-    fn = lambda a, b: _seat(2 * a - 1, 0.02 + 0.76 * b, h + 0.012, 0.2)
-    shellform(k, fn, 10, 14, 0.024, seat, out=(0, h + 0.5, -0.25))
+    def fn(a, b):                                                              # its bends run over into each other: one looks along it from close by
+        return tuple(np.mean([_seat(min(1, max(-1, 2 * a - 1 + p)), 0.02 + 0.76 * min(1, max(0, b + q)), h + 0.012, 0.2) for p, q in ((0, -0.075), (0, -0.04), (-0.05, 0), (0.05, 0), (0, 0.04), (0, 0.075))], axis=0))
+    shellform(k, fn, 16, 26, 0.024, seat, out=(0, h + 0.5, -0.25))
 
 
 def lounge_chair(k, mat="boucle_blue", foot="oak_smoked"):
@@ -623,6 +624,14 @@ def curtain_rail(k, w, mat="black_metal"):
     k.box(-w / 2, w / 2, -0.028, 0, -0.012, 0.012, mat, r=0.002)
 
 
+def towel_bar(k, w=0.5, out=0.04, mat="black_metal"):
+    """A bar for a towel, along x at the origin, `out` from the wall behind it."""
+    dowel(k, (-w / 2, 0, 0), (w / 2, 0, 0), 0.008, mat, 10)
+    for s in (-1, 1):
+        dowel(k, (s * (w / 2 - 0.012), 0, 0), (s * (w / 2 - 0.012), 0, out + 0.002), 0.008, mat, 10)
+        dowel(k, (s * (w / 2 - 0.012), 0, out - 0.005), (s * (w / 2 - 0.012), 0, out + 0.002), 0.02, mat, 16)
+
+
 def towel(k, w=0.42, h=0.62, mat="towel", seed=2, over=0.0, lean=0.0, thick=0.008):
     """A towel over a rail that runs along x at the origin, folded so that it is `thick` through: soft round edges, and near its
     ends the flat border it is woven with. `over`: over something this wide instead, whose top is at the origin; `lean`: how much
@@ -870,15 +879,20 @@ def snake_plant(k, h=0.7, seed=8, mat="ceramic_sand"):
         k.leaf((r * math.cos(a), 0.15, r * math.sin(a)), (0.16 * math.cos(a), 1.0, 0.16 * math.sin(a)), L, "leaf" if i % 3 else "leaf_pale", 0.04, 0.085)
 
 
-def trailing_pot(k, drop=0.5, vines=8, seed=1, mat="ceramic", r=0.07):
-    """A small pot on a shelf with vines hanging over its edge."""
+def trailing_pot(k, drop=0.5, vines=8, seed=1, mat="ceramic", r=0.07, edge=None):
+    """A small pot on a shelf with vines hanging over its edge. `edge`: how far before its middle the board it stands on ends: there
+    they go over, and hang before it (`drop`: down from the board)."""
     pot(k, r, r * 1.5, mat)
     rnd = np.random.default_rng(seed)
     top = r * 1.5
     for i in range(vines):
         a, L = -math.pi / 2 + rnd.uniform(-1.5, 1.5), drop * rnd.uniform(0.45, 1.0)
         c, s = math.cos(a), math.sin(a)
-        pts = curve([(0.3 * r * c, top, 0.3 * r * s), (1.15 * r * c, top + 0.02, 1.15 * r * s), (1.5 * r * c, top - 0.12, 1.5 * r * s), (1.45 * r * c + rnd.uniform(-0.03, 0.03), top - L, 1.5 * r * s)], 5)
+        pts = [(0.3 * r * c, top, 0.3 * r * s), (1.15 * r * c, top + 0.02, 1.15 * r * s), (1.5 * r * c, top - 0.12, 1.5 * r * s), (1.45 * r * c + rnd.uniform(-0.03, 0.03), top - L, 1.5 * r * s)]
+        if edge:
+            x, z = 1.9 * r * c + rnd.uniform(-0.015, 0.015), -edge - rnd.uniform(0.008, 0.016)
+            pts = [pts[0], (1.12 * r * c, top + 0.016, 1.12 * r * s), (1.45 * r * c, 0.45 * top, min(1.3 * r * s, -0.5 * edge)), (x, 0.012, z + 0.004), (x + rnd.uniform(-0.01, 0.01), -0.45 * L, z), (x + rnd.uniform(-0.025, 0.025), -L, z)]
+        pts = curve(pts, 5 if not edge else 4)
         k.sweep(pts, 0.0014, "leaf", sides=3)
         for j in range(1, len(pts)):
             b = rnd.uniform(0, 6.3)
@@ -1416,7 +1430,7 @@ def shelf_fill(k, x0, x1, y, z, deep, room, seed, full=0.75):
             x += 0.2
         elif what == "plant" and room > 0.2:
             with k.at(x + 0.09, y, z - deep / 2):
-                trailing_pot(k, min(0.42, room), 6, seed=int(rnd.integers(999)), mat=("ceramic", "ceramic_black", "clay")[int(rnd.integers(3))])
+                trailing_pot(k, min(0.42, room, max(0.04, y - 0.03)), 6, seed=int(rnd.integers(999)), mat=("ceramic", "ceramic_black", "clay")[int(rnd.integers(3))], edge=deep / 2 + 0.03)
             x += 0.2
         elif what == "box" and left > 0.3 and room > 0.2:
             with k.at(x + 0.15, y, z - deep / 2):
