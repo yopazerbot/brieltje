@@ -26,9 +26,9 @@ def smooth(a, b, x):
     return t * t * (3 - 2 * t)
 
 
-def shellform(k, fn, nu, nv, thick, mat, out, back=None, color=None):
+def shellform(k, fn, nu, nv, thick, mat, out, back=None, color=None, soft=False):
     """A bent board, `thick` through, its edges closed: `fn(u, v)` the face that looks to the point `out`; `back`: another
-    material for its other face."""
+    material for its other face. `soft`: upholstered, its rim round."""
     g = np.array([[fn(i / nu, j / nv) for j in range(nv + 1)] for i in range(nu + 1)], float)
     N = unit(np.cross(np.gradient(g, axis=0), np.gradient(g, axis=1)))
     if ((np.asarray(out, float) - g) * N).sum() < 0:
@@ -39,11 +39,10 @@ def shellform(k, fn, nu, nv, thick, mat, out, back=None, color=None):
     T = np.stack(np.meshgrid(lu, lv, indexing="ij"), -1).reshape(-1, 2)
     w = nv + 1
     F = [t for i in range(nu) for j in range(nv) for q in [i * w + j] for t in ((q, q + w, q + w + 1), (q, q + w + 1, q + 1))]
-    k.add(g.reshape(-1, 3), N.reshape(-1, 3), T, F, mat, color)
-    k.add(far.reshape(-1, 3), -N.reshape(-1, 3), T, F, back or mat, None if back else color)
     loop = [(i, 0) for i in range(nu)] + [(nu, j) for j in range(nv)] + [(i, nv) for i in range(nu, 0, -1)] + [(0, j) for j in range(nv, 0, -1)]
     mid = lambda i, j: g[min(max(i, 1), nu - 1), min(max(j, 1), nv - 1)]
-    P, M, S, G, run = [], [], [], [], 0.0
+    P, M, S, G, run, was = [], [], [], [], 0.0, None
+    near, back_n, w = N.copy(), -N, 3 if soft else 2
     for q in range(len(loop) + 1):
         i, j = loop[q % len(loop)]
         (a, b), (c, d) = loop[q % len(loop) - 1], loop[(q + 1) % len(loop)]
@@ -52,14 +51,22 @@ def shellform(k, fn, nu, nv, thick, mat, out, back=None, color=None):
         if (g[i, j] - mid(i, j)) @ m < 0:
             m = -m
         if q:
-            run += float(np.linalg.norm(g[i, j] - P[-2]))
-        P += [g[i, j], far[i, j]]
-        M += [unit(m + N[i, j] * 0.5), unit(m - N[i, j] * 0.5)]
-        S += [(run, 0), (run, thick)]
+            run += float(np.linalg.norm(g[i, j] - was))
+        was = g[i, j]
+        if soft:
+            near[i, j], back_n[i, j] = unit(N[i, j] + 0.8 * m), unit(0.8 * m - N[i, j])
+            P += [g[i, j], (g[i, j] + far[i, j]) / 2 + m * thick * 0.3, far[i, j]]
+            M += [near[i, j], m, back_n[i, j]]
+            S += [(run, 0), (run, thick / 2), (run, thick)]
+        else:
+            P += [g[i, j], far[i, j]]
+            M += [unit(m + N[i, j] * 0.5), unit(m - N[i, j] * 0.5)]
+            S += [(run, 0), (run, thick)]
         if q:
-            b0 = 2 * (q - 1)
-            G += [(b0, b0 + 1, b0 + 3), (b0, b0 + 3, b0 + 2)]
+            G += [f for e in range(w - 1) for b0 in [w * (q - 1) + e] for f in ((b0, b0 + 1, b0 + w + 1), (b0, b0 + w + 1, b0 + w))]
     k.add(P, M, S, G, mat, color)
+    k.add(g.reshape(-1, 3), near.reshape(-1, 3), T, F, mat, color)
+    k.add(far.reshape(-1, 3), back_n.reshape(-1, 3), T, F, back or mat, None if back else color)
 
 
 def loft(k, rings, mat, color=None, ends=(True, True), inside=False):
@@ -300,8 +307,13 @@ def desk_chair(k, mat="linen_grey"):
             k.lathe([(0, -0.024), (0.022, -0.024), (0.028, -0.018), (0.028, 0.018), (0.022, 0.024), (0, 0.024)], "plastic_black", 12)
     k.lathe([(0.03, 0.08), (0.03, 0.27), (0.019, 0.275), (0.019, 0.42)], m, 12)
     k.box(-0.1, 0.1, 0.405, 0.43, -0.1, 0.1, m)
-    fn = lambda a, b: _seat(2 * a - 1, 0.03 + 0.97 * b, 0.475, 0.245)
-    shellform(k, fn, 12, 18, 0.034, mat, out=(0, 1.0, -0.25))
+
+    def shell(a, b):                                                   # its back ends in an arch: a straight top with its corners bent in stood up like two ears
+        u, v = 2 * a - 1, 0.03 + 0.97 * b
+        _, y, z = _seat(u, v, 0.475, 0.245)
+        wide = float(np.interp(v, (0, 0.05, 0.13, 0.4, 0.55, 0.75, 0.9, 1.0), (0.62, 0.83, 0.94, 1.0, 1.0, 0.97, 0.91, 0.84)))
+        return 0.245 * wide * u, y + 0.05 * smooth(0.55, 1.0, v) - 0.13 * abs(u) ** 3 * smooth(0.6, 1.0, v), z
+    shellform(k, shell, 14, 20, 0.034, mat, out=(0, 1.0, -0.25), soft=True)
     for s in (-1, 1):
         bent(k, [(s * 0.1, 0.42, 0.02), (s * 0.27, 0.43, 0.02), (s * 0.295, 0.52, 0.0), (s * 0.29, 0.64, -0.02), (s * 0.27, 0.665, 0.1)], 0.0095, m, 5, 7)
         k.cushion(s * 0.275 - 0.028, s * 0.275 + 0.028, 0.658, 0.684, -0.09, 0.15, "leather_black", r=0.012)
@@ -333,7 +345,8 @@ def shoe(k, mat, boot=0, long=0.275):
 
 
 def pouf(k, mat="knit_grey", r=0.25, h=0.38):
-    k.lathe([(0, 0.0), (r * 0.7, 0.004), (r * 0.95, 0.06), (r * 1.03, h * 0.45), (r * 0.98, h * 0.75), (r * 0.72, h * 0.95), (r * 0.3, h), (0, h * 0.985)], mat, 48, hard=2)
+    side = curve([(q, y, 0) for q, y in ((0, 0.0), (r * 0.7, 0.002), (r * 0.95, 0.05), (r * 1.03, h * 0.42), (r * 0.99, h * 0.72), (r * 0.78, h * 0.935), (r * 0.4, h), (0, h * 0.992))], 3)
+    k.lathe([(max(0.0, q), max(0.0, y)) for q, y, _ in side], mat, 48, hard=2)
 
 
 # ---------------------------------------------------------------- tables
@@ -365,8 +378,8 @@ def coffee_tables(k):
     """Two round tables, one half under the other: a dark tray on thin legs and a drum of oak staves."""
     k.lathe([(0, 0.0), (0.33, 0.0), (0.335, 0.004), (0.335, 0.3), (0.33, 0.305), (0, 0.305)], "oak_light", 40, 0.2, 0.06, hard=0.9)
     for i in range(40):  # the staves' grooves
-        with k.at(turn=i * 9):
-            k.box(-0.0011, 0.0011, 0.008, 0.298, -0.3362, -0.33, "gap", r=0)
+        with k.at(0.2, 0, 0.06, turn=i * 9):
+            k.box(-0.0011, 0.0011, 0.008, 0.298, -0.3354, -0.33, "gap", r=0)
     cx, cz, h = -0.24, -0.07, 0.385
     k.lathe([(0, h - 0.012), (0.365, h - 0.012), (0.372, h - 0.006), (0.372, h + 0.014), (0.366, h + 0.014), (0.362, h), (0, h)], "black_metal", 44, cx, cz, hard=0.9)
     for i in range(3):
@@ -1173,18 +1186,52 @@ def folded(k, n=4, w=0.32, d=0.26, mats=("towel", "towel_grey"), t=0.045, seed=1
 
 # ---------------------------------------------------------------- coats, storage, washing
 def coat(k, mat="wool_grey", color=None, long=0.95, seed=1):
-    """A coat on a hook (at the origin, the wall at z 0)."""
-    f = ripple(seed, 0.2, 0.7)
-    rings = []
-    for t in np.linspace(0, 1, 9):
-        y = -0.04 - long * t
-        w = float(np.interp(t, (0, 0.08, 0.2, 0.6, 1), (0.05, 0.16, 0.22, 0.235, 0.26)))
-        d = float(np.interp(t, (0, 0.08, 0.3, 1), (0.03, 0.055, 0.075, 0.085)))
-        rings.append([(w * math.cos(a) * (1 + 0.05 * f(a * 2, t * 2)), y, -d - 0.012 + d * math.sin(a) * (1 + 0.22 * f(a * 3, t * 3) + 0.12 * math.sin(a * 9 + seed) * t)) for a in np.linspace(0, 2 * math.pi, 29)[:-1]])
-    loft(k, rings, mat, color)
+    """A coat hung by its loop (at the origin, the wall at z 0): sloping shoulders, folds that open towards the hem, one front
+    laid over the other with its buttons, a collar turned down over two lapels, a flap on each pocket, limp sleeves."""
+    f = ripple(seed, 0.5, 1.6)
+    rnd = np.random.default_rng(seed)
+    ph = rnd.uniform(0, 2 * math.pi, 3)
+    edge = -math.pi / 2 - 0.16                                         # where its front closes, just off the middle
+
+    def at(a, t, out=0.0):
+        """Its cloth at angle `a` (its front at -90 degrees), a share `t` down from its collar; `out`: so far off it."""
+        w = float(np.interp(t, (0, 0.04, 0.1, 0.17, 0.3, 0.65, 1), (0.05, 0.078, 0.132, 0.168, 0.186, 0.196, 0.215)))
+        d = float(np.interp(t, (0, 0.04, 0.12, 0.3, 0.7, 1), (0.034, 0.045, 0.054, 0.062, 0.07, 0.082)))
+        deep = 0.015 + 0.19 * t ** 1.2
+        fold = deep * (0.55 * math.sin(7 * a + ph[0] + 0.7 * math.sin(3 * t)) + 0.35 * math.sin(11 * a + ph[1] - t) + 0.35 * f(2.2 * a, 1.4 * t))
+        past = (a - edge) % (2 * math.pi)
+        lap = 0.0085 * max(0.0, 1 - past / 1.3) * smooth(0.0, 0.06, t)  # the front that lies on top: a step at its edge, none further round
+        c, s = math.cos(a), math.sin(a)
+        q = 1 + fold * (0.4 + 0.6 * smooth(0.5, -0.4, s) if s > -0.4 else 1.0)
+        n = unit(np.array([c / w, s / d]))
+        return np.array([w * c * q + n[0] * (lap + out), -0.02 - long * t + 0.012 * t * f(1.5 * a, 3), min(-0.004, -d - 0.006 + d * s * q + n[1] * (lap + out))])
+    around = np.sort(np.concatenate([np.linspace(0, 2 * math.pi, 45)[:-1], [(edge + e) % (2 * math.pi) for e in (-0.004, 0.004)]]))
+    loft(k, [[at(a, t) for a in around] for t in (0, 0.03, 0.07, 0.12, 0.17, 0.25, 0.36, 0.48, 0.6, 0.72, 0.84, 0.93, 1)], mat, color)
+    # Two lapels, each from the collar to where the front closes, a notch under the collar's point.
+    inside = (0, -0.3, -0.05)
     for s in (-1, 1):
-        k.sweep(curve([(s * 0.12, -0.1, -0.075), (s * 0.235, -0.24, -0.1), (s * 0.25, -0.5, -0.115), (s * 0.235, -0.66, -0.12)], 4), 0.047, mat, sides=9, scale=np.linspace(0.8, 0.82, 13), color=color)
-    k.sweep([(x, -0.035 - 0.02 * abs(x) / 0.07, -0.05 + z) for x, z in circle(0.065, 12)], (0.03, 0.009), mat, "rect", closed=True, color=color)
+        wide = lambda v: float(np.interp(v, (0, 0.1, 0.22, 0.3, 0.6, 1), (0.42, 0.4, 0.38, 0.36, 0.2, 0.02)))
+        k.sheet(lambda u, v, s=s: at(edge + s * (0.02 + wide(v) * u), 0.045 + 0.26 * v - 0.012 * u * (1 - v), 0.003 + 0.007 * math.sin(math.pi * min(1.0, 0.75 * u + 0.05)) * (1 - 0.6 * v)), 5, 10, mat, out=inside, color=color)
+    # Its collar: a band round the neck, folded outwards and down, longest at its two points.
+    def band(u, v):
+        a = edge + 0.16 + (2 * math.pi - 0.32) * u
+        point = abs(2 * u - 1) ** 6
+        return at(a, 0.004 + v * (0.052 + 0.028 * point), 0.008 + 0.016 * math.sin(math.pi * min(1.0, 0.18 + 0.7 * v))) + np.array([0, 0.03 * (1 - v) ** 2, 0])
+    k.sheet(band, 26, 5, mat, out=inside, color=color)
+    for t in (0.36, 0.48, 0.6):                                        # its buttons, on the front that lies on top
+        with k.at(*at(edge + 0.13, t, 0.001), tilt=-90):
+            k.lathe([(0, 0), (0.0105, 0), (0.0105, 0.003), (0.008, 0.0042), (0, 0.0036)], "plastic_black", 12)
+    for s in (-1, 1):
+        k.sheet(lambda u, v, s=s: at(-math.pi / 2 + s * (0.5 + 0.55 * u), 0.565 + 0.05 * v - 0.02 * u, 0.003 + 0.006 * math.sin(math.pi * (0.1 + 0.6 * v))), 6, 3, mat, out=inside, color=color)
+        # A sleeve: from the shoulder's seam limp down its side, creased at the elbow, its cuff turned a little in.
+        rings = []
+        for q in np.linspace(0, 1, 13):
+            x = s * float(np.interp(q, (0, 0.12, 0.3, 0.6, 1), (0.115, 0.168, 0.2, 0.212, 0.196)))
+            z = -float(np.interp(q, (0, 0.2, 0.6, 1), (0.062, 0.076, 0.1, 0.112)))
+            r = float(np.interp(q, (0, 0.1, 0.35, 0.92, 0.94, 1), (0.036, 0.052, 0.054, 0.043, 0.046, 0.045)))
+            crease = 0.13 * math.exp(-((q - 0.5) / 0.2) ** 2)
+            rings.append([(x + r * 0.86 * math.cos(a) * (1 + crease * math.sin(26 * q + 2 * a + ph[2])), -0.075 - 0.6 * q - 0.02 * math.cos(a) * s * (1 - q), z + r * math.sin(a) * (1 + crease * math.cos(23 * q + a + ph[1]))) for a in np.linspace(0, 2 * math.pi, 17)[:-1]])
+        loft(k, rings, mat, color)
 
 
 def coat_hooks(k, w=1.7, n=5):
@@ -1196,11 +1243,12 @@ def coat_hooks(k, w=1.7, n=5):
         dowel(k, (x, y, -0.02), (x, y, -0.075), 0.008, "black_metal", 9)
         with k.at(x, y, -0.075, tilt=-90):
             k.lathe([(0, 0), (0.014, 0), (0.014, 0.008), (0, 0.009)], "black_metal", 14)
-    for i, m, c, long in ((0, "wool_grey", "#4a4d52", 0.98), (1, "linen_natural", "#8a7a5c", 0.8), (3, "wool_grey", "#2c3440", 1.02)) if n == 5 else ():
-        with k.at(xs[i], y + 0.02, -0.03):
+    # One hook left free between two coats: they are wider than the hooks stand apart.
+    for i, m, c, long in ((0, "wool_grey", "#565a60", 0.98), (2, "linen_natural", "#8a7a5c", 0.8), (4, "wool_grey", "#39424f", 1.02)) if n == 5 else ():
+        with k.at(xs[i], y + 0.012, -0.022):
             coat(k, m, c, long, seed=i + 2)
     if n == 5:
-        with k.at(xs[2], y + 0.015, -0.07):
+        with k.at(xs[1], y + 0.015, -0.07):
             f = ripple(8, 0.1, 0.4)
             for s, L in ((-1, 0.72), (1, 0.58)):
                 k.sheet(lambda a, b, s=s, L=L: (s * (0.03 + 0.05 * a) + 0.01 * f(a, b * 2), -L * b + 0.012 * (1 - b), -0.012 - 0.03 * math.sin(a * 6 + s) * 0.5 - 0.01 * s), 6, 9, "knit_rust", both=True)
@@ -1392,6 +1440,34 @@ def flush_door(k, w=0.94, h=2.1, mat="door_white", side=1, turn=False):
         bent(k, [(x, y, s * (z + 0.043)), (x - 0.012, y, s * (z + 0.05)), (x - 0.05, y, s * (z + 0.05)), (x - 0.125, y, s * (z + 0.05))], 0.0085, "black_metal", 3, 10)
     for yy in (0.23, h / 2 + 0.12, h - 0.25):
         k.lathe([(0, -0.045), (0.0065, -0.045), (0.0065, 0.045), (0, 0.045)], "black_metal", 8, 0.0, side * (z + 0.003), yy, hard=0.6)
+
+
+def outer_leaf(k, w, h, t, face=(0.07, 0.07, 0.07), pull="", mat="anthracite"):
+    """The room's half of an outer door's leaf, a hair over the game's own (web/src/world/doors.ts), which has the light out of
+    doors alone: its hinge at x 0, its latch at x w, up from y 0, the room at -z. `t`: how thick the leaf is; `face`: how wide
+    its stiles, its head and its foot are round the glass, () for a closed one; `pull`: "bar", "grip" (a sliding door's) or "lever"."""
+    z, e = -(t / 2 + 0.0016), 0.002
+    if face:
+        s, top, foot = face
+        for x0, x1, y0, y1 in ((-e, s + e, 0, h), (w - s - e, w + e, 0, h), (s, w - s, 0, foot + e), (s, w - s, h - top - e, h)):
+            k.box(x0, x1, y0, y1, z, 0, mat, r=0)
+        b = 0.012                                                      # the bead that holds the pane, a step back
+        for x0, x1, y0, y1 in ((s, s + b, foot, h - top), (w - s - b, w - s, foot, h - top), (s + b, w - s - b, foot, foot + b), (s + b, w - s - b, h - top - b, h - top)):
+            k.box(x0, x1, y0, y1, z + 0.009, -0.0066, mat, r=0)
+    else:
+        k.box(-e, w + e, 0, h, z, 0, mat, r=0)
+    if pull == "bar":                                                  # long and upright, on two feet
+        x = w - 0.12
+        k.box(x - 0.0172, x + 0.0172, 0.7485, 1.4515, z - 0.0505, z - 0.0175, "black_metal", r=0.004)
+        for y in (0.88, 1.32):
+            dowel(k, (x, y, z), (x, y, z - 0.03), 0.0085, "black_metal", 10)
+    elif pull == "grip":
+        x = w - 0.12
+        k.box(x - 0.0162, x + 0.0162, 0.7985, 1.3015, z - 0.0196, z, "black_metal", r=0.004)
+    elif pull == "lever":
+        x = w - (0.08 if face else 0.09)
+        k.box(x - 0.0662, x + 0.0662, 1.0362, 1.0638, z - 0.0352, z - 0.006, "black_metal", r=0.005)
+        k.box(x + 0.021, x + 0.0665, 0.93, 1.13, z - 0.0065, z, "black_metal", r=0.002)
 
 
 def door_lining(k, w, h, thick, mat="door_white", face=0.055):

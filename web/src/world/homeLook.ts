@@ -56,10 +56,10 @@ float hmLine( float off, float half_, float px ) { return ( 1.0 - smoothstep( ha
 const BOTH = /* glsl */ `
   else if ( spKind == K_OAK ) c = hmWood( c, g.x, g.y, 0.0, 0.7, spRough, spLean );
   else if ( spKind == K_MATT ) {
-    // Lacquer: an even skin, here and there a hand's breath on it.
+    // Lacquer: an even skin, here and there a breath on it (more of that and a white door mirrored in blotches).
     float near = 1.0 - smoothstep( 0.0006, 0.003, px );
     c *= 0.98 + 0.03 * spN( g * 0.7 );
-    spRough += 0.12 * ( spN( g * 1.9 ) - 0.5 );
+    spRough += 0.04 * ( spN( g * 1.9 ) - 0.5 );
     spLean += spRise( g * 21.0 ) * 0.05 * near;
   } else if ( spKind == K_QUARTZ ) {
     float soft_ = spN( g * 1.1 ), near = 1.0 - smoothstep( 0.0008, 0.004, px ), bent = spN( g * 1.7 );
