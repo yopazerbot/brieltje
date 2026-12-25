@@ -12,7 +12,7 @@ import type { Glass } from './glass';
 import { glass } from './glassLook';
 import type { HomeAir } from './homeAir';
 import type { HomeLocks } from './homeLocks';
-import type { HomeRooms, HomeRoomsDeps, HomeRoomsSpec } from './homeRooms';
+import type { HomeRooms, HomeRoomsDeps, HomeRoomsSpec, Sight } from './homeRooms';
 import type { DoorSpec, FixtureSpec, PropSpec, Prism, Room } from './houseData';
 import { buildHouseMeshes } from './houseMeshes';
 import type { IndoorLight } from './indoorLight';
@@ -184,6 +184,15 @@ export class Insides {
   /** That of the home in whose rooms (x, y, z) lies, or null. */
   airAt(x: number, y: number, z: number): HomeAir | null {
     for (const { rooms } of this.lit.values()) if (rooms?.holds(x, y, z)) return rooms.air;
+    return null;
+  }
+
+  /** The room (x, y, z) lies in and whether what stands there is drawn now, or null: out of doors, or in a home whose rooms have no light of their own. */
+  sightAt(x: number, y: number, z: number): Sight | null {
+    for (const { rooms } of this.lit.values()) {
+      const sight = rooms?.sightAt(x, y, z);
+      if (sight) return sight;
+    }
     return null;
   }
 

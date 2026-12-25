@@ -55,8 +55,9 @@ export interface HomeRoomsDeps {
 /** Metres from its middle: the rooms are drawn, and fetched */
 const NEAR = 60;
 const FETCH = 230;
-/** Metres from a room: its small things are drawn */
+/** Metres from a room: its small things are drawn, and what stands in it at all (its walls and its light go on to NEAR) */
 const SMALL = 14;
+const THINGS = 28;
 /** Metres from the home: how far off the sun on its floors is still drawn, and where that starts to go */
 const SUN_FAR = 30;
 const SUN_NEAR = 20;
@@ -68,6 +69,12 @@ const LAMPS_DAY = 0.16;
 /** The hemisphere light people stand in is this strong for a home (world/indoorLight.ts HEMI) */
 const HOME_FILL = 1.8;
 const AGAIN = 20;
+
+/** One of its rooms, and whether what stands in it is drawn now */
+export interface Sight {
+  room: number;
+  seen: boolean;
+}
 
 interface Drawn {
   look: CafeRoomsLook;
@@ -130,6 +137,8 @@ function within(ring: number[], u: number, d: number): boolean {
 export class HomeRooms {
   /** The room the eye is in, by the name its tool gave it; '' outside them */
   room = '';
+  /** Whether what stands in each of its rooms is drawn now: the furniture that can be moved goes by it too (world/furnishing.ts) */
+  private sights: Sight[] = [];
   private bytes: Uint8Array<ArrayBuffer> | null = null;
   private drawn: Drawn | null = null;
   private job: Promise<void> | null = null;
@@ -152,6 +161,12 @@ export class HomeRooms {
   /** The light in its air, for furniture that can be moved (`air.lit(material)`); null while the rooms are not drawn. */
   get air(): HomeAir | null {
     return this.drawn?.air ?? null;
+  }
+
+  /** The room (x, y, z) in the world lies in, for whoever draws something there; null: in none of them, or they are not drawn. */
+  sightAt(x: number, y: number, z: number): Sight | null {
+    const head = this.drawn?.head;
+    return head ? this.sights[this.roomAt(this.along(x, y, z, head), head)] ?? null : null;
   }
 
   /** Whether (x, y, z) in the world lies in one of its rooms, while they are drawn. */
@@ -277,6 +292,7 @@ export class HomeRooms {
       panel.add(l.mesh);
     }
     this.drawn = { look, air, group, glassware, rooms, leaves: leaves.map((l) => l.mesh), undo, head };
+    this.sights = rooms.map((_, room) => ({ room, seen: false }));
     this.near = false;
     group.visible = glassware.visible = false;
     this.deps.scene.add(group, glassware);
@@ -359,6 +375,7 @@ export class HomeRooms {
     }
     if (!near) {
       this.room = '';
+      for (const s of this.sights) s.seen = false;
       return;
     }
     const { head } = d;
@@ -366,13 +383,14 @@ export class HomeRooms {
     const here = this.roomAt(p, head);
     this.room = here >= 0 ? head.rooms[here] : '';
     const inside = here >= 0;
-    const seen = roomsSeen(head.through, head.seen.map((s) => [s[0], s[2]]), here, p.x, p.z, this.spec.ajar);
+    const seen = roomsSeen(head.through, head.seen.map((s) => [s[0], s[2]]), here, p.x, p.z, this.spec.ajar, p.y);
     d.rooms.forEach((r, i) => {
       const order = seen.indexOf(i);
       const [, , , u0, u1, d0, d1] = head.seen[i];
       const off = Math.hypot(Math.max(u0 - p.x, 0, p.x - u1), Math.max(d0 - p.z, 0, p.z - d1));
+      const stands = (this.sights[i].seen = order >= 0 && off < THINGS);
       r.all.forEach((m, k) => {
-        m.visible = order >= 0;
+        m.visible = k ? stands : order >= 0;
         m.renderOrder = order * 2 + (k ? 0 : 1); // the nearest room first, what stands in it before its walls
       });
       for (const m of r.small) {

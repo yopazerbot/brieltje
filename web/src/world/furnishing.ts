@@ -6,6 +6,7 @@ import CATALOGUE from '../../shared/furniture.json';
 import type { World } from './collision';
 import type { FineFurniture, FineUse } from './fineFurniture';
 import type { HomeAir } from './homeAir';
+import type { Sight } from './homeRooms';
 import type { FixtureSpec } from './houseData';
 import { mood } from './mood';
 import { drawDartboard } from './dartboard';
@@ -1474,6 +1475,8 @@ export interface FineDeps {
   /** The light in the air of the rooms that have theirs now, and that of the room (x, y, z) lies in, or null (world/insides.ts) */
   airs: () => HomeAir[];
   airAt: (x: number, y: number, z: number) => HomeAir | null;
+  /** The room (x, y, z) lies in and whether what stands there is drawn now; null: always drawn */
+  sightAt: (x: number, y: number, z: number) => Sight | null;
 }
 
 /** A piece drawn finer is still hit where its simple shape is. */
@@ -1509,8 +1512,8 @@ export class Furnishing {
    */
   visible: (p: Piece) => boolean = () => true;
   readonly pieces = new Map<number, Piece>();
-  /** By item, place and light: its meshes (the first is the one a ray finds) and the pieces they draw */
-  private meshes = new Map<string, { meshes: THREE.InstancedMesh[]; ids: number[] }>();
+  /** By item, place, light and room: its meshes (the first is the one a ray finds) and the pieces they draw */
+  private meshes = new Map<string, { meshes: THREE.InstancedMesh[]; ids: number[]; sight: Sight | null }>();
   private shown = new THREE.Group();
   private rides: THREE.Mesh[] = [];
   private rideClock = 0;
@@ -1595,6 +1598,8 @@ export class Furnishing {
       else void this.swap(deps);
     }
     this.fine?.light(mood.night);
+    // What stands in a room that can't be seen from here isn't drawn either.
+    for (const { meshes, sight } of this.meshes.values()) for (const m of meshes) m.visible = sight?.seen ?? true;
   }
 
   /** Drawn anew once the graphics chip has the shaders for it: no frame waits. */
@@ -1620,6 +1625,11 @@ export class Furnishing {
   /** The light of the room a piece stands in, or null: the game's own. */
   private airOf(p: Piece): HomeAir | null {
     return this.airs.length ? this.deps!.airAt(p.x, p.y + 0.5, p.z) : null;
+  }
+
+  /** The room of a lit home it stands in, or null. */
+  private sightOf(p: Piece): Sight | null {
+    return this.airs.length ? this.deps!.sightAt(p.x, p.y + 0.5, p.z) : null;
   }
 
   /** What an item is drawn with now, in the light of `air`. */
@@ -1686,7 +1696,7 @@ export class Furnishing {
 
   /** One instanced mesh per kind of furniture; collision boxes for everything but rugs. */
   private rebuild(): void {
-    // One instanced mesh per kind and per place (with the house, or away from it) and per light it stands in.
+    // One instanced mesh per kind and per place (with the house, or away from it), per light it stands in and per room.
     const byItem = new Map<string, Piece[]>();
     for (const p of this.pieces.values()) {
       if (!this.visible(p)) {
@@ -1694,7 +1704,7 @@ export class Furnishing {
         continue;
       }
       const air = this.airOf(p);
-      const key = `${p.item}|${this.homeArea(p.x, p.z) ? 'home' : 'away'}|${air ? this.airs.indexOf(air) : ''}`;
+      const key = `${p.item}|${this.homeArea(p.x, p.z) ? 'home' : 'away'}|${air ? `${this.airs.indexOf(air)}|${this.sightOf(p)?.room}` : ''}`;
       if (!byItem.has(key)) byItem.set(key, []);
       byItem.get(key)!.push(p);
     }
@@ -1721,7 +1731,7 @@ export class Furnishing {
           (home ? this.group : this.away).add(mesh);
           return mesh;
         });
-        entry = { meshes, ids: [] };
+        entry = { meshes, ids: [], sight: this.sightOf(list[0]) };
         this.meshes.set(key, entry);
       }
       entry.ids = list.map((p) => p.id);
