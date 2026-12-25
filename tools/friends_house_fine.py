@@ -26,9 +26,8 @@ from garden_things import *  # noqa: E402, F403 (the kit `k`, the things, and wh
 HOUSE = json.loads((ROOT / "data/friends_house.json").read_text(encoding="utf-8"))
 SITE = HOUSE["site"]
 AT = SITE["furniture"]
-PAVE, TER, DECK, TOP = HOUSE["paving"], HOUSE["terrace"], HOUSE["roof"]["deck"], HOUSE["roof"]["top"]
+PAVE, TER, DECK = HOUSE["paving"], HOUSE["terrace"], HOUSE["roof"]["deck"]
 CAN0, CAN1 = HOUSE["canopy"]["under"], HOUSE["canopy"]["top"]
-LEN, DEP = HOUSE["size"]
 g, put = ground(HOUSE), putter(TER)
 
 # ------------------------------------------------------------------------------------------------ everything in its place
