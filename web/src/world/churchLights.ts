@@ -23,7 +23,9 @@ import * as THREE from 'three';
 const FLOOD = new THREE.Color(1.0, 0.8, 0.6);
 /** Where the light would pass this it is held back more and more, to `MOST * GAIN` at most; `GAIN` gives the weak light far up what that takes. */
 const MOST = 3.2;
-const GAIN = 1.45;
+const GAIN = 1.9;
+/** And what a wall throws back: the white stone more than the brick, so that it stays stone with edges and shade. */
+const KNEE = 1.0;
 
 /**
  * The fittings in the church model's own frame (tools/church.py's GLB: x along the axis towards the choir, y up, z to
@@ -115,11 +117,13 @@ const floodFragment = /* glsl */ `
     #ifdef USE_COLOR
       albedo *= vColor;
     #endif
+    vec3 back = albedo * light;
+    back /= 1.0 + dot(back, vec3(0.2126, 0.7152, 0.0722)) / ${KNEE.toFixed(1)};
     float seen = 1.0;
     #ifdef FOG_EXP2
       seen = exp(-fogDensity * fogDensity * vFar * vFar);
     #endif
-    gl_FragColor = vec4(albedo * flood * (light * strength * seen * ${(1 / Math.PI).toFixed(5)}), 1.0);
+    gl_FragColor = vec4(back * flood * (strength * seen * ${(1 / Math.PI).toFixed(5)}), 1.0);
   }`;
 
 export class ChurchLights {
