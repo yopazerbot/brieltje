@@ -94,6 +94,29 @@ export function facing(was: number, look: number, vx: number, vz: number, withVi
 }
 
 /**
+ * Onto a swing, a bench, a slide, a ladder or a game's place, which has a way of its own to face, and off it again: the
+ * figure turns there within a third of a second (`ONTO` 1/s, critically damped). It flipped round in one picture, its
+ * elbows at 13 m/s (measured 25 Dec 2026).
+ */
+const ONTO = 13;
+export class Onto {
+  private there = false;
+  private off = 0;
+  private t = 0;
+
+  /** The way it faces now: `yaw` where it should, `there`: at such a place; `was`: a frame ago (NaN: it wasn't seen). */
+  turn(yaw: number, there: boolean, was: number, dt: number): number {
+    if (there !== this.there) {
+      this.there = there;
+      this.off = Number.isNaN(was) ? 0 : turnOf(was - yaw);
+      this.t = 0;
+    }
+    this.t += dt;
+    return turnOf(yaw + this.off * (1 + ONTO * this.t) * Math.exp(-ONTO * this.t));
+  }
+}
+
+/**
  * How much of the way back (0..1) the camera can go: `free(k)` says whether the point at k is clear and in sight of you.
  * Looks from the far end first (nearly always clear), then halves in on where it stops being so.
  */

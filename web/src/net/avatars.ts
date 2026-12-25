@@ -1,4 +1,5 @@
 import { SADDLE_NEAR, Saddling, type BikeSeat } from '../world/bikeBoard';
+import { Onto } from '../footView';
 import { TakeOver } from '../world/standIn';
 import { Mounting, type HorseSeat, type Mounted } from '../world/horseBoard';
 import { BOARD_NEAR, BOARD_S, boarded, copySeat, seatCopy, type CarSeat } from '../world/carBoard';
@@ -491,6 +492,8 @@ interface Avatar {
   want: THREE.Vector2;
   /** Where they look, as drawn this frame, and whether they crouch or sit in a car (for a camera that follows them, src/ui/watchView.ts) */
   look?: { yaw: number; pitch: number; crouch: boolean; car: boolean; alive: boolean };
+  /** Turning onto a swing, a slide or a ladder, and off it again (footView.ts) */
+  onto: Onto;
   /**
    * Getting on or off a horse: how far into the saddle (0 on the ground .. 1 seated), where they stood before getting on,
    * and the last saddle (its place, way and stirrups) for the way down.
@@ -782,7 +785,7 @@ export class Avatars {
     this.group.add(root);
     this.boxes = null;
     this.avatars.set(name, {
-      body, color, root, tag, track: new Track<PlayerSample>(ANGLES, JUMP), latest: null, killed: false, hiddenWarp: null, hiddenAt: 0, reloadAt: -1, high: 0, top: 0, duckAt: -Infinity, ducked: false, roll: null, held: '',
+      body, color, root, tag, track: new Track<PlayerSample>(ANGLES, JUMP), onto: new Onto(), latest: null, killed: false, hiddenWarp: null, hiddenAt: 0, reloadAt: -1, high: 0, top: 0, duckAt: -Infinity, ducked: false, roll: null, held: '',
       role: null, marks: [], ropes: new RopeTip(), speed: 0, forward: 0, side: 0, steps: 0, x: NaN, y: 0, z: 0, vy: 0, push: new THREE.Vector2(), want: new THREE.Vector2(),
     });
   }
@@ -966,7 +969,8 @@ export class Avatars {
       const ladder = this.ladderAt?.(x, z, y) ?? (t.d ? null : this.ways?.onLadder(x, z, y)) ?? null; // on the play tower's ladder or one to a roof: facing it
       const slide = ladder ? null : this.slideAt?.(x, z, y) ?? this.toy?.other(name, x, z, y, own ? face : look, !!t.c, a.forward, dt) ?? null; // going down its slide: facing down it; or on a swing
       const rope = ladder || slide || t.d || t.flying || t.chute || !t.alive ? null : this.ways?.other(name, x, z, y, look, dt) ?? null; // on a rope between two roofs: facing along it
-      const yaw = ladder ? ladder.yaw : slide ? slide.yaw : rope ? rope.yaw : own ? face : look;
+      const place = ladder ?? slide ?? rope;
+      const yaw = a.onto.turn(place ? place.yaw : own ? face : look, !!place, a.look?.yaw ?? NaN, dt);
       const pitch = own || rope ? 0 : lookPitch;
       if (a.hiddenWarp === null) a.root.visible = true;
       // Velocity, and how much of it is forwards and sideways (for walk, strafe and run-back animations),

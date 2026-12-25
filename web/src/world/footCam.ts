@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { DOWN, downPitch, freeSide, ownShare } from '../downView';
 import { stopsIn } from '../footMove';
 import { typing } from '../keys';
-import { backOff, facing, frameFor, turnOf, viewKey, type Frame, type Spin } from '../footView';
+import { backOff, facing, frameFor, Onto, turnOf, viewKey, type Frame, type Spin } from '../footView';
 import type { Blow } from '../net/limp';
 import { bodiesIn, type Body } from '../net/swat';
 import type { WeaponId } from '../weapon';
@@ -180,6 +180,7 @@ export class FootCam {
   /** That other figure, as long as it is drawn (main.ts): yours takes over in its stance (world/standIn.ts) */
   standIn: THREE.Object3D | null = null;
   private takes = new TakeOver();
+  private onto = new Onto();
   /** Tipped with a swing's ropes, and upright again off it. */
   private ropes = new RopeTip();
   private posed = false;
@@ -515,10 +516,15 @@ export class FootCam {
     const eyes = !!s.hold && !this.third; // carrying something, seen out of your own eyes: the figure goes with them
     const withView = !filmed || s.aiming || s.firing || s.flying || eyes;
     this.own = !withView && s.alive;
+    const was = jumped ? NaN : this.face;
     if (s.alive) this.face = jumped ? s.yaw : facing(this.face, s.yaw, this.v.x, this.v.z, withView, dt, this.spin, s.swimming || s.ledge ? null : this.wish);
     const own = s.ladder ?? s.slide ?? s.play;
-    if (s.alive && own) this.face = own.yaw; // on the ladder facing it, on the slide down it
-    else if (eyes) this.face = s.yaw;
+    // On the ladder facing it, on the slide down it.
+    if (s.alive && own) this.face = this.onto.turn(own.yaw, true, was, dt);
+    else {
+      if (eyes) this.face = s.yaw;
+      this.onto.turn(this.face, false, NaN, dt); // off it, its own turn goes on from there
+    }
     if (jumped || own) this.spin = { v: 0, to: NaN };
     const look = `${this.looks()}|${bodiesIn()}`;
     if (!this.body || look !== this.look) this.build(look);

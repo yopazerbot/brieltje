@@ -1,7 +1,7 @@
 // The third-person view on foot (src/footView.ts): the framing, how walls bring it in, and which way your figure faces.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { backOff, facing, frameFor, turnOf, viewKey } from './footView.ts';
+import { backOff, facing, frameFor, Onto, turnOf, viewKey } from './footView.ts';
 
 const DO = { alive: true, armed: false, aiming: false, flying: false, speed: 0, touch: false };
 
@@ -93,4 +93,21 @@ test('your figure turns to the way the keys ask for while it still moves the old
   }
   assert.ok(Math.abs(turnOf(a - 3)) < 0.1, `half a second on it faces there: ${a}`);
   assert.ok(most < 0.3, `no frame turns it more than 17 degrees: ${most}`);
+});
+
+test('onto a swing or a ladder and off it, a figure turns there in steps, not in one picture', () => {
+  const onto = new Onto(), dt = 1 / 60;
+  let yaw = onto.turn(3, false, NaN, dt);
+  assert.equal(yaw, 3); // walking, its own way
+  for (const [to, there] of [[-1.6, true], [0.4, false]]) {
+    let fastest = 0;
+    for (let i = 0; i < 30; i++) {
+      const next = onto.turn(to, there, yaw, dt);
+      fastest = Math.max(fastest, Math.abs(turnOf(next - yaw)));
+      yaw = next;
+    }
+    assert.ok(Math.abs(turnOf(yaw - to)) < 0.03, `there: ${yaw.toFixed(2)}`);
+    assert.ok(fastest > 0.05 && fastest < 0.18, `${fastest.toFixed(3)} rad in a frame`);
+  }
+  assert.equal(new Onto().turn(1, true, NaN, dt), 1); // seen there for the first time: at once
 });
