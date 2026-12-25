@@ -111,14 +111,14 @@ export class Crash {
         s.vy = 0.3 + Math.random() * (0.4 + 0.8 * k);
         s.vz = rz * Math.sign(across) * out + (Math.random() - 0.5);
         s.stretch = 0;
-        Object.assign(s, { life: 1 + Math.random() * 1.2, size0: 0.25, size1: 1 + 1.2 * k, alpha: dust.alpha, cell: PARTICLE.puff, drag: 2.6, gravity: -0.1, spin: (Math.random() - 0.5) * 1.5 });
+        Object.assign(s, { ground: h.y - 0.05, life: 1 + Math.random() * 1.2, size0: 0.25, size1: 1 + 1.2 * k, alpha: dust.alpha, cell: PARTICLE.puff, drag: 2.6, gravity: -0.1, spin: (Math.random() - 0.5) * 1.5 });
         s.c0.set(dust.color);
         s.c1.copy(s.c0).multiplyScalar(1.08);
         this.particles.spawn(s);
       }
       // Grit and bits of turf thrown up.
       this.throw({ ...h, nx: 0, nz: 0 }, 4 + 10 * k, 1.5 + 2 * k, 1, 0.8, (p) => {
-        Object.assign(p, { life: 0.5 + Math.random() * 0.4, size0: 0.02 + Math.random() * 0.03, size1: 0.02, alpha: 1, cell: PARTICLE.chip, drag: 0.4, gravity: 9.8, spin: (Math.random() - 0.5) * 25 });
+        Object.assign(p, { ground: undefined, life: 0.5 + Math.random() * 0.4, size0: 0.02 + Math.random() * 0.03, size1: 0.02, alpha: 1, cell: PARTICLE.chip, drag: 0.4, gravity: 9.8, spin: (Math.random() - 0.5) * 25 });
         p.c0.set(dust.bits);
         p.c1.copy(p.c0);
       });

@@ -131,6 +131,7 @@ import { GUN_PAINT, paintball, setPaintball, weaponName as shownWeapon } from '.
 import { VILLAGER_HIT_MAX, VILLAGER_HIT_MS, VILLAGER_PAINT_S, VILLAGER_SHOT_MAX } from '../shared/villagers.mjs';
 import { Decals } from './world/decals';
 import { Effects, type Spot } from './world/effects';
+import { BlastLight } from './world/blastLight';
 import { teamMatch, VehicleWear } from './world/vehicleWear';
 import { clearPaint, figurePaint, gunOf, gunSplat, paintColour, paintCount, paintFromAt, paintFromShot, type ShotScene } from './world/paintOn';
 import { splatSound } from './world/splats';
@@ -1200,6 +1201,7 @@ glass.locked = (i) => {
   return home ? !homeLocks.isOpen(home) : !me && !isKeetPane(i) && !cafeAccess.publicPane(i); // the cafés' panes break alone as together (world/keet.ts, world/cafeRooms.ts)
 };
 const effects = new Effects(scene, new Decals(scene), (x, z, y) => world.groundAt(x, z, y, 0).y);
+const blastLight = new BlastLight(scene, (x, z, y) => world.groundAt(x, z, y, 0).y);
 looseProps.attach(scene, world, effects.particles); // the street's bins, bikes, letterboxes and posts that cars knock over (world/looseProps.ts)
 const rotorWash = new RotorWash(scene, world, effects.particles, effects.splashes, looseProps); // the helicopters' downwash (world/rotorWash.ts)
 const crash = new Crash(effects.particles);
@@ -2952,10 +2954,10 @@ function fireRocket(from: THREE.Vector3, to: THREE.Vector3): void {
 }
 /** An explosion everyone sees; the shooter's own also breaks windows and fells cats near it. */
 function explode(at: THREE.Vector3, mine: boolean, w: 'bazooka' | 'grenade' = 'bazooka'): void {
-  const radius = w === 'grenade' ? GRENADE.radius : ROCKET.radius;
-  effects.explosion(at, w === 'grenade' ? 0.7 : 1);
+  const radius = w === 'grenade' ? GRENADE.radius : ROCKET.radius, size = w === 'grenade' ? 0.7 : 1, away = camera.getWorldPosition(new THREE.Vector3()).distanceTo(at);
+  effects.explosion(at, size, paintball.on ? 0 : blastLight.flash(at, size, away));
   weapon.boom(at);
-  const near = Math.max(0, 1 - camera.getWorldPosition(new THREE.Vector3()).distanceTo(at) / (w === 'grenade' ? 18 : 25));
+  const near = Math.max(0, 1 - away / (w === 'grenade' ? 18 : 25));
   if (near > 0) {
     camWeight.quake(near);
     rumble(near, near, 300);
@@ -5555,7 +5557,7 @@ renderer.setAnimationLoop((now: number) => {
     curtains.sync();
   }
   furnishing.update(dt, camera.position);
-  effects.particles.budget = quality === 'low' ? 0.5 : 1; // big smoke puffs are many pixels each
+  effects.particles.budget = quality === 'low' ? 0.5 : quality === 'medium' ? 0.75 : 1; // big smoke puffs are many pixels each
   // Splashes: rings round you afloat, spray from the wheels of a car through a ford (world/splashes.ts).
   effects.splashes.swim(player.x, player.z, player.water, dt);
   for (const c of cars) {
@@ -5616,6 +5618,7 @@ renderer.setAnimationLoop((now: number) => {
   clowns.update(camera.position);
   const afoot = !driving && !riding && !helis.aboard && horses.mounted < 0 && !bikes.mounted && !player.flying && player.chute === null;
   spiritFight.update(dt, camera, { x: player.x, feet: player.feet, z: player.z, fighter: combat.alive && weapon.enabled && afoot && !games.peaceful, armed: weapon.enabled, flying: player.flying, connected: !alone(), game: games.active || !!solo, control: menu.mode ?? 'kbm', low: phone || quality === 'low' });
+  blastLight.update(dt); // after the creature, whose lamp it borrows
   // The Zombies game: alone its horde steps here; together the server's ticks move them. Then they're drawn.
   if (alone()) soloTick(dt);
   zombies.update(dt, camera.position);

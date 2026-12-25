@@ -11,6 +11,9 @@ import { reflectionSkips } from './reflections';
  * stretched along their flight on screen. Each particle grows, changes colour
  * and fades over its life. Smoke, dust and debris take the day's light
  * (dark at night, world/daylight.ts); fire, sparks and glows shine as they are.
+ *
+ * One that comes to hang right before the eye fades out and isn't drawn at all: a cloud of big see-through squares each as
+ * large as the picture is what a weak graphics chip can't take, and you saw nothing through it.
  */
 
 export interface Spawn {
@@ -29,8 +32,10 @@ export interface Spawn {
   c0: THREE.Color;
   c1: THREE.Color;
   alpha: number;
-  /** Cell of the sprite sheet: PARTICLE.puff, glow, chip or wisp */
+  /** Cell of the sprite sheet: PARTICLE.puff, glow, chip, wisp or billow (two of those: billow and billow + 1) */
   cell: number;
+  /** It comes apart as it dies, its dark creases first (a billow) */
+  torn?: boolean;
   /** Slowing down per second (air drag) */
   drag: number;
   /** m/s2 downwards; negative rises */
@@ -48,10 +53,12 @@ attribute vec3 iPos;
 attribute vec4 iColor;
 attribute vec3 iSize;
 attribute vec3 iVel;
-attribute vec2 iCell; // the sheet's cell, and the ground's height under it (far down: none)
+attribute vec2 iCell; // the sheet's cell (its fraction: how far it has come apart), and the ground's height under it (far down: none)
 varying vec2 vUv;
 varying vec4 vColor;
 varying float vOver;
+varying float vBand;
+varying float vTear;
 void main() {
   vec4 mv = modelViewMatrix * vec4(iPos, 1.0);
   vec2 corner = position.xy;
@@ -69,11 +76,15 @@ void main() {
   }
   mv.xy += c;
   vOver = cameraPosition.y + dot(mv.xyz, viewMatrix[1].xyz) - iCell.y; // m over that ground
-  gl_Position = projectionMatrix * mv;
-  // 2 x 2 sheet; the canvas's top row is the upper half of the texture.
-  vec2 cell = vec2(mod(iCell.x, 2.0), 1.0 - floor(iCell.x / 2.0));
-  vUv = (corner + 0.5 + cell) * 0.5;
-  vColor = iColor;
+  vBand = 1.0 / clamp(iSize.x * 0.3, 0.4, 2.2); // a big puff fades out over more of it
+  float near = iSize.z > 0.0 ? 1.0 : clamp(-mv.z / max(iSize.x, 0.6) * 2.5 - 1.1, 0.0, 1.0); // gone at 0.44 of its width from the eye, whole at 0.84
+  gl_Position = near > 0.0 ? projectionMatrix * mv : vec4(0.0, 0.0, 2.0, 1.0);
+  // 2 x 3 sheet; the canvas's top row is the top of the texture.
+  float id = floor(iCell.x + 0.001);
+  vTear = max(0.0, iCell.x - id);
+  vec2 cell = vec2(mod(id, 2.0), 2.0 - floor(id / 2.0));
+  vUv = (corner + 0.5 + cell) * vec2(0.5, 1.0 / 3.0);
+  vColor = vec4(iColor.rgb, iColor.a * near);
 }`;
 
 const FRAG = /* glsl */ `
@@ -82,10 +93,19 @@ uniform float light;
 varying vec2 vUv;
 varying vec4 vColor;
 varying float vOver;
+varying float vBand;
+varying float vTear;
 void main() {
   vec4 t = texture2D(map, vUv);
-  gl_FragColor = vec4(vColor.rgb * t.rgb * light, vColor.a * t.a * clamp(vOver * 2.5, 0.0, 1.0));
+  float whole = vTear > 0.0 ? smoothstep(vTear - 0.3, vTear, t.r) : 1.0;
+  gl_FragColor = vec4(vColor.rgb * t.rgb * light, vColor.a * t.a * whole * smoothstep(0.0, 1.0, vOver * vBand));
 }`;
+
+/** Eight-sided, round what a cell holds: a sixth fewer pixels than a square, whose corners are always empty. */
+function sheet8(): THREE.BufferGeometry {
+  const c = 0.5 * Math.tan(Math.PI / 8), at = [[c, -0.5], [0.5, -c], [0.5, c], [c, 0.5], [-c, 0.5], [-0.5, c], [-0.5, -c], [-c, -0.5]];
+  return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(at.flatMap(([x, y]) => [x, y, 0]), 3)).setIndex([0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5, 0, 5, 6, 0, 6, 7]);
+}
 
 class Pool {
   readonly mesh: THREE.Mesh;
@@ -102,6 +122,7 @@ class Pool {
   private c0: Float32Array;
   private c1: Float32Array;
   private alpha: Float32Array;
+  private torn: Uint8Array;
   private iPos: THREE.InstancedBufferAttribute;
   private iColor: THREE.InstancedBufferAttribute;
   private iSize: THREE.InstancedBufferAttribute;
@@ -121,7 +142,8 @@ class Pool {
     this.c0 = new Float32Array(n * 3);
     this.c1 = new Float32Array(n * 3);
     this.alpha = new Float32Array(n);
-    const quad = new THREE.PlaneGeometry(1, 1);
+    this.torn = new Uint8Array(n);
+    const quad = sheet8();
     this.geo = new THREE.InstancedBufferGeometry();
     this.geo.index = quad.index;
     this.geo.setAttribute('position', quad.getAttribute('position'));
@@ -159,12 +181,13 @@ class Pool {
     this.c0.set([s.c0.r, s.c0.g, s.c0.b], i * 3);
     this.c1.set([s.c1.r, s.c1.g, s.c1.b], i * 3);
     this.alpha[i] = s.alpha;
+    this.torn[i] = s.torn ? 1 : 0;
     (this.iCell.array as Float32Array).set([s.cell, s.ground ?? -1e4], i * 2);
   }
 
   /** Move a particle from slot `from` to slot `to` (filling the gap of a dead one). */
   private move(from: number, to: number): void {
-    const copy = (a: Float32Array, k: number) => a.copyWithin(to * k, from * k, from * k + k);
+    const copy = (a: Float32Array | Uint8Array, k: number) => a.copyWithin(to * k, from * k, from * k + k);
     copy(this.pos, 3);
     copy(this.vel, 3);
     copy(this.life, 1);
@@ -175,6 +198,7 @@ class Pool {
     copy(this.c0, 3);
     copy(this.c1, 3);
     copy(this.alpha, 1);
+    copy(this.torn, 1);
     copy(this.iCell.array as Float32Array, 2);
   }
 
@@ -187,6 +211,7 @@ class Pool {
     const col = this.iColor.array;
     const sz = this.iSize.array;
     const v = this.iVel.array;
+    const cell = this.iCell.array;
     for (let i = 0; i < this.count; i++) {
       const drag = Math.max(0, 1 - this.phys[i * 3] * dt);
       this.vel[i * 3] *= drag;
@@ -204,6 +229,7 @@ class Pool {
       sz[i * 3] = this.size[i * 2] + (this.size[i * 2 + 1] - this.size[i * 2]) * Math.sqrt(t);
       sz[i * 3 + 1] = this.rot[i * 2];
       sz[i * 3 + 2] = this.phys[i * 3 + 2];
+      if (this.torn[i]) cell[i * 2] = Math.floor(cell[i * 2]) + 0.98 * t;
     }
     for (const [a, k] of [[this.iPos, 3], [this.iColor, 4], [this.iSize, 3], [this.iVel, 3], [this.iCell, 2]] as const) {
       a.clearUpdateRanges();
@@ -222,7 +248,7 @@ export class Particles {
   private additive: Pool;
 
   constructor() {
-    const map = particleSheet();
+    const map = particleSheet(true);
     this.normal = new Pool(1500, map, false);
     this.additive = new Pool(800, map, true);
     this.group.add(this.normal.mesh, this.additive.mesh);

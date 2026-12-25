@@ -220,6 +220,7 @@ export class Effects {
     s.spin = 0;
     s.stretch = 0;
     s.ground = undefined;
+    s.torn = false;
     s.drag = 0;
     s.gravity = 0;
     return s;
@@ -317,7 +318,7 @@ export class Effects {
   /** A hoof at a gallop on dry ground (world/horseFeel.ts): `n` low puffs of dry earth, thrown back and out, slow to settle. */
   hoofDust(at: THREE.Vector3, n: number): void {
     this.throw(at, UP, n, 0.9, 1, (s) => {
-      Object.assign(s, { life: 0.9 + Math.random() * 0.7, size0: 0.25, size1: 0.95, alpha: 0.3, cell: PARTICLE.puff, drag: 2.5, gravity: -0.05, spin: (Math.random() - 0.5) * 1.5 });
+      Object.assign(s, { ground: at.y - 0.05, life: 0.9 + Math.random() * 0.7, size0: 0.25, size1: 0.95, alpha: 0.3, cell: PARTICLE.puff, drag: 2.5, gravity: -0.05, spin: (Math.random() - 0.5) * 1.5 });
       s.vy *= 0.35;
       s.c0.copy(HOOF_DUST);
       s.c1.copy(HOOF_DUST).multiplyScalar(0.9);
@@ -684,8 +685,12 @@ export class Effects {
     splatSound(point, true);
   }
 
-  /** A rocket's explosion: flash, fireball, smoke, debris, embers, dust along the ground and a scorch mark. In paintball a burst of paint. */
-  explosion(point: THREE.Vector3, scale = 1): void {
+  /**
+   * A rocket's explosion: flash, lumps of fire, smoke, debris, embers, earth thrown up, dust along the ground and a scorch
+   * mark. In paintball a burst of paint. `flash`: how large its flash may be, 0 for none (world/blastLight.ts decides, for
+   * the eyes). A few large lumps, not many small ones: every one of them is see-through and drawn over the last.
+   */
+  explosion(point: THREE.Vector3, scale = 1, flash = 1): void {
     if (paintball.on) return this.paintBlast(point, scale);
     const b = this.particles.budget * scale;
     const up = new THREE.Vector3(0, 1, 0);
@@ -705,46 +710,62 @@ export class Effects {
       }
       return;
     }
-    // Flash: a big short glow.
-    this.throw(point, up, 1, 0, 0, (s) => {
-      Object.assign(s, { life: 0.14, size0: 7 * k, size1: 9 * k, alpha: 1, cell: PARTICLE.glow });
-      s.c0.setRGB(5, 4, 2.6);
-      s.c1.setRGB(3, 1.6, 0.6);
+    // Everything soft fades out down to the ground under it: cut off flat by the street it showed as squares.
+    const ground = this.groundAt(point.x, point.z, point.y + 0.2);
+    const about = () => 0.6 + Math.random() * 0.8, lump = () => PARTICLE.billow + (Math.random() < 0.5 ? 1 : 0);
+    // Flash: a hot core and a wide faint halo (not on Low), a tenth of a second.
+    for (const [size, alpha] of flash > 0 ? [[3.4, 1], [9, 0.3]].slice(0, this.particles.budget <= 0.5 ? 1 : 2) : []) {
+      this.throw(point, up, 1, 0, 0, (s) => {
+        Object.assign(s, { ground: ground - 0.9, life: 0.12, size0: size * 0.75 * k * flash, size1: size * k * flash, alpha, cell: PARTICLE.glow });
+        s.c0.setRGB(5, 4, 2.6);
+        s.c1.setRGB(3, 1.6, 0.6);
+      }, true);
+    }
+    // Fire: white hot in the middle and gone at once; round it lumps thrown out hard, stopped by the air, yellow to a dark red.
+    this.throw(point, up, n(5), 4 * k, 0.9, (s) => {
+      Object.assign(s, { ground, torn: true, life: 0.25 + Math.random() * 0.2, size0: 1.6 * k, size1: 3.6 * k, alpha: 1, cell: lump(), drag: 6, gravity: -2, spin: (Math.random() - 0.5) * 4 });
+      s.c0.setRGB(5, 3.4, 1.6);
+      s.c1.setRGB(2.6, 0.9, 0.18);
     }, true);
-    // Fireball: hot white-yellow turning orange and dark red as it rises and grows.
-    this.throw(point, up, n(28), 3.4 * k, 0.9, (s) => {
-      Object.assign(s, { life: 0.55 + Math.random() * 0.6, size0: 1.1 * k, size1: 3.8 * k, alpha: 1, cell: PARTICLE.puff, drag: 3.5, gravity: -2, spin: (Math.random() - 0.5) * 3 });
-      const hot = 0.8 + Math.random() * 0.4;
-      s.c0.setRGB(3.6 * hot, 1.9 * hot, 0.6 * hot);
-      s.c1.setRGB(0.8, 0.14, 0.03);
+    this.throw(point, up, n(15), 12 * k, 1.1, (s) => {
+      const q = about() * k;
+      Object.assign(s, { ground, torn: true, life: 0.45 + Math.random() * 0.6, size0: 1.2 * q, size1: 3.8 * q, alpha: 1, cell: lump(), drag: 5.5, gravity: -3, spin: (Math.random() - 0.5) * 3 });
+      const hot = 0.7 + Math.random() * 0.6;
+      s.c0.setRGB(5 * hot, 2.2 * hot, 0.55 * hot);
+      s.c1.setRGB(0.9, 0.1, 0.02);
     }, true);
-    // Smoke: dark at first, rolling up and spreading, staying a few seconds.
-    this.throw(point, up, n(24), 2.6 * k, 0.9, (s) => {
-      Object.assign(s, { life: 3 + Math.random() * 2.5, size0: 1.6 * k, size1: 7 * k, alpha: 0.75, cell: PARTICLE.puff, drag: 1.4, gravity: -0.9, spin: (Math.random() - 0.5) * 0.8 });
-      s.c0.set('#2e2a26');
-      s.c1.set('#7d776f');
+    // Smoke: black over the fire, rolling up out of it, greyer as it spreads; it stays a few seconds.
+    this.throw(point, up, n(13), 6 * k, 1, (s) => {
+      const q = about() * k;
+      Object.assign(s, { ground, life: 2.6 + Math.random() * 3, size0: 1.6 * q, size1: 7 * q, alpha: 0.9, cell: lump(), drag: 2.2, gravity: -0.8, spin: (Math.random() - 0.5) * 0.8 });
+      s.c0.set('#2c2824');
+      s.c1.set('#9d968d');
     });
     // Debris: dark chunks thrown up and falling back.
-    this.throw(point, up, n(30), 9, 1, (s) => {
-      Object.assign(s, { life: 1 + Math.random() * 0.8, size0: 0.05 + Math.random() * 0.06, size1: 0.05, alpha: 1, cell: PARTICLE.chip, drag: 0.3, gravity: 9.8, spin: (Math.random() - 0.5) * 20 });
+    this.throw(point, up, n(30), 10, 1, (s) => {
+      Object.assign(s, { life: 1 + Math.random() * 0.9, size0: 0.04 + Math.random() * 0.09, size1: 0.05, alpha: 1, cell: PARTICLE.chip, drag: 0.3, gravity: 9.8, spin: (Math.random() - 0.5) * 20 });
       s.c0.set('#2c2824');
       s.c1.copy(s.c0);
     });
     // Embers: bright streaks.
-    this.throw(point, up, n(36), 12, 1, (s) => {
-      Object.assign(s, { life: 0.5 + Math.random() * 0.7, size0: 0.04, size1: 0.02, alpha: 1, cell: PARTICLE.glow, drag: 0.8, gravity: 9.8, stretch: 0.04 });
+    this.throw(point, up, n(36), 14, 1.1, (s) => {
+      Object.assign(s, { life: 0.5 + Math.random() * 0.9, size0: 0.045, size1: 0.02, alpha: 1, cell: PARTICLE.glow, drag: 0.9, gravity: 9.8, stretch: 0.04 });
       s.c0.setRGB(5, 2.8, 0.9);
       s.c1.setRGB(2, 0.4, 0.05);
     }, true);
-    // On the ground: a ring of dust rolling outwards, and a scorch mark.
-    const ground = this.groundAt(point.x, point.z, point.y + 0.2);
+    // On the ground: earth thrown up in a crown and falling back, dust rolling out low to all sides, and a scorch mark.
     if (point.y - ground < 1.5) {
       const low = new THREE.Vector3(point.x, ground + 0.3, point.z);
-      for (let k = 0, m = n(14); k < m; k++) {
-        const a = (k / m) * Math.PI * 2 + Math.random() * 0.3;
-        this.throw(low, new THREE.Vector3(Math.cos(a), 0.05, Math.sin(a)), 1, 7 * k, 0.1, (s) => {
-          Object.assign(s, { life: 1.6 + Math.random(), size0: 0.6 * k, size1: 2.6 * k, alpha: 0.55, cell: PARTICLE.puff, drag: 2.2, gravity: -0.2, spin: 0.5 });
-          s.c0.set('#a69a84');
+      this.throw(low, up, n(9), 8 * k, 0.55, (s) => {
+        Object.assign(s, { ground, life: 0.7 + Math.random() * 0.7, size0: 0.4 * k, size1: (1.5 + Math.random()) * k, alpha: 0.8, cell: lump(), drag: 1.6, gravity: 7, spin: (Math.random() - 0.5) * 3 });
+        s.c0.set('#63564a');
+        s.c1.set('#a99d8b');
+      });
+      for (let i = 0, m = n(14); i < m; i++) {
+        const a = (i / m) * Math.PI * 2 + Math.random() * 0.3;
+        this.throw(low, new THREE.Vector3(Math.cos(a), 0.06, Math.sin(a)), 1, 13 * k, 0.1, (s) => {
+          Object.assign(s, { ground, life: 1.4 + Math.random() * 1.2, size0: 0.8 * k, size1: 3.8 * k, alpha: 0.6, cell: PARTICLE.puff, drag: 3, gravity: -0.15, spin: 0.5 });
+          s.c0.set('#8f8470');
           s.c1.set('#bdb3a2');
         });
       }

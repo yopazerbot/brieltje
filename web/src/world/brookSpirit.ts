@@ -160,6 +160,9 @@ export function prepareSpiritLight(scene: THREE.Scene): THREE.PointLight {
   return lamp;
 }
 
+/** That light, where it is in the scene (a blast borrows it while the creature is away, world/blastLight.ts). */
+export const spiritLamp = (): THREE.PointLight | null => (lamp?.parent ? lamp : null);
+
 let job: Promise<BrookSpiritModel | null> | null = null;
 
 /**

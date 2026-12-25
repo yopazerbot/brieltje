@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { billow } from './billow';
 
 /**
  * Textures for effects, drawn in code once at start-up (no downloads): soft
@@ -57,13 +58,23 @@ function vignette(g: CanvasRenderingContext2D, x: number, y: number, size: numbe
 
 /**
  * Particle sheet, 2 x 2 cells: 0 a lumpy smoke puff (lit from above), 1 a glow
- * (fire, sparks, flashes), 2 a hard-edged chip (debris), 3 a thin ragged wisp.
+ * (fire, sparks, flashes), 2 a hard-edged chip (debris), 3 a thin ragged wisp. With `billows` a third row: 4 and 5, rolling
+ * lumps of an explosion's fire and smoke (billow.ts).
  */
-export const PARTICLE = { puff: 0, glow: 1, chip: 2, wisp: 3 } as const;
-export function particleSheet(): THREE.CanvasTexture {
+export const PARTICLE = { puff: 0, glow: 1, chip: 2, wisp: 3, billow: 4 } as const;
+export function particleSheet(billows = false): THREE.CanvasTexture {
   const S = 256;
-  const [c, g] = canvas(S * 2, S * 2);
+  const [c, g] = canvas(S * 2, S * (billows ? 3 : 2));
   const rand = random(11);
+  if (billows) {
+    for (const [i, seed] of [5, 23].entries()) {
+      const [lump, l] = canvas(S / 2, S / 2);
+      const data = l.createImageData(S / 2, S / 2);
+      data.data.set(billow(S / 2, seed));
+      l.putImageData(data, 0, 0);
+      g.drawImage(lump, S * i, S * 2, S, S);
+    }
+  }
 
   // Puff: overlapping soft lumps, lighter on top, darker underneath.
   g.save();
