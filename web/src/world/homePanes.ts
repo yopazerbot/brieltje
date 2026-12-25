@@ -141,16 +141,18 @@ export interface PaneMirrors {
   sheets: { mesh: THREE.Mesh; leaf: THREE.Object3D }[];
   /** 0 by day to 1 in the evening */
   evening(share: number): void;
+  /** Whether the eye is in the rooms: only then do they mirror them */
+  inside(on: boolean): void;
   dispose(): void;
 }
 
 /**
  * `mirror`: the look's (cafeRoomsLook.ts); `leaf`: the door system's leaf of a door, or null; `upright`: the sheets of glass
- * that stand in the rooms, `roomOf`: the room a place in the world lies in, or -1.
+ * that stand in the rooms, `roomOf`: the room a place in the world lies in, or -1; `satinGlass`: that of every home (world/satinGlass.ts).
  */
 export function paneMirrors(
   head: HomeHead, mirror: { pars: string; uniforms: Record<string, { value: unknown }> }, leaf: (door: string, panel: number) => THREE.Object3D | null,
-  upright: THREE.Mesh[] = [], roomOf: (at: THREE.Vector3) => number = () => -1,
+  upright: THREE.Mesh[] = [], roomOf: (at: THREE.Vector3) => number = () => -1, satinGlass: THREE.Material | null = null,
 ): PaneMirrors {
   const { lamps, of } = shining(head);
   const lit = lamps.length ? `#define PM_LAMPS\nuniform vec4 pmLamps[ ${lamps.length} ]; uniform vec2 pmOf[ SP_ROOMS ];\n` : '';
@@ -173,6 +175,8 @@ export function paneMirrors(
   };
   const wall = new Sheets(), soft = new Sheets();
   const doors: PaneMirrors['doors'] = [];
+  // A satin pane in a door that has a glass of its own for the street (world/doors.ts): from inside, that let a lit path stand sharp in it.
+  const satins: [pane: THREE.Mesh, own: THREE.Material][] = [];
   // From the rooms' own axes to the model's.
   const at = (u: number, y: number, d: number) => new THREE.Vector3(head.corner[0] + u * head.u[0] + d * head.d[0], y, head.corner[1] + u * head.u[1] + d * head.d[1]);
   for (const [a, b, u0, d0, u1, d1, y0, y1, door, glass, satin] of head.through) {
@@ -192,6 +196,7 @@ export function paneMirrors(
           const { corners, normal, thick } = middleSheet(m.geometry.boundingBox!);
           const to = back.clone().multiply(m.matrixWorld);
           if (!satin) return own.add(corners.map((v) => v.applyMatrix4(to)), normal.transformDirection(to), -(room + 1));
+          if (satinGlass && m.material !== satinGlass) satins.push([m, m.material as THREE.Material]);
           // One sees no sheet in the middle of a satin pane: one before each of its faces.
           for (const side of [1, -1]) {
             const out = normal.clone().multiplyScalar(side);
@@ -229,6 +234,7 @@ export function paneMirrors(
     const g = own.geometry;
     if (g) sheets.push({ mesh: make(g, indoors), leaf: o });
   }
+  const satinSeen = (inside: boolean) => satins.forEach(([pane, own]) => (pane.material = inside ? satinGlass! : own));
   const windows = [[wall, material], [soft, etched]].flatMap(([s, look]) => ((s as Sheets).geometry ? [make((s as Sheets).geometry!, look as THREE.ShaderMaterial)] : []));
   return {
     windows, doors, sheets,
@@ -236,7 +242,12 @@ export function paneMirrors(
       strong.value = BY_DAY + (1 - BY_DAY) * share;
       sky.value.copy(mirror.uniforms.spDaySeen.value as THREE.Color).multiplyScalar(1 - 0.92 * share); // the windows in the picture are as dark as the street by then
     },
+    inside(on) {
+      for (const m of [...windows, ...[...doors, ...sheets].map((d) => d.mesh)]) m.visible = on;
+      satinSeen(on);
+    },
     dispose() {
+      satinSeen(false);
       for (const w of windows) w.geometry.dispose();
       for (const d of [...doors, ...sheets]) {
         d.mesh.removeFromParent();

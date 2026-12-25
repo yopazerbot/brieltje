@@ -72,7 +72,7 @@ export function satinGlass(): THREE.Material {
             // The last light worked out is the sun, its shadows in it; at night the moon, a third as bright and next to neutral, or the pane was a blue lamp.
             behind += mix( directLight.color, vec3( dot( directLight.color, vec3( 0.3, 0.59, 0.11 ) ) ), 0.85 * satinNight ) * ( ${SUN} * ( 1.0 - 0.65 * satinNight ) * max( - dot( normal, directLight.direction ), 0.0 ) );
           #endif
-          gl_FragColor = mix( vec4( behind + totalSpecular * 0.15, 0.985 ), gl_FragColor, satinOutside );
+          gl_FragColor = mix( vec4( behind + totalSpecular * 0.15, 1.0 ), gl_FragColor, satinOutside ); // not a hundredth of what is behind it shows through sharp: of a path under its lamps that is enough to count the tiles
         }
         #endif`);
   };

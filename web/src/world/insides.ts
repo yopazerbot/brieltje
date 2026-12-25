@@ -72,9 +72,9 @@ export interface InsideDeps {
 
 /** Metres from a home where its rooms with their light start to matter (as world/homeRooms.ts FETCH) */
 const LIT_FROM = 230;
-/** What a face of a window's glass holds back of the garden, seen from a lit room, and how much of the street it mirrors there: next to none, that is on its other side (the room itself is in it, world/homePanes.ts) */
+/** What a face of a window's glass holds back of the garden, seen from a lit room, and how much of the street it mirrors there: nothing, that is on its other side (the room itself is in it, world/homePanes.ts); of a string of lights three hundredths still stood in the sky as orange dots */
 const CLEAR = 0.03;
-const MIRRORED = 0.03;
+const MIRRORED = 0;
 
 /** Installs insides on the page, once for each home. */
 export class Insides {
@@ -158,7 +158,7 @@ export class Insides {
    */
   update(eye: THREE.Vector3, night: number, fine: boolean, fill: IndoorLight, look?: THREE.Vector3): void {
     // From the street a pane goes dark by a sixth a face; from within a lit room the garden is as clear as it is.
-    const within = !!this.lit.get('house')?.rooms?.room;
+    const within = this.inRooms;
     for (const [m, held] of this.held) m.opacity += THREE.MathUtils.clamp((within ? CLEAR : held) - m.opacity, -0.02, 0.02);
     glass.clear.value += THREE.MathUtils.clamp((within ? MIRRORED : 1) - glass.clear.value, -0.05, 0.05);
     glass.indoors.value += THREE.MathUtils.clamp((within ? 0 : 1) - glass.indoors.value, -0.05, 0.05);

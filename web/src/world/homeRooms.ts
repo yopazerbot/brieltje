@@ -17,6 +17,7 @@ import { roomEyes } from './roomEyes';
 import { roomBoxes, type BakedRooms } from './roomBoxes';
 import { Glimpses } from './roomGlimpse';
 import { mirrorUniforms, RoomMirror, type HomeMirrors, type RoomMirrorDeps } from './roomMirror';
+import { satinGlass } from './satinGlass';
 import { dayNow, seasonOn } from './season';
 import { sunlit, type Opening } from './sunlitCells';
 import { drawInCells, drawInView, LEAST, mergeInCells, type Cells } from './viewCells';
@@ -388,7 +389,7 @@ export class HomeRooms {
       return { mesh: m, door: l.door, panel: l.panel };
     });
     const roomOf = (p: THREE.Vector3) => this.roomAt(this.along(p.x, p.y, p.z, head), head);
-    const panes = paneMirrors(head, look.mirror, this.spec.leaf, this.spec.sheets, roomOf);
+    const panes = paneMirrors(head, look.mirror, this.spec.leaf, this.spec.sheets, roomOf, satinGlass());
     if (panes.windows.length) glassware.add(...panes.windows);
     group.updateMatrixWorld(true);
     glassware.updateMatrixWorld(true);
@@ -531,7 +532,7 @@ export class HomeRooms {
     if (!near) {
       this.room = '';
       for (const s of this.sights) s.seen = false;
-      this.mirrored(d, false);
+      d.panes.inside(false);
       return;
     }
     const { head } = d;
@@ -568,7 +569,7 @@ export class HomeRooms {
       l.visible = !beside || beside.some((i) => seen.includes(i));
       l.castShadow = shade;
     }
-    this.mirrored(d, inside);
+    d.panes.inside(inside);
     const evening = THREE.MathUtils.smoothstep(night, 0.05, 0.5);
     const lit = head.byDay ? evening : LAMPS_DAY + (1 - LAMPS_DAY) * evening;
     this.out += ((inside ? 0 : 1) - this.out) * (1 - Math.exp(-USED * Math.min(1, Math.max(0, now - this.then))));
@@ -594,11 +595,5 @@ export class HomeRooms {
       const bright = at(eye.x, eye.y - 0.4, eye.z);
       fill.setPlace(this.tint.multiplyScalar(1 / bright), Math.min(1.6, bright / HOME_FILL));
     }
-  }
-
-  /** The windows mirror the rooms for an eye that is in them. */
-  private mirrored(d: Drawn, on: boolean): void {
-    for (const w of d.panes.windows) w.visible = on;
-    for (const p of [...d.panes.doors, ...d.panes.sheets]) p.mesh.visible = on;
   }
 }
