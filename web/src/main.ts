@@ -777,6 +777,10 @@ const ringTiles = (s: typeof ringData.kept) => [...splitTiles(withRoadDetail(s))
 // What the ring's tiles draw: without the farm tracks, which lie in it as worn ruts (Low on a phone keeps the plain strips).
 const trackMod = phone ? null : await import('./world/farmTracks').catch(() => null);
 const ringDrawn = { ...withRoadDetail(ringData.kept) };
+const pavedStreets = new Streets([...streetRuns()]);
+// The houses there get what the village's have: paths, drives, hedges and gardens, windows on bare walls (world/ringPlots.ts). Not on a phone.
+const plotsMod = phone ? null : await import('./world/ringPlots').catch(() => null);
+const ringPlots = (await plotsMod?.ringPlots(house, ringData.kept, ringDrawn, (x, z) => !!pavedStreets.at(x, z), breathe)) ?? null;
 const ringRuts = trackMod?.takeRuts(ringDrawn) ?? [];
 // The streets in detail (world/roadDetail.ts) in place of the plain road surface: the ring's now, the village's with it.
 // One surface per spot (world/groundLayers.ts): the house's and the bungalow's own ground claimed first
@@ -820,7 +824,6 @@ groundShade.apply(grassMat, 0.35, true);
 patchFarLand(grassMat, renderer, () => tiles.drawDistance);
 patchMeadowLook(grassMat); // patches of drier and damper grass at the scale of a field (world/meadowLook.ts)
 const farTrees = new FarTrees(renderer, house.ground); // and its tree lines stood up (Medium and up, applyQuality)
-const pavedStreets = new Streets([...streetRuns()]);
 /** The farm tracks' ruts in the ground's shading (the lawn beside them), a square of the map at a time. `all`: with those laid before. */
 const layRuts = (ruts: typeof ringRuts, all = ruts) => {
   for (const some of trackMod?.bySquare(ruts) ?? []) {
@@ -831,7 +834,7 @@ const layRuts = (ruts: typeof ringRuts, all = ruts) => {
 };
 layRuts(ringRuts);
 scene.add(farTrees.mesh);
-groundShade.addGrass(house.surroundings?.grass); // the gardens' stripes and the meadows
+groundShade.addGrass(house.surroundings?.grass, ringPlots?.lawns); // the gardens' stripes and the meadows
 // The garden's own paths, drive and planted borders too (not the terraces: one is on the roof).
 // The hard ones (all but the fields' soil and the borders' earth) take earth and green where they meet the grass; not the
 // main house's own drive and paths, which are new: green blotches lay on them from edge to edge.
@@ -1138,7 +1141,8 @@ const cornerAccess = makeCornerCafe(CORNER_DATA, house.ground + terrain.height(.
 undergrowth.addBare([...cafeAccess.clear, ...cafeAccess.outlines, ...cafeAccess.huts.map((h) => h.footprint)].map((ring) => [ring as [number, number][]]));
 const world = new World(house.prisms, house.ground, drawnRoofs);
 const ringModelled = new Set(ringData.removed.prisms ?? []); // not drawn: our models round home stand for them
-const ringFirst = world.addPrisms(house.surroundings?.prisms ?? [], (p) => ringModelled.has(p));
+const ringWalked = (house.surroundings?.prisms ?? []).filter((p) => !ringPlots?.gone.has(p));
+const ringFirst = world.addPrisms(ringWalked, (p) => ringModelled.has(p));
 hidden = new Hidden(world.roofs, (x, z) => house.ground + terrain.height(x, z));
 hidden.off = true;
 hideBehindHouses(renderer);
@@ -1147,11 +1151,12 @@ world.addPrisms(homeStreet.blocks);
 // Their roofs as drawn, once they are in (world/modelRoofs.ts); not over the main house or the bungalow.
 void homeStreet.ready.then(() => addModelRoofs(world, [homeStreet.group], house.ground, privateHomes(house.prisms, house.surroundings?.roofs ?? [])));
 world.addPrisms(ringRoads.blocks); // the pavements, a few centimetres up
+world.addPrisms(ringPlots?.solid ?? []); // the gardens' hedges, walls and fences
 const playTower = new PlayTower(TOWER, house.ground); // the school's play tower: its platform, ladder and slide (world/playground.ts)
 world.addPrisms(playTower.prisms());
 // A block for every drawn tree's trunk (world/trunkBlocks.ts): the ring's now, the village's and the street models' conifers when they come.
 const trunkBlocks = new TrunkBlocks(world);
-trunkBlocks.add(house.surroundings?.trees ?? []);
+trunkBlocks.add([...(house.surroundings?.trees ?? []), ...(ringPlots?.trees ?? [])]);
 const slideSound = new SlideSound();
 const dropSound = new DropSound(); // the wind and the canopy in your own drop
 world.setDips(house.dips ?? []);
@@ -1234,7 +1239,7 @@ Car.fx = crash.carFx(effects.splashes); // leaves in a hedge, the water a car th
 Car.tyres = new WheelFx(() => effects, camera.position); // what a car's tyres throw up
 // Hedges and light fences a car breaks at speed, the same gap for everyone (world/breakage.ts, server/carSmash.mjs).
 const breakage = new Breakage(world, tiles, crash);
-breakage.addBlocks(ringFirst, house.surroundings?.prisms ?? [], (house.surroundings?.prisms ?? []).filter((p) => !ringModelled.has(p)));
+breakage.addBlocks(ringFirst, ringWalked, ringWalked.filter((p) => !ringModelled.has(p)));
 breakage.send = (m) => net.connected && net.send(m);
 CarWear.breaker = breakage;
 const tyreSpray = new TyreSpray(effects.particles, world); // behind the wheels on a wet road
@@ -1366,7 +1371,7 @@ const footNow = (aimHeld: boolean): OnFoot => {
 // church, there once the village is); they stop against tree trunks too: these circles, which hold the trunks' blocks
 // (trunkBlocks), so a car or a bike meets a tree as before and its crash is a tree's.
 // `car` is the one you are in, or else the nearest.
-const trunks = (house.surroundings?.trees ?? []).map((t) => ({ x: t.x, z: t.z, r: 0.35, young: t.h < 6 })); // a young tree gives a little (world/car.ts)
+const trunks = [...(house.surroundings?.trees ?? []), ...(ringPlots?.trees ?? [])].map((t) => ({ x: t.x, z: t.z, r: 0.35, young: t.h < 6 })); // a young tree gives a little (world/car.ts)
 // Trees left out round the house and the church have no trunk to stop against (kept in place: cars and bikes share it).
 const pruneTrunks = () => {
   for (let i = trunks.length - 1; i >= 0; i--) if (treesLeftOut.has(treeKey(trunks[i].x, trunks[i].z))) trunks.splice(i, 1);
@@ -1400,7 +1405,7 @@ let cockpit: CarCockpit | null = null; // V in a car: from its seat (world/carCo
 const heliPeople = new HeliPeople((c) => avatars.figure(me?.username ?? '', c)); // who sits in the helicopters (world/heliPeople.ts)
 scene.add(heliPeople.group);
 // The helicopter on the meadow beside the main house (src/heliPilot.ts, world/heli.ts); the trees' crowns slow it.
-const heliCrowns = [...(house.surroundings?.trees ?? [])];
+const heliCrowns = [...(house.surroundings?.trees ?? []), ...(ringPlots?.trees ?? [])];
 const helis = new HeliPilot(world, heliCrowns, (x, z) => treesLeftOut.has(treeKey(x, z)), document.getElementById('hud')!, (hit) => crash.hit(hit), (x, z, y, yaw) => {
   player.place(x, z, y, yaw, 0);
   player.update(0, NO_INPUT, camera);
@@ -6124,12 +6129,17 @@ async function buildVillage(): Promise<void> {
   let gardenRings: Ring[] = []; // the back gardens' lawns, a tone each (world/groundShade.ts addGrass)
   const plotted = await villagePlots(kept, drawn, models, house.ground, between, { light: phone, props: (list, sheds, plants, plots) => {
     gardenRings = plots;
+    if (ringPlots) {
+      list.push(...ringPlots.props); // those round the start with them
+      sheds.push(...ringPlots.sheds);
+      plants.push(...ringPlots.plants);
+    }
     for (const m of models) plants.push(...((m.userData.plants as typeof plants | undefined) ?? []));
     frontMod?.frontPlants.build([...plants, ...ownPlants(house.plants)], (x, z) => house.ground + terrain.height(x, z), blockMaterial('bed_soil', renderer).material, built.group.getObjectByName('shrub')); // and in the main house's own borders
     if (!phone) gardenProps.build([...list, ...TOY_PLACES], (x, z) => house.ground + terrain.height(x, z), !toysMod);
     gardenProps.buildSheds(sheds, (x, z) => house.ground + terrain.height(x, z), phone);
     world.addPrisms(sheds.map((s) => s.solid)); // walked against
-  } }, house.surroundings);
+  } }, house.surroundings && { ...house.surroundings, prisms: [...(house.surroundings.prisms ?? []), ...(ringPlots?.added ?? [])], trees: [...house.surroundings.trees, ...(ringPlots?.trees ?? [])] });
   // Windows on the walls the data left bare, once the gardens are planned (they go by the data's own openings). Not on a phone.
   const wallMod = phone ? null : await import('./world/wallWindows').catch(() => null);
   if (wallMod) {
@@ -6165,7 +6175,7 @@ async function buildVillage(): Promise<void> {
   const roads = await roadsJob;
   // The grass over the edges of fields, gravel yards and gravel paths, while what lies over the lawn is still known. Not on a phone.
   const edgeMod = phone ? null : await import('./world/grassEdges').catch(() => null);
-  const grassOver = (await edgeMod?.grassEdges([...(drawn.prisms ?? []), ...(ringData.kept.prisms ?? [])], streetRuns().filter((r) => r.pf === 'path_gravel'), edgeMod.vergeEdges(vergedRuns(), [...streetRuns()]), (x, z) => house.ground + terrain.height(x, z), grassMat, groundShade, between)) ?? [];
+  const grassOver = (await edgeMod?.grassEdges([...(drawn.prisms ?? []), ...(ringDrawn.prisms ?? [])], streetRuns().filter((r) => r.pf === 'path_gravel'), edgeMod.vergeEdges(vergedRuns(), [...streetRuns()]), (x, z) => house.ground + terrain.height(x, z), grassMat, groundShade, between)) ?? [];
   // A set of its own, apart from the ring's (no shadow pass: the sun's shadow is round the house); Molenhoek's far
   // stretch (tile columns from x 904 on) too, as each set draws one run of tiles along the line from the house to the church.
   // Seen from the portal the stretch is a long row of houses down the road: its tiles are drawn within 350 m (the haze

@@ -6,16 +6,16 @@ import { END_GARDEN, HOMES } from '../../shared/homes.mjs';
 import { PORTALS } from '../../shared/portals.mjs';
 
 /**
- * The plots in front of the village's generated houses, in numbers only (world/villagePlots.ts gathers what they need
+ * The plots in front of the generated houses, in numbers only (world/villagePlots.ts gathers what they need
  * and main.ts adds them to the village's covers before they are claimed; world/plots.test.mjs checks them). The data has
  * paving where the aerial photo saw it, but often lawn from the door to the road. Here, where a straight way from a door
  * to a street is free: a paved path 1.1 m wide; from a garage door a drive as wide as the door and 20 cm each side.
  *
  * They are ground covers as the data's (world/groundLayers.ts claims them by rank after the data's own, so the data's
  * paving, the streets and the houses win every overlap): drawn only, in no collision, never seen by the server. Picked
- * by the house's key (its corner in model coordinates), so every player sees the same. The village only, and none near
- * our models: the ring round the home, the hand-built streets and homes, the church, the school and the football ground
- * keep theirs. The front gardens' boundaries (frontSteps) likewise: none before our models.
+ * by the house's key (its corner in model coordinates), so every player sees the same. For the village and the streets
+ * round the start (world/ringPlots.ts), and none near our models: the hand-built streets and homes, the church, the
+ * school and the football ground keep theirs. The front gardens' boundaries (frontSteps) likewise: none before our models.
  */
 
 /** A path's half width (m). */

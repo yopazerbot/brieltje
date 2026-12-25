@@ -60,7 +60,7 @@ export function modelHouses(models: THREE.Object3D[], known: Record<string, Mode
 /** Development only: ?nogardens leaves the back gardens out, to compare. */
 const NO_GARDENS = !!import.meta.env?.DEV && typeof location !== 'undefined' && location.search.includes('nogardens');
 
-/** Development only: what the plots were planned from, as the page has it (tools/dev/houseSets.mjs reads it). */
+/** Development only: what the plots were planned from, as the page has it, the last planned first (the village; then the streets round the start, world/ringPlots.ts). tools/dev/houseSets.mjs reads it. */
 export const plotInputs: PlotInput[] = [];
 
 /**
@@ -74,9 +74,10 @@ export const plotInputs: PlotInput[] = [];
  * fences with the boundaries, their trees into the village's trees (`kept.trees`, the list the tiles draw and main.ts
  * makes trunks of), their props handed to `gardens.props`; on a phone (`gardens.light`) the terraces and sheds only.
  * `beside`: what lies round the start, in a data file of its own: nothing of the village's plots in its walls, on its
- * paving or under its trees.
+ * paving or under its trees; nor within the margin of its rings to keep `clear`, where it has any. The streets round the
+ * start are planned by this too, with the village beside them (world/ringPlots.ts).
  */
-export async function villagePlots(kept: VillageData, drawn: Surroundings, models: THREE.Object3D[], ground: number, between: () => Promise<unknown>, gardens?: { light: boolean; props: (list: GardenProp[], sheds: GardenShed[], plants: FrontPlant[], plots: Ring[]) => void }, beside?: Surroundings): Promise<Prism[]> {
+export async function villagePlots(kept: VillageData, drawn: Surroundings, models: THREE.Object3D[], ground: number, between: () => Promise<unknown>, gardens?: { light: boolean; props: (list: GardenProp[], sheds: GardenShed[], plants: FrontPlant[], plots: Ring[]) => void }, beside?: Surroundings & { clear?: PlotInput['clearRings'] }): Promise<Prism[]> {
   const groundAt = (x: number, z: number) => ground + terrain.height(x, z);
   const index = houseIndex(drawn, groundAt);
   const villagers = (await import('../data/villagers.json')).default as unknown as { walks: number[][]; bikes: number[][]; links: number[][] };
@@ -102,6 +103,7 @@ export async function villagePlots(kept: VillageData, drawn: Surroundings, model
     ...roads.parked.map(([x, z, yaw]) => [x, z, yaw] as [number, number, number]),
     ...Object.values(CARS.cars as Record<string, { village: boolean; park: { x: number; z: number; yaw: number } }>).filter((c) => c.village).map((c) => [c.park.x, c.park.z, c.park.yaw] as [number, number, number]),
   ];
+  const clear = frontClear(PLACES.places);
   const input: PlotInput = {
     prisms: [...(drawn.prisms ?? [])],
     openings: drawn.openings ?? [],
@@ -124,7 +126,8 @@ export async function villagePlots(kept: VillageData, drawn: Surroundings, model
     // their open ground and the landmarks, and what the models bring to walk against (`blocks`, a street model's `solids`:
     // its garden walls, hedges, posts and drives).
     walkways: [...villagers.walks, ...villagers.bikes, ...links],
-    ...frontClear(PLACES.places),
+    ...clear,
+    clearRings: [...clear.clearRings, ...(beside?.clear ?? [])],
     standIns: models.flatMap((m) => [...((m.userData.replaces as Ring[] | undefined) ?? []), ...((m.userData.outlines as Ring[] | undefined) ?? [])]),
     panels: PANEL_FENCES,
     ...modelHouses(models, (await import('../data/modelDoors.json')).default.models as unknown as Record<string, ModelDoors>, groundAt),
@@ -135,7 +138,7 @@ export async function villagePlots(kept: VillageData, drawn: Surroundings, model
     ]),
     stepOf: (o) => Math.max(0, ...planSteps(o, index.houses, groundAt).map((s) => s.to)),
   };
-  if (import.meta.env?.DEV) plotInputs.push(input);
+  if (import.meta.env?.DEV) plotInputs.unshift(input);
   const steps = plotSteps(input);
   let r = steps.next();
   while (!r.done) {
