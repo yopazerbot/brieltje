@@ -35,6 +35,7 @@ const KEEP = 1; // s a blow is kept for the fall it may cause (the word that the
 const UP_AGAIN = 0.5; // s from where they lay to the pose they get up in
 const SQUAT = 0.38; // s of it on bent knees: the feet under them first, then up
 const FAR = 90; // m: further off the recorded fall does
+const KNEE = 0.06, HEEL = 0.07; // m a knee's and an ankle's joint are over the ground on it
 const TOES = 0.1; // m from the joint of the toes to their tip
 const UNDER = -0.005; // m: where that is to the ground with a foot standing flat (it goes on along the line from the ankle)
 
@@ -171,6 +172,29 @@ export function limping(body: Body, figure: THREE.SkinnedMesh, low: () => boolea
     now.setPosition(0, 0, 0).premultiply(_m).setPosition(_p);
   };
 
+  /** Half-way up a knee or an ankle would go through the ground: the whole body a little higher. */
+  const overGround = (): void => {
+    body.root.getWorldPosition(_p);
+    const feetAt = _p.y;
+    let up = 0;
+    for (const m of moved) m.bone.updateWorldMatrix(m === moved[0], false);
+    for (const f of feet) {
+      for (const [m, over] of [[f.shin, KNEE], [f.m, HEEL]] as const) {
+        const e = m.bone.matrixWorld.elements;
+        up = Math.max(up, world!.groundAt(e[12], e[14], feetAt, 0.3).y + over - e[13]);
+      }
+    }
+    if (up < 1e-3) return;
+    up = Math.min(up, 0.08); // no higher: the body would hang in the air
+    for (const m of moved) {
+      const parent = m.bone.parent!;
+      if (at.has(parent)) continue; // it goes along
+      _p.copy(m.bone.position).applyMatrix4(parent.matrixWorld);
+      _p.y += up;
+      m.bone.position.copy(_p.applyMatrix4(_m.copy(parent.matrixWorld).invert()));
+    }
+  };
+
   /** The bones to where the solver has their parts. */
   const lay = (dt: number): void => {
     const ease = 1 - Math.exp(-14 * dt);
@@ -238,6 +262,7 @@ export function limping(body: Body, figure: THREE.SkinnedMesh, low: () => boolea
     const w = 1 - THREE.MathUtils.smoothstep(upT, 0, UP_AGAIN);
     if (w > 0.12 && (away = gun())) away.visible = false;
     for (const m of moved) m.bone.position.lerp(m.lieP, w), m.bone.quaternion.slerp(m.lieQ, w);
+    if (world) overGround();
   };
   body.fell = (b) => {
     if (!rag) blow = { ...b, left: KEEP };
