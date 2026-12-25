@@ -37,7 +37,7 @@ KEPT = {"pendant", "dome", "shade", "globe", "panel", "fire"}
 LEAST, DARK, LIGHT_ENOUGH = 0.16, 0.004, 0.045
 # A room that gets little of the sky's light gets up to so many times more of it: one's eyes get used to a dim room, and the
 # page's only go so far (web/src/world/roomEyes.ts). A room with glass all along a side has AIRY of itself.
-AIRY, HELP, MOST_HELP = 0.06, 0.8, 3.0
+AIRY, MOST_HELP = 0.065, 5.0
 # The lamps' light is kept up to here: more is white on the screen anyhow, and the shade beside it would have to do with fewer
 # steps (a lamp close under a ceiling left bands on it).
 MOST = 2.0
@@ -343,7 +343,7 @@ def room_no(head, key):
 
 
 def helped(sky):
-    return round(min(MOST_HELP, max(1.0, (AIRY / max(sky, 1e-5)) ** HELP)), 3)
+    return round(min(MOST_HELP, max(1.0, AIRY / max(sky, 1e-5))), 3)
 
 
 def by_day(sky):
@@ -367,10 +367,9 @@ def rooms_at(head):
     return out
 
 
-def volume(light, head, on, more):
-    """The grid of points: at each, six ways, what the lamps (three numbers), the sky, the flames and the sun's bounce give it,
-    each as the square root of its share of one scale. A point inside something takes its neighbours'. `on`: how far each
-    room's lamps are on by day, `more`: how many times its sky's light; a point has those of the room it is in."""
+def air_of(light, head, more):
+    """The grid of points: at each (y, d, u), six ways, what the lamps (three numbers), the sky, the flames and the sun's bounce
+    give it. A point inside something takes its neighbours'. `more`: how many times a room's sky's light. And each point's room."""
     nu, ny, nd = head["probes"]["size"]
     rows = np.concatenate([balanced(light["probes_lamps"].astype(float)), *[light[f"probes_{k}"].astype(float).mean(axis=2, keepdims=True) for k in LIGHTS[1:]]], axis=2)
     a = rows.reshape(ny, nd, nu, 6, 6)
@@ -393,6 +392,32 @@ def volume(light, head, on, more):
         new = ~ok & (n > 0)
         a[new] = total[new] / n[new][:, None, None]
         ok = ok | new
+    return a, of
+
+
+def shade_light(a, head, pts, n):
+    """By day a lamp's shade is lit as all round it is. It has no light of its own in home_light.py (it stops none, so the lamp
+    in it shines out): it gets the air's, a good part of it through from the other side. The sky's, the flames', the bounce."""
+    nu, ny, nd = head["probes"]["size"]
+    lo, step, ys = (np.array(head["probes"][k], float) for k in ("lo", "step", "ys"))
+    u, d = np.array(head["u"]), np.array(head["d"])
+    w = pts[:, [0, 2]] - np.array(head["corner"])
+    at = [np.interp(pts[:, 1], ys, np.arange(ny)), np.clip((w @ d - lo[1]) / step[1], 0, nd - 1), np.clip((w @ u - lo[0]) / step[0], 0, nu - 1)]
+    way = np.stack([n[:, [0, 2]] @ u, n[:, 1], n[:, [0, 2]] @ d], axis=1)
+    way /= np.linalg.norm(way, axis=1, keepdims=True)
+    share = np.stack([way[:, k // 2] ** 2 * np.where((way[:, k // 2] > 0) == (k % 2 == 0), 0.6, 0.4) for k in range(6)], axis=1)
+    low = [np.floor(v).astype(int) for v in at]
+    out = np.zeros((len(pts), 3))
+    for c in range(8):
+        i = [np.minimum(low[k] + (c >> k & 1), m - 1) for k, m in enumerate((ny, nd, nu))]
+        weight = np.prod([np.where(c >> k & 1, at[k] - low[k], 1 - at[k] + low[k]) for k in range(3)], axis=0)
+        out += np.einsum("n,nq,nqv->nv", weight, share, a[i[0], i[1], i[2]][..., 3:])
+    return out
+
+
+def volume(a, of, on):
+    """The grid as the page reads it, each number as the square root of its share of one scale. `on`: how far each room's lamps
+    are on by day."""
     scale = [max(1e-4, float(np.percentile(a[..., i:j], 99.8))) for i, j in ((0, 3), (3, 4), (4, 5), (5, 6))]
     v = np.sqrt(np.clip(a / np.array([scale[0]] * 3 + scale[1:]), 0, 1))
     v = np.round(v * 255).astype(np.uint8)                   # y, d, u, way, number
@@ -410,7 +435,7 @@ def pack(work, path):
     data, pieces_, light = np.load(work / "rooms.npz"), np.load(work / "pieces.npz"), np.load(work / "light.npz")
     rows_ = head_["palette"]
     kinds = np.array([head_["kinds"].index(r["kind"]) for r in rows_])
-    glows = np.array([r["kind"] in GLOWS for r in rows_])
+    glows, shades = np.array([r["kind"] in GLOWS for r in rows_]), np.array([r["kind"] == "shade" for r in rows_])
     sheer = head_["kinds"].index("sheer")
     out, pieces, blobs, i = Out(), [], [], 0
     for p in head_["pieces"]:
@@ -434,6 +459,7 @@ def pack(work, path):
     more = [head_.get("sky", {}).get(r["key"]) or helped(mean_seen(work, i, "sky")) for i, r in enumerate(rooms)]
     # The light of each piece in each of its places, in the order the pieces' corners were lit.
     lit = np.concatenate([balanced(light["things_lamps"].astype(float)), *[light[f"things_{k}"].astype(float).mean(axis=1, keepdims=True) for k in LIGHTS[1:]]], axis=1)
+    air, air_rooms = air_of(light, head_, more)
     at, every = 0, []
     for p in head_["places"]:
         for kind, P, N, T, M, F in blobs[p["piece"]]:
@@ -448,6 +474,9 @@ def pack(work, path):
                 rows = leaf_light(rows, P, N)
             rows = sheer_light(rows, pts, N, kinds[M.astype(int)], sheer)
             rows[glows[M.astype(int)]] = 0
+            shade = shades[M.astype(int)]
+            if shade.any():
+                rows[shade, 3:] = shade_light(air, head_, pts[shade], data["things_N"][at - n:at][shade])
             every.append(rows)
     assert at == len(lit), "the light was made for other rooms: run tools/home_light.py again"
     every = np.concatenate(every)
@@ -475,7 +504,7 @@ def pack(work, path):
                            s=[round(float(v), 4) for v in tops[data["shell_S"][idx]].ravel()], i=[int(v) for v in tri.ravel()])
     round_ = [[mean_seen(work, i, "lamps"), round(mean_seen(work, i, "sky") * more[i], 5)] for i in range(len(rooms))]
     on = [head_.get("by_day", {}).get(r["key"], by_day(sky)) for r, (_, sky) in zip(rooms, round_)]
-    air, air_scale = volume(light, head_, on, more)
+    air, air_scale = volume(air, air_rooms, on)
     print("by day (the sky's light, how many times more, the lamps on):", " ".join(f"{r['key']} {sky:.3f} x{m:.1f} {o:.2f}" for r, (_, sky), m, o in zip(rooms, round_, more, on)))
     keep = [[l["kind"], next(i for i, r in enumerate(rooms) if r["key"] == l["room"]), *[round(v, 2) for v in l["at"]]] for l in head_["lamps"] if l["kind"] in KEPT]
     head = dict(

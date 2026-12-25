@@ -530,21 +530,21 @@ def bed_lamp(k, w=0.45):
     k.lamp("globe", 0, 0, -0.15, w=w)
 
 
-def spot(k, w=1.0, beam=None):
+def spot(k, w=1.0, beam=None, colour=None):
     """A light let into the ceiling (its own height here: 0); `w` 0: one that isn't on; `beam`: how wide it shines (degrees),
-    for a pool on the floor under it and not an even light."""
+    for a pool on the floor under it and not an even light; `colour`: its light's, where it isn't a warm one."""
     k.lathe([(0.03, -0.001), (0.043, -0.004), (0.046, -0.003), (0.046, 0.0)], "white", 24, hard=0.8)
     k.lathe([(0.0, 0.0), (0.031, 0.0)], "bulb_warm" if w else "linen_white2", 18, y=-0.0015)
     if w:
-        k.lamp("spot", 0, -0.02, 0, w=w, **({"beam": beam} if beam else {}))
+        k.lamp("spot", 0, -0.02, 0, w=w, **{n: v for n, v in (("beam", beam), ("colour", colour)) if v})
 
 
-def ceiling_disc(k, r=0.2, w=1.3):
+def ceiling_disc(k, r=0.2, w=1.3, colour=None):
     """A flat round light under the ceiling (0): opal glass in a thin dark ring."""
     k.lathe([(0, -0.05), (r * 0.86, -0.05), (r * 0.97, -0.044), (r, -0.034), (r, -0.004)], "opal", 36, hard=0.8)
     k.lathe([(r + 0.006, -0.03), (r + 0.006, 0.0)], "black_metal", 36)
     k.lathe([(r, -0.03), (r + 0.006, -0.03)], "black_metal", 36)
-    k.lamp("globe", 0, -0.09, 0, w=w, size=r * 0.8)
+    k.lamp("globe", 0, -0.09, 0, w=w, size=r * 0.8, **({"colour": colour} if colour else {}))
 
 
 def paper_lamp(k, drop=0.7, r=0.26, w=1.5):

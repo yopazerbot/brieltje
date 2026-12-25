@@ -21,6 +21,7 @@ Two kinds of things, for two kinds of light:
   places. A piece that players can move (`loose`) is not in here at all: the home draws it itself and asks the rooms for the
   light round it (homeRooms.ts lightAt).
 """
+import copy
 import json
 import math
 from pathlib import Path
@@ -54,7 +55,7 @@ MATS = {
     "planks": ("#b8936a", "planks", 0.5, 0), "planks_d": ("#b8936a", "planks_d", 0.5, 0),
     # joinery
     "oak_light": ("#b58f64", "oak", 0.5, 0), "oak_smoked": ("#6d5239", "oak", 0.5, 0), "oak_table": ("#a47c50", "oak", 0.46, 0), "walnut": ("#6a4a32", "oak", 0.45, 0),
-    "graphite": ("#2c2e30", "matt", 0.5, 0), "slate": ("#3b3e41", "matt", 0.46, 0), "matt_white": ("#e6e4de", "matt", 0.42, 0), "matt_sand": ("#c9bfae", "matt", 0.5, 0), "matt_sage": ("#8b9484", "matt", 0.5, 0), "gap": ("#0d0e0f", "matt", 0.9, 0), "gap_pale": ("#5f5b54", "matt", 0.9, 0),
+    "graphite": ("#2c2e30", "matt", 0.5, 0), "slate": ("#43474a", "matt", 0.46, 0), "matt_white": ("#e6e4de", "matt", 0.42, 0), "matt_sand": ("#c9bfae", "matt", 0.5, 0), "matt_sage": ("#8b9484", "matt", 0.5, 0), "gap": ("#0d0e0f", "matt", 0.9, 0),
     "door_white": ("#e9e7e1", "matt", 0.4, 0), "quartz": ("#dedbd4", "quartz", 0.22, 0), "quartz_grey": ("#8f8d88", "quartz", 0.3, 0), "concrete": ("#8d8b86", "concrete", 0.7, 0),
     "black_glass": ("#0b0c0e", "gloss", 0.05, 0), "anthracite": ("#26282b", "metal_paint", 0.45, 0), "gunmetal": ("#3a3c3f", "metal", 0.34, 1),
     # cloth
@@ -65,6 +66,7 @@ MATS = {
     "knit_cream": ("#dcd4c4", "knit", 1.0, 0), "knit_grey": ("#7d8084", "knit", 1.0, 0), "knit_rust": ("#a2603f", "knit", 1.0, 0), "knit_sage": ("#87907c", "knit", 1.0, 0),
     # small things
     "paper": ("#e7e2d6", "pages", 0.9, 0), "water": ("#c8dadb", "water", 0.04, 0), "ceramic_sand": ("#c6b59c", "gloss", 0.5, 0), "ceramic_black": ("#242424", "gloss", 0.45, 0), "clay": ("#a9836a", "concrete", 0.9, 0),
+    "mirror": ("#f1f4f3", "mirror", 0.02, 1),
     "bulb_warm": ("#ffd7a2", "glow", 0.4, 0), "strip_warm": ("#ffdcae", "glow", 0.4, 0), "shade_linen": ("#f0dfc2", "shade", 0.8, 0), "opal": ("#fbe8cc", "shade", 0.3, 0),
 }
 
@@ -524,12 +526,47 @@ class Home:
                 P = np.concatenate(g["P"]) @ ry.T + np.array([p["u"], p["y"], p["d"]])
                 yield p, name, g, self.world(P), self.world_way(np.concatenate(g["N"]) @ ry.T)
 
+    def part(self):
+        """What reaches into a second room (a window's frame past the wall between two rooms, a curtain's rail) is cut in two:
+        what stands in a room is drawn with that room only. Its lamps stay with the first."""
+        out = []
+        for p in self.places:
+            k, a = self.pieces[p["piece"]], math.radians(p["turn"])
+            ry = np.array([[math.cos(a), 0, -math.sin(a)], [0, 1, 0], [math.sin(a), 0, math.cos(a)]])
+            owner = {}
+            for name, g in {} if "door" in p else k.groups.items():
+                at = (np.concatenate(g["P"]) @ ry.T + np.array([p["u"], p["y"], p["d"]]))[np.concatenate(g["F"])].mean(axis=1)
+                spots = shapely.points(at[:, 0], at[:, 2])
+                far = np.stack([np.where((at[:, 1] > r.y0 - 0.3) & (at[:, 1] < r.y1 + 0.3), shapely.distance(r.area, spots), 1e3) - (0.1 if r.key == p["room"] else 0) for r in self.rooms])
+                owner[name] = far.argmin(axis=0)
+            own = [r.key for r in self.rooms].index(p["room"])
+            rooms = sorted({int(i) for o in owner.values() for i in np.unique(o)} | {own}) if owner else [own]
+            if len(rooms) == 1:
+                out.append(p)
+                continue
+            for i in rooms:
+                some = copy.copy(k)
+                some.groups, some.lamps = {}, k.lamps if i == own else []
+                for name, g in k.groups.items():
+                    F = np.concatenate(g["F"])[owner[name] == i]
+                    if len(F):
+                        used, at = np.unique(F, return_inverse=True)
+                        some.groups[name] = dict({c: [np.concatenate(g[c])[used]] for c in "PNTM"}, F=[at.reshape(-1, 3)], n=len(used))
+                if some.groups:
+                    name = f"{p['piece']} in {self.rooms[i].key} {p['u']:.2f} {p['d']:.2f} {p['y']:.2f}"
+                    self.pieces[name] = some
+                    out.append(dict(p, piece=name, room=self.rooms[i].key))
+            print(f"  {p['piece'][:40]} of {p['room']} is cut: {', '.join(self.rooms[i].key for i in rooms)}")
+        self.places = out
+
     def save(self, work, size=2048):
         """Everything the light tool and the packer need, as plain numbers: rooms.json and rooms.npz in `work`."""
         work = Path(work)
         work.mkdir(parents=True, exist_ok=True)
         self.pieces = {n: k for n, k in self.pieces.items() if k.groups}
         self.places = [p for p in self.places if p["piece"] in self.pieces]
+        self.part()
+        self.pieces = {n: k for n, k in self.pieces.items() if any(p["piece"] == n for p in self.places)}
         at, dens, pad = self.layout(size)
         lin = lambda hexa: [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in srgb(hexa)]
         rows = self.palette.rows
