@@ -6,6 +6,7 @@ import { muzzleFlash } from '../world/effects';
 import { paintMaterial, wearPaint } from '../world/paintOn';
 import { seeThrough } from './seeThrough';
 import { halfSize, loadFile } from '../world/textureFiles';
+import { asFloats } from '../world/drawAhead';
 import type { Everyday } from './everyday';
 import { gripPose, fitGrip, newBar, slideBack, alignHand, type Bar } from './grip';
 import { CLEAR, clears } from './clear';
@@ -780,8 +781,12 @@ function fetchHero(i: number): void {
   const t = templates[i];
   if (!t || heroes[i]) return;
   heroes[i] = true;
+  // The bones' numbers as floats, on a computer: in bytes the first figure's shadow made one more version of its shader in
+  // the frame that drew it, as you landed (world/drawAhead.ts). Under 1 MB a body; a phone keeps the bytes.
+  for (const g of [t.near, t.far, t.seated.near, t.seated.far]) asFloats(g);
   new GLTFLoader().loadAsync(`/models/${BODY_FILES[i]}_hero.glb`).then((gltf) => {
     const mesh = gltf.scene.getObjectByName('Figure_hero') as THREE.Mesh;
+    asFloats(mesh.geometry);
     t.seated.hero = withoutPack(mesh);
     t.hero = mesh.geometry;
   }, () => undefined);
