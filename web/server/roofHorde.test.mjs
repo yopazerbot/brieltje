@@ -197,12 +197,14 @@ test('a flat roof or a pile of crates in the houses\' own grid is found over a c
   }
   // Somebody on the garage by the crates, three on the drive before it.
   const h = hordeAt('church'), way = wayOf(h.nav, 'garage'), [x, y, z] = way.head;
-  for (const [dx, dz] of [[-2.2, 0.6], [-3, -0.4], [-2.6, 1.6]]) put(h, way.foot[0] + dx, h.nav.ground(way.foot[0] + dx, way.foot[2] + dz), way.foot[2] + dz);
-  let hit = Infinity;
+  const who = [[-2.2, 0.6], [-3, -0.4], [-2.6, 1.6]].map(([dx, dz]) => put(h, way.foot[0] + dx, h.nav.ground(way.foot[0] + dx, way.foot[2] + dz), way.foot[2] + dz));
+  let by = new Set(), hit = Infinity;
   run(h, [player(x + 0.6, y, z)], 40, (now, ev) => {
+    for (const q of who) if (q.on) by.add(h.nav.ways[q.on.w].c.spec.id);
     if (hit === Infinity && ev.some((e) => e.type === 'swipe')) hit = now;
   });
   assert.ok(hit < 25000, `the first swipe after ${hit / 1000} s`);
+  assert.ok(by.has('garage'), `by the crates: ${[...by].join()}`);
 });
 
 test('a closed garden is no base: they come over the roof beside it, or the rule for a place out of reach goes off', () => {

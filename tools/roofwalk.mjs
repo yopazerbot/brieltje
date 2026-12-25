@@ -604,6 +604,8 @@ async function place(id) {
       if (ways(r, street, links()) < 2) chain(r);
     }
   }
+  // The crates under a way of the players' own: their first top is lower than what counts as up there, and still a step too high.
+  for (const r of piles) if (size.has(r) && ways(r, street, links()) < 2) chain(r);
   const less = await real(poorly()); // squares with fewer than two ways
   // A large one: more of them, from the street if it can be, where it is furthest to the next. (One from a closed garden is none.)
   for (const r of regions) {
