@@ -42,12 +42,12 @@ export interface RingPlots {
   gone: Set<Prism>;
 }
 
-/** `kept`: the ring without the houses our models stand for; `drawn`: what its tiles draw of it, changed here. */
-export async function ringPlots(house: HouseData, kept: Surroundings, drawn: Surroundings, onStreet: (x: number, z: number) => boolean, between: () => Promise<unknown>): Promise<RingPlots | null> {
+/** `kept`: the ring without the houses our models stand for; `drawn`: what its tiles draw of it, changed here; `worn`: its patches of worn ground (world/yards.ts). */
+export async function ringPlots(house: HouseData, kept: Surroundings, drawn: Surroundings, onStreet: (x: number, z: number) => boolean, between: () => Promise<unknown>, worn: Prism[] = []): Promise<RingPlots | null> {
   if (!AS_THE_VILLAGE) return null;
   const groundAt = (x: number, z: number) => house.ground + terrain.height(x, z);
   const before = drawn.prisms ?? [];
-  tidyPaving(drawn, onStreet);
+  tidyPaving(drawn, onStreet, true, worn);
   const left = new Set(drawn.prisms);
   await between();
   // Lists of its own: what breaks is counted by its place in the data's (shared/smash.mjs), the same as on the server.

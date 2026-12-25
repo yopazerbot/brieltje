@@ -27,9 +27,10 @@ const ALONE = 8;
  * The aerial photo's light patches away from every building (about one in eight of them, a twentieth of
  * their area) are mostly bare earth, worn grass or dry spots in a meadow, not paving: they become worn
  * ground (the field tracks' earth, which the ground's shading also edges with rough grass) instead of pale
- * blots in the middle of a meadow. Changes the data in place, before its tiles are built.
+ * blots in the middle of a meadow. `beside`: buildings of another set, so a yard at the border of the two stays a
+ * yard. Changes the data in place, before its tiles are built; gives back those patches.
  */
-export function wearLonePatches(data: { prisms?: { m: string; p: [number, number][][]; y0: number; y1: number }[]; roofs?: { p: [number, number][] }[] }): void {
+export function wearLonePatches<P extends { m: string; p: [number, number][][]; y0: number; y1: number }>(data: { prisms?: P[]; roofs?: { p: [number, number][] }[] }, beside: P[] = []): P[] {
   // The buildings' walls, as segments in cells of G metres (each in every cell it comes within ALONE of).
   const G = 10;
   const walls = new Map<string, number[][]>();
@@ -47,7 +48,7 @@ export function wearLonePatches(data: { prisms?: { m: string; p: [number, number
       }
     }
   };
-  for (const p of data.prisms ?? []) if (!LOW.has(p.m) && p.y1 - p.y0 > 1.5) add(p.p[0]);
+  for (const p of [...(data.prisms ?? []), ...beside]) if (!LOW.has(p.m) && p.y1 - p.y0 > 1.5) add(p.p[0]);
   for (const r of data.roofs ?? []) add(r.p);
   const near = (x: number, z: number) => {
     for (const [ax, az, bx, bz] of walls.get(`${Math.floor(x / G)},${Math.floor(z / G)}`) ?? []) {
@@ -58,7 +59,9 @@ export function wearLonePatches(data: { prisms?: { m: string; p: [number, number
     }
     return false;
   };
-  for (const p of data.prisms ?? []) if (PALE.has(p.m) && !p.p[0].some(([x, z]) => near(x, z))) p.m = 'track';
+  const worn = (data.prisms ?? []).filter((p) => PALE.has(p.m) && !p.p[0].some(([x, z]) => near(x, z)));
+  for (const p of worn) p.m = 'track';
+  return worn;
 }
 
 /** Weather the yards' and the gravel's materials (each once). */

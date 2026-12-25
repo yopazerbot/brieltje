@@ -769,7 +769,7 @@ const torch = phone ? null : new Torch(scene);
 const detailAt: [number, number][] = [[4.45, -3]]; // trees get their full crowns within 160 m of these (and the village's landmarks)
 const detail = (x: number, z: number) => detailAt.some(([cx, cz]) => Math.hypot(x - cx, z - cz) < 160);
 // The houses round the two portals at home are our own models (world/homeStreet.ts): their open-data blocks aren't drawn.
-if (house.surroundings) wearLonePatches(house.surroundings); // light patches away from the buildings: worn ground (world/yards.ts)
+const ringWorn = house.surroundings ? wearLonePatches(house.surroundings) : []; // light patches away from the buildings: worn ground (world/yards.ts)
 const ringData = withoutModelled(house.surroundings ?? { roofs: [], trees: [] });
 if (ringData.kept !== house.surroundings) ringData.kept.unfiltered = house.surroundings; // roofs look behind them there (world/roofPlan.ts)
 const drawnRoofs = new RoofField(); // the roofs as the tiles draw them: the world's floor from above, solid under (world/roofField.ts)
@@ -781,7 +781,7 @@ const ringDrawn = { ...withRoadDetail(ringData.kept) };
 const pavedStreets = new Streets([...streetRuns()]);
 // The houses there get what the village's have: paths, drives, hedges and gardens, windows on bare walls (world/ringPlots.ts). Not on a phone.
 const plotsMod = phone ? null : await import('./world/ringPlots').catch(() => null);
-const ringPlots = (await plotsMod?.ringPlots(house, ringData.kept, ringDrawn, (x, z) => !!pavedStreets.at(x, z), breathe)) ?? null;
+const ringPlots = (await plotsMod?.ringPlots(house, ringData.kept, ringDrawn, (x, z) => !!pavedStreets.at(x, z), breathe, ringWorn)) ?? null;
 const ringRuts = trackMod?.takeRuts(ringDrawn) ?? [];
 // The streets in detail (world/roadDetail.ts) in place of the plain road surface: the ring's now, the village's with it.
 // One surface per spot (world/groundLayers.ts): the house's and the bungalow's own ground claimed first
@@ -6016,9 +6016,9 @@ async function buildVillage(): Promise<void> {
   }
   villageTrees ??= [...data.trees]; // before the football ground's join and the models' open ground takes some
   if (!noFootball) fcGround.addToVillage(data); // the football ground's car park, lane and trees
-  wearLonePatches(data); // light patches away from the buildings: worn ground (world/yards.ts)
+  const worn = wearLonePatches(data, house.surroundings?.prisms); // light patches away from the buildings: worn ground (world/yards.ts)
   if (!phone) laid.roads = new Roads(streetBeds()); // what a wheel rolls on, and the slabs' joints
-  tidyPaving(data, (x, z) => !!pavedStreets.at(x, z), !phone); // no loose scraps on the lawns, no slanting cuts (world/pavingTidy.ts)
+  tidyPaving(data, (x, z) => !!pavedStreets.at(x, z), !phone, worn); // no loose scraps on the lawns, no slanting cuts (world/pavingTidy.ts)
   undergrowth.addWoods(data.prisms, data.trees);
   if (!phone) {
     meadowGround.push({ grass: data.grass, prisms: data.prisms, dips: data.dips });

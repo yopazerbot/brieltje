@@ -5,6 +5,8 @@ import { toRing } from './plots';
  * aerial photo). Two things gave the photo away on foot: scraps of a few square metres lying loose on a lawn, touching
  * nothing, and outlines of slanting cuts with sharp corners. The scraps go (the lawn is under them); the slanting corners
  * of the others are rounded, as an edging of small stones runs. Square corners and those at a wall stay as they are.
+ * (Their steps and points are gone already: tools/tidy_yards.py.) Worn ground out in a meadow (world/yards.ts
+ * wearLonePatches) has no corners at all: its edge wanders.
  * Changes the data in place, before anything is planned from it.
  */
 
@@ -19,6 +21,9 @@ const REACH = 0.7;
 const TURN: Pt = [18, 72];
 /** How far from a corner the round starts, at most (m), and its share of the side. */
 const CUT = 0.9;
+/** Worn ground: m from bend to bend along its edge, and how far a bend lies in or out at most. */
+const BEND = 1;
+const WANDER = 0.28;
 const G = 8;
 
 const area = (r: Pt[]): number => {
@@ -49,8 +54,35 @@ export function rounded(ring: Pt[], fixed: (x: number, z: number) => boolean): P
   return out;
 }
 
-/** `round`: the corners too (not on a phone: every corner more is laid over the relief, and costs memory). */
-export function tidyPaving(data: { prisms?: Block[] }, onStreet: (x: number, z: number) => boolean, round = true): { scraps: number; rounded: number } {
+/** The outline of worn ground: no corners, its edge goes a little in and out, the same every time; `fixed` stays. */
+export function wandering(ring: Pt[], fixed: (x: number, z: number) => boolean): Pt[] {
+  const apart = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  const next = (r: Pt[], i: number) => r[(i + 1) % r.length];
+  const round = (r: Pt[]) => r.reduce((m, a, i) => m + apart(a, next(r, i)), 0);
+  const step = Math.min(BEND, round(ring) / 14);
+  let bends = ring.flatMap((a, i): Pt[] => {
+    const b = next(ring, i), n = Math.max(1, Math.round(apart(a, b) / step));
+    return Array.from({ length: n }, (_, k) => [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
+  });
+  const stay = bends.map(([x, z]) => fixed(x, z)), last = (i: number) => bends[(i + bends.length - 1) % bends.length];
+  // Each bend towards the middle of its neighbours and half as far back: the corners go, the size stays.
+  for (let k = 0; k < 10; k++) {
+    const by = k % 2 ? -0.25 : 0.5;
+    bends = bends.map((b, i) => (stay[i] ? b : [0, 1].map((j) => b[j] + by * ((last(i)[j] + next(bends, i)[j]) / 2 - b[j])) as Pt));
+  }
+  const far = Math.min(WANDER, (0.2 * area(bends)) / round(bends)); // less on a small or a narrow one
+  return bends.map((b, i) => {
+    const [a, c] = [last(i), next(bends, i)], l = apart(a, c) || 1;
+    const off = stay[i] ? 0 : far * Math.sin(b[0] * 1.5 + 1.7 * Math.sin(b[1] * 1.3)) * Math.cos(b[1] * 1.8 + 1.3 * Math.sin(b[0] * 0.9));
+    return [b[0] - ((c[1] - a[1]) / l) * off, b[1] + ((c[0] - a[0]) / l) * off].map((v) => Math.round(v * 100) / 100) as Pt;
+  });
+}
+
+/**
+ * `round`: the corners too, and the edge of the `worn` ground (not on a phone: every corner more is laid over the relief,
+ * and costs memory).
+ */
+export function tidyPaving(data: { prisms?: Block[] }, onStreet: (x: number, z: number) => boolean, round = true, worn: Block[] = []): { scraps: number; rounded: number } {
   const prisms = data.prisms ?? [];
   const pale = prisms.filter((p) => PALE.has(p.m) && p.y1 <= 0);
   // What a patch may belong to: walls, and the streets' and yards' ground, by squares of G metres.
@@ -90,6 +122,7 @@ export function tidyPaving(data: { prisms?: Block[] }, onStreet: (x: number, z: 
       count++;
     }
   }
+  if (round) for (const p of worn) p.p = [wandering(p.p[0], (x, z) => near(x, z, (q) => q !== p, 0.35)), ...p.p.slice(1)];
   if (gone.size) data.prisms = prisms.filter((p) => !gone.has(p));
   return { scraps: gone.size, rounded: count };
 }

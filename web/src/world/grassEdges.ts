@@ -9,10 +9,10 @@ import { patchMeadowLook } from './meadowLook';
 import { TORN_GLSL } from './edgeTear';
 
 /**
- * The grass over the edges of loose ground, not on a phone: ploughed fields, crops, gravel yards and gravel paths ended
- * against the lawn on a line cut with a knife, and so did the woods' floor. Along each of those edges, wherever open
- * grass lies beside it, a strip of the lawn itself is laid over the first few hands of the ground, its far side torn into
- * tufts and tongues, as grass grows into a path nobody edges and over the headland a plough leaves. So does a road's
+ * The grass over the edges of loose ground, not on a phone: ploughed fields, crops, gravel yards, worn ground and gravel
+ * paths ended against the lawn on a line cut with a knife, and so did the woods' floor. Along each of those edges, wherever
+ * open grass lies beside it, a strip of the lawn itself is laid over the first few hands of the ground, its far side torn
+ * into tufts and tongues, as grass grows into a path nobody edges and over the headland a plough leaves. So does a road's
  * earth verge where it has no kerb. Hard paving keeps its clean line.
  */
 
@@ -24,7 +24,9 @@ const FIELD = { into: 0.9, lift: 0.08, step: 2.4 };
 const GRAVEL = { into: 0.34, lift: 0.045, step: 1.2 };
 /** Into a wood's leaves, along the tracks through it and the meadows round it: longer tongues, as grass thins out under the trees. */
 const WOOD = { into: 1.6, lift: 0.08, step: 2.4 };
-const LOOSE: Record<string, typeof FIELD> = { field_soil: FIELD, field_dark: FIELD, field_crop: FIELD, gravel: GRAVEL, forest: WOOD };
+/** The bare patches in a meadow (world/yards.ts wearLonePatches); the farm tracks' ruts have a way of their own (world/farmTracks.ts). */
+const WORN = { into: 0.6, lift: 0.045, step: 1 };
+const LOOSE: Record<string, typeof FIELD> = { field_soil: FIELD, field_dark: FIELD, field_crop: FIELD, gravel: GRAVEL, forest: WOOD, track: WORN };
 /** Metres from the eye the strips are drawn: further off the edge is a line anyway. */
 export const REACH = 130;
 
