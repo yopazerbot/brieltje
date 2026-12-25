@@ -193,13 +193,17 @@ function chalet(spot: ChaletSpot, rand: () => number): Parts {
   for (const s of [-1, 1]) {
     boards(p.outside, s * (hw - 0.014), 0, s * (hw - 0.014), -D, FLOOR, (t) => EAVE - FLOOR + (RIDGE - EAVE) * (1 - Math.abs(t - 0.5) * 2) - 0.03, rand, stain);
   }
-  // The front: corner posts, boards under the counter, the counter, the fascia above the opening.
-  for (const s of [-1, 1]) p.outside.push(box(0.1, EAVE - FLOOR, 0.1, s * (hw - 0.05), FLOOR + (EAVE - FLOOR) / 2, -0.05, 0, col('#2e2017')));
-  boards(p.outside, -hw + 0.1, -0.014, hw - 0.1, -0.014, FLOOR, () => COUNTER - FLOOR - 0.03, rand, stain);
-  // Behind those boards a dark one, or the lit inside shines through between them; the counter is lit as the inside is.
+  // The front: corner posts, boards under the counter, the counter, the fascia above the opening. All with the inside: at night
+  // the bulbs and the lit paving reach them, dim in their dark stain; as plain wood the fronts stood black under the counters.
+  // Not their foot: the pool of light on the paving lies over that already.
+  const foot = 0.04;
+  p.outside.push(box(W, foot, 0.034, 0, FLOOR + foot / 2, -0.017, 0, col('#1c140e')));
+  for (const s of [-1, 1]) p.inside.push(box(0.1, EAVE - FLOOR - foot, 0.1, s * (hw - 0.05), (FLOOR + foot + EAVE) / 2, -0.05, 0, col('#2e2017')));
+  boards(p.inside, -hw + 0.1, -0.014, hw - 0.1, -0.014, FLOOR + foot, () => COUNTER - FLOOR - foot - 0.03, rand, stain);
+  // Behind those boards a dark one, or the lit inside shines through between them.
   p.outside.push(box(W - 0.2, COUNTER - FLOOR - 0.03, 0.01, 0, (COUNTER + FLOOR - 0.03) / 2, -0.034, 0, col('#1c140e')));
   p.inside.push(box(W + 0.12, 0.05, 0.5, 0, COUNTER, -0.03, 0, col('#5c4230')));
-  p.outside.push(box(W, EAVE - OPEN_TOP, 0.04, 0, (EAVE + OPEN_TOP) / 2, -0.02, 0, col('#33241a')));
+  p.inside.push(box(W, EAVE - OPEN_TOP, 0.04, 0, (EAVE + OPEN_TOP) / 2, -0.02, 0, col('#33241a')));
   // The sign stands on the front of the roof, over the garland, in a dark frame.
   const roofTop = signFoot();
   p.outside.push(box(W - 0.1, 0.32, 0.05, 0, roofTop + 0.15, SIGN_Z - 0.025, 0, col('#2a1d14')));
