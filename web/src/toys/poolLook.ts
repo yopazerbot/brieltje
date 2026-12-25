@@ -20,7 +20,7 @@ const TOP = 0.052;
 const DOWN = 0.095;
 /** The cushion's nose over the cloth: at the balls' upper half, as it should be */
 const NOSE = 0.036;
-const CLOTH = '#1e8a4a';
+const CLOTH = '#3b5f49';
 /** The balls' colours, as they lie in the rack: the white, then plain ones, the black one and the striped ones */
 const PAINT = ['#f2ead8', '#e8b21c', '#1f4fa8', '#c23a2b', '#5b3a86', '#e07a26', '#1f7a48', '#7d2430', '#17171a', '#e8b21c', '#1f4fa8', '#c23a2b', '#5b3a86', '#e07a26', '#1f7a48', '#7d2430'];
 /** Which ball lies where in the rack: the black one in its middle, plain and striped ones mixed */
@@ -30,20 +30,20 @@ const IVORY = '#f2ead8';
 /** The lamp over it: half as long and wide, over the cloth, its light. */
 const LAMP = { x: 0.68, z: 0.11, y: 1.09, light: new THREE.Color(1, 0.84, 0.6) };
 
-/** Shared by all that is lit by the lamp: from the world to the table, the eye there, the balls, how bright the lamp is, and how much of the room's own light the table gets. */
+/** Shared by all that is lit by the lamp: from the world to the table, the eye there, the balls, how bright the lamp is, and how much of the light round it the table gets, in the room's own hue. */
 export interface Lit {
   from: { value: THREE.Matrix4 };
   eye: { value: THREE.Vector3 };
   balls: { value: THREE.Vector3[] };
   lamp: { value: number };
-  room: { value: number };
+  room: { value: THREE.Color };
 }
 export const lit = (): Lit => ({
   from: { value: new THREE.Matrix4() },
   eye: { value: new THREE.Vector3() },
   balls: { value: Array.from({ length: BALLS + 1 }, () => new THREE.Vector3(9, 9, 0)) },
   lamp: { value: 1 },
-  room: { value: 1 },
+  room: { value: new THREE.Color(1, 1, 1) },
 });
 
 const n = (v: number): string => v.toFixed(4);
@@ -60,7 +60,7 @@ function underLamp<T extends THREE.MeshStandardMaterial>(m: T, u: Lit, o: { clot
 uniform vec3 poolEye;
 uniform vec3 poolBall[${BALLS + 1}];
 uniform float poolLamp;
-uniform float poolRoom;
+uniform vec3 poolRoom;
 varying vec3 vPoolP;
 varying vec3 vPoolN;
 ${o.cloth ? `float poolHash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
@@ -151,8 +151,48 @@ function clothPicture(): THREE.CanvasTexture {
     g.fillStyle = q;
     g.fillRect(px - r, py - r, r * 2, r * 2);
   };
-  smudge(-0.55, 0, 46, 0.12);
-  smudge(0.5, 0, 30, 0.14);
+  smudge(-0.55, 0, 54, 0.12);
+  smudge(0.56, 0, 60, 0.1);
+  // Round both spots: dabs of chalk, a hand's wipe through them, and the small pale dents of the balls that lay there.
+  for (const [x, r] of [[-0.55, 0.075], [0.5, 0.06]]) {
+    for (let i = 0; i < 70; i++) {
+      const a = rnd() * 6.283, d = r * Math.sqrt(rnd()) * (0.3 + rnd()), [px, py] = at(x + Math.cos(a) * d, Math.sin(a) * d);
+      g.fillStyle = `rgba(206,226,222,${0.08 + rnd() * 0.2})`;
+      g.beginPath();
+      g.ellipse(px, py, 0.7 + rnd() * 2.6, 0.5 + rnd() * 1.1, rnd() * 3.1, 0, 7);
+      g.fill();
+    }
+  }
+  g.lineCap = 'round';
+  for (let i = 0; i < 9; i++) {
+    const [px, py] = at(-0.57 + rnd() * 0.05, (rnd() - 0.5) * 0.09), bend = (rnd() - 0.5) * 16;
+    g.strokeStyle = `rgba(200,222,214,${0.05 + rnd() * 0.08})`;
+    g.lineWidth = 3 + rnd() * 5;
+    g.beginPath();
+    g.moveTo(px, py);
+    g.quadraticCurveTo(px + 14, py + bend, px + 26 + rnd() * 16, py + bend * 0.6);
+    g.stroke();
+  }
+  for (let row = 0; row < 5; row++) {
+    for (let i = 0; i <= row; i++) {
+      for (let k = 0; k < 3; k++) {
+        const [px, py] = at(0.5 + row * 0.0487 + (rnd() - 0.5) * 0.006, (i - row / 2) * 0.0562 + (rnd() - 0.5) * 0.006);
+        g.fillStyle = `rgba(214,230,220,${0.1 + rnd() * 0.14})`;
+        g.beginPath();
+        g.arc(px, py, 1 + rnd() * 0.8, 0, 7);
+        g.fill();
+      }
+    }
+  }
+  for (let i = 0; i < 12; i++) { // where the white went off, hard
+    const [ax, ay] = at(-0.55 + rnd() * 0.05, (rnd() - 0.5) * 0.05), [bx, by] = at(-0.42 + rnd() * 0.5, (rnd() - 0.5) * 0.1);
+    g.strokeStyle = `rgba(210,226,216,${0.03 + rnd() * 0.05})`;
+    g.lineWidth = 0.8 + rnd();
+    g.beginPath();
+    g.moveTo(ax, ay);
+    g.lineTo(bx, by);
+    g.stroke();
+  }
   for (let i = 0; i < 16; i++) smudge(-0.55 + rnd() * 1.05, (rnd() - 0.5) * 0.1, 14 + rnd() * 14, 0.03);
   for (let i = 0; i < 26; i++) smudge((rnd() - 0.5) * 1.8, (rnd() - 0.5) * 0.86, 4 + rnd() * 9, 0.03 + rnd() * 0.05);
   g.fillStyle = 'rgba(20,26,22,.75)'; // the rack's spot
@@ -285,7 +325,7 @@ export function tableTop(u: Lit): THREE.Group {
     for (const [a, b, ca, cb] of [[-(L - CORNER), -MIDDLE, -cut, straight], [MIDDLE, L - CORNER, -straight, cut]]) cs.push(cushion(a, b, ca, cb).translate(0, 0, W).rotateY(s * Math.PI));
     cs.push(cushion(-(W - CORNER), W - CORNER, -cut, cut).translate(0, 0, L).rotateY(Math.PI / 2 + s * Math.PI));
   }
-  add(cs, underLamp(new THREE.MeshStandardMaterial({ color: '#18743f', roughness: 0.94, envMapIntensity: 0.4 }), u, { gloss: 0, soft: 0.1 }));
+  add(cs, underLamp(new THREE.MeshStandardMaterial({ color: '#30523f', roughness: 0.94, envMapIntensity: 0.4 }), u, { gloss: 0, soft: 0.1 }));
 
   // The rails: oak, round the cushions and the pockets' leather.
   const [ox, oz] = OUTER;
@@ -339,7 +379,7 @@ function grain(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = c.height = 512;
   const g = c.getContext('2d')!;
-  g.fillStyle = '#4b2f1f';
+  g.fillStyle = '#4e3524';
   g.fillRect(0, 0, 512, 512);
   let s = 191;
   const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;

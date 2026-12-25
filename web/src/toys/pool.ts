@@ -702,8 +702,8 @@ export class PoolTable implements Table {
     this.racking = Math.max(0, this.racking - dt);
     this.draw(dt);
     this.u.eye.value.copy(camera).applyMatrix4(this.u.from.value);
-    const [day, night] = LIGHT[this.deps.low() ? 'low' : this.room.shows('café') ? 'fine' : 'plain'];
-    this.u.room.value = day[0] + (night[0] - day[0]) * mood.night;
+    const [day, night] = LIGHT[this.deps.low() ? 'low' : this.room.shows('keet things') ? 'fine' : 'plain'];
+    this.u.room.value.copy(ROOM).multiplyScalar(day[0] + (night[0] - day[0]) * mood.night);
     this.u.lamp.value = day[1] + (night[1] - day[1]) * mood.night;
   }
 
@@ -857,8 +857,10 @@ export class PoolTable implements Table {
   }
 }
 
+/** The hue of the light in there: its lamps', where the light round the table is worked out as the sky's */
+const ROOM = new THREE.Color(1, 0.76, 0.5);
 /** How much of the light round it falls on the table, and how strong the lamp over it is, by day and at night: in the café's fine rooms, in the plain ones that come first, and on Low */
-const LIGHT = { fine: [[0.78, 0.8], [0.45, 1]], plain: [[0.42, 0.7], [0.4, 0.9]], low: [[0.25, 0.45], [0.45, 0.4]] } as const;
+const LIGHT = { fine: [[0.8, 0.42], [0.6, 0.5]], plain: [[0.42, 0.7], [0.4, 0.9]], low: [[0.25, 0.45], [0.45, 0.4]] } as const;
 /** Of the café's own table: its cloth, rails, cushions and balls, and the cloth's sides under them where our pockets go down; its apron and legs stay. */
 const inTop = (v: THREE.Vector3): boolean => v.y < 0.075 && (v.y > -0.012 ? Math.abs(v.x) < 1.135 && Math.abs(v.z) < 0.65 : v.y > -0.135 && Math.abs(v.x) < 1.01 && Math.abs(v.z) < 0.525);
 

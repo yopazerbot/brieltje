@@ -55,16 +55,25 @@ export class Chalk {
     this.seed = (Math.abs(Math.round(seed)) % 2147483000) + 11;
     const { g, w, h } = this;
     g.clearRect(0, 0, w, h);
-    for (let i = 0; i < 26; i++) {
-      const [x, y, l, a] = [this.rnd() * w, this.rnd() * h, w * (0.25 + this.rnd() * 0.5), -0.25 + this.rnd() * 0.5];
-      g.strokeStyle = `rgba(226,228,222,${0.012 + this.rnd() * 0.022})`;
-      g.lineWidth = h * (0.03 + this.rnd() * 0.05);
-      g.lineCap = 'round';
-      g.beginPath();
-      g.moveTo(x - (Math.cos(a) * l) / 2, y - (Math.sin(a) * l) / 2);
-      g.quadraticCurveTo(x, y + (this.rnd() - 0.5) * h * 0.08, x + (Math.cos(a) * l) / 2, y + (Math.sin(a) * l) / 2);
-      g.stroke();
+    // A cloth's way over it, in a dozen fine streaks each: strongest in its middle, gone at its sides and where it lifts.
+    for (let i = 0; i < 20; i++) {
+      const [x, y, l, a] = [this.rnd() * w, this.rnd() * h, w * (0.4 + this.rnd() * 0.6), -0.3 + this.rnd() * 0.6];
+      const [cos, sin, wide, bend, light] = [Math.cos(a), Math.sin(a), h * (0.06 + this.rnd() * 0.09), (this.rnd() - 0.5) * h * 0.12, 0.006 + this.rnd() * 0.009];
+      const fade = g.createLinearGradient(x - (cos * l) / 2, y - (sin * l) / 2, x + (cos * l) / 2, y + (sin * l) / 2);
+      for (const [at, k] of [[0, 0], [0.25, 1], [0.7, 0.8], [1, 0]]) fade.addColorStop(at, `rgba(226,228,222,${light * k})`);
+      g.strokeStyle = fade;
+      g.lineCap = 'butt';
+      for (let j = 0; j < 12; j++) {
+        const off = ((j + this.rnd()) / 12 - 0.5) * 2, [ox, oy] = [-sin * off * wide, cos * off * wide];
+        g.globalAlpha = (1 - off * off) * (0.4 + 0.6 * this.rnd());
+        g.lineWidth = (wide / 6) * (0.8 + this.rnd() * 1.6);
+        g.beginPath();
+        g.moveTo(x + ox - (cos * l) / 2, y + oy - (sin * l) / 2);
+        g.quadraticCurveTo(x + ox, y + oy + bend, x + ox + (cos * l) / 2, y + oy + (sin * l) / 2);
+        g.stroke();
+      }
     }
+    g.globalAlpha = 1;
     this.texture.needsUpdate = true;
   }
 
