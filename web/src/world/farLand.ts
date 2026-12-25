@@ -491,6 +491,13 @@ const POLLARD = 4;
  */
 const CELLS = { broad: [0, 1, 2, 3, 4, 5, 6, 7], conifer: [8, 9, 10], poplar: [11, 12], bare: [13, 14, 15, 16, 17, 18, 19], barePoplar: [20, 21], barePollard: [22, 23], pollard: 24 };
 const GRID = 5;
+/**
+ * What is blended far off, the furthest first: the horizon's ring (world/horizon.ts), the far land's trees, the ones that stand
+ * round the village. All in one order, three.js took them by how far ahead of you each one's own middle lay: as you turned round,
+ * or crossed the edge of a tile of the far land (one runs through the main house), another came first, and in a wood's edge the
+ * pale twigs of trees a kilometre on lay over the near ones, or the near ones were gone under the ring.
+ */
+export const FAR_ORDER = { ring: -5, land: -4, village: -3 };
 /** How much of its cell a tree's height takes (tools/far_trees.py). */
 const FILL = 0.92;
 const SHEET = '/textures/far_trees_color.webp';
@@ -745,11 +752,11 @@ ${FAR_LAND_GLSL}`)
     this.mesh.userData.ignoreRay = true;
     this.mesh.raycast = () => {};
     this.mesh.onBeforeRender = (_r, _s, camera) => this.follow(camera.position);
-    // The veil: the same copies, before anything else that is blended (it is the furthest off).
+    // The veil: the same copies, before what is blended nearer by.
     const veil = new THREE.InstancedMesh(geometry, this.materials[1], 9);
     veil.instanceMatrix = this.mesh.instanceMatrix;
     veil.frustumCulled = false;
-    veil.renderOrder = -1;
+    veil.renderOrder = FAR_ORDER.land;
     veil.userData.ignoreRay = true;
     veil.raycast = () => {};
     this.mesh.add(veil);
@@ -777,7 +784,7 @@ ${FAR_LAND_GLSL}`)
     this.real.position.y = this.mesh.position.y;
     const veil = new THREE.InstancedMesh(this.real.geometry, this.materials[1], 1);
     veil.instanceMatrix = this.real.instanceMatrix;
-    veil.renderOrder = -1;
+    veil.renderOrder = FAR_ORDER.village;
     for (const m of [this.real, veil]) {
       m.frustumCulled = false; // all round the village
       m.userData.ignoreRay = true;

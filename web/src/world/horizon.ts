@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { FAR_LAND_GLSL, farLandUniforms } from './farLand';
+import { FAR_LAND_GLSL, FAR_ORDER, farLandUniforms } from './farLand';
 import { terrain } from './terrain';
 // The haze as seen from the air (patched into every material's haze; the ring's shader below uses it too).
 import './airHaze';
@@ -218,7 +218,7 @@ export function buildHorizon(center: THREE.Vector3, ground: number): THREE.Objec
   for (let j = 0; j < terrain.nz; j++) for (let i = 0; i < terrain.nx; i++) lowest = Math.min(lowest, terrain.at(i, j));
   const base = ground + lowest - 1;
   mesh.position.set(center.x, base, center.z);
-  mesh.renderOrder = -1; // the first of what is blended: behind everything
+  mesh.renderOrder = FAR_ORDER.ring; // the first of what is blended: behind everything
   mesh.frustumCulled = false;
   mesh.userData.ignoreRay = true;
   mesh.raycast = () => {};
