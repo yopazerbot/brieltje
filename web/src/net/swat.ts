@@ -294,8 +294,9 @@ const LAND = { from: 1.2, ease: 10, share: 1, aim: 0.4 };
  * swims breaststroke, `rate[0]` strokes a second plus `rate[1]` per m/s, the chest up `breathe` rad as the hands sweep
  * in; treading water it stands nearly upright (`tread`), the hands sculling and the legs scissoring `scull` times a second.
  * The neck and head tilt back by `head` of the lie to look ahead. The gun is put away meanwhile.
+ * Up out of it onto their feet again it goes as quickly as `stands` (per s): about half a second.
  */
-const SWIM = { lie: 1.15, tread: 0.12, pivot: 1.38, rate: [0.45, 0.45], scull: 0.8, breathe: 0.16, head: [0.35, 0.4] };
+const SWIM = { stands: 7, lie: 1.15, tread: 0.12, pivot: 1.38, rate: [0.45, 0.45], scull: 0.8, breathe: 0.16, head: [0.35, 0.4] };
 /** On a bike (world/bikeStand.ts): each foot's toes out (rad), and the back's three joints against its lean, standing on one foot */
 const BIKE = { out: 0.08, back: 0.045 };
 
@@ -1793,8 +1794,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       const riding = p.seat !== null && alive;
       const flying = p.flying && alive && !riding;
       const swimming = !!p.swim && alive && !flying && !riding;
-      swimIn += ((swimming ? 1 : 0) - swimIn) * k(swimming ? 9 : 14);
-      swimW += (swimIn - swimW) * k(swimming ? 9 : 14);
+      swimIn += ((swimming ? 1 : 0) - swimIn) * k(swimming ? 9 : SWIM.stands);
+      swimW += (swimIn - swimW) * k(swimming ? 9 : SWIM.stands);
       swimGo += ((swimming ? smooth(0.15, 0.6, p.speed) : 0) - swimGo) * k(3);
       if (swimW > 0.001) stroke = (stroke + dt * (swimGo > 0.3 ? SWIM.rate[0] + SWIM.rate[1] * p.speed : SWIM.scull)) % 1;
       const lad = alive && !flying && !riding ? p.ladder ?? null : null;
