@@ -66,7 +66,7 @@ import { Leaderboard } from './ui/leaderboard';
 import { Minimap, type Blip } from './ui/minimap';
 import { ASK_AFTER, FeedbackCard } from './ui/feedback';
 import { HomeCodeCard } from './ui/homeCode';
-import { startingWeapons } from '../shared/loadout.mjs';
+import { gunInHand, startingWeapons } from '../shared/loadout.mjs';
 import { HomeLocks } from './world/homeLocks';
 import { barrierHeights, findHome, homeAt, inEndGarden } from '../shared/homes.mjs';
 import { ControlsCard } from './ui/controlsCard';
@@ -3379,7 +3379,7 @@ function respawnAt(i: number, at?: { x?: number; z?: number; y?: number; fx?: nu
   player.down = 0;
   player.update(0, NO_INPUT, camera);
   combat.respawned();
-  weapon.resetLoadout(startGuns());
+  weapon.resetLoadout(startGuns(), gunInHand(weapon.current, !!games.team) as WeaponId); // blue against red: not the pistol
   grenades.refill();
 }
 
@@ -4841,6 +4841,7 @@ let calmTried = 0; // and over the line of what is at hand: only after you tried
 let resting = false; // the gun rested on something in front of you (steadier), and when that was last looked up (ms)
 let restAt = 0;
 let wasZombies = false;
+let hadTeam = false;
 let homePadX = 0; // the controller's stick on the home card, as padStick is on the feedback card
 let homePadY = 0;
 let lockKey: 'prompt.locked' | 'prompt.multiplayerOnly' = 'prompt.locked'; // what the hint says: a home is locked, or only in multiplayer (a pane of no home alone)
@@ -4926,6 +4927,9 @@ renderer.setAnimationLoop((now: number) => {
     weapon.resetLoadout(startGuns());
   }
   wasZombies = games.zombies;
+  // A game of two sides begins, or you come into one: the rifle in your hands from the first moment (shared/loadout.mjs).
+  if (games.team && !hadTeam) weapon.select(gunInHand(weapon.current, true) as WeaponId, true);
+  hadTeam = !!games.team;
   followMusic();
   // The controls card shown at the start: a click or ✕ closes it and does nothing else (no shot,
   // no jump); opening the menu closes it too, unless the menu opened it.

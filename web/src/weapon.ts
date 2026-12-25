@@ -1407,10 +1407,10 @@ export class Weapon {
     this.heat = this.venting = 0; // the laser rifle cool again
   }
 
-  /** Back to just the pistol (after dying), plus `extra` (the admin's bazooka). */
-  resetLoadout(extra: WeaponId[] = []): void {
+  /** Back to just the pistol (after dying), plus `extra` (every long gun, the admin's bazooka); `hold`: the one in your hands. */
+  resetLoadout(extra: WeaponId[] = [], hold: WeaponId = 'pistol'): void {
     this.owned = new Set(['pistol', ...extra]);
-    this.select('pistol', true);
+    this.select(this.owned.has(hold) ? hold : 'pistol', true);
     this.refill();
     this.settle();
   }

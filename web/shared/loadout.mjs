@@ -15,3 +15,13 @@ const LONG_GUNS = ['rifle', 'shotgun', 'sniper', 'laser'];
 export function startingWeapons(extra = [], zombies = false) {
   return zombies ? ['pistol'] : ['pistol', ...LONG_GUNS, ...extra];
 }
+
+/**
+ * Which of them is in your hands: in a game of two sides (`sides`) the long gun you held last (`had`), else the rifle.
+ * Many who hardly play never find the key for another gun and fight with the one they came with; the pistol is the hardest
+ * to win with. Anywhere else it is the pistol, as ever.
+ */
+export function gunInHand(had, sides = false) {
+  if (!sides) return 'pistol';
+  return LONG_GUNS.includes(had) ? had : 'rifle';
+}

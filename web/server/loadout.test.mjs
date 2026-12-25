@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { startingWeapons } from '../shared/loadout.mjs';
+import { gunInHand, startingWeapons } from '../shared/loadout.mjs';
 import { Game } from './game.mjs';
 import { aimFor, openSight } from './testAim.mjs';
 
@@ -48,6 +48,16 @@ test('the rule: all five outside Zombies, the admin\'s on top; the pistol only i
   assert.deepEqual(startingWeapons(['bazooka']), [...ALL, 'bazooka']);
   assert.deepEqual(startingWeapons([], true), ['pistol'], 'the Zombies game: the pistol only');
   assert.deepEqual(startingWeapons(['bazooka'], true), ['pistol'], 'the admin too');
+});
+
+test('in hand: the long gun held last in a game of two sides, else the rifle; the pistol anywhere else', () => {
+  assert.equal(gunInHand('pistol', true), 'rifle', 'who never changed guns');
+  assert.equal(gunInHand('sniper', true), 'sniper', 'who chose one keeps it');
+  assert.equal(gunInHand('bazooka', true), 'rifle', 'a gun you lost with your life');
+  for (const had of ['pistol', 'rifle', 'sniper', 'bazooka']) {
+    assert.equal(gunInHand(had), 'pistol', 'outside the games of two sides');
+    assert.ok(startingWeapons().includes(gunInHand(had, true)), 'always a gun the server gives at the start');
+  }
 });
 
 test('every player respawns with all five, the admin with the bazooka too, whatever they picked up or lost', () => {
