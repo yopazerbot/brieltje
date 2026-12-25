@@ -20,6 +20,13 @@ export const KICKER_EDGE = [0.73, 0.6];
 /** The side of table `b` someone at (x, z) stands on: 0 red's, 1 blue's. */
 export const sideAt = (b, x, z) => ((x - b.x) * Math.sin(b.yaw) + (z - b.z) * Math.cos(b.yaw) < 0 ? 1 : 0);
 
+/** On the stage of the Sparrenhof's party hall: the drums and the keyboard, their middles, the way whoever plays looks (a camera's yaw), the stage's floor. */
+export const DRUMS = PLACES.drums;
+export const KEYBOARDS = PLACES.keyboard;
+/** m from the middle, along and across, where their edges are. */
+export const DRUMS_EDGE = [0.75, 0.55];
+export const KEYS_EDGE = [0.6, 0.18];
+
 /** m from (x, z) to the edge (`edge`: how far from the middle, along and across) of table `b`; 0 over it. */
 export function toTable(b, edge, x, z) {
   const c = Math.cos(b.yaw), s = Math.sin(b.yaw);

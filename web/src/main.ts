@@ -5268,7 +5268,7 @@ renderer.setAnimationLoop((now: number) => {
         },
       },
       swing: nearSwing >= 0 && { line: () => t('toy.sit', { use }), use: () => toys!.sit(nearSwing, { ...player.velocity, x: player.x, z: player.z, feet: player.feet, yaw: player.yaw }) },
-      game: nearPlay && game && { line: () => t(`${game.kind}.${game.how}`, { use }), use: game.how === 'full' ? undefined : () => toys!.play.start({ x: player.x, z: player.z, feet: player.feet, yaw: footCam.facing ?? player.yaw }) },
+      game: nearPlay && game && { line: () => t(game.line, { use }), use: game.how === 'full' ? undefined : () => toys!.play.start({ x: player.x, z: player.z, feet: player.feet, yaw: footCam.facing ?? player.yaw }) },
       bench: nearRest && { line: () => t('toy.rest', { use }), use: () => toys!.rest.sit(footCam.facing ?? player.yaw) },
       ladder: onFeet && player.towerHint && { line: () => (player.towerHint ? towerPrompt(player.towerHint, mode) : '') }, // the play tower's
       mat: onFeet && toys && { line: toyLine }, // a trampoline's keys, and what you just did on it or off the swing

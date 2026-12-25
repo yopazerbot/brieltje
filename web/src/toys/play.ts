@@ -1,15 +1,15 @@
 import * as THREE from 'three';
-import { BOARDS, KICKER_EDGE, KICKERS, POOL_EDGE, POOLS, throwSpot, toTable } from '../../shared/toyPlaces.mjs';
+import { BOARDS, DRUMS, DRUMS_EDGE, KICKER_EDGE, KICKERS, POOL_EDGE, POOLS, throwSpot, toTable } from '../../shared/toyPlaces.mjs';
 import type { Control } from '../shortcuts';
 import type { AtPlay, Held, Rider, ToyInput } from './held';
 import type { Floors } from './perch';
 
 /**
  * The games with a place of their own (Yoshi, 24 Dec 2026: "fun but in-theme things to include in the game for people to
- * interact with"): the dart boards in the cafés (toys/darts.ts), the pool table (toys/pool.ts) and the table football
- * (toys/kicker.ts). This knows where they are, fetches a game's code the first time you come near it, offers it to you as
- * you stand there and hands you over to it while you play. Alone the page runs the game itself; together the server does
- * (server/toyTables.mjs) and everyone near sees it.
+ * interact with"): the dart boards in the cafés (toys/darts.ts), the pool table (toys/pool.ts), the table football
+ * (toys/kicker.ts) and the drums on the Sparrenhof's stage (toys/drums.ts). This knows where they are, fetches a game's
+ * code the first time you come near it, offers it to you as you stand there and hands you over to it while you play. Alone
+ * the page runs the game itself; together the server does (server/toyTables.mjs) and everyone near sees it.
  */
 
 /** A game's own camera: where, its turn, how wide (degrees, top to bottom), and how much of it there is (0 to 1). */
@@ -66,7 +66,11 @@ export interface Table {
   dispose(): void;
 }
 
-export type Kind = 'darts' | 'pool' | 'kicker';
+export type Kind = 'darts' | 'pool' | 'kicker' | 'drums';
+/** What only one can do at a time: nobody joins them */
+type Alone = 'drums';
+/** The line at a game (src/i18n.ts) */
+export type Offered = `${Exclude<Kind, Alone>}.${'play' | 'join' | 'full'}` | `${Alone}.${'play' | 'full'}`;
 /** Where it is; whether someone standing there and looking `yaw` is offered it; and its game, fetched once you are near. */
 interface Place {
   id: string;
@@ -75,9 +79,13 @@ interface Place {
   z: number;
   floor: number;
   offers(p: { x: number; z: number; yaw: number }): boolean;
+  /** Heard from further off than it is seen: fetched from there too while somebody plays (m) */
+  afar?: number;
   make(deps: PlayDeps): Promise<Table>;
 }
 const FETCH = 16;
+/** From here on the server says no more of it (toyTables.mjs HEAR): what it said is old (m) */
+const TOLD = 29;
 /** From here on you may sit down to it any moment (m): what it needs is made */
 const SOON = 5;
 const KEEP = 45;
@@ -105,6 +113,7 @@ const PLACES: Place[] = [
   }),
   ...POOLS.map((b): Place => ({ id: b.id, kind: 'pool', x: b.x, z: b.z, floor: b.floor, offers: beside(b, POOL_EDGE), make: async (deps) => new (await import('./pool')).PoolTable(b, deps) })),
   ...KICKERS.map((b): Place => ({ id: b.id, kind: 'kicker', x: b.x, z: b.z, floor: b.floor, offers: beside(b, KICKER_EDGE), make: async (deps) => new (await import('./kicker')).KickerCorner(b, deps) })),
+  ...DRUMS.map((b): Place => ({ id: b.id, kind: 'drums', x: b.x, z: b.z, floor: b.floor, afar: TOLD, offers: beside(b, DRUMS_EDGE), make: async (deps) => new (await import('./drums')).DrumCorner(b, deps) })),
 ];
 
 export class Play {
@@ -205,17 +214,21 @@ export class Play {
     return this.at ? this.at.line(control) : '';
   }
 
-  /** What the game offered would be: to start one, to join someone, or full; null: none offered. */
-  get offer(): { kind: Kind; how: 'play' | 'join' | 'full' } | null {
+  /** What the game offered would be: to start one, to join someone, or full; and its line. null: none offered. */
+  get offer(): { how: 'play' | 'join' | 'full'; line: Offered } | null {
     const t = this.near && this.tables.get(this.near.id);
-    return t ? { kind: this.near!.kind, how: t.offer() } : null;
+    if (!t) return null;
+    const how = t.offer();
+    return { how, line: `${this.near!.kind}.${how}` as Offered };
   }
 
   /** Once a frame, after the figures. `on`: not in Zombies. */
   update(dt: number, camera: THREE.Vector3, on: boolean): void {
     for (const s of PLACES) {
       const d = Math.hypot(camera.x - s.x, camera.z - s.z);
-      if (on && d < FETCH && Math.abs(camera.y - s.floor) < 5 && !this.tables.has(s.id)) {
+      if (d > TOLD) this.heard.delete(s.id);
+      const played = s.afar && ((this.heard.get(s.id)?.s as { p?: unknown[] } | undefined)?.p?.length ?? 0) > 0;
+      if (on && d < (played ? s.afar! : FETCH) && Math.abs(camera.y - s.floor) < 5 && !this.tables.has(s.id)) {
         this.tables.set(s.id, null);
         void this.fetch(s);
       }

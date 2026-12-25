@@ -467,7 +467,7 @@ export class Toys implements Toy {
     if (this.bouncing) return this.told.bounce < TELL ? 'bounce' : null;
     if (nearSeat >= 0) return 'sit';
     const game = this.play.offer;
-    if (game) return `${game.kind}.${game.how}`;
+    if (game) return game.line;
     if (this.rest.near) return 'rest';
     // By a trampoline, on the ground, facing it.
     const i = this.under(p.x, p.z, PAD + CLIMB);

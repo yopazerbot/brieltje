@@ -10,6 +10,9 @@ interface Cut {
   done: boolean;
 }
 
+/** m further than the reach of a place that nothing of it has a corner */
+const FAR = 1.5;
+
 /** Whether `o` still hangs in the scene: a café's rooms are made anew with another graphics setting. */
 function stands(o: THREE.Object3D, scene: THREE.Object3D): boolean {
   for (let p: THREE.Object3D | null = o; p; p = p.parent) if (p === scene) return true;
@@ -34,7 +37,7 @@ export class Room {
   private meshes: THREE.Mesh[] = [];
   private gone = false;
 
-  /** The triangles that `takes` says, their corners on `place`'s own plan, in every mesh within `reach` m of it. Those of `place` itself stay. */
+  /** The triangles that `takes` says, their corners on `place`'s own plan, in every mesh within `reach` m of it. Those of `place` itself stay, and what is ours anywhere else (`userData.ours`). */
   constructor(private readonly place: THREE.Object3D, private readonly reach: number, private readonly takes: (corners: readonly THREE.Vector3[]) => boolean) {}
 
   /** Something of the café's own stands there, and is drawn. */
@@ -59,7 +62,7 @@ export class Room {
     this.meshes = [];
     scene.traverse((o) => {
       const m = o as THREE.Mesh & { isInstancedMesh?: boolean; isSkinnedMesh?: boolean };
-      if (!m.isMesh || m.isInstancedMesh || m.isSkinnedMesh) return;
+      if (!m.isMesh || m.isInstancedMesh || m.isSkinnedMesh || m.userData.ours) return;
       const g = m.geometry;
       had.delete(g);
       let cut = this.cuts.get(g);
@@ -101,8 +104,12 @@ export class Room {
     const attr = index ?? pos;
     const c: Cut = { attr, at: [], was: [], to: [], done: false };
     const n = index ? index.count : pos.count;
-    const a = attr.array;
+    const a = attr.array, m = at.elements, p = pos.array, far = (this.reach + FAR) ** 2;
     for (let i = 0; i + 2 < n; i += 3) {
+      // Most of a room is nowhere near: its first corner tells.
+      const j = (index ? index.array[i] : i) * pos.itemSize;
+      const [x, y, z] = [p[j], p[j + 1], p[j + 2]];
+      if (pos.isBufferAttribute && !pos.normalized && (m[0] * x + m[4] * y + m[8] * z + m[12]) ** 2 + (m[1] * x + m[5] * y + m[9] * z + m[13]) ** 2 + (m[2] * x + m[6] * y + m[10] * z + m[14]) ** 2 > far) continue;
       for (let k = 0; k < 3; k++) _t[k].fromBufferAttribute(pos, index ? index.array[i + k] : i + k).applyMatrix4(at);
       if (!this.takes(_t)) continue;
       const size = index ? 1 : pos.itemSize;

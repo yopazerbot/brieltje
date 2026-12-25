@@ -1,15 +1,16 @@
-// The dart boards, the pool table and the table football together (server/toyTables.mjs): who may play, from where, how often, and what the others hear.
+// The dart boards, the pool table, the table football and the drums together (server/toyTables.mjs): who may play, from where, how often, and what the others hear.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { FAR, PULL_MS, START } from '../shared/darts.mjs';
 import { Kicker, OWN, RODS, SLIDE, SPIN, WRAP } from '../shared/kicker.mjs';
 import { FULL, Pool, TOP, WAY } from '../shared/poolGame.mjs';
-import { BOARDS, KICKERS, POOLS, throwSpot } from '../shared/toyPlaces.mjs';
+import { BOARDS, DRUMS, KICKERS, POOLS, throwSpot } from '../shared/toyPlaces.mjs';
 import { ToyTables } from './toyTables.mjs';
 
 const board = BOARDS[0];
 const pool = POOLS[0];
 const kicker = KICKERS[0];
+const drums = DRUMS[0];
 /** A game with these players at the line of the first board. */
 function setUp(...names) {
   const sent = [];
@@ -338,4 +339,105 @@ test('table football: alone the café plays, as well as asked', () => {
   assert.equal(table.players.length, 1, 'alone nobody waits for you');
   run(now, 125_000);
   assert.equal(table.players.length, 0, 'three minutes without a hand on the rods');
+});
+
+/** On the stool: behind the kit, `off` m further. */
+function atDrums(...names) {
+  const g = setUp(...names);
+  const [s, c] = [Math.sin(drums.yaw), Math.cos(drums.yaw)];
+  const put = (n, behind) => Object.assign(g.game.players.get(n).state, { x: drums.x + s * behind, z: drums.z + c * behind, y: drums.floor });
+  for (const n of names) put(n, 0.5);
+  return { ...g, put, say: (n, m, now) => g.toys.hear(n, g.game.players.get(n), { t: 'toy', at: drums.id, ...m }, now) };
+}
+
+test('drums: what you play goes to everyone near but you, not to a page that is behind', () => {
+  const { say, take, game, put } = atDrums('ann', 'ben', 'cas', 'dee');
+  put('ben', 8);
+  put('cas', 60);
+  game.players.get('dee').behind = true;
+  assert.ok(say('ann', { do: 'join' }, 1000));
+  assert.deepEqual(take().map((m) => [m.to, m.s.p]), [['ann', [['ann']]], ['ben', [['ann']]], ['dee', [['ann']]]]);
+  assert.ok(say('ann', { do: 'notes', v: [0, 86, 0, 2, 60, 250] }, 1100));
+  assert.deepEqual(take(), [{ to: 'ben', t: 'toy', at: drums.id, e: ['ann', [0, 86, 0, 2, 60, 250]] }]);
+});
+
+test('drums: one on the stool, and only they are heard, from there', () => {
+  const { say, take, put, game } = atDrums('ann', 'ben');
+  const v = [1, 80, 0];
+  assert.equal(say('ann', { do: 'notes', v }, 1000), false, 'nobody there yet');
+  assert.ok(say('ann', { do: 'join' }, 1100));
+  assert.equal(say('ben', { do: 'join' }, 1200), false, 'taken');
+  assert.equal(say('ben', { do: 'notes', v }, 1300), false, 'somebody else');
+  put('ann', 2.2);
+  assert.equal(say('ann', { do: 'notes', v }, 1400), false, 'still on the way there');
+  put('ann', 0.5);
+  assert.ok(say('ann', { do: 'notes', v }, 1500));
+  assert.equal(say('ann', { do: 'dart', x: 0, y: 0 }, 1600), false, 'no darts here');
+  take();
+  assert.ok(say('ann', { do: 'leave' }, 1700));
+  assert.deepEqual(take().map((m) => m.s.p), [[], []]);
+  assert.equal(say('ann', { do: 'notes', v }, 1800), false, 'off the stool');
+  assert.ok(say('ben', { do: 'join' }, 1900));
+  game.modes.active = true;
+  assert.equal(say('ann', { do: 'join' }, 2000), false, 'a game mode is on');
+});
+
+test('drums: made-up numbers are no music', () => {
+  const { say, take } = atDrums('ann', 'ben');
+  say('ann', { do: 'join' }, 1000);
+  take();
+  let now = 2000;
+  for (const v of [undefined, null, 'x', {}, [], [1], [1, 80], [1, 80, 0, 2], [10, 80, 0], [-1, 80, 0], [1.5, 80, 0], [1, 0, 0], [1, 101, 0], [1, 80, -1], [1, 80, 60001], [1, 80, NaN],
+    [1, 80, Infinity], ['1', 80, 0], [1, 80, 0, null, 1, 1], Array(39).fill(1), Object.assign([1, 80, 0], { length: 1e6 })]) {
+    assert.equal(say('ann', { do: 'notes', v }, now += 200), false, String(v).slice(0, 40));
+  }
+  assert.equal(take().length, 0);
+});
+
+test('drums: about 26 sounds a second go on, in 14 messages at most', () => {
+  const { say } = atDrums('ann', 'ben');
+  say('ann', { do: 'join' }, 1000);
+  const count = (n, every, long) => {
+    let got = 0;
+    for (let t = 0; t < long; t += every) if (say('ann', { do: 'notes', v: Array(n).fill([1, 80, 5]).flat() }, 100_000 + t)) got++;
+    return got;
+  };
+  // As fast as a page may (two or three to a message, eleven messages a second): all of it.
+  assert.equal(count(2, 90, 10_000), Math.ceil(10_000 / 90));
+  // Twelve at once, again and again: what the bucket holds, then 26 a second.
+  const { say: other } = atDrums('ann', 'ben');
+  other('ann', { do: 'join' }, 1000);
+  let sounds = 0;
+  for (let t = 0; t < 10_000; t += 50) if (other('ann', { do: 'notes', v: Array(12).fill([1, 80, 5]).flat() }, 100_000 + t)) sounds += 12;
+  assert.ok(sounds <= 36 + 260 && sounds > 200, String(sounds));
+  // Single ones by the hundred.
+  const { say: third } = atDrums('ann', 'ben');
+  third('ann', { do: 'join' }, 1000);
+  let words = 0;
+  for (let t = 0; t < 10_000; t += 10) if (third('ann', { do: 'notes', v: [1, 80, 5] }, 100_000 + t)) words++;
+  assert.ok(words <= 8 + 140 && words > 120, String(words));
+});
+
+test('drums: who walks off, drives off or sits there in silence for three minutes gives the stool up', () => {
+  const { say, toys, take, put, game } = atDrums('ann', 'ben');
+  put('ben', 6);
+  const gone = (why, now) => {
+    toys.tick(now);
+    assert.deepEqual(take().filter((m) => m.to === 'ben' && m.s).at(-1)?.s.p, [], why);
+  };
+  say('ann', { do: 'join' }, 1000);
+  toys.tick(1050);
+  put('ann', 4);
+  gone('walked off', 1100);
+  put('ann', 0.5);
+  say('ann', { do: 'join' }, 2000);
+  game.driving.add('ann');
+  gone('drove off', 2100);
+  game.driving.clear();
+  say('ann', { do: 'join' }, 3000);
+  say('ann', { do: 'notes', v: [1, 80, 0] }, 100_000);
+  take();
+  toys.tick(279_000);
+  assert.equal(take().filter((m) => m.s && !m.s.p.length).length, 0);
+  gone('silent', 280_001);
 });

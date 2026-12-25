@@ -1,7 +1,8 @@
 // The games people play together at a fixed place (Yoshi, 24 Dec 2026: "fun but in-theme things to include in the game for
-// people to interact with"): the dart boards in the cafés, the pool table and the table football. The server runs each game
-// by the rules the page has too (shared/darts.mjs, poolGame.mjs, kicker.mjs) and tells whoever is near how it stands; a page
-// only says "I play", "my dart lands there", "I strike the white that way, that hard" or "my hands did this", "I stop".
+// people to interact with"): the dart boards in the cafés, the pool table, the table football and the drums on the stage of
+// the Sparrenhof. The server runs each game by the rules the page has too (shared/darts.mjs, poolGame.mjs, kicker.mjs) and
+// tells whoever is near how it stands; a page only says "I play", "my dart lands there", "I strike the white that way, that
+// hard" or "my hands did this", "I stop". Of an instrument it passes on what is played (shared/band.mjs), nothing else.
 //
 // - Remote forgery (playing at a board from across the village, or from a car): by the server's own position of them they
 //   stand within the game's reach, on their own feet, alive, not in the air, and no game mode is on.
@@ -19,15 +20,21 @@
 // - CPU use (a shot is worked out step by step, 3 ms on average, 7 for a hard break): only one shot at a time per table, the
 //   next one after its balls have come to rest as they are seen, and never more than 40 s of rolling (shared/pool.mjs). The
 //   table football runs only while someone plays, at most 24 frames a tick (0.02 ms).
+// - Noise for others (flooding with sounds): only whoever the server has on the stool, and sits there by its own position of
+//   them, is heard; SOUNDS a second, about what two hands and two feet can do, and WORDS messages. Which drum, how hard and
+//   how long since the last one are whole numbers within their range, or nothing of the message goes on; no page can send a
+//   sound itself, only name one that every page has. How loud it gets for whoever hears it is their own page's affair, capped
+//   there whatever comes in (src/toys/bandSound.ts).
 // - Holding a place: who walks off, sits in a car, goes down or leaves the game is out of it at the next tick, and whoever
 //   doesn't play for `idle` ms when it is their turn too, so nobody keeps the others waiting.
 // - Nothing from a page goes anywhere else: the place is looked up in a map of our own (never an object's prototype), and
 //   what is sent on is the server's own state and numbers it has checked.
 
+import { playedOf, Seat, SOUNDS as ATONCE } from '../shared/band.mjs';
 import { Darts, FAR } from '../shared/darts.mjs';
 import { FPS, Kicker, movesOf } from '../shared/kicker.mjs';
 import { Pool, shotOf } from '../shared/poolGame.mjs';
-import { BOARDS, KICKERS, POOLS, sideAt, throwSpot } from '../shared/toyPlaces.mjs';
+import { BOARDS, DRUMS, KICKERS, POOLS, sideAt, throwSpot } from '../shared/toyPlaces.mjs';
 
 /** m around a game who hears of it; ms between a player's messages, and between looks at who has come near. */
 const HEAR = 30;
@@ -38,12 +45,17 @@ const HANDS = 24;
 const HITCH = 12;
 const SEE = 14;
 const STILL = [60, 180];
+/** At an instrument: sounds a second (a page plays at most 24) and messages (it sends 11), with how many at once after a hitch; s without a sound, and the place is free again */
+const SOUNDS = [26, 3 * ATONCE];
+const WORDS = [14, 8];
+const SILENT = 180;
 
 /**
  * The games. `reach`: m from the place you may be to join and to play, `stay`: to stay in the game; `does`: what a page's
  * message calls a turn of it, one per `pace` ms; `up`: whose turn it is, or null; `idle`: ms they may take over it; `play`:
  * a turn out of a message, checked and played: what everyone hears of it, or null. `runs`: it never stands still (the table
  * football); `enter`: how one joins it, when their name isn't all there is to it; `asleep`: who has left their place.
+ * `notes`: an instrument, and which (shared/band.mjs playedOf); `sits`: m from its middle to be heard.
  */
 const KINDS = {
   darts: {
@@ -67,7 +79,23 @@ const KINDS = {
     enter: (g, name, m, side) => g.join(name, m.l, side),
     asleep: (g, q) => g.f - g.stirred[q.side] > STILL[g.players.length > 1 ? 0 : 1] * FPS,
   },
+  drums: {
+    // From the middle of the kit to the stool it is 0.5 m, to where one walks up to it 1.3 at most.
+    make: () => new Seat('drums'), reach: 2.6, stay: 3.2, notes: 'drums', sits: 1.4,
+    enter: (g, name, m, side, now) => g.join(name, now),
+    asleep: (g, q, now) => now - g.last > SILENT * 1000,
+  },
 };
+
+/** Takes `cost` out of `p`'s bucket `key`, which fills up by `rate` a second to `most`; false when there isn't that much in it. */
+function pours(p, key, [rate, most], cost, now) {
+  const b = (p[key] ??= { n: most, at: now });
+  b.n = Math.min(most, b.n + (Math.max(0, now - b.at) * rate) / 1000);
+  b.at = now;
+  if (b.n < cost) return false;
+  b.n -= cost;
+  return true;
+}
 
 export class ToyTables {
   /** `game`: the game's players, onFoot, modes and send (server/game.mjs). */
@@ -81,6 +109,7 @@ export class ToyTables {
       add(b.id, KINDS.kicker, b.x, b.z, b.floor);
       this.tables.get(b.id).yaw = b.yaw;
     }
+    for (const b of DRUMS) add(b.id, KINDS.drums, b.x, b.z, b.floor);
   }
 
   /** On their own feet and free to play. */
@@ -94,10 +123,11 @@ export class ToyTables {
     return !!s && Math.hypot(s.x - e.x, s.z - e.z) < reach && Math.abs(s.y - e.floor) < 1.2;
   }
 
-  /** A page's message `m`: { at: which place, do: 'join' | 'leave' | 'dart' with x, y | 'shot' with x, y, v, top | 'rods' with f, v }. True when it did something. */
+  /** A page's message `m`: { at: which place, do: 'join' | 'leave' | 'dart' with x, y | 'shot' with x, y, v, top | 'rods' with f, v | 'notes' with v }. True when it did something. */
   hear(name, p, m, now) {
     const e = typeof m.at === 'string' ? this.tables.get(m.at) : null;
     if (e?.kind.runs && m.do === 'rods') return this.rods(e, name, p, m, now);
+    if (e?.kind.notes && m.do === 'notes') return this.notes(e, name, p, m, now);
     if (!e || now < (p.toyAt ?? 0)) return false;
     p.toyAt = now + EVERY;
     if (m.do === 'leave') {
@@ -110,7 +140,7 @@ export class ToyTables {
     if (!this.free(name, p) || !this.near(p, e, kind.reach)) return false;
     if (m.do === 'join') {
       if (e.game.find(name)) this.game.send(p.ws, this.state(e)); // joined twice: how it stands
-      else if (!(kind.enter ? kind.enter(e.game, name, m, sideAt(e, p.state.x, p.state.z)) : e.game.join(name))) return false;
+      else if (!(kind.enter ? kind.enter(e.game, name, m, sideAt(e, p.state.x, p.state.z), now) : e.game.join(name))) return false;
       else {
         e.moved = now;
         this.tell(e);
@@ -128,14 +158,20 @@ export class ToyTables {
 
   /** What a player's hands did at the table football. Where they are is not looked up each time: who isn't at the table is out of the game at the next tick. */
   rods(e, name, p, m, now) {
-    if (!e.game.find(name)) return false;
-    const h = (p.hands ??= { n: HITCH, at: now });
-    h.n = Math.min(HITCH, h.n + (Math.max(0, now - h.at) * HANDS) / 1000);
-    h.at = now;
-    if (h.n < 1) return false;
-    h.n--;
+    if (!e.game.find(name) || !pours(p, 'hands', [HANDS, HITCH], 1, now)) return false;
     const moves = movesOf(m);
     return !!moves && e.game.hear(name, moves);
+  }
+
+  /** What a player plays on an instrument: on to everyone near but themselves, and not to a page that is behind. */
+  notes(e, name, p, m, now) {
+    const { kind, game } = e;
+    if (!game.find(name) || !pours(p, 'words', WORDS, 1, now)) return false;
+    const v = playedOf(m, kind.notes);
+    if (!v || !this.near(p, e, kind.sits) || !pours(p, 'sounds', SOUNDS, v.length / 3, now) || !game.play(name, v, now)) return false;
+    const msg = { t: 'toy', at: e.id, e: [name, v] };
+    for (const q of this.game.players.values()) if (q !== p && !q.behind && this.near(q, { ...e, floor: q.state?.y ?? 0 }, HEAR)) this.game.send(q.ws, msg);
+    return true;
   }
 
   /** Every tick: who has gone is out, the darts come out of the board or the balls lie still, the table football's ball rolls on, and who comes near hears how it stands. */
@@ -145,7 +181,7 @@ export class ToyTables {
         let changed = false;
         for (const q of [...e.game.players]) {
           const p = this.game.players.get(q.name);
-          const asleep = e.kind.asleep ? e.kind.asleep(e.game, q) : e.kind.up(e.game) === q.name && now - e.moved > e.kind.idle(e.game);
+          const asleep = e.kind.asleep ? e.kind.asleep(e.game, q, now) : e.kind.up(e.game) === q.name && now - e.moved > e.kind.idle(e.game);
           if (!p || asleep || !this.free(q.name, p) || !this.near(p, e, e.kind.stay)) changed = e.game.leave(q.name) || changed;
         }
         const went = e.game.step(now);

@@ -1,6 +1,7 @@
 """The places to sit in and behind the café Sparrenhof, for sitting down on them (web/src/toys/perch.ts): its chairs, its
 bar stools, the leather bench and the terrace's chairs, into web/src/data/seats.json. And the places to play in the two
-cafés, for the page and the server (web/shared/toy_places.json): the dart boards.
+cafés, for the page and the server (web/shared/toy_places.json): the dart boards, the pool table, the table football, the
+stage's drums and keyboard.
 
 What you walk against there is a table with its chairs as one block, so the game can't find the seats by itself. They come
 from the plan the furniture is drawn from (tools/sparrenhof_plan.py). The terrace's tables stand in tools/sparrenhof.py,
@@ -134,6 +135,16 @@ for t in plan.THINGS:
         x, z = plan.P(t["u"], t["d"])
         kickers.append(dict(id="sparrenhof-kicker", x=round(float(x), 4), z=round(float(z), 4), yaw=round(math.atan2(-front[0], -front[1]), 4), floor=SPARRENHOF_FLOOR))
 
+# What is on its stage to play on (tools/sparrenhof_things.py): the thing's middle, the way its player looks (a camera's yaw:
+# out into the hall), the floor they sit or stand on.
+stage = {}
+for t in plan.THINGS:
+    if t["kind"] in ("drums", "keyboard"):
+        a = math.radians(t["turn"])
+        front = [plan.UVEC[i] * math.sin(a) - plan.DVEC[i] * math.cos(a) for i in (0, 1)]
+        x, z = plan.P(t["u"], t["d"])
+        stage[t["kind"]] = [dict(id="sparrenhof-" + t["kind"], x=round(float(x), 4), z=round(float(z), 4), yaw=round(math.atan2(-front[0], -front[1]), 4), floor=round(SPARRENHOF_FLOOR + t["y"], 4))]
+
 out = ROOT / "web/shared/toy_places.json"
-out.write_text(json.dumps({"_source": "tools/toy_seats.py", "boards": boards, "pools": pools, "kickers": kickers}, separators=(",", ":")) + "\n", encoding="utf-8", newline="\n")
-print(len(boards), "dart boards,", len(pools), "pool table,", len(kickers), "table for table football")
+out.write_text(json.dumps({"_source": "tools/toy_seats.py", "boards": boards, "pools": pools, "kickers": kickers, **stage}, separators=(",", ":")) + "\n", encoding="utf-8", newline="\n")
+print(len(boards), "dart boards,", len(pools), "pool table,", len(kickers), "table for table football, on the stage:", *stage)

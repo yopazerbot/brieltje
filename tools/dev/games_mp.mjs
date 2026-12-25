@@ -2,7 +2,7 @@
 // proxy points at it (API_PORT=<server port> npx vite --port <n>): they walk in through the front door, one starts a game
 // and the other sees it, then takes part. And what the server must not take: a move out of turn, one from far away, and
 // one that isn't a move at all.
-//   node tools/dev/games_mp.mjs --url http://localhost:5742/ --ports 9926,9927 [--game darts|pool|kicker] [--quality medium] [--out <folder>]
+//   node tools/dev/games_mp.mjs --url http://localhost:5742/ --ports 9926,9927 [--game darts|pool|kicker|drums] [--quality medium] [--out <folder>]
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { launch, localOnly, options } from './cdp.mjs';
@@ -23,12 +23,13 @@ const shot = async (b, name) => {
 
 /** Pressing the fire key needs the mouse locked to the page, which a headless browser doesn't do: `HAND` stands in for it, and for turning the view. */
 const HOOK = `(() => {
-  globalThis.HAND = { fire: false, yaw: 0, pitch: 0, x: 0, y: 0 };
+  globalThis.HAND = { fire: false, yaw: 0, pitch: 0, x: 0, y: 0, jump: false };
   const play = briel.toys().play, step = play.step.bind(play);
   play.step = (p, dt, i) => {
-    const h = step({ ...p, yaw: p.yaw + HAND.yaw, pitch: p.pitch + HAND.pitch }, dt, { ...i, fireHeld: HAND.fire || i.fireHeld, moveX: HAND.x || i.moveX, moveY: HAND.y || i.moveY });
+    const h = step({ ...p, yaw: p.yaw + HAND.yaw, pitch: p.pitch + HAND.pitch }, dt, { ...i, fireHeld: HAND.fire || i.fireHeld, moveX: HAND.x || i.moveX, moveY: HAND.y || i.moveY, jumpPressed: HAND.jump || i.jumpPressed });
     if (h) { h.turn = (h.turn ?? 0) + HAND.yaw; h.nod = (h.nod ?? 0) + HAND.pitch; }
     HAND.yaw = HAND.pitch = 0;
+    HAND.jump = false;
     return h;
   };
 })()`;
@@ -381,7 +382,72 @@ const KICKER = {
   },
 };
 
-const GAMES = { darts: DARTS, pool: POOL, kicker: KICKER };
+/** The drums on the Sparrenhof's stage: who stands in the hall hears what is played, in its rhythm, and sees who plays it. */
+const DRUMS = {
+  spawn: 'sparrenhof',
+  cafe: 'briel.sparrenhof()',
+  async run(alice, bob) {
+    const b = await alice.evaluate(`import('/shared/toyPlaces.mjs').then((m) => m.DRUMS[0])`, true);
+    const [c, s] = [Math.cos(b.yaw), Math.sin(b.yaw)];
+    const at = (x, y) => [b.x + x * c + y * s, b.z - x * s + y * c];
+    const along = (x, y) => Math.atan2(-(x * c + y * s), x * s - y * c);
+    const table = `briel.toys().play.tables.get('${b.id}')`;
+    const state = (page) => page.evaluate(`(() => { const t = ${table}; return t && { who: t.who, on: t.on, there: t.there, offer: t.offer(), claps: t.pulse.on, bpm: Math.round(t.pulse.rate * 60), sits: t.drummer.at > 0.9, seen: t.root.visible }; })()`);
+    const send = (page, m) => page.evaluate(`briel.toys().play.send({ t: 'toy', at: '${b.id}', ...${JSON.stringify(m)} })`, false);
+    ok('Alice walks up on the stage', (await walk(alice, ...at(0.75, -1.15), b.floor, along(-0.4, 1), -0.3)) < 0.1);
+    ok('Bob stands in the hall', (await walk(bob, ...at(0.9, -3), b.floor - 0.3, along(-0.25, 1), 0)) < 0.1);
+    for (const page of [alice, bob]) {
+      await page.waitFor(`${table}?.root.visible`, 60000).catch(() => {});
+      // What each page lets sound, and when (s).
+      await page.evaluate(`(() => { const t = ${table}, s = t.sounds.bind(t); globalThis.HEARD = []; t.sounds = (p, h, w) => { HEARD.push([p, performance.now() / 1000 + w]); s(p, h, w); }; })()`, false);
+    }
+    await alice.waitFor('!!briel.toys().play.near', 20000).catch(() => {});
+    ok('the drums are offered', await alice.evaluate(`briel.toys().play.near?.kind === 'drums'`));
+    await use(alice);
+    await alice.waitFor(`${table}.there`, 9000).catch(() => {});
+    await alice.sleep(1500);
+    let [p, q] = [await state(alice), await state(bob)];
+    ok('Alice sits at them, and Bob sees her there', p.there && p.who === A && q.who === A && q.sits && q.offer === 'full', JSON.stringify([p, q]));
+    // A rock rhythm at 100: the hat on every half, bass and snare in turn.
+    await alice.evaluate(`(() => { const play = briel.toys().play, step = play.step.bind(play), from = performance.now(); let was = -1; globalThis.PLAYS = true;
+      play.step = (...a) => { const n = (performance.now() - from) / 300, i = Math.floor(n); HAND.x = PLAYS && n - i < 0.5 ? -1 : 0; if (PLAYS && i !== was && i % 4 === 0) HAND.jump = true; HAND.y = PLAYS && i % 4 === 2 && n - i < 0.5 ? -1 : 0; was = i; return step(...a); }; })()`, false);
+    await alice.sleep(7000);
+    await shot(bob, 'drums-bob-sees-alice');
+    await alice.sleep(700);
+    await shot(bob, 'drums-bob-sees-alice-2');
+    await shot(alice, 'drums-alice');
+    await alice.sleep(5000);
+    [p, q] = [await state(alice), await state(bob)];
+    ok('the café claps along on both pages, as fast', p.claps && q.claps && Math.abs(p.bpm - q.bpm) < 5, `${p.bpm} and ${q.bpm} a minute`);
+    await alice.evaluate('PLAYS = false', false);
+    await alice.sleep(1200);
+    const [mine, his] = [await alice.evaluate('HEARD.splice(0)'), await bob.evaluate('HEARD.splice(0)')];
+    ok('Bob hears every blow, the same drums', mine.length > 40 && mine.map((e) => e[0]).join() === his.map((e) => e[0]).join(), `${mine.length} and ${his.length}`);
+    const off = mine.slice(1).map((e, i) => Math.abs(e[1] - mine[i][1] - ((his[i + 1]?.[1] ?? 9) - his[i][1]))).sort((x, y) => x - y);
+    ok('in her rhythm', off[Math.floor(off.length * 0.9)] < 0.03, `from one blow to the next ${(1000 * off[off.length >> 1]).toFixed(0)} ms off in the middle case, ${(1000 * off[Math.floor(off.length * 0.9)]).toFixed(0)} in nine of ten`);
+    // What the server must not pass on: from someone who isn't at them, and what is no music.
+    await send(bob, { do: 'join' });
+    await bob.sleep(200);
+    await send(bob, { do: 'notes', v: [1, 80, 0] });
+    for (const m of [{ v: [1, 80] }, { v: [99, 80, 0] }, { v: [1, 800, 0] }, { v: [1, 0.5, 0] }, { v: 'boom' }, { v: new Array(300).fill(1) }, {}]) await send(alice, { do: 'notes', ...m });
+    await alice.sleep(900);
+    ok('nobody else is heard from there, and made-up numbers are nothing', !(await alice.evaluate('HEARD.length')) && !(await bob.evaluate('HEARD.length')) && (await state(bob)).who === A);
+    for (let i = 0; i < 25; i++) await send(alice, { do: 'notes', v: new Array(12).fill([7, 100, 1]).flat() });
+    await alice.sleep(1200);
+    const flood = await bob.evaluate('HEARD.splice(0).length');
+    ok('of three hundred cymbals at once only a few get through', flood > 0 && flood <= 72, String(flood));
+    await use(alice);
+    await alice.sleep(1500);
+    [p, q] = [await state(alice), await state(bob)];
+    ok('Alice gets up: the stool is free', !p.on && !p.who && !q.who && q.offer === 'play', JSON.stringify([p.who, q.who]));
+    await send(bob, { do: 'join' }); // (from the hall, 3 m off)
+    await bob.sleep(600);
+    ok('from too far away nobody gets in', !(await state(alice)).who);
+    await shot(bob, 'drums-free-again');
+  },
+};
+
+const GAMES = { darts: DARTS, pool: POOL, kicker: KICKER, drums: DRUMS };
 const game = GAMES[o.game];
 if (!game) throw new Error(`--game is one of ${Object.keys(GAMES).join(', ')}`);
 const [alice, bob] = await Promise.all([player(pa, A, game.spawn), new Promise((r) => setTimeout(r, 4000)).then(() => player(pb, B, game.spawn))]);

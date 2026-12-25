@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GOAL, GOALS, HALF, HIGH, LEG, R, RODS, type KickerTable } from '../../shared/kicker.mjs';
+import { dressed, fed, lathe, ours, palette, Shape, type Stuff, type Uniforms } from './roomMade';
 
 /**
  * How the table football in the Sparrenhof looks while you are near it (toys/kicker.ts): the field with its lines and
@@ -35,13 +36,11 @@ const MADE = {
   chrome: ['#d3d6d8', 'metal', 0.12, 1], grip: ['#7a4c2a', 'wood', 0.34, 0], black: ['#17181a', 'paint', 0.62, 0], dark: ['#0b0b0c', 'paint', 0.95, 0], board: ['#4a3322', 'wood', 0.5, 0], post: ['#d8d6cd', 'gloss', 0.4, 0],
   red: ['#a5221c', 'gloss', 0.3, 0], blue: ['#1f479f', 'gloss', 0.3, 0], white: ['#dad8d0', 'gloss', 0.34, 0], skin: ['#c8977a', 'gloss', 0.42, 0], hair: ['#2c1d15', 'gloss', 0.46, 0], fair: ['#8a6237', 'gloss', 0.46, 0], shoe: ['#141416', 'gloss', 0.3, 0],
   ball: ['#e8e2d2', 'gloss', 0.34, 0], patch: ['#222327', 'gloss', 0.34, 0], redBead: ['#dd5447', 'gloss', 0.28, 0], blueBead: ['#6d9dec', 'gloss', 0.28, 0],
-} as const;
+} as const satisfies Record<string, Stuff>;
 type Made = keyof typeof MADE;
 const ROWS = Object.keys(MADE) as Made[];
 const row = (m: Made): number => ROWS.indexOf(m);
-/** Colours in the café's palette that tell its kinds' numbers (tools/sparrenhof_kit.py MATS) */
-const TELLS = { wood: '#4a3322', metal: '#d3d6d8', gloss: '#8e1f1d', paint: '#1b1b1d' } as const;
-
+const turned = (s: Shape, rings: readonly (readonly [number, number])[], sides: number, made: Made, open: (z: number) => number, flat = false): void => lathe(s, rings, sides, row(made), open, flat);
 /** How high the field stands at (x, z): its four corners are raised, a flat slope each. */
 export function rise(x: number, z: number): number {
   const over = (Math.abs(x) - L) / 0.2 + (Math.abs(z) - W) / 0.21 + 1;
@@ -135,55 +134,6 @@ const put = (v: number, k: number, lit: Uint8Array, more: Uint8Array, o: number)
 
 // ---- Its shapes --------------------------------------------------------------------------------------------------------
 
-/** Triangles whose corners' light is still to come: place, facing, metres along and across the grain, made of, how open they lie. */
-class Shape {
-  readonly p: number[] = [];
-  readonly n: number[] = [];
-  readonly g: number[] = [];
-  readonly c: number[] = [];
-  readonly o: number[] = [];
-  /** Lies flat on the field: takes the field's own light */
-  readonly flat: number[] = [];
-  /** Three corners a triangle, against the clock as seen from its front */
-  readonly i: number[] = [];
-
-  corner(x: number, y: number, z: number, nx: number, ny: number, nz: number, made: number, u = 0, v = 0, open = 1, flat = 0): number {
-    this.p.push(x, y, z);
-    this.n.push(nx, ny, nz);
-    this.g.push(u, v);
-    this.o.push(open);
-    this.flat.push(flat);
-    return this.c.push(made) - 1;
-  }
-
-  /** A flat face with corners a b c d in turn (seen from its front, against the clock), facing n. */
-  face(q: readonly (readonly [number, number, number])[], n: readonly [number, number, number], made: number, open: number | ((p: readonly [number, number, number]) => number) = 1, flat = 0): void {
-    const along = Math.abs(n[1]) > 0.7 ? 0 : Math.abs(n[0]) > 0.7 ? 2 : 0;
-    const over = Math.abs(n[1]) > 0.7 ? 2 : 1;
-    const [a, b, c, d] = q.map((p) => this.corner(p[0], p[1], p[2], n[0], n[1], n[2], made, p[along] + 1, p[over] + 1, typeof open === 'number' ? open : open(p), flat));
-    this.i.push(a, b, c);
-    if (d !== undefined) this.i.push(a, c, d);
-  }
-
-  /** Another one moved by (x, y, z), turned about when `back`. */
-  take(s: Shape, x: number, y: number, z: number, back = false): void {
-    const k = back ? -1 : 1;
-    const first = this.c.length;
-    for (let i = 0; i < s.c.length; i++) {
-      this.corner(s.p[3 * i] * k + x, s.p[3 * i + 1] + y, s.p[3 * i + 2] * k + z, s.n[3 * i] * k, s.n[3 * i + 1], s.n[3 * i + 2] * k, s.c[i], s.g[2 * i], s.g[2 * i + 1], s.o[i], s.flat[i]);
-    }
-    for (const v of s.i) this.i.push(first + v);
-  }
-
-  /** The same lying along x instead of along z. */
-  along(): Shape {
-    const s = new Shape();
-    for (let i = 0; i < this.c.length; i++) s.corner(this.p[3 * i + 2], this.p[3 * i + 1], -this.p[3 * i], this.n[3 * i + 2], this.n[3 * i + 1], -this.n[3 * i], this.c[i], this.g[2 * i], this.g[2 * i + 1], this.o[i]);
-    s.i.push(...this.i);
-    return s;
-  }
-}
-
 /** A ring of a body: how high, half its width (z) and half its depth (x), how square (2: an oval, 5: nearly a box), a groove down its front and back, how far its middle is to the front. */
 type Ring = readonly [y: number, wide: number, deep: number, square: number, groove?: number, front?: number];
 
@@ -273,27 +223,6 @@ function man(red: boolean, fine: boolean, fair: boolean): Shape {
     }
   }
   return s;
-}
-
-/** Something round lying along z: rings [z, radius], smooth or with flat sides. */
-function turned(s: Shape, rings: readonly (readonly [number, number])[], sides: number, made: Made, open: (z: number) => number, flat = false): void {
-  const step = (2 * Math.PI) / sides;
-  const m = row(made);
-  for (let k = 0; k + 1 < rings.length; k++) {
-    const [[z0, r0], [z1, r1]] = [rings[k], rings[k + 1]];
-    const l = Math.hypot(z1 - z0, r1 - r0), nz = (r0 - r1) / l, nr = (z1 - z0) / l;
-    if (!l) continue;
-    const c = (z: number, r: number, t: number, f: number) => s.corner(Math.cos(t) * r, Math.sin(t) * r, z, Math.cos(f) * nr, Math.sin(f) * nr, nz, m, z + 1.2, t * 0.0165 + 0.2, open(z));
-    let was: [number, number] | null = null;
-    for (let i = 0; i < sides; i++) {
-      const [a, b] = [i * step, (i + 1) * step];
-      const mid = (a + b) / 2;
-      const [p, q] = !flat && was ? was : [c(z0, r0, a, flat ? mid : a), c(z1, r1, a, flat ? mid : a)];
-      const [u, v] = [c(z0, r0, b, flat ? mid : b), c(z1, r1, b, flat ? mid : b)];
-      s.i.push(p, u, v, p, v, q);
-      was = [u, v];
-    }
-  }
 }
 
 /** Rod `i` with its men, its handle and its stops, its middle at (0, 0, 0). */
@@ -511,42 +440,6 @@ function ballShape(split: number): { dirs: Float32Array; made: number[]; index: 
 
 // ---- On the graphics chip ----------------------------------------------------------------------------------------------
 
-type Uniforms = Record<string, { value: unknown }>;
-/** What the café's material is fed with. */
-function fed(m: THREE.Material): Uniforms | null {
-  const s = { uniforms: {} as Uniforms, vertexShader: '', fragmentShader: '' };
-  try {
-    m.onBeforeCompile(s as unknown as THREE.WebGLProgramParametersWithUniforms, null as unknown as THREE.WebGLRenderer);
-  } catch {
-    return null;
-  }
-  return s.uniforms.spPalette ? s.uniforms : null;
-}
-
-/** Our colours, laid out as the café has its own. */
-function palette(own: THREE.DataTexture): THREE.DataTexture {
-  const from = own.image.data as Uint8Array;
-  const c = new THREE.Color();
-  const bytes = (hex: string) => {
-    c.set(hex).convertLinearToSRGB();
-    return [c.r, c.g, c.b].map((v) => Math.round(v * 255));
-  };
-  const kinds: Record<string, number> = {};
-  for (const [kind, hex] of Object.entries(TELLS)) {
-    const [r, g, b] = bytes(hex);
-    for (let i = 0; i < 256 && kinds[kind] === undefined; i++) if (from[4 * i] === r && from[4 * i + 1] === g && from[4 * i + 2] === b) kinds[kind] = from[4 * i + 3];
-  }
-  const to = new Uint8Array(256 * 2 * 4);
-  ROWS.forEach((m, i) => {
-    const [hex, kind, rough, metal] = MADE[m];
-    to.set([...bytes(hex), kinds[kind] ?? kinds.paint ?? 0], i * 4);
-    to.set([Math.round(rough * 255), Math.round(metal * 255), 0, 255], (256 + i) * 4);
-  });
-  const t = new THREE.DataTexture(to, 256, 2);
-  t.needsUpdate = true;
-  return t;
-}
-
 /** A soft round shade, for under the men and the ball. */
 function shade(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
@@ -600,15 +493,9 @@ export class KickerLook {
   private constructor(from: THREE.Mesh, to: THREE.Matrix4, u: Uniforms) {
     const own = from.material as THREE.Material;
     const fine = !(own as THREE.MeshBasicMaterial).isMeshBasicMaterial;
-    this.palette = palette(u.spPalette.value as THREE.DataTexture);
+    this.palette = palette(u, ROWS.map((m) => MADE[m]));
     this.grain = (u.spGrain.value as number) || 0.001;
-    const m = this.material = own.clone();
-    const mine = { value: this.palette };
-    m.onBeforeCompile = (s, r) => {
-      own.onBeforeCompile(s, r);
-      s.uniforms.spPalette = mine;
-    };
-    m.customProgramCacheKey = () => own.customProgramCacheKey(); // the café's own program: only its colours are ours
+    const m = this.material = ours(own, this.palette);
     const add = (g: THREE.BufferGeometry, cast = true): THREE.Mesh => {
       const mesh = new THREE.Mesh(g, m);
       mesh.castShadow = fine && cast;
@@ -683,26 +570,10 @@ export class KickerLook {
 
   /** A shape with its light: `x`: where along the table its own 0 is. */
   private lit(s: Shape, x = 0): THREE.BufferGeometry {
-    const n = s.c.length;
-    const g = new THREE.BufferGeometry();
-    const normal = new Int8Array(n * 4), grain = new Uint16Array(n * 2), lit = new Uint8Array(n * 4), more = new Uint8Array(n * 4);
-    for (let i = 0; i < n; i++) {
-      const [a, b, c] = [s.n[3 * i], s.n[3 * i + 1], s.n[3 * i + 2]];
-      normal.set([Math.round(a * 127), Math.round(b * 127), Math.round(c * 127)], 4 * i);
-      grain.set([Math.max(0, Math.round(s.g[2 * i] / this.grain)), Math.max(0, Math.round(s.g[2 * i + 1] / this.grain))], 2 * i);
+    return dressed(s, this.grain, this.light.room, (i, lit, more) => {
       if (s.flat[i]) this.light.ground(s.o[i], lit, more, 4 * i);
-      else this.light.lay(s.p[3 * i] + x, a, b, c, s.o[i], lit, more, 4 * i);
-      more[4 * i + 2] = s.c[i];
-      more[4 * i + 3] = this.light.room;
-    }
-    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(s.p), 3));
-    g.setAttribute('normal', new THREE.BufferAttribute(normal, 4, true));
-    g.setAttribute('grain', new THREE.BufferAttribute(grain, 2));
-    g.setAttribute('lit', new THREE.BufferAttribute(lit, 4, true));
-    g.setAttribute('more', new THREE.BufferAttribute(more, 4));
-    g.setIndex(s.i);
-    g.computeBoundingSphere();
-    return g;
+      else this.light.lay(s.p[3 * i] + x, s.n[3 * i], s.n[3 * i + 1], s.n[3 * i + 2], s.o[i], lit, more, 4 * i);
+    });
   }
 
   /** As the table stands now. */
