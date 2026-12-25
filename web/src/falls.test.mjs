@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import * as THREE from 'three';
 import { DROP, dropStep } from '../shared/parachute.mjs';
-import { FALL, FallWatch } from '../shared/falls.mjs';
+import { FALL, FallWatch, ROLL } from '../shared/falls.mjs';
 import { makeTerrain } from '../shared/terrain.mjs';
 import { ViewMotion } from './viewMotion.ts';
 import * as FOOT from './footMove.ts';
@@ -161,4 +161,89 @@ test('a roof with a rail: held by it on foot, over it with the jump key, and dow
       assert.ok(Math.abs(r.server[0] - r.page[0]) < 0.6, `${what}: the server has ${r.server[0]?.toFixed(2)} m, the page ${r.page[0].toFixed(2)}`);
     }
   }
+});
+
+// The landing roll (shared/falls.mjs ROLL): crouch pressed `press` s before the ground, held for `hold` s, off a roof 6 m up
+// at a run. It is their own page's alone: the server counts the same metres.
+let wall = 0;
+const Rolls = load('./player.ts', { THREE, DROP, dropStep, FLOAT: 1.35, wetGround: () => null, ViewMotion, ...FOOT, performance: { now: () => wall } }, ['Player', 'ROLL', 'RADIUS']);
+function leap(world, fps, { press = null, hold = 0.25, after = RUN, z = 11.5, feet = G + 6, s = 4 } = {}) {
+  const go = (down) => {
+    wall = 5000;
+    const p = new Rolls.Player(world, { x: 0, z, yaw: 0 });
+    p.canFly = false;
+    p.place(0, z, feet, 0, 0);
+    const watch = new FallWatch();
+    const out = { p, at: null, page: null, server: null, way: [] };
+    p.onLand = (_speed, fallen, rolled) => {
+      if (fallen > ROLL.from) Object.assign(out, { at: out.at ?? wall, page: out.page ?? { fallen, rolled } });
+    };
+    let sent = -1;
+    for (let t = 0; t < s; t += 1 / fps) {
+      wall += 1000 / fps;
+      p.update(Math.min(1 / fps, 0.05), { ...(out.at === null ? RUN : after), downHeld: down(wall) }, camera);
+      if (out.at !== null) out.way.push({ t: (wall - out.at) / 1000, z: p.z, feet: p.feet, rolling: p.rolling, crouching: p.crouching, eyes: p.eyeY - p.feet });
+      if (wall - sent < 46) continue;
+      sent = wall;
+      out.server ??= watch.feed(Math.round(wall), Math.round(p.feet * 100) / 100, { t: wall });
+    }
+    return out;
+  };
+  if (press === null) return go(() => false);
+  if (press === 'held') return go(() => true);
+  const { at } = go(() => false);
+  return go((t) => t >= at - press * 1000 - 0.5 && t < at - press * 1000 + hold * 1000);
+}
+
+test('a roll: crouch in the last third of a second, at any frame rate; the metres stay the same', () => {
+  assert.deepEqual([Rolls.ROLL.late, Rolls.ROLL.from], [ROLL.late, ROLL.from]);
+  const world = roof(6);
+  for (const fps of [20, 30, 60, 144]) {
+    for (let press = 0; press < 0.75; press += 0.03) {
+      const { page, server } = leap(world, fps, { press });
+      const how = `${press.toFixed(2)} s before, ${fps} pictures a second`;
+      if (press > 0 && press < 0.32) assert.equal(page.rolled, true, how);
+      if (press > 0.36 + 1 / fps) assert.equal(page.rolled, false, how); // (a key is read with the next picture)
+      assert.ok(Math.abs(page.fallen - 6) < 0.15 && Math.abs(server.height - page.fallen) < 0.6, `${how}: ${page.fallen}, ${server.height}`);
+    }
+    for (const press of [null, 'held']) {
+      assert.equal(leap(world, fps, { press }).page.rolled, false, `${press}, ${fps}`);
+    }
+  }
+});
+
+test('a tap of the key is enough', () => {
+  for (const press of [0.3, 0.2, 0.1, 0.04]) assert.equal(leap(roof(6), 60, { press, hold: 0.02 }).page.rolled, true, `${press}`);
+});
+
+test('in it: on at the pace you came, low, no jump, and up again on the run in under a second', () => {
+  const { way } = leap(roof(6), 60, { press: 0.2, after: { ...RUN, jumpPressed: true } });
+  const inIt = way.filter((w) => w.rolling);
+  assert.ok(Math.abs(inIt.at(-1).t - Rolls.ROLL.time) < 0.05, `${inIt.at(-1).t} s`);
+  assert.ok(inIt.every((w, i) => i === 0 || w.rolling.k > inIt[i - 1].rolling.k));
+  assert.ok(inIt.every((w) => w.crouching && Math.abs(w.feet - G) < 0.01 && Math.abs(w.rolling.yaw) < 0.01));
+  const far = way[0].z - inIt.at(-1).z;
+  assert.ok(far > 1.6 && far < 2.6, `${far} m`);
+  const end = leap(roof(6), 60, { press: 0.2 }).way.at(-1);
+  assert.ok(!end.rolling && !end.crouching && end.eyes > 1.55 && end.z < way[0].z - 5, 'running on');
+});
+
+test('a roll never goes over the next edge, nor through a wall; into nothing it is over', () => {
+  const ledge = (deep) => ({ m: 'concrete', y0: G - 2, y1: G + 3, p: [[[-4, 10 - deep], [4, 10 - deep], [4, 10], [-4, 10]]] });
+  for (const deep of [3, 3.4, 4, 5]) {
+    const { p, way } = leap(roof(6, [ledge(deep)]), 60, { press: 0.2, after: NONE, s: 3 });
+    assert.ok(way.some((w) => w.rolling), 'rolled');
+    assert.ok(Math.abs(p.feet - G - 3) < 0.01, `still on a ledge ${deep} m deep: ${(p.feet - G).toFixed(2)}, landed ${(10 - way[0].z).toFixed(2)} m out`);
+  }
+  const wall1 = { m: 'brick', y0: G - 2, y1: G + 3, p: [[[-4, 4.6], [4, 4.6], [4, 4.9], [-4, 4.9]]] };
+  const { p, way } = leap(roof(6, [wall1]), 60, { press: 0.2, after: NONE, s: 3 });
+  assert.ok(way[0].z < 6.6 && p.z > 4.9 + Rolls.RADIUS - 0.01 && p.z < 5.3, `landed at ${way[0].z}, up against the wall: ${p.z}`);
+});
+
+test('put somewhere, or in the air again: no roll any more', () => {
+  const { p } = leap(roof(6), 60, { press: 0.2, s: 1.75 });
+  for (let i = 0; i < 200 && !p.rolling; i++) p.update(1 / 60, NONE, camera);
+  p.place(0, 0, G, 0, 0);
+  p.update(1 / 60, NONE, camera);
+  assert.equal(p.rolling, null);
 });

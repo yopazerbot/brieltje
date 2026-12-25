@@ -96,6 +96,8 @@ export const PARTS = {
   boards: { home: 0, made: [{ at: 0, hit: 'leaf', loud: 0.9, low: 58 }, { at: 0.02, cloth: 0.28, loud: 0.8 }, { at: 0.03, creak: 0.12, from: 40, to: 70, hz: 540, loud: 0.2 }, { at: 0.09, hit: 'leaf', loud: 0.36 }] },
   plate: { home: 0, made: [{ at: 0, hit: 'sheet', loud: 0.85, low: 52 }, { at: 0.02, cloth: 0.28, loud: 0.8 }, { at: 0.09, hit: 'sheet', loud: 0.34 }] },
   huff: { home: 0, made: [{ at: 0, breath: 0.36, loud: 1 }] },
+  /** A landing roll: a hand, the shoulder, the back and the hips over the ground, and the feet again */
+  tumble: { home: 0, made: [{ at: 0, cloth: 0.5, loud: 1.1 }, { at: 0.07, hit: 'soft', loud: 0.45, low: 88 }, { at: 0.17, hit: 'soft', loud: 0.7, low: 58 }, { at: 0.3, hit: 'soft', loud: 0.55, low: 66 }, { at: 0.5, hit: 'soft', loud: 0.6, low: 74 }, { at: 0.55, cloth: 0.16, loud: 0.5 }] },
   /** Into a horse's saddle: the leather takes your weight; and off it */
   saddleUp: { home: 0.34, made: [{ at: 0, cloth: 0.3, loud: 0.5 }, { at: 0.1, slide: 0.22, from: 420, to: 640, loud: 0.5, rough: 1 }, { at: 0.34, hit: 'soft', loud: 0.5, low: 90 }, { at: 0.37, slide: 0.16, from: 700, to: 480, loud: 0.36, rough: 1 }, { at: 0.47, hit: 'steel', loud: 0.1 }] },
   saddleOff: { home: 0.1, made: [{ at: 0, slide: 0.2, from: 600, to: 430, loud: 0.45, rough: 1 }, { at: 0.08, cloth: 0.3, loud: 0.5 }, { at: 0.3, hit: 'steel', loud: 0.08 }] },

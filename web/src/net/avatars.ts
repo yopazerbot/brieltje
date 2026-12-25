@@ -22,6 +22,8 @@ import type { RiderFeel } from '../world/horses';
 import type { LadderHold } from '../world/playground';
 import type { AtPlay, Holding, OnBench, OnSwing } from '../toys/held';
 import { turnOver } from '../toys/turnOver';
+import { ROLL } from '../../shared/falls.mjs';
+import { ROLL_TIME, rollOver, turned } from './landRoll';
 import { isOfficerName, onLang, playerName, t } from '../i18n';
 
 /**
@@ -463,6 +465,10 @@ interface Avatar {
   high: number;
   /** The highest their feet were on this way through the air: how far they came down (roofs: the ground under them comes and goes) */
   top: number;
+  /** When they last crouched (ms, performance.now) and whether they do; in a landing roll: how far through it (0 to 1) and which way (net/landRoll.ts) */
+  duckAt: number;
+  ducked: boolean;
+  roll: { k: number; yaw: number } | null;
   /** The gun last seen in their hands ('' none yet) */
   held: string;
   /** Out of sight (inside a home this page has no right to, the server says): not drawn, not hit, until a state comes */
@@ -519,7 +525,7 @@ export class Avatars {
   /** A footstep of another player at their feet (speed in m/s) */
   onStep: (name: string, at: THREE.Vector3, speed: number) => void = () => {};
   /** One jumps (`speed` 0) or comes down at `speed` m/s, close by (bodySound.ts) */
-  onAir: (at: THREE.Vector3, speed: number) => void = () => {};
+  onAir: (at: THREE.Vector3, speed: number, rolled: boolean) => void = () => {};
   /** One begins to reload, or takes up another gun (weapon.ts remoteHands) */
   onHands: (at: THREE.Vector3, what: 'reload' | 'take', w: WeaponId) => void = () => {};
   /** The height of the ground under a point (m), looking down from `y`: for jumps, falls and the shadow patch. */
@@ -805,7 +811,7 @@ export class Avatars {
     this.group.add(root);
     this.boxes = null;
     this.avatars.set(name, {
-      body, color, root, tag, track: new Track<PlayerSample>(ANGLES, JUMP), latest: null, killed: false, hiddenWarp: null, hiddenAt: 0, reloadAt: -1, high: 0, top: 0, held: '',
+      body, color, root, tag, track: new Track<PlayerSample>(ANGLES, JUMP), latest: null, killed: false, hiddenWarp: null, hiddenAt: 0, reloadAt: -1, high: 0, top: 0, duckAt: -Infinity, ducked: false, roll: null, held: '',
       role: null, marks: [], speed: 0, forward: 0, side: 0, steps: 0, x: NaN, y: 0, z: 0, vy: 0, push: new THREE.Vector2(), want: new THREE.Vector2(),
     });
   }
@@ -1037,16 +1043,25 @@ export class Avatars {
       const up = Math.max(0, y - ground);
       const stair = up > 0.03 && up <= STAIR && this.stands(a.track.from) && this.stands(a.track.to);
       const flip = !seat && !saddle ? this.toy?.flipOf(name) ?? 0 : 0;
+      if (t.c && !a.ducked) a.duckAt = now;
+      a.ducked = !!t.c;
       // Off the ground and down on it again, heard close by: how hard from how high they were.
-      const high = alive && seen < 25 && !seat && !saddle && !slide && !ladder && !stair && !t.flying && !t.chute ? up : 0;
+      const high = alive && seen < 60 && !seat && !saddle && !slide && !ladder && !stair && !t.flying && !t.chute ? up : 0;
       if (high > 0.06) {
-        if (!a.high && a.vy > 1) this.onAir(a.root.position, 0);
+        if (!a.high && a.vy > 1 && seen < 25) this.onAir(a.root.position, 0, false);
         a.top = a.high ? Math.max(a.top, y) : y;
         a.high = Math.max(a.high, high);
       } else if (high < 0.03) {
-        if (a.high > 0.25 && a.top - y > 0.1) this.onAir(a.root.position, Math.min(15.5, Math.sqrt(2 * 9.81 * (a.top - y)))); // no faster than anyone falls (shared/falls.mjs)
+        if (a.high > 0.25 && a.top - y > 0.1) {
+          // Crouched just before the ground: over their shoulder and up, as their own page has it (their crouch is ahead of where they are drawn).
+          const rolled = a.top - y > ROLL.from && now - a.duckAt < ROLL.late + 200;
+          if (rolled) a.roll = { k: 0, yaw: a.speed > 0.5 ? Math.atan2(-vx, -vz) : yaw };
+          if (seen < 25) this.onAir(a.root.position, Math.min(15.5, Math.sqrt(2 * 9.81 * (a.top - y))), rolled); // no faster than anyone falls (shared/falls.mjs)
+        }
         a.high = 0;
       }
+      if (a.roll && (!alive || seat || saddle || (a.roll.k += dt / ROLL_TIME) >= 1)) a.roll = null;
+      const roll = a.roll;
       const play = alive && !seat && !saddle && !slide ? rope ?? this.toy?.play.other(name, x, z, y, look, dt) ?? null : null; // at a game with a place of its own: the darts, the pool table (aimed the way they look)
       const hold = alive && !seat && !saddle && !play && !ladder && !t.flying && !cuffed ? this.toy?.treats.other(name, t.tr ?? 0, dt) ?? null : null; // a mug from the Christmas market (toys/treats.ts)
       const stands = up < 0.05 && !seat ? a.track.rests() : null;
@@ -1065,9 +1080,10 @@ export class Avatars {
         slide: !seat && !saddle ? slide : null,
         play,
         hold,
-        flip,
+        flip: flip || (roll ? turned(roll.k) : 0),
       });
       if (flip) turnOver(a.root, yaw, flip);
+      else if (roll) rollOver(a.root, yaw, roll, y);
       if (slide?.swing && !seat && !saddle) a.root.rotation.x = slide.swing.a; // posed as at rest, then turned with the ropes
       this.onFigure(name, a.root, a.body, a.color, !!t.chute && alive && !t.d, !!t.open, ground === y && seen >= 80 ? 99 : Math.max(0, y - ground), dt); // far off the ground isn't looked up: not flaring
 

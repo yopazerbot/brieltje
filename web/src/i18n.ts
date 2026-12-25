@@ -1271,6 +1271,8 @@ const en = {
   'combat.killedBy': 'Killed by {name}',
   'combat.fell': '{name} fell from too high',
   'combat.youFell': 'You fell from too high',
+  // Said with the first fall that hurt
+  'fall.roll': 'Press {key} just before you land: you roll on and don’t stumble.',
   'combat.headshot': 'Headshot · ',
   'combat.headshotTag': 'HEADSHOT',
   'combat.youWin': 'You win the round!',
@@ -3215,6 +3217,7 @@ const nl = {
   'combat.killedBy': 'Gedood door {name}',
   'combat.fell': '{name} viel van te hoog',
   'combat.youFell': 'Je viel van te hoog',
+  'fall.roll': 'Druk op {key} net voor je landt: dan rol je door en struikel je niet.',
   'combat.headshot': 'Headshot · ',
   'combat.headshotTag': 'HEADSHOT',
   'combat.youWin': 'Jij wint de ronde!',

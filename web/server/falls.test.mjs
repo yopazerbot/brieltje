@@ -298,14 +298,30 @@ test('a page with a clock of its own makes nothing grow here, and falls as anyon
   assert.ok(Math.abs(q.hp - 34) <= 1, `${q.hp}`);
 });
 
-test('what a page says it lost or fell is not listened to', () => {
+test('nothing a page says on its way down takes anything off: how it lands, that it hangs from a parachute, that it lost nothing', () => {
   const s = setup();
-  const p = s.player('ann');
-  s.fall('ann', p, 6, { more: () => ({ fall: 0, hp: 100, height: 1, soft: 0 }) });
-  assert.ok(Math.abs(p.hp - 67) <= 1, `${p.hp}`);
+  const g = s.ground(s.open.x, s.open.z);
+  const cost = (more) => {
+    const p = s.player('ann');
+    let left = 9;
+    s.fall('ann', p, 9, { before: (_i, h) => (left = h), more: () => more(left) });
+    return 100 - p.hp;
+  };
+  for (const [what, more] of Object.entries({
+    'nothing of it': () => ({}),
+    'crouched just before the ground, a landing roll': (h) => ({ c: h < 3.4 }),
+    'crouched as it lands': (h) => ({ c: h === 0 }),
+    'crouched all the way': () => ({ c: true }),
+    'rolled, softly, from one metre up': () => ({ rolled: true, roll: 1, soft: 0, height: 1, fall: 0 }),
+    'a health of its own': () => ({ hp: 100, x: 50, extra: 50, health: 100 }),
+    'a parachute the server knows nothing of': () => ({ pc: true, po: true, chute: true, open: true }),
+    'in a car, on a bike, on a horse': () => ({ d: true, bk: true, s: 0.5, seat: 1 }),
+    'its gun away': (h) => ({ armed: h > 5 }),
+  })) assert.ok(Math.abs(cost(more) - 66) <= 1, `${what}: ${cost(more)}`);
+  s.game.rules.flying = false;
+  assert.ok(Math.abs(cost((h) => ({ flying: h > 1 })) - 66) <= 1, 'that it flies, where nobody may');
   // Down slowly, as a changed page could: spared, and nothing gained by it.
   const q = s.player('bob');
-  const g = s.ground(s.open.x, s.open.z);
   Object.assign(q.state, { y: g + 9 });
   for (let y = 9; y >= 0; y -= 0.1) s.at('bob', q, s.open.x, g + y, s.open.z);
   assert.equal(q.hp, 100);

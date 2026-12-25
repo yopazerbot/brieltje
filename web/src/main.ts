@@ -1372,6 +1372,7 @@ const footNow = (aimHeld: boolean): OnFoot => {
     ladder: player.ride?.kind === 'ladder' ? playTower.onLadder(player.x, player.z, player.feet, true) : roofs.ladder,
     slide: player.ride?.kind === 'slide' ? playTower.onSlide(player.x, player.z, player.feet, true) : toys?.mine ?? null,
     flip: toys?.flip,
+    roll: player.rolling,
     play,
     hold,
     bodied: roofs.busy,
@@ -1445,7 +1446,7 @@ vehicleWear.live = (_k, riders) => net.connected && (teamMatch(games.view) || (g
 /** No shooting here (the school grounds, shared/zones.mjs), but in a team match together (server: Game.fightCalm). */
 const schoolCalm = (x: number, z: number): boolean => !!noShoot(x, z) && !(net.connected && teamMatch(games.view));
 /** Nobody shoots on the school grounds, from under a parachute (the server passes no shot on from either) or at the darts. */
-const holdsFire = (): boolean => schoolCalm(player.x, player.z) || player.chute !== null || !!toys?.play.busy || !!toys?.treats.busy || roofs.busy;
+const holdsFire = (): boolean => schoolCalm(player.x, player.z) || player.chute !== null || !!player.rolling || !!toys?.play.busy || !!toys?.treats.busy || roofs.busy;
 vehicleWear.friendly = (name) => name === me?.username || games.friend(name);
 vehicleWear.ownTeam = (kind, id) => {
   const f = games.flagOn ? games.view.flag : null;
@@ -1877,9 +1878,9 @@ player.onStep = (speed) => {
   if (player.water) effects.splashes.step(player.x, player.z, player.water, speed, player.velocity.x, player.velocity.z); // world/splashes.ts
 };
 player.drawnStep = () => footCam.stepped;
-player.onLand = (speed, fallen) => {
-  touchDown(surfaceOf(player.ground.mat), speed);
-  if (fallen > FALL.free) fell(fallen);
+player.onLand = (speed, fallen, rolled) => {
+  touchDown(surfaceOf(player.ground.mat), speed, undefined, rolled);
+  if (fallen > FALL.free) fell(fallen, rolled);
   const level = waterLevel(player.x, player.z); // a jump into the water (the ground under you is its floor)
   if (level !== null && (player.ground.mat === 'water' || player.ground.mat === 'swim')) effects.splashes.plunge(player.x, player.z, level, speed);
   weapon.land(speed);
@@ -1891,17 +1892,24 @@ player.onLand = (speed, fallen) => {
  * Down from a height of `m` (shared/falls.mjs): the view knocked and the ground's dust, by how far it was. What it costs is the
  * server's to say together ('hurt' and 'kill' by 'a fall': server/falls.mjs); alone it is counted here, for whoever fights.
  */
-function fell(m: number): void {
+function fell(m: number, rolled: boolean): void {
   const mat = player.ground.mat, share = softness(mat);
-  const hard = hardFall(m) * share;
+  const hard = hardFall(m) * share * (rolled ? 0.6 : 1); // rolling on you feel less of it; it costs the same
   sent.quick = performance.now() + 250;
   if (share > 0) {
     camWeight.quake(0.16 + 0.6 * hard);
     effects.landed(new THREE.Vector3(player.x, player.feet, player.z), mat, hard);
   }
   if (!alone() || !combat.alive || !combat.counts() || schoolCalm(player.x, player.z)) return;
-  combat.fell(combat.hp - fallCost(m, share));
+  const cost = fallCost(m, share);
+  if (cost > 0) tellRoll();
+  combat.fell(combat.hp - cost);
   if (combat.hp <= 0) soloOut('');
+}
+let rollTold = false; // how to roll on out of a landing is said with the first one that hurts
+function tellRoll(): void {
+  if (!rollTold && !player.rolling) chat.system(() => t('fall.roll', { key: key('down', menu.mode ?? 'kbm') }));
+  rollTold = true;
 }
 player.onClimb = (mat) => handhold(surfaceOf(mat)); // onto a ledge or over a fence: your hands on it
 player.onJump = () => takeOff(surfaceOf(player.ground.mat));
@@ -1962,11 +1970,11 @@ officerShaders.compile = precompile;
 limpWorld(world);
 scene.add(avatars.group);
 Car.onFoot = () => (driving || riding ? avatars.obstacles() : [...avatars.obstacles(), player]);
-avatars.onAir = (at, speed) => {
+avatars.onAir = (at, speed, rolled) => {
   const ground = world.groundAt(at.x, at.z, at.y + 0.3, 0.6);
   if (ground.mat === 'trampoline') return; // its springs are heard (toys/toys.ts)
   if (speed) {
-    touchDown(surfaceOf(ground.mat), speed, at);
+    touchDown(surfaceOf(ground.mat), speed, at, rolled);
     const m = (speed * speed) / (2 * FALL.g);
     if (m > FALL.free && softness(ground.mat) > 0) effects.landed(at, ground.mat, hardFall(m) * softness(ground.mat)); // from a height: the ground's dust
   } else takeOff(surfaceOf(ground.mat), at);
@@ -4123,6 +4131,7 @@ net.onMessage = (m: ServerMsg) => {
     case 'hurt':
       if (!finite(m.hp)) break;
       if (m.by === 'a fall') { // felt as you landed (fell): the bar follows
+        tellRoll();
         combat.fell(m.hp);
         break;
       }

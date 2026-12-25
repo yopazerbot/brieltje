@@ -10,6 +10,13 @@
  */
 export const FALL = { free: 3, per: 11, soft: 0.5, top: 15.5, g: 9.81 };
 
+/**
+ * The landing roll, as Mirror's Edge has it: crouch pressed at most `late` ms before you land from over `from` m, and you go over
+ * your shoulder and on at the pace you came, with no stumble. It costs the same: only their own page knows when somebody
+ * pressed a key, and nothing a page says takes anything off a fall (server/falls.mjs).
+ */
+export const ROLL = { late: 350, from: 2.2 };
+
 /** What gives under you (a block's material): a hedge, bales of straw, a sunshade's canvas. */
 const SOFT = new Set(['hedge', 'nb_hedge', 'straw', 'awning']);
 /** What catches you whole: water out of your depth, a swimming pool, a trampoline. */

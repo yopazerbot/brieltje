@@ -18,7 +18,7 @@ const LOUD = 0.34;
 export const act = (part: Part, loud = 1, at?: At, late = 0): (() => void) | null => hands([{ at: late, part }], LOUD * loud, at);
 
 /** Made ahead, so the first one doesn't cost a frame. */
-export const readyBody = (): void => ready(['leap', 'landing', 'thud', 'huff', 'crouch', 'rise', 'handle', 'belt', 'saddleUp', 'saddleOff', 'stand', 'standDown', 'halt', 'mapOut', 'mapAway']);
+export const readyBody = (): void => ready(['leap', 'landing', 'thud', 'huff', 'crouch', 'rise', 'handle', 'belt', 'saddleUp', 'saddleOff', 'tumble', 'stand', 'standDown', 'halt', 'mapOut', 'mapAway']);
 
 /** Off the ground: a foot pushes, your clothes go with you. */
 export function takeOff(on: Surface, at?: At): void {
@@ -26,13 +26,14 @@ export function takeOff(on: Surface, at?: At): void {
   act('leap', 1, at);
 }
 
-/** Down again at `speed` m/s: one foot, the other right after it, and from a real jump on the weight of you. */
-export function touchDown(on: Surface, speed: number, at?: At): void {
+/** Down again at `speed` m/s: one foot, the other right after it, and from a real jump on the weight of you; `rolled`: over your shoulder and up. */
+export function touchDown(on: Surface, speed: number, at?: At, rolled = false): void {
   const loud = Math.min(1, speed / 6);
   footstep(on, loud, at);
   footstep(on, loud * 0.75, at, 0.035 + Math.random() * 0.03);
   if (speed > 2.8 && on !== 'water' && on !== 'swim') act('landing', Math.min(1.7, 0.6 + (speed - 2.8) / 4), at);
-  fell(on, (speed * speed) / (2 * FALL.g), at);
+  if (rolled) act('tumble', 1, at, 0.05);
+  else fell(on, (speed * speed) / (2 * FALL.g), at);
 }
 
 /** From higher up than costs nothing (`m`, shared/falls.mjs): all your weight on what you land on, a hand after it, and the air it knocks out of you. */

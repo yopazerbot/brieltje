@@ -9,6 +9,7 @@
 //   depth (feet well under the ground's own height: only a pond is that deep) or a swimming pool.
 // - Only whoever fights has health to lose: armed at some moment of the way down (putting the gun away in the air spares
 //   nobody), not on the school grounds, not just back, not in a party game or once a game shows its result.
+// - Nothing a page says of the way it lands takes anything off: crouched, in a landing roll (src/player.ts), it costs the same.
 // - It is nobody's: no kill, no points, no assist. At nothing it goes as any other end (Game.npcDamage): three seconds, a
 //   flag game's five, or down until helped up in Zombies; the flag a carrier had lies where they fell (server/flags.mjs).
 //   One that leaves you standing is no fight's either (no hurtAt): it bars no seat, no parachute and no holster.

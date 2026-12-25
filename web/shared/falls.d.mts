@@ -1,5 +1,7 @@
 /** What a fall costs and how it is told from a walk down (falls.mjs). */
 export const FALL: { free: number; per: number; soft: number; top: number; g: number };
+/** The landing roll: crouch pressed at most `late` ms before landing from over `from` m; it costs the same. */
+export const ROLL: { late: number; from: number };
 /** The share of a fall's cost that is left on material `mat`: 0 in deep water or on a trampoline, a half on what gives, else 1. */
 export function softness(mat: string | undefined): number;
 /** The health a fall of `m` metres costs; `share`: what is left of it. */

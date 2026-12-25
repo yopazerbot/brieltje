@@ -12,6 +12,7 @@ import { Shoulder } from './shoulder';
 import type { AtPlay, Holding, OnBench, OnSwing } from '../toys/held';
 import type { Film } from '../toys/play';
 import { turnOver } from '../toys/turnOver';
+import { rollOver, turned } from '../net/landRoll';
 
 /**
  * On foot filmed from behind (Yoshi, 16 Dec 2026: "implement a good looking third-person view with great controls"), as
@@ -102,6 +103,8 @@ export interface OnFoot {
   slide?: { slope: number; yaw: number; swing?: OnSwing; bench?: OnBench } | null;
   /** Turning over in the air above a trampoline (toys/toys.ts): how far (rad, + forward) */
   flip?: number;
+  /** In a landing roll (Player.rolling): how far through it, and the way it goes: the figure goes over (net/landRoll.ts) */
+  roll?: { k: number; yaw: number } | null;
   /** At a game with a place of its own (toys/play.ts), on a rope: the figure faces its way, its hands at it */
   play?: AtPlay | null;
   /** What you carry from the Christmas market (toys/treats.ts) */
@@ -523,7 +526,7 @@ export class FootCam {
       slide: s.slide ?? null,
       play: s.play ?? null,
       hold: s.hold ?? null,
-      flip: s.flip,
+      flip: s.flip || (s.roll ? turned(s.roll.k) : 0),
       headless: own1,
       grab: s.ledge ? this.hold(s.ledge) : null,
       seat: null, far: camera.position.distanceTo(this.root.position),
@@ -535,6 +538,7 @@ export class FootCam {
     this.share = own1 || (this.film?.w ?? 0) > 0 ? 1 : ownShare(Math.hypot(c.x - (lies?.x ?? s.x), c.y - up, c.z - (lies?.z ?? s.z)));
     this.body!.see?.(this.share);
     if (s.flip) turnOver(this.root, this.face, s.flip);
+    else if (s.roll && s.alive) rollOver(this.root, this.face, s.roll, s.feet);
     if (s.slide?.swing) this.root.rotation.x = s.slide.swing.a; // posed as at rest, then turned with the ropes
   }
 

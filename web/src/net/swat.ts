@@ -1838,6 +1838,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         give = Math.max(0, give + giveV * h);
       }
       if (landT >= 0) landT = landT + dt > landLen ? -1 : landT + dt;
+      if (round > 0) landT = -1; // rolling out of it (net/landRoll.ts): no hand planted, no dip
       // Hard: down at once (HARD_LAND.down), up again slowly; else a quick dip and back.
       const dip = landT < 0 ? give : hardLand ? landDepth * (landT < HARD_LAND.down ? smooth(0, HARD_LAND.down, landT) : 1 - smooth(HARD_LAND.down, landLen, landT)) : landDepth * Math.sin(Math.PI * Math.pow(landT / landLen, 0.65));
       const plantW = hardLand && landT >= 0 && alive && !riding ? dip / landDepth : 0;

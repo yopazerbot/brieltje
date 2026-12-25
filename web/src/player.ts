@@ -27,6 +27,12 @@ const LIFT_MAX = 0.3;      // m: up onto a drawn roof at most this in one frame,
 const CUT = { x: 0, z: 0 }; // World.roofStep's answer, reused
 const VEL = { x: 0, z: 0 }; // the speed on foot for footMove.ts, reused
 const STUMBLE = 0.7;       // s a hard landing shakes you
+/**
+ * The landing roll: crouch pressed at most `late` ms before you land from over `from` m (shared/falls.mjs ROLL) takes you over
+ * your shoulder and up again in `time` s, the way you came, at `slow` to `fast` m/s and never over the next edge. From your own
+ * eyes a deep dip (`dip` m) and a nod (rad), no full turn; from outside the figure goes over (net/landRoll.ts).
+ */
+const ROLL = { late: 350, from: 2.2, time: 0.72, slow: 2.3, fast: 3.5, dip: 0.36, nod: 0.5, tip: 0.2 };
 
 /**
  * How the knees take a landing at `speed` m/s: how far the eyes dip (m), over how long (s), and how hard
@@ -117,9 +123,18 @@ export class Player {
   onStep: (speed: number) => void = () => {};
   /** Seen from outside: did a foot of your figure come down just now (null: you don't see it, the stride's clock tells). */
   drawnStep: () => boolean | null = () => null;
-  onLand: (speed: number, fallen: number) => void = () => {};
+  onLand: (speed: number, fallen: number, rolled: boolean) => void = () => {};
   /** The highest your feet were since they stood on something, or something held you; no number after flying: that way down is no fall */
   private peak = 0;
+  /** In a landing roll (ROLL): s since it began, its way across and how fast; and when crouch was last pressed (ms) */
+  private roll: { t: number; x: number; z: number; v: number } | null = null;
+  private ducked = -Infinity;
+  private wasDown = false;
+  /** In a landing roll: how far through it (0 to 1) and the way it goes (a yaw); else null. */
+  get rolling(): { k: number; yaw: number } | null {
+    const r = this.roll;
+    return r ? { k: r.t / ROLL.time, yaw: Math.atan2(-r.x, -r.z) } : null;
+  }
   /** You jump: your feet leave the ground this frame */
   onJump: () => void = () => {};
   /** Your hands on an edge of this material, to climb onto it or over it */
@@ -255,7 +270,7 @@ export class Player {
   place(x: number, z: number, feet: number, yaw: number, pitch: number): void {
     this.toy?.drop();
     this.ways?.drop();
-    Object.assign(this, { x, z, feet, yaw, pitch, vx: 0, vz: 0, vy: 0, eyeY: feet + EYE, flying: false, chute: null, canopy: null, openAfter: undefined, openSoon: undefined, dip: -1, stumble: 0, peak: feet, water: null, wetHere: null, ride: null, towerHint: null, glide: 0, offLadder: false, jumpFrom: null, mantle: null, thrown: false, unfold: { legs: 0, x: 0, y: 0, z: 0, tip: 0 } });
+    Object.assign(this, { x, z, feet, yaw, pitch, vx: 0, vz: 0, vy: 0, eyeY: feet + EYE, flying: false, chute: null, canopy: null, openAfter: undefined, openSoon: undefined, dip: -1, stumble: 0, roll: null, peak: feet, water: null, wetHere: null, ride: null, towerHint: null, glide: 0, offLadder: false, jumpFrom: null, mantle: null, thrown: false, unfold: { legs: 0, x: 0, y: 0, z: 0, tip: 0 } });
   }
 
   /** Going down the play tower's slide: how fast (m/s along it); 0 off it. */
@@ -307,6 +322,10 @@ export class Player {
     if (turn !== 0 || tilt !== 0) this.autoLook = false; // looking round yourself: the drop's camera lets go
     this.yaw -= turn;
     this.pitch = Math.max(-1.45, Math.min(1.45, this.pitch + tilt));
+    if (input.downHeld && !this.wasDown) this.ducked = wall;
+    this.wasDown = input.downHeld;
+    const roll = this.rolls(dt);
+    if (roll) input = { ...input, jumpPressed: false, jumpHeld: false }; // on your back: no jump
     if (this.playTower(dt, input, camera, turn !== 0 || tilt !== 0)) return; // on the ladder or the slide: this frame is theirs
     if (this.played(this.ways, dt, input, camera, turn !== 0 || tilt !== 0)) return; // on a ladder or a rope over the roofs
     if (this.played(this.toy, dt, input, camera, turn !== 0 || tilt !== 0)) return; // on a trampoline's mat or a swing
@@ -315,7 +334,7 @@ export class Player {
     // In water: slower the deeper it is, running hardly helps from knee deep, swimming is slow.
     const w = this.water;
     this.stooped = !this.flying && !!this.tower?.underRoof(this.x, this.z, this.feet); // under the play tower's little roof
-    this.crouching = !this.flying && (input.downHeld || this.stooped) && !w?.swimming;
+    this.crouching = !this.flying && (input.downHeld || this.stooped || !!roll) && !w?.swimming;
     this.crouchT += ((this.crouching ? 1 : 0) - this.crouchT) * (1 - Math.exp(-dt * 12));
     // The full sprint only forward; sideways and backwards 70 % of it (footMove.ts sprintShare). Running your own way, every way.
     const share = w?.swimming || this.ownWay ? 1 : sprintShare(input.moveX, input.moveY);
@@ -353,7 +372,8 @@ export class Player {
       const top = this.walkSpeed * SPRINT_FACTOR * this.turbo;
       const air = this.feet > this.ground.y + 0.01; // feet off the ground as the last frame left them: a jump or a fall
       if (!air) this.offLadder = false;
-      if (this.glide > 0 || this.offLadder || this.flying || w?.swimming || Math.hypot(this.vx, this.vz) > top + 0.01) {
+      if (roll) Object.assign(this, { vx: roll.x * roll.v, vz: roll.z * roll.v }); // over you go, whatever the keys say
+      else if (this.glide > 0 || this.offLadder || this.flying || w?.swimming || Math.hypot(this.vx, this.vz) > top + 0.01) {
         const blend = 1 - Math.exp(-(this.glide > 0 ? 3 : 12) * dt); // just off the slide: its speed dies away slowly
         this.vx += (tx - this.vx) * blend;
         this.vz += (tz - this.vz) * blend;
@@ -432,7 +452,7 @@ export class Player {
     const moving = Math.hypot(this.vx, this.vz);
     const onFoot = !this.flying && this.feet <= this.ground.y + 0.01;
     // A footstep every stride: about 0.85 m walking, 1.2 m running. The stride's clock goes on with each.
-    if (onFoot && moving > 0.3 && this.vy >= 0) {
+    if (onFoot && moving > 0.3 && this.vy >= 0 && !roll) {
       const was = Math.floor(this.stride);
       this.stride += (moving * dt) / (0.65 + 0.15 * moving);
       if (this.drawnStep() ?? Math.floor(this.stride) > was) this.onStep(moving);
@@ -481,6 +501,11 @@ export class Player {
         nod = -0.14 * this.stumble * e;
         tip = 0.09 * this.stumble * this.stumbleSide * e;
       }
+    }
+    if (roll) {
+      const over = Math.sin(Math.PI * Math.min(1, roll.t / ROLL.time));
+      knees = Math.max(knees, ROLL.dip * over * (still ? 0.4 : 1));
+      if (!still) [nod, tip] = [-ROLL.nod * over, ROLL.tip * over];
     }
     camera.position.set(this.x + un.x, this.eyeY - this.down * 1.3 - knees, this.z + un.z);
     camera.rotation.set(this.pitch + nod + un.tip, this.yaw, this.down * 0.5 + tip, 'YXZ');
@@ -638,6 +663,28 @@ export class Player {
       this.onChuteLand();
     }
     this.feet = this.peak = next;
+  }
+
+  /** On through a landing roll by `dt` s: null once you are up again, or off the ground, in the water or beaten. */
+  private rolls(dt: number): { t: number; x: number; z: number; v: number } | null {
+    const r = this.roll;
+    if (r && ((r.t += dt) >= ROLL.time || this.feet - this.ground.y > STEP_UP || this.water || this.flying || this.chute !== null || this.down > 0)) this.roll = null;
+    return this.roll;
+  }
+
+  /** Down, and over: the way you came, standing still the way you face, a step short of the next edge. */
+  private goOver(): void {
+    const sp = Math.hypot(this.vx, this.vz);
+    const yaw = this.facing ?? this.yaw;
+    const x = sp > 0.5 ? this.vx / sp : -Math.sin(yaw);
+    const z = sp > 0.5 ? this.vz / sp : -Math.cos(yaw);
+    let v = Math.min(ROLL.fast, Math.max(ROLL.slow, sp));
+    for (let d = 0.3, y = this.feet; d < v * ROLL.time + 0.6; d += 0.3) {
+      const on = this.world.groundAt(this.x + x * d, this.z + z * d, y, STEP_UP).y;
+      if (y - on > STEP_UP) v = Math.max(0, d - 0.6) / ROLL.time;
+      y = on;
+    }
+    this.roll = { t: 0, x, z, v };
   }
 
   /**
@@ -829,7 +876,7 @@ export class Player {
       this.ground = this.world.groundAt(this.x, this.z, this.feet, STEP_UP);
       this.peak = m.over.deep ? Math.max(this.peak, this.feet) : this.feet; // over a rail and down: from over the rail
       if (k >= 1 && !m.over.deep) {
-        this.onLand(m.over.drop, 0);
+        this.onLand(m.over.drop, 0, false);
         this.landed(m.over.drop);
       } else if (this.ground.y > Math.max(m.y0, m.y1)) this.ground = { ...this.ground, y: Math.max(m.y0, m.y1) }; // over its top: still in the air
       return;
@@ -960,7 +1007,9 @@ export class Player {
     const speed = -this.vy, fallen = this.peak - floor;
     this.vy = 0;
     if (speed <= 2.5) return;
-    this.onLand(speed, fallen > 0 ? fallen : 0);
-    this.landed(speed);
+    const rolled = fallen > ROLL.from && performance.now() - this.ducked <= ROLL.late && !this.flying && !this.wetHere?.swimming;
+    this.onLand(speed, fallen > 0 ? fallen : 0, rolled);
+    if (rolled) this.goOver();
+    else this.landed(speed);
   }
 }
