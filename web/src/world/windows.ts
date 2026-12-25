@@ -22,7 +22,19 @@ import { probeOn, usesProbe } from './glassLook';
  * where glass is drawn). Each room has its own depth, walls, floor, a cabinet or sofa, a picture, a door,
  * and about one in ten its curtains closed, all from one number per window. Low and phones get a flat
  * back wall in the room's colour instead. At night (setWindowNight) about half the rooms light up warm.
+ *
+ * Further than FRAMES_FAR metres the pane draws its own frame (25 Dec 2026): it takes in the 5 cm round the glass and
+ * paints the frame, the bar and the transom there, each as large a share of a pixel as it covers. The modelled ones are
+ * thinner than a pixel from there on and fell apart into dots, and they were most of the triangles of a street for what
+ * they show: they sink behind the pane (sashes) and are only drawn in the tiles round you (world/tiles.ts `close`).
  */
+
+/** Metres from the eye where the panes take over their frames; the modelled ones sink away over the next SINK. */
+export const FRAMES_FAR = 58;
+const SINK = 10;
+/** A window frame's width round its glass, and half that of the bar and the transom (world/surroundings.ts buildOpenings). */
+const RIM = 0.05;
+const BAR = 0.03;
 
 /** The atlas: 4 by 2 cells of CELL pixels, each a covering seen from outside. */
 const CELL = 128;
@@ -131,7 +143,13 @@ export interface PaneLook {
   home?: number;
   /** Bits: 1 above the ground floor, 2 a wall lamp's glass (no room behind), 4 that lamp lit at night */
   flags?: number;
+  /** Its frame's colour (linear), where the glass draws its own frame further off, and what crosses it: 1 a bar down the middle, 2 a transom under a top light */
+  frame?: THREE.Color;
+  bars?: number;
 }
+
+/** How far under a window's top its transom lies, for a glass `h` high. */
+export const transomDown = (h: number): number => Math.min(0.5, 0.3 * h);
 
 /**
  * What a window has behind it. `x, z`: its middle; `nx, nz`: which way its wall faces; `upper`: above
@@ -198,18 +216,44 @@ export function paneGeometry(at: THREE.Vector3, d: THREE.Vector3, n: THREE.Vecto
   const looks = new Float32Array(pos.count * 4);
   const rooms = new Float32Array(pos.count * 4);
   const homes = new Float32Array(pos.count * 2);
+  const frames = new Uint8Array(pos.count * 4);
+  // Its square root, so a dark frame keeps its colour in 8 bits; the last: 0 no frame, else 1 and the bars' bits.
+  const frame = look.frame ? [look.frame.r, look.frame.g, look.frame.b].map((c) => Math.round(Math.sqrt(Math.min(1, c)) * 255)) : [0, 0, 0];
+  frame.push(look.frame ? 1 + 2 * (look.bars ?? 0) : 0);
   const home = look.home ?? hash(Math.round(at.x / 7), Math.round(at.z / 7));
   for (let k = 0; k < pos.count; k++) {
     colors.set([look.tint.r, look.tint.g, look.tint.b], k * 3);
     looks.set([look.cell, look.roughness, look.f0, (look.mirror ? -1 : 1) * look.room], k * 4);
     rooms.set([w, h, look.sill, look.seed], k * 4);
     homes.set([home, look.flags ?? 0], k * 2);
+    frames.set(frame, k * 4);
   }
   g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   g.setAttribute('look', new THREE.BufferAttribute(looks, 4));
   g.setAttribute('room', new THREE.BufferAttribute(rooms, 4));
   g.setAttribute('home', new THREE.BufferAttribute(homes, 2));
+  g.setAttribute('frame', new THREE.BufferAttribute(frames, 4, true));
   return g;
+}
+
+/**
+ * For the modelled frames, bars and sills: beyond FRAMES_FAR they go back along the line of sight, 20 cm over SINK
+ * metres, behind the pane that draws them from there on. They stay where they were in the picture, only deeper.
+ */
+export function sashes<T extends THREE.MeshStandardMaterial>(m: T): T {
+  const before = m.onBeforeCompile;
+  m.onBeforeCompile = (shader, renderer) => {
+    before.call(m, shader, renderer);
+    shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+      {
+        float sashFar = length(mvPosition.xyz);
+        mvPosition.xyz *= 1.0 + 0.2 * smoothstep(${FRAMES_FAR.toFixed(1)}, ${(FRAMES_FAR + SINK).toFixed(1)}, sashFar) / max(sashFar, 1.0);
+        gl_Position = projectionMatrix * mvPosition;
+      }`);
+  };
+  const key = m.customProgramCacheKey.bind(m);
+  m.customProgramCacheKey = () => `${key()}|sashes`;
+  return m;
 }
 
 /** At night: 0 by day, 1 at full night (setWindowNight). */
@@ -348,8 +392,17 @@ export function paneMaterial(): THREE.MeshStandardMaterial {
     shader.uniforms.windowNight = night;
     shader.uniforms.windowTime = clock;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 look;\nattribute vec4 room;\nattribute vec2 home;\nvarying vec4 vLook;\nvarying vec4 vRoom;\nvarying vec2 vHome;\nvarying vec2 vPane;\n#ifdef ROOMS\nvarying vec3 vRay;\n#endif')
+      .replace('#include <common>', '#include <common>\nattribute vec4 look;\nattribute vec4 room;\nattribute vec2 home;\nattribute vec4 frame;\nflat varying vec4 vFrame;\nvarying vec4 vLook;\nvarying vec4 vRoom;\nvarying vec2 vHome;\nvarying vec2 vPane;\n#ifdef ROOMS\nvarying vec3 vRay;\n#endif')
       .replace('#include <uv_vertex>', '#include <uv_vertex>\nvLook = look;\nvRoom = room;\nvHome = home;\nvPane = uv;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        // Further off the pane takes in its frame (along the wall as u runs, and up) and draws it (below).
+        vFrame = vec4(frame.rgb * frame.rgb, 0.0);
+        if (frame.a > 0.0 && distance((modelMatrix * vec4(transformed, 1.0)).xyz, cameraPosition) > ${FRAMES_FAR.toFixed(1)}) {
+          vFrame.a = floor(frame.a * 255.0 + 0.5);
+          vec2 side = uv * 2.0 - 1.0;
+          transformed += (normalize(vec3(normal.z, 0.0, -normal.x)) * side.x + vec3(0.0, side.y, 0.0)) * ${RIM.toFixed(3)};
+          vPane += side * ${RIM.toFixed(3)} / room.xy;
+        }`)
       .replace(
         '#include <project_vertex>',
         `#include <project_vertex>
@@ -372,9 +425,17 @@ export function paneMaterial(): THREE.MeshStandardMaterial {
         varying vec4 vRoom;
         varying vec2 vHome;
         varying vec2 vPane;
+        flat varying vec4 vFrame;
         #ifdef ROOMS
         varying vec3 vRay;
         #endif
+        // How much of a pixel "wide" metres across a strip covers that runs from 0 to "across" metres, the pixel's middle at
+        // "at". A strip thinner than a pixel is drawn a pixel wide and as much fainter: wherever it falls between the pixels
+        // the line is as bright, with no beads along it.
+        float stripShare(float at, float across, float wide) {
+          float drawn = max(across, wide);
+          return across / drawn * clamp((min(at + 0.5 * wide, drawn) - max(at - 0.5 * wide, 0.0)) / wide, 0.0, 1.0);
+        }
         // Walls (linear): warm and cool whites, beige, light grey, sage, pale blue, a terracotta and a dark accent wall.
         const vec3 WALLS[8] = vec3[8](vec3(0.80, 0.76, 0.68), vec3(0.74, 0.74, 0.72), vec3(0.66, 0.56, 0.42), vec3(0.50, 0.51, 0.52),
           vec3(0.45, 0.52, 0.42), vec3(0.46, 0.55, 0.64), vec3(0.60, 0.36, 0.26), vec3(0.16, 0.18, 0.21));
@@ -382,8 +443,9 @@ export function paneMaterial(): THREE.MeshStandardMaterial {
         const vec3 FLOORS[4] = vec3[4](vec3(0.50, 0.34, 0.19), vec3(0.24, 0.14, 0.08), vec3(0.42, 0.42, 0.40), vec3(0.14, 0.13, 0.13));`)
       .replace(
         '#include <color_fragment>',
-        `float wShut = 0.0; // 1 where a roller shutter outside covers the glass
+        `float wShut = 0.0; // 1 where a roller shutter outside covers the glass, or the frame
         {
+          vec2 frameAt = vPane * vRoom.xy, frameWide = max(fwidth(frameAt), vec2(1e-4)); // metres over the glass; a pixel's
           // What is behind the glass: the covering's cell (kept off its edges, where the next cell starts).
           vec2 p = clamp(vec2(vLook.w < 0.0 ? 1.0 - vPane.x : vPane.x, vPane.y), 0.03, 0.97);
           float cellNo = vLook.x > 7.5 ? 0.0 : vLook.x; // a shutter or a plant: the bare glass's cell, then drawn below
@@ -537,6 +599,17 @@ export function paneMaterial(): THREE.MeshStandardMaterial {
           if (vHome.y > 1.5) {
             diffuseColor.rgb = vec3(0.7, 0.69, 0.66);
             totalEmissiveRadiance = vec3(1.0, 0.62, 0.3) * 6.0 * windowNight * step(3.5, vHome.y);
+          }
+          // Further off, its frame, bar and transom: as much of the pixel as they cover, so no line breaks up into dots.
+          if (vFrame.a > 0.5) {
+            vec2 fromEdge = min(frameAt, vRoom.xy - frameAt) + ${RIM.toFixed(3)};
+            float glassy = (1.0 - stripShare(fromEdge.x, ${RIM.toFixed(3)}, frameWide.x)) * (1.0 - stripShare(fromEdge.y, ${RIM.toFixed(3)}, frameWide.y));
+            float barWide = max(${(2 * BAR).toFixed(3)}, frameWide.x), transomWide = max(${(2 * BAR).toFixed(3)}, frameWide.y);
+            if (mod(floor(vFrame.a * 0.5), 2.0) > 0.5) glassy *= 1.0 - stripShare(frameAt.x - 0.5 * (vRoom.x - barWide), ${(2 * BAR).toFixed(3)}, frameWide.x);
+            if (vFrame.a > 4.5) glassy *= 1.0 - stripShare(frameAt.y - vRoom.y + min(0.5, 0.3 * vRoom.y) + 0.5 * transomWide, ${(2 * BAR).toFixed(3)}, frameWide.y);
+            diffuseColor.rgb = mix(vFrame.rgb, diffuseColor.rgb, glassy);
+            totalEmissiveRadiance *= glassy;
+            wShut = max(wShut, 1.0 - glassy);
           }
         }`,
       )

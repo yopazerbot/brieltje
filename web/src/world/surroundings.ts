@@ -7,7 +7,7 @@ import { solidNormals } from './normals';
 import type { Piece, TileData } from './tiles';
 import { fieldRows } from './fields';
 import { sway } from './wind';
-import { paneGeometry, paneLook, paneMaterial, porchPoolMaterial, COVER } from './windows';
+import { paneGeometry, paneLook, paneMaterial, porchPoolMaterial, COVER, sashes, transomDown } from './windows';
 import { brickLook, byteAttribute, frameColour, glazeable, Houses, isBrick, renderable, roofLook, stable } from './facadeLook';
 import { brickSurface } from './brickSurface';
 import { toneClayRoof } from './roofTone';
@@ -29,13 +29,13 @@ import { pointInside } from './houseKeys';
 import { boardColour } from './outbuildings';
 import { clearOfRoofs, eaveOf, flatEdgeSides, footOf, FRAME, RoofGrid, type Downpipe, type Hole } from './housePlan';
 import { cutWall } from './wallCut';
-import { bandedWalls, boxSides, chimney, COPING_DEEP, FASCIA_DEEP, flatEdge, flatRoofParts, flatStrip, openingTrim, roofEdges, roofExtras, roofFrame, type OpeningContext, type RoofEdges, type SolarArray } from './houseTrim';
+import { bandedWalls, boxSides, chimney, COPING_DEEP, face, FASCIA_DEEP, flatEdge, flatRoofParts, flatStrip, openingTrim, roofEdges, roofExtras, roofFrame, type OpeningContext, type RoofEdges, type SolarArray } from './houseTrim';
 import { doorColour, FLAT_STRIP_SHARE, GARAGE_MADE_UP, garageColour, houseStyle, roofTile } from './houseStyle';
 import { roofRelief, TILE_BYTE } from './roofRelief';
 import type { RoofField } from './roofField';
 import { inHomes } from './modelRoofs';
 import { snowy } from './snowCover';
-import { wireGeometry, wireMaterial } from './thinWires';
+import { thin, thinMaterial, wireGeometry, wireMaterial, ZINC } from './thinWires';
 import { sunOnWalls } from './wallSun';
 
 /**
@@ -91,9 +91,14 @@ for (const m of [nearLeafMat, nearNeedleMat, branchMat, fineWoodMat, nearTwigMat
 enlist([], [leafMat, barkMat]);
 // The ground's baked shade (world/groundShade.ts) takes no cut-out shapes: the smooth crowns throw it for the cards.
 bakeStandIns.add(plainForBake);
-const gutterMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.55 });
+// The downpipes' fronts, never thinner than a pixel (world/thinWires.ts), and the gutters with the rest of the pipes, only
+// in the tiles round you: further off the board behind a gutter shows it (world/houseTrim.ts roofEdges).
+const pipeMat = thinMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.55 }));
+const gutterMat = thinMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.55 }), true);
 // Snow lies on what faces up: sills, chimney caps, doorsteps (world/snowCover.ts).
 const frameMat = snowy(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55 }));
+// The same for what the panes draw themselves further off, only in the tiles round you (world/windows.ts sashes).
+const sashMat = sashes(snowy(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55 })));
 // The box balls by the front doors (world/doorPots.ts): leaves have no sheen, and the frames' gloss made a grey, shiny
 // globe of the ball under its sprigs. With the sprigs (Medium and up) it is their dark inside; without them (Low, a
 // phone) it is the ball's own green, lighter. A colour, no other shader.
@@ -104,6 +109,8 @@ enlist([], [], (full) => potBallMat.color.setScalar(full ? 0.45 : 3.5));
 // and 5 cm at 220 m, and they fought with the wall behind from there. (Not the window frames: their panes lie 8 mm in
 // front of them.) The same shader as the frames, one more draw call per set.
 const trimMat = snowy(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2 }));
+// The boards along the roofs' edges, the flat roofs' trims and the doors' frames: never thinner than a pixel either.
+const edgeMat = thinMaterial(snowy(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2 })));
 // Opaque and glossy: from outside, windows mostly mirror the sky over what hangs behind them (world/windows.ts).
 const paneMat = paneMaterial();
 // The fences' posts (the Street View walk of 3 Dec 2026: no white posts anywhere): weathered concrete, green-coated
@@ -115,6 +122,7 @@ const woodPostMat = new THREE.MeshStandardMaterial({ color: '#6b5f50', roughness
 const postCastMat = new THREE.MeshStandardMaterial();
 const lampMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.5 });
 const CABLE = 0.028; // m across
+const UP = new THREE.Vector3(0, 1, 0);
 const cableMat = wireMaterial(new THREE.MeshStandardMaterial({ color: '#1d1e20', roughness: 0.6 }), CABLE);
 // Not in the ground's baked shade (world/groundShade.ts): a wire is thinner than a texel there, and its shadow came
 // out as a row of dark smudges along the pavement under it.
@@ -123,7 +131,7 @@ const panelEdgeMat = new THREE.MeshStandardMaterial({ color: '#8f9398', roughnes
 let panelMat: THREE.MeshStandardMaterial | null = null;
 // The sun's shadow beyond the real-time maps, from the heights round them (world/wallSun.ts): on the houses' walls,
 // gables, roofs and what sits on them, the posts and the lamps; not on the ground (its own bake) nor the trees.
-for (const m of [gableMat, skylightFrame, gableFrame, gutterMat, frameMat, potBallMat, trimMat, paneMat, postMat, steelPostMat, woodPostMat, lampMat, panelEdgeMat]) sunOnWalls(m);
+for (const m of [gableMat, skylightFrame, gableFrame, pipeMat, gutterMat, frameMat, sashMat, potBallMat, trimMat, edgeMat, paneMat, postMat, steelPostMat, woodPostMat, lampMat, panelEdgeMat]) sunOnWalls(m);
 /** What stands on the ground among the blocks that are not brick walls: sheds, carports, garden walls, posts. */
 const STANDING = new Set(['concrete', 'stone', 'bluestone', 'alu', 'old_wood', 'steel']);
 /** A house's brick, its render and the sun's shadow beyond the maps. */
@@ -137,7 +145,7 @@ const material = (key: string, make: () => THREE.Material) => {
 
 interface RoofParts {
   /** Gutters and downpipes (vertex colours) */
-  gutters?: THREE.BufferGeometry | null;
+  gutters?: Gutters;
   roof: THREE.BufferGeometry;
   gables: THREE.BufferGeometry;
   glass: THREE.BufferGeometry | null;
@@ -270,47 +278,57 @@ function closeUnder(r: RoofSpec, out: number[], wall: (a: number, b: number, y: 
   return 6;
 }
 
+/** Gutters and pipes: what shows from afar (the pipes' fronts) and what is only drawn near by. */
+interface Gutters {
+  far: THREE.BufferGeometry[];
+  near: THREE.BufferGeometry[];
+}
+
+/**
+ * A square pipe `h` high: its front, and near by its sides and its back (which throws the shadow). `at` its middle, `d`
+ * along the wall, `n` out of it.
+ */
+function pipe(out: Gutters, at: THREE.Vector3, d: THREE.Vector3, n: THREE.Vector3, h: number, color: THREE.Color): void {
+  out.far.push(thin(boxSides(slab(at, d, n, 0.08, h, 0.08, color), [4]), UP));
+  out.near.push(thin(boxSides(slab(at, d, n, 0.08, h, 0.08, color), [0, 1, 5]), null));
+}
+
 /**
  * Gutters along a roof's eaves and a downpipe from each down to the ground, against the wall:
  * the eaves of both long sides of a gable roof, all four of a hip roof, the low side of a shed (and the far side of a
- * closed one).
+ * closed one). `boxed`: a board behind each gutter shows it further off (world/houseTrim.ts roofEdges).
  */
-function gutters(r: RoofSpec, c: THREE.Vector2[], L: number, W: number, along: THREE.Vector2, across: THREE.Vector2, o: number, eaves: number): THREE.BufferGeometry | null {
-  const color = new THREE.Color(r.gutter ?? '#8f9396');
+function gutters(r: RoofSpec, c: THREE.Vector2[], L: number, W: number, along: THREE.Vector2, across: THREE.Vector2, o: number, eaves: number, boxed: boolean): Gutters {
+  const color = new THREE.Color(r.gutter ?? ZINC);
   const foot = r.base ?? r.y - 2.7;
-  const up = new THREE.Vector3(0, 1, 0);
-  const box = (at: THREE.Vector3, d: THREE.Vector3, n: THREE.Vector3, w: number, h: number, t: number) => {
-    if (d.clone().cross(up).dot(n) < 0) d = d.clone().negate(); // right-handed, so faces point out
-    return slab(at, d, n, w, h, t, color);
-  };
   const v3 = (v: THREE.Vector2, y = 0) => new THREE.Vector3(v.x, y, v.y);
   const corner = (a: number, b: number) => c[0].clone().addScaledVector(along, a).addScaledVector(across, b);
   // Each eave: from, to (with the overhang), outward, and whether it gets a downpipe.
   const lines: [THREE.Vector2, THREE.Vector2, THREE.Vector2][] = [[corner(-o, -o), corner(L + o, -o), across.clone().negate()]];
   if (r.shape !== 'shed' || r.closed) lines.push([corner(-o, W + o), corner(L + o, W + o), across.clone()]);
   if (r.shape === 'hip') lines.push([corner(-o, -o), corner(-o, W + o), along.clone().negate()], [corner(L + o, -o), corner(L + o, W + o), along.clone()]);
-  const out: THREE.BufferGeometry[] = [];
+  const out: Gutters = { far: [], near: [] };
   lines.forEach(([p, q, n], k) => {
     const d = v3(q.clone().sub(p).normalize());
     const nn = v3(n);
+    if (d.clone().cross(UP).dot(nn) < 0) d.negate(); // right-handed, so faces point out
     const length = p.distanceTo(q);
     // A closed wedge's far eaves (world/roofPlan.ts): under the far slope's edge, its pipe down to what stands behind.
     const far = k === 1 && r.closed ? r.closed : null;
     const eave = far ? far.far - ((r.ridge - far.far) / Math.max(0.01, W - far.at)) * o : eaves;
     const base = far ? far.foot : foot;
-    out.push(box(v3(p.clone().add(q).multiplyScalar(0.5).addScaledVector(n, 0.07), eave - 0.06), d, nn, length, 0.1, 0.13));
+    // Its back lies against the board behind it.
+    (boxed ? out.near : out.far).push(thin(boxSides(slab(v3(p.clone().add(q).multiplyScalar(0.5).addScaledVector(n, 0.07), eave - 0.06), d, nn, length, 0.1, 0.13, color), [0, 1, 2, 3, 4]), d));
     if (cardsBuilt()) houseSpots.gutters.push({ a: [p.x + n.x * 0.07, p.y + n.y * 0.07], b: [q.x + n.x * 0.07, q.y + n.y * 0.07], y0: eave - 0.11, y1: eave - 0.01, half: 0.065, color: [color.r, color.g, color.b] });
     if (k > 1 || eave - base < 1.5) return; // downpipes on the two long sides only
     // Near one end (opposite ends on the two sides): along the wall, then a short bend out to the gutter.
     const at = k === 0 ? p.clone().addScaledVector(q.clone().sub(p).normalize(), o + 0.3) : q.clone().addScaledVector(p.clone().sub(q).normalize(), o + 0.3);
     const wall = at.clone().addScaledVector(n, -o + 0.06);
-    out.push(box(v3(wall, (base + eave - 0.2) / 2), d, nn, 0.08, eave - 0.2 - base, 0.08));
+    pipe(out, v3(wall, (base + eave - 0.2) / 2), d, nn, eave - 0.2 - base, color);
     if (cardsBuilt()) houseSpots.pipes.push({ x: wall.x, z: wall.y, y0: base, y1: eave - 0.2, r: 0.0566, square: true, nx: n.x, nz: n.y, wall: 0.06, color: [color.r, color.g, color.b] });
-    out.push(box(v3(wall.clone().addScaledVector(n, (o + 0.01) / 2), eave - 0.17), d, nn, 0.08, 0.07, o + 0.07));
+    out.near.push(thin(boxSides(slab(v3(wall.clone().addScaledVector(n, (o + 0.01) / 2), eave - 0.17), d, nn, 0.08, 0.07, o + 0.07, color), [0, 1, 2, 3]), null));
   });
-  const g = mergeGeometries(out);
-  out.forEach((x) => x.dispose());
-  return g;
+  return out;
 }
 
 /** `edges`: verge boards and ridge tiles in the house's trim (world/houseTrim.ts); none without. */
@@ -319,7 +337,7 @@ function roof(r: RoofSpec, edges?: RoofEdges): RoofParts {
   const { c, L, W, along, across } = frame;
   const o = 0.3;
   const eave = r.shape === 'shed' ? r.y - 0.15 : eaveOf(r, W); // the overhang drops a little
-  const gutter = gutters(r, c, L, W, along, across, o, eave);
+  const gutter = gutters(r, c, L, W, along, across, o, eave, !!edges?.eaves);
   const { trim, ridge } = edges ? roofEdges(r, frame, edges) : { trim: null, ridge: null };
   const mid = new THREE.Vector3(c[0].x + (c[2].x - c[0].x) / 2, (r.y + r.ridge) / 2, c[0].y + (c[2].y - c[0].y) / 2);
   /** The roof surface at (a along, b across), and a point of a gable at (b across, height y). */
@@ -469,10 +487,16 @@ function facingUp(g: THREE.BufferGeometry, n: THREE.Vector3, angle: number): THR
  * out of the wall and a stone threshold under a door; the rest stand a few centimetres proud of the brick, as they did.
  * `ground`: the flat ground's height, to tell the ground floor's windows from those above. `pitched`: the keys of the
  * houses with a pitched roof.
+ *
+ * A window's frame, bar, transom and sill, a door's handle and a garage door's sections are built only for the tiles
+ * round you (`near`): further off the pane draws its own frame, and a garage door is one plain board. They were most of
+ * a street's triangles, and thinner than a pixel. Of each box only the faces that can be seen.
  */
 function buildOpenings(list: Opening[], ground: number, houses: Houses, pitched: Set<number>, holes: Map<Opening, Hole>): Piece[] {
   const solid: THREE.BufferGeometry[] = [];
+  const near: THREE.BufferGeometry[] = [];
   const flat: THREE.BufferGeometry[] = [];
+  const edges: THREE.BufferGeometry[] = [];
   const glass: THREE.BufferGeometry[] = [];
   const pools: THREE.BufferGeometry[] = [];
   const pots: DoorPot[] = [];
@@ -502,7 +526,15 @@ function buildOpenings(list: Opening[], ground: number, houses: Houses, pitched:
     const out = (k: number) => mid.clone().addScaledVector(n, k - back);
     const home = houses.at(mid.x - n.x * 0.3, mid.z - n.z * 0.3); // the house the wall belongs to
     const frame = frameColour(o.f, home);
-    solid.push(slab(out(0.02), d, n, w + 0.1, h + 0.1, 0.05, frame));
+    // In a hole only the frame's face shows (4: a box's side towards you, see houseTrim.ts boxSides); proud of the wall, its edges as well.
+    const seen = hole ? [4] : [0, 1, 2, 3, 4];
+    if (o.k === 'w') near.push(boxSides(slab(out(0.02), d, n, w + 0.1, h + 0.1, 0.05, frame), seen));
+    else {
+      // A door's: its face round the door, nothing behind it (two faces a centimetre apart flicker from afar).
+      for (const s of [-1, 1]) edges.push(thin(face(out(0.045).addScaledVector(d, (s * (w + 0.05)) / 2), d, n, 0.05, h + 0.1, frame), UP));
+      for (const s of [-1, 1]) edges.push(thin(face(out(0.045).setY(mid.y + (s * (h + 0.05)) / 2), d, n, w, 0.05, frame), d));
+      if (!hole) near.push(boxSides(slab(out(0.02), d, n, w + 0.1, h + 0.1, 0.05, frame), [0, 1, 2, 3]));
+    }
     const round = openingTrim(o, d, n, w, mid, trim, back);
     // For the sashes and the doors' mouldings near the eye (world/houseDetail.ts), in the measures of the parts below.
     const spot = (k: number) => {
@@ -518,15 +550,20 @@ function buildOpenings(list: Opening[], ground: number, houses: Houses, pitched:
     // A stone threshold in the hole under a door (bluestone, as the steps; concrete under a garage door), level with its
     // foot and reaching 2 cm out of the wall.
     const threshold = (colour: string) => {
-      if (hole) solid.push(slab(mid.clone().addScaledVector(n, (0.02 - hole.depth) / 2).setY(y0 - FRAME / 2), d, n, w + 2 * FRAME, FRAME, hole.depth + 0.02, new THREE.Color(colour)));
+      if (hole) near.push(boxSides(slab(mid.clone().addScaledVector(n, (0.02 - hole.depth) / 2).setY(y0 - FRAME / 2), d, n, w + 2 * FRAME, FRAME, hole.depth + 0.02, new THREE.Color(colour)), [0, 1, 2, 4]));
     };
     if (o.k === 'w') {
       const upper = y0 - (ground + terrain.height(mid.x, mid.z)) > 2;
-      glass.push(paneGeometry(out(0.053), d, n, w, h, { ...paneLook(mid.x, mid.z, n.x, n.z, upper, i, h >= 1.9), home, ...(o.shed && { cell: COVER.none, home: 0 }) }, mid.x + mid.y + mid.z * 1.7));
-      if (w > 1.3) solid.push(slab(out(0.056), d, n, 0.06, h, 0.02, frame));
+      // On some houses a transom under a top light in the taller windows (world/houseStyle.ts).
+      // Not in a garden door (1.9 m or more: world/windows.ts paneLook), where it would cross at chest height.
+      const transom = !!round.style?.transom && h >= 1.25 && h < 1.9 && w >= 0.45;
+      glass.push(paneGeometry(out(0.053), d, n, w, h, {
+        ...paneLook(mid.x, mid.z, n.x, n.z, upper, i, h >= 1.9), home, frame, bars: (w > 1.3 ? 1 : 0) + (transom ? 2 : 0), ...(o.shed && { cell: COVER.none, home: 0 }),
+      }, mid.x + mid.y + mid.z * 1.7));
+      if (w > 1.3) near.push(boxSides(slab(out(0.056), d, n, 0.06, h, 0.02, frame), [0, 1, 4]));
       if (cardsBuilt()) {
         const q = spot(0.053);
-        const bar = round.style?.transom && h >= 1.25 && h < 1.9 && w >= 0.45 ? y1 - Math.min(0.5, 0.3 * h) : 0;
+        const bar = transom ? y1 - transomDown(h) : 0;
         const across = w > 1.3 ? [[q.s - w / 2, q.s - 0.03, 0.05, 0.03], [q.s + 0.03, q.s + w / 2, 0.03, 0.05]] : [[q.s - w / 2, q.s + w / 2, 0.05, 0.05]];
         const up = bar ? [[y0, bar - 0.03, 0.05, 0.03], [bar + 0.03, y1, 0.03, 0.05]] : [[y0, y1, 0.05, 0.05]];
         houseSpots.windows.push({
@@ -534,36 +571,31 @@ function buildOpenings(list: Opening[], ground: number, houses: Houses, pitched:
           lights: across.flatMap(([a, c, l, r]) => up.map(([e, f, u, v]) => light(a, c, e, f, [l, r, u, v]))),
         });
       }
-      // On some houses a transom under a top light in the taller windows (world/houseStyle.ts).
-      // Not in a garden door (1.9 m or more: world/windows.ts paneLook), where it would cross at chest height.
-      if (round.style?.transom && h >= 1.25 && h < 1.9 && w >= 0.45) {
-        // All but its back, which lies against the glass.
-        solid.push(boxSides(slab(out(0.056).setY(y1 - Math.min(0.5, 0.3 * h)), d, n, w, 0.06, 0.02, frame), [0, 1, 2, 3, 4]));
-      }
+      if (transom) near.push(boxSides(slab(out(0.056).setY(y1 - transomDown(h)), d, n, w, 0.06, 0.02, frame), [2, 3, 4]));
       // The sill in the house's stone: bluestone, a pale stone or anthracite aluminium.
       const stone = round.style ? new THREE.Color(round.style.sill) : sill;
       if (h >= 1.9) threshold('#6b7177'); // a garden door: no sill
-      else if (hole) solid.push(slab(mid.clone().addScaledVector(n, (0.05 - hole.depth) / 2).setY(y0 - 0.075), d, n, w + 0.2, 0.05, hole.depth + 0.05, stone)); // from the frame to 5 cm out
-      else solid.push(slab(out(0.06).setY(y0 - 0.075), d, n, w + 0.2, 0.05, 0.14, stone));
+      else if (hole) near.push(boxSides(slab(mid.clone().addScaledVector(n, (0.05 - hole.depth) / 2).setY(y0 - 0.075), d, n, w + 0.2, 0.05, hole.depth + 0.05, stone), [0, 1, 2, 3, 4])); // from the frame to 5 cm out
+      else near.push(boxSides(slab(out(0.06).setY(y0 - 0.075), d, n, w + 0.2, 0.05, 0.14, stone), [0, 1, 2, 3, 4]));
     } else if (o.k === 'd' && o.shed) {
       // A shed's: upright boards with a dark line between them, two strap hinges and a latch.
       threshold('#8d8a83');
       const board = new THREE.Color(boardColour(mid.x, mid.z));
-      solid.push(slab(out(0.045), d, n, w, h, 0.01, board.clone().multiplyScalar(0.3)));
+      solid.push(boxSides(slab(out(0.045), d, n, w, h, 0.01, board.clone().multiplyScalar(0.3)), [4]));
       const count = Math.max(4, Math.round(w / 0.16));
       for (let s = 0; s < count; s++) {
         const shade = 0.86 + 0.28 * stable(mid.x, mid.z, s);
-        solid.push(slab(out(0.055).addScaledVector(d, ((s + 0.5) / count - 0.5) * w), d, n, w / count - 0.012, h, 0.014, board.clone().multiplyScalar(shade)));
+        solid.push(boxSides(slab(out(0.055).addScaledVector(d, ((s + 0.5) / count - 0.5) * w), d, n, w / count - 0.012, h, 0.014, board.clone().multiplyScalar(shade)), [4]));
       }
       const iron = new THREE.Color('#2a2a2b');
-      for (const y of [y0 + 0.28, y1 - 0.28]) solid.push(slab(out(0.066).addScaledVector(d, -w * 0.13).setY(y), d, n, w * 0.74, 0.045, 0.008, iron));
-      solid.push(slab(out(0.072).addScaledVector(d, w * 0.39).setY(y0 + 1.02), d, n, 0.035, 0.17, 0.02, iron));
+      for (const y of [y0 + 0.28, y1 - 0.28]) near.push(slab(out(0.066).addScaledVector(d, -w * 0.13).setY(y), d, n, w * 0.74, 0.045, 0.008, iron));
+      near.push(slab(out(0.072).addScaledVector(d, w * 0.39).setY(y0 + 1.02), d, n, 0.035, 0.17, 0.02, iron));
     } else if (o.k === 'd') {
       threshold('#6b7177');
       const panel = new THREE.Color(doorColour(o.c ?? '#6b4a32'));
-      solid.push(slab(out(0.05), d, n, w, h, 0.02, panel));
+      solid.push(boxSides(slab(out(0.05), d, n, w, h, 0.02, panel), [4]));
       glass.push(paneGeometry(out(0.067).setY(y0 + h * 0.72), d, n, w * 0.3, h * 0.35, { ...paneLook(mid.x, mid.z, n.x, n.z, false, i), cell: COVER.none, sill: h * 0.545, home }, mid.x + mid.z * 1.7));
-      solid.push(slab(out(0.07).addScaledVector(d, w * 0.38).setY(y0 + 1.05), d, n, 0.03, 0.18, 0.03, new THREE.Color('#9a9a96')));
+      near.push(slab(out(0.07).addScaledVector(d, w * 0.38).setY(y0 + 1.05), d, n, 0.03, 0.18, 0.03, new THREE.Color('#9a9a96')));
       if (cardsBuilt()) {
         const [q, g] = [spot(0.06), spot(0.067)];
         const hand = q.s + (d.x * q.ax + d.z * q.az) * w * 0.38;
@@ -579,28 +611,32 @@ function buildOpenings(list: Opening[], ground: number, houses: Houses, pitched:
       // A made-up colour (an outbuilding's door, world/houseStyle.ts) agrees with its frame; none darker than anthracite.
       const madeUp = h < 2.18 && GARAGE_MADE_UP.includes(o.c ?? '');
       const panel = new THREE.Color(doorColour(madeUp ? garageColour(`#${frame.getHexString()}`) : o.c ?? '#ece8df'));
-      // Behind the sections, so the grooves between them are the door's own colour in shadow, not the white frame.
-      solid.push(slab(out(0.048), d, n, w, h, 0.004, panel.clone().multiplyScalar(0.35)));
+      // The whole door as one board behind its sections: what there is of it further off.
+      solid.push(face(out(0.04), d, n, w, h, panel));
+      // Behind the sections, so the grooves between them are the door's own colour in shadow.
+      near.push(face(out(0.05), d, n, w, h, panel.clone().multiplyScalar(0.35)));
       // Each section with the lip along its top, which leans out and catches the sky over it (lit as turned 45 degrees
       // up): a light line on every section, in the sun and in the shade, where a dark door was one black plane.
       const k = 5;
       const lip = 0.06;
       for (let s = 0; s < k; s++) {
         const top = y0 + (h * (s + 1)) / k - 0.01;
-        const face = h / k - 0.02 - lip;
-        solid.push(slab(out(0.05).setY(top - lip - face / 2), d, n, w, face, 0.02, panel));
-        solid.push(facingUp(slab(out(0.05).setY(top - lip / 2), d, n, w, lip, 0.02, panel), n, 0.8));
+        const board = h / k - 0.02 - lip;
+        near.push(boxSides(slab(out(0.05).setY(top - lip - board / 2), d, n, w, board, 0.02, panel), [3, 4]));
+        near.push(boxSides(facingUp(slab(out(0.05).setY(top - lip / 2), d, n, w, lip, 0.02, panel), n, 0.8), [2, 4]));
       }
     }
   });
   const out: Piece[] = [];
-  const add = (geos: THREE.BufferGeometry[], material: THREE.Material, tag: string) => {
+  const add = (geos: THREE.BufferGeometry[], material: THREE.Material, tag: string, close = false) => {
     if (!geos.length) return;
-    out.push({ material, geometry: mergeGeometries(geos), tag, shadow: false, small: true });
+    out.push({ material, geometry: mergeGeometries(geos), tag, shadow: false, small: true, close });
     geos.forEach((g) => g.dispose());
   };
   add(solid, frameMat, 'alu');
+  add(near, sashMat, 'alu', true);
   add(flat, trimMat, 'alu');
+  add(edges, edgeMat, 'alu');
   add(glass, paneMat, 'black_glass');
   out.push(...potPieces(pots, frameMat, potBallMat));
   // The porch lamps' light round them at night (world/windows.ts): after the glass, added to what is there.
@@ -615,21 +651,16 @@ function buildOpenings(list: Opening[], ground: number, houses: Houses, pitched:
  * A flat roof's downpipe (world/housePlan.ts `planDownpipes`), with the gutters: a spout out through the roof's edge into
  * a hopper head, and the pipe from it down to the ground, in zinc grey.
  */
-function downpipe(p: Downpipe): THREE.BufferGeometry {
-  const zinc = new THREE.Color('#8f9396');
+function downpipe(p: Downpipe, out: Gutters): void {
+  const zinc = new THREE.Color(ZINC);
   const n = new THREE.Vector3(p.n[0], 0, p.n[1]);
   const d = new THREE.Vector3(p.d[0], 0, p.d[1]);
   if (d.clone().cross(new THREE.Vector3(0, 1, 0)).dot(n) < 0) d.negate(); // right-handed, so faces point out
-  const at = (out: number, y: number) => new THREE.Vector3(p.x + n.x * out, y, p.z + n.z * out);
+  const at = (k: number, y: number) => new THREE.Vector3(p.x + n.x * k, y, p.z + n.z * k);
   if (cardsBuilt()) houseSpots.pipes.push({ x: p.x, z: p.z, y0: p.bottom, y1: p.top - 0.18, r: 0.0566, square: true, nx: n.x, nz: n.z, wall: 0.07, color: [zinc.r, zinc.g, zinc.b] });
-  const parts = [
-    slab(at(0, (p.bottom + p.top - 0.18) / 2), d, n, 0.08, p.top - 0.18 - p.bottom, 0.08, zinc),
-    slab(at(0, p.top - 0.1), d, n, 0.16, 0.16, 0.14, zinc),
-  ];
-  if (p.spout) parts.push(slab(at(-0.05, p.top + 0.03), d, n, 0.06, 0.06, 0.12, zinc));
-  const g = mergeGeometries(parts);
-  parts.forEach((x) => x.dispose());
-  return g;
+  pipe(out, at(0, (p.bottom + p.top - 0.18) / 2), d, n, p.top - 0.18 - p.bottom, zinc);
+  out.near.push(thin(boxSides(slab(at(0, p.top - 0.1), d, n, 0.16, 0.16, 0.14, zinc), [0, 1, 2, 3, 4]), null));
+  if (p.spout) out.near.push(thin(boxSides(slab(at(-0.05, p.top + 0.03), d, n, 0.06, 0.06, 0.12, zinc), [0, 1, 2, 3]), null));
 }
 
 const postGeo = new THREE.BoxGeometry(0.1, 1, 0.1).translate(0, 0.5, 0);
@@ -773,11 +804,11 @@ type Pole = NonNullable<Surroundings['poles']>[number];
  */
 export function buildTile(data: TileData, poles: Pole[], renderer: THREE.WebGLRenderer, ground: number, detail: (x: number, z: number) => boolean, roofs?: RoofField): Piece[] {
   // Geometry per material, merged at the end: blocks, roofs and gables together.
-  const parts = new Map<THREE.Material, { geos: THREE.BufferGeometry[]; tag: string; shadow: boolean; order?: number; small?: boolean }>();
-  const put = (mat: THREE.Material, g: THREE.BufferGeometry, tag: string, shadow = true, order?: number, small?: boolean) => {
+  const parts = new Map<THREE.Material, { geos: THREE.BufferGeometry[]; tag: string; shadow: boolean; order?: number; small?: boolean; close?: boolean }>();
+  const put = (mat: THREE.Material, g: THREE.BufferGeometry, tag: string, shadow = true, order?: number, small?: boolean, close?: boolean) => {
     const e = parts.get(mat);
     if (e) e.geos.push(g);
-    else parts.set(mat, { geos: [g], tag, shadow, order, small });
+    else parts.set(mat, { geos: [g], tag, shadow, order, small, close });
   };
   const coloured = (m: THREE.Material) => (m as THREE.MeshStandardMaterial).vertexColors;
   // Each house its own shade of brick, render or not, roof covering and frames (world/facadeLook.ts), the same in every
@@ -793,7 +824,7 @@ export function buildTile(data: TileData, poles: Pole[], renderer: THREE.WebGLRe
   let grid: RoofGrid | null = null;
   const roofGrid = () => (grid ??= new RoofGrid((data.whole ?? data).roofs.map((r) => index.drawn.get(r) ?? r)));
   // Gutters and downpipes, from the roofs and the flat roofs' lids.
-  const gutterGeos: THREE.BufferGeometry[] = [];
+  const pipes: Gutters = { far: [], near: [] };
   // The flat roofs' lids: gravel's texture without its ochre, the covering's colour per vertex (taking the snow, as
   // nb_roof's).
   const flatMat = material('flat', () => {
@@ -835,9 +866,9 @@ export function buildTile(data: TileData, poles: Pole[], renderer: THREE.WebGLRe
       if (own && !parapet) {
         const colour = new THREE.Color(style.flatEdge === 'fascia' ? style.trim : style.coping);
         const free = clearOfRoofs(p, sides, roofGrid(), style.flatEdge === 'fascia' ? FASCIA_DEEP : COPING_DEEP);
-        for (const e of flatEdge(p, colour, free, style.flatEdge)) put(trimMat, e, 'alu', false, undefined, true);
+        for (const e of flatEdge(p, colour, free, style.flatEdge)) put(edgeMat, e, 'alu', false, undefined, true);
       } else if (style && !own && stable(house!.key, 73) < FLAT_STRIP_SHARE) {
-        for (const e of flatStrip(p, new THREE.Color(style.trim), sides)) put(trimMat, e, 'alu', false, undefined, true);
+        for (const e of flatStrip(p, new THREE.Color(style.trim), sides)) put(edgeMat, e, 'alu', false, undefined, true);
       }
       if (own) {
         // A low brick parapet round its free sides on some, a dome rooflight on some (world/houseTrim.ts).
@@ -847,8 +878,8 @@ export function buildTile(data: TileData, poles: Pole[], renderer: THREE.WebGLRe
         for (const b of blocks) put(wallMat(brick), walls(wall.m, wall.key, prismGeometry(b)), brickTag);
         for (const b of bits) put(frameMat, b, 'alu', false, undefined, true);
       }
-      const pipe = index.downpipes.get(p);
-      if (pipe) gutterGeos.push(downpipe(pipe));
+      const spout = index.downpipes.get(p);
+      if (spout) downpipe(spout, pipes);
     }
   }
 
@@ -880,7 +911,7 @@ export function buildTile(data: TileData, poles: Pole[], renderer: THREE.WebGLRe
     const g = roof(r, edges);
     const solid = roofs && !r.ceiling && !r.lm && !r.p.some(([x, z]) => inHomes(x, z)); // a private home's as on main
     if (solid) roofs.add(g.roof.attributes.position.array, r.y, g.roof.index?.array);
-    if (g.gutters) gutterGeos.push(g.gutters);
+    if (g.gutters) pipes.far.push(...g.gutters.far), pipes.near.push(...g.gutters.near);
     // A roof with a ceiling under it keeps its own colour, a clay red toned as the others (world/roofTone.ts), keyed by
     // that colour so roofs of one colour still share one material.
     const clay = () => `#${toneClayRoof(new THREE.Color(tint), parseInt(tint.slice(1, 7), 16) / 0xffffff || 0).getHexString()}`;
@@ -892,7 +923,7 @@ export function buildTile(data: TileData, poles: Pole[], renderer: THREE.WebGLRe
       put(tiles, byteAttribute(byteAttribute(paint(g.roof, look.color), 'gloss', look.gloss), 'tile', TILE_BYTE[kind]), 'nb_roof');
       if (g.ridge) put(tiles, byteAttribute(byteAttribute(paint(g.ridge, look.color.clone().multiplyScalar(0.85)), 'gloss', look.gloss), 'tile', TILE_BYTE.plain), 'nb_roof');
     }
-    if (g.trim) put(frameMat, g.trim, 'alu', false, undefined, true);
+    if (g.trim) put(edgeMat, g.trim, 'alu', false, undefined, true);
     // Solar panels on the slope facing south and roof windows, by the house's style (world/houseTrim.ts).
     const frame = roofFrame(r);
     const taken = surveyedSolar.some(([x, z]) => {
@@ -935,11 +966,11 @@ export function buildTile(data: TileData, poles: Pole[], renderer: THREE.WebGLRe
     if (g.gableFrames) put(gableFrame, g.gableFrames, 'nb_roof');
     if (g.panels) put(inside, g.panels, 'nb_roof');
   }
-  if (gutterGeos.length) put(gutterMat, mergeGeometries(gutterGeos), 'steel', true, undefined, true);
-  gutterGeos.forEach((g) => g.dispose());
+  for (const g of pipes.far) put(pipeMat, g, 'steel', false, undefined, true);
+  for (const g of pipes.near) put(gutterMat, g, 'steel', true, undefined, true, true);
   const out: Piece[] = [];
-  for (const [mat, { geos, tag, shadow, order, small }] of parts) {
-    out.push({ material: mat, geometry: geos.length > 1 ? mergeGeometries(geos) : geos[0], tag, shadow, order, small });
+  for (const [mat, { geos, tag, shadow, order, small, close }] of parts) {
+    out.push({ material: mat, geometry: geos.length > 1 ? mergeGeometries(geos) : geos[0], tag, shadow, order, small, close });
     if (geos.length > 1) geos.forEach((g) => g.dispose());
   }
   // Not those that would stand out of their house, over its walls and roof (world/housePlan.ts `planFloating`).

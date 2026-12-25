@@ -335,8 +335,8 @@ export class Tiles {
       const list = per.flat();
       const size = (g: THREE.BufferGeometry) => g.index?.count ?? g.attributes.position.count;
       // In cells, only those in view drawn. Not what is blended (its triangles are drawn in the order they lie in, and one
-      // seen from both sides is drawn twice), nor a few triangles.
-      const cut = CELLS && !piece.material.transparent && list.reduce((s, g) => s + size(g), 0) >= LEAST * 3 && plain(list) ? mergeInCells(per) : null;
+      // seen from both sides is drawn twice), but for what is solid up to its thinnest lines (world/thinWires.ts), nor a few triangles.
+      const cut = CELLS && (!piece.material.transparent || piece.material.userData.anyOrder) && list.reduce((s, g) => s + size(g), 0) >= LEAST * 3 && plain(list) ? mergeInCells(per) : null;
       const geometry = cut ? cut.geometry : list.length > 1 ? mergeGeometries(list) : list[0];
       if (list.length > 1) list.forEach((g) => g.dispose());
       const offsets = cut ? cut.offsets : [0];

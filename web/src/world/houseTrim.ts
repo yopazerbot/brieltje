@@ -12,6 +12,7 @@ import { SOUTH } from '../ui/bigmap';
 import type { DoorPot } from './doorPots';
 import { cardsBuilt } from './leafCards';
 import { leafShutter, shutterKind, type Make } from './shutters';
+import { thin } from './thinWires';
 
 /**
  * The details that make an open-data house (world/surroundings.ts) read as a house and not a block, built in code from
@@ -178,6 +179,8 @@ export interface RoofEdges {
 
 /** The fascia board along the eaves: metres down from the tiles' edge. */
 const FASCIA = 0.2;
+/** The share of it behind its gutter, which it shows for it further off (world/thinWires.ts). */
+const GUTTER_HIDES = 0.5;
 /** A soffit meets its wall at least this far under the wall's top. */
 const SOFFIT_GAP = 0.04;
 /** And this far over every frame on the wall under it: a stone lintel stands 18 cm over a frame (openingTrim), and 3 cm more. */
@@ -193,7 +196,7 @@ const CLEAR_OVER_FRAME = 0.21;
  * top of the wall reaches up to it: that eave keeps only its fascia); at a free gable end the box runs on under the verge
  * and is closed. From the street the roof's edge then reads as a thick board with a shaded underside instead of a sheet
  * with no thickness.
- * `trim` goes to the frames' mesh, `ridge` (with texture coordinates in metres) to the roof tiles'.
+ * `trim` goes to the thin boards' mesh (world/thinWires.ts), `ridge` (with texture coordinates in metres) to the roof tiles'.
  */
 export function roofEdges(r: RoofSpec, f: RoofFrame, e: RoofEdges): { trim: THREE.BufferGeometry | null; ridge: THREE.BufferGeometry | null } {
   const { c, L, W, along, across } = f;
@@ -218,7 +221,7 @@ export function roofEdges(r: RoofSpec, f: RoofFrame, e: RoofEdges): { trim: THRE
    */
   const verge = (p: THREE.Vector3, q: THREE.Vector3, n: THREE.Vector3) => {
     const shift = n.clone().multiplyScalar(0.01);
-    boards.push(strip(p.clone().add(shift), q.clone().add(shift), n, 0.16, e.trim));
+    boards.push(thin(strip(p.clone().add(shift), q.clone().add(shift), n, 0.16, e.trim), q.clone().sub(p).normalize()));
   };
   if (r.closed) {
     // A wedge closed with a second slope (world/roofPlan.ts): up the near slope to the ridge, down the far one.
@@ -265,14 +268,14 @@ export function roofEdges(r: RoofSpec, f: RoofFrame, e: RoofEdges): { trim: THRE
       const foot = y - FASCIA;
       const shift = n.clone().multiplyScalar(0.003); // just behind the gutter's back
       const [p0, q0] = [pt(...e0, y).add(shift), pt(...e1, y).add(shift)];
-      boards.push(strip(p0, q0, n, FASCIA, e.trim));
+      const along = q0.clone().sub(p0).normalize();
+      boards.push(thin(strip(p0, q0, n, FASCIA, e.trim), along, GUTTER_HIDES));
       const [pIn, qIn] = [pt(...w0, foot), pt(...w1, foot)];
       if (foot > top - SOFFIT_GAP || tops([pIn.x, pIn.z], [qIn.x, qIn.z], foot - CLEAR_OVER_FRAME, top) > -Infinity) return;
       const [pf, qf] = [p0.clone().addScaledVector(UP, -FASCIA), q0.clone().addScaledVector(UP, -FASCIA)];
-      boards.push(slopeQuad([pf, qf, qIn, pIn], new THREE.Vector3(0, -1, 0), e.trim));
-      const along = q0.clone().sub(p0).setY(0).normalize();
-      if (caps[0] !== null) boards.push(slopeQuad([p0, pf, pIn, pt(...w0, caps[0])], along.clone().negate(), e.trim));
-      if (caps[1] !== null) boards.push(slopeQuad([q0, qf, qIn, pt(...w1, caps[1])], along, e.trim));
+      boards.push(thin(slopeQuad([pf, qf, qIn, pIn], new THREE.Vector3(0, -1, 0), e.trim), null));
+      if (caps[0] !== null) boards.push(thin(slopeQuad([p0, pf, pIn, pt(...w0, caps[0])], along.clone().negate(), e.trim), null));
+      if (caps[1] !== null) boards.push(thin(slopeQuad([q0, qf, qIn, pt(...w1, caps[1])], along, e.trim), null));
     };
     /** An eave along the ridge at b (-o or W + o), the tiles' edge at y, the wall's top under it at top, the roof over the wall at under. */
     const long = (b: number, y: number, top: number, under: number) => {
@@ -397,6 +400,7 @@ function ridgeRow(p: THREE.Vector3, q: THREE.Vector3, side: THREE.Vector3, k: nu
   return g;
 }
 
+/** The boards along one roof's edges as one piece. */
 function merge(list: THREE.BufferGeometry[]): THREE.BufferGeometry {
   const count = list.reduce((s, g) => s + g.attributes.position.count, 0);
   const out = new THREE.BufferGeometry();
@@ -409,6 +413,14 @@ function merge(list: THREE.BufferGeometry[]): THREE.BufferGeometry {
     }
     out.setAttribute(name, new THREE.BufferAttribute(a, 3));
   }
+  // Each corner's way out from its board's middle line (world/thinWires.ts `thin`).
+  const ways = new Int16Array(count * 4);
+  let at = 0;
+  for (const g of list) {
+    ways.set(g.attributes.thinOut.array as Int16Array, at);
+    at += g.attributes.thinOut.array.length;
+  }
+  out.setAttribute('thinOut', new THREE.BufferAttribute(ways, 4, true));
   list.forEach((g) => g.dispose());
   return out;
 }
@@ -464,14 +476,14 @@ export function flatEdge(p: Prism, colour: THREE.Color, sides: number[], kind: '
     if (kind === 'coping') hidden.add(sideFacing(g, new THREE.Vector3(0, -1, 0)));
     if (closed(i, (i + 1) % count)) hidden.add(sideFacing(g, d));
     if (closed(i, (i + count - 1) % count)) hidden.add(sideFacing(g, d.clone().negate()));
-    out.push(boxSides(g, [0, 1, 2, 3, 4, 5].filter((side) => !hidden.has(side))));
+    out.push(thin(boxSides(g, [0, 1, 2, 3, 4, 5].filter((side) => !hidden.has(side))), d));
   }
   return out;
 }
 
 /**
  * The thin edge trim the private homes' flat roofs keep (as on main): a band 14 cm high over the given sides, 4 cm in
- * front of them, from 12 cm under the lid's top to 2 cm over it, for the trims' mesh.
+ * front of them, from 12 cm under the lid's top to 2 cm over it, for the thin boards' mesh.
  */
 export function flatStrip(p: Prism, colour: THREE.Color, sides: number[]): THREE.BufferGeometry[] {
   const ring = p.p[0];
@@ -485,7 +497,7 @@ export function flatStrip(p: Prism, colour: THREE.Color, sides: number[]): THREE
     const mx = (ax + bx) / 2;
     const mz = (az + bz) / 2;
     if (inside(ring, mx + n.x * 0.05, mz + n.z * 0.05)) n.negate(); // outward
-    out.push(face(new THREE.Vector3(mx + n.x * 0.04, p.y1 - 0.05, mz + n.z * 0.04), d, n, length + 0.08, 0.14, colour));
+    out.push(thin(face(new THREE.Vector3(mx + n.x * 0.04, p.y1 - 0.05, mz + n.z * 0.04), d, n, length + 0.08, 0.14, colour), d));
   }
   return out;
 }
