@@ -10,7 +10,7 @@ import type { Everyday } from './everyday';
 import { gripPose, fitGrip, newBar, slideBack, alignHand, type Bar } from './grip';
 import { CLEAR, clears } from './clear';
 import { BOB, bobOf, FACE, Facing, Gait, phaseFor, strideAt, WARP_BY, type Way } from './gait';
-import { Level, foothold, footOver, onGround, STAIR, Stairs, swungOn, swungUp } from './stairs';
+import { brought, Level, foothold, footOver, onGround, STAIR, Stairs, swungOn, swungUp } from './stairs';
 import { Jolt, limping, type Blow } from './limp';
 import { Pivot, PIVOT } from './pivot';
 import { Recoil } from './recoil';
@@ -1199,7 +1199,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
      * needs, how far its toes are ahead of that, how far it is lifted for them, where in its stride it leaves the ground,
      * and the sole's turn down (rad): in all, and the heel over the ball
      */
-    at1: 0, swing: -1, reach: NaN, ran: false, treadAt: new THREE.Vector3(), treadY: NaN, shift: 0, fromY: 0, fromU: 0, over: 0, less: 0, need: 0, nose: 0, raise: 0, leaves: 1, point: 0, tip: 0,
+    at1: 0, swing: -1, reach: NaN, ran: false, treadAt: new THREE.Vector3(), treadY: NaN, shift: 0, fromY: 0, fromU: 0, over: 0, less: 0, need: 0, nose: 0, raise: 0, leaves: 0.55, point: 0, tip: 0,
     /** How long the leg is (m), and how much too short to reach where the foot should be (a frame ago; under 0: it reaches) */
     long: 0, strain: 0,
     /** Where the clips themselves have the ankle (`planted` and `clipToe`: with the stride as long as the pace asks) */
@@ -2255,10 +2255,10 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
               l.treadAt.set(root.matrixWorld.elements[12] + footWay.x * (ahead + l.shift), 0, root.matrixWorld.elements[14] + footWay.z * (ahead + l.shift));
             }
           }
-          const by = Math.max(0, at - l.at1) / (1 - l.leaves);
-          l.at1 = at;
           // Off its tread as the clip lifts it, or sooner: once the leg is too short for it.
           if (l.swing < 0) l.leaves = l.strain > STAIR.strain && at > down * STAIR.soon ? Math.min(down, at - 1e-4) : down;
+          const by = Math.max(0, at - l.at1) / (1 - l.leaves);
+          l.at1 = at;
           if (climbs && at > l.leaves && stairs.at.length) {
             const u = (at - l.leaves) / (1 - l.leaves);
             let lands = here + (1 - at + (Number.isNaN(l.reach) || l.ran !== runs ? (runs ? STAIR.runs : STAIR.reach) : l.reach)) * stride;
@@ -2274,7 +2274,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
               l.fromY = (Number.isNaN(floorWas) ? root.matrixWorld.elements[13] : floorWas) + l.off - l.over;
               l.fromU = Math.min(0.9, u);
             }
-            l.shift += (Math.max(-STAIR.shift, Math.min(STAIR.shift, away())) - l.shift) * Math.min(1, (3 * by * smooth(0, 0.25, u)) / Math.max(by, 0.92 - u));
+            l.shift += (Math.max(-STAIR.shift, Math.min(STAIR.shift, away())) - l.shift) * brought(by, u);
             // Its toes stay before the riser past the tread it comes down on.
             const top = Math.max(l.treadY, l.fromY) + 0.02;
             const toes = here + ahead + l.shift + over.front + STAIR.gap;

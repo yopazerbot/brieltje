@@ -1,7 +1,7 @@
 // Feet on stairs (net/stairs.ts): the risers found where they are, strides of whole treads, landings with the foot on its tread.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Level, STAIR, Stairs, foothold, footOver, onGround, swungOn, swungUp } from './stairs.ts';
+import { Level, STAIR, Stairs, brought, foothold, footOver, onGround, swungOn, swungUp } from './stairs.ts';
 
 /** A flight along -z: `n` risers of `rise` m, `going` m apart, the first at z = -from. */
 const flight = (rise, going, n, from = 0.5) => (x, z) => rise * Math.min(n, Math.max(0, Math.floor((-z - from) / going) + 1));
@@ -177,4 +177,17 @@ test('the hips: standing they go there smoothly, moving as asked', () => {
   for (let i = 0; i < 40; i++) y = level.to(0.3, false, dt);
   assert.ok(Math.abs(y - 0.3) < 0.001);
   assert.equal(level.to(5, true, dt), 5); // put somewhere else: there at once
+});
+
+test('a landing is brought to its tread in the course of the swing, also when the stride stands still', () => {
+  for (const u of [0, 0.3, 0.92, 0.95, 1]) assert.equal(brought(0, u), 0, `standing still at ${u}`); // (it was 0 / 0)
+  for (const by of [0.01, 0.03, 0.09]) {
+    let left = 1;
+    for (let u = by; u <= 1; u += by) {
+      const part = brought(by, u);
+      assert.ok(part >= 0 && part <= 1, `${by} ${u}: ${part}`);
+      left *= 1 - part;
+    }
+    assert.ok(left < 0.02, `there before it lands: ${left}`);
+  }
 });

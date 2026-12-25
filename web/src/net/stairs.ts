@@ -320,6 +320,12 @@ export const onGround = (runs: boolean, pace: number): number => (runs ? Math.mi
 /** How far a swinging foot still goes (part of the stride), `u` (0..1) through its swing: quickest halfway, nothing at the end. */
 export const swungOn = (u: number): number => 1 - u + Math.sin(2 * Math.PI * u) / (2 * Math.PI);
 
+/**
+ * How much of what is left of the way to its tread a swinging foot goes this frame (0..1): `by` the part of its swing this frame
+ * takes, `u` (0..1) how far it is through it; there a little before it lands. Nothing while the stride stands still (0 / 0).
+ */
+export const brought = (by: number, u: number): number => (by > 0 ? Math.min(1, (3 * by * ease(0, 0.25, u)) / Math.max(by, 0.92 - u)) : 0);
+
 /** How far a swinging foot is from the height it left to the height it lands on, `u` (0..1) through its swing: up it rises first and at once, down it falls last. */
 export const swungUp = (u: number, rises: boolean): number => {
   if (!rises) return ease(0.3, 1, u);
