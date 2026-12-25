@@ -2023,6 +2023,11 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           let want = on ? d : 0;
           const top = Math.max(FOOTING.most, want + FOOTING.rise); // the toes: one step over the foot's own
           let most = Math.max(fold, tread + l.rest) - l.planted.y; // up to the fold of the leg, or onto its tread
+          if (l.step >= 0 && lockW > 0.01) {
+            // LOCK, a step to where it will stand: up onto the ground there from its start, not once it is in the riser.
+            const goal = Math.max(p.ground(l.planted.x, l.planted.z, floor), l.toe ? p.ground(footToe.x, footToe.z, floor) : -Infinity) - floor;
+            if (goal > want && goal <= top) (want = goal), (most = Math.max(most, floor + goal + l.rest - l.planted.y));
+          }
           if (l.toe) {
             // The toes over a higher step: the foot up onto it. In the air, a little ahead of them too.
             footToe.x += ax - l.planted.x;
