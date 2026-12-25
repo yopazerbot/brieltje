@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { sound } from '../sound';
+import { mood } from './mood';
+import { atRoost } from './outNow';
 import { terrain } from './terrain';
 
 /**
@@ -8,6 +10,7 @@ import { terrain } from './terrain';
  * - rooks and jackdaws wheeling over the fields in loose flocks, flapping and gliding;
  * - crows feeding on the bare fields (tools/countryside.py says where), pecking and looking round.
  *   Come within about 25 m and the group flies up cawing, circles a while and lands again;
+ *   As it gets dark they and the rooks leave for their roost far away, and they are back when it is light;
  * - mallards on the ponds and the wider ditches, paddling slowly round, now and then upending to
  *   feed with their tails in the air, quacking when you are near.
  *
@@ -16,6 +19,9 @@ import { terrain } from './terrain';
  */
 
 const CAW_GAP = 0.35;
+/** To the roost and back: m/s, and s until they are out of sight (their flocks are drawn to 700 m) */
+const AWAY = 15;
+const GONE = 64;
 
 /** Browsers keep sound off until the first click or key: no sounds (nor an audio context) before. */
 export const awake = (): boolean => (navigator as Navigator & { userActivation?: { hasBeenActive: boolean } }).userActivation?.hasBeenActive ?? true;
@@ -56,10 +62,11 @@ const ROTATIONS = `
   mat3 bRotZ(float a) { float c = cos(a), s = sin(a); return mat3(c, s, 0.0, -s, c, 0.0, 0.0, 0.0, 1.0); }`;
 
 /** A shader for the birds in the air and on the ground: where each is comes from its numbers and the clock. */
-function birdMaterial(time: { value: number }): THREE.MeshStandardMaterial {
+function birdMaterial(time: { value: number }, roost: { value: THREE.Vector4 }): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ color: '#141414', roughness: 0.55, side: THREE.DoubleSide });
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.birdTime = time;
+    shader.uniforms.roost = roost;
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
@@ -68,7 +75,13 @@ function birdMaterial(time: { value: number }): THREE.MeshStandardMaterial {
         attribute vec4 home; // flock: its middle and size; crow: where it feeds and which way it faces
         attribute vec4 bird; // its own number, flock (0) or crow (1), when it took off, its size
         uniform float birdTime;
+        uniform vec4 roost; // on their way to it: which way it lies (x, z), seconds since they left, and 1 leaving, -1 coming back, 0 neither
         ${ROTATIONS}
+        // How far off they are so many seconds from now; no two leave at the same moment, nor in the same direction.
+        vec3 awayAt(float later, float s) {
+          float gone = max(0.0, roost.z + later * roost.w - 3.0 * s);
+          return ${AWAY.toFixed(1)} * gone * vec3(roost.x - roost.y * 0.12 * (s - 0.5), 0.06, roost.y + roost.x * 0.12 * (s - 0.5));
+        }
         vec3 flockAt(float t, float s) {
           // The flock wheels round its middle and drifts; each bird keeps its own place in it, loosely.
           vec3 c = home.xyz + vec3(home.w * cos(t * 0.11), 5.0 * sin(t * 0.21), home.w * 0.7 * sin(t * 0.11))
@@ -78,6 +91,7 @@ function birdMaterial(time: { value: number }): THREE.MeshStandardMaterial {
         vec3 crowAt(float t, float s, out float air) {
           float f = t - bird.z;
           air = (f > 0.0 && f < 34.0) ? smoothstep(0.0, 2.5, f) * (1.0 - smoothstep(27.0, 34.0, f)) : 0.0;
+          air = max(air, smoothstep(0.0, 4.0, roost.z)); // up before they go, down again once they are back
           vec3 c = home.xyz + vec3(12.0 * cos(s * 6.0), 0.0, 12.0 * sin(s * 6.0));
           float a = f * 0.33 + s * 6.28;
           vec3 circling = c + vec3((16.0 + 8.0 * s) * cos(a), 9.0 + 4.0 * s, (16.0 + 8.0 * s) * sin(a));
@@ -91,12 +105,12 @@ function birdMaterial(time: { value: number }): THREE.MeshStandardMaterial {
         float air = 1.0;
         vec3 at, ahead;
         if (bird.y < 0.5) {
-          at = flockAt(birdTime, s);
-          ahead = flockAt(birdTime + 0.15, s);
+          at = flockAt(birdTime, s) + awayAt(0.0, s);
+          ahead = flockAt(birdTime + 0.15, s) + awayAt(0.15, s);
         } else {
           float air2;
-          at = crowAt(birdTime, s, air);
-          ahead = crowAt(birdTime + 0.15, s, air2);
+          at = crowAt(birdTime, s, air) + awayAt(0.0, s + 1.4);
+          ahead = crowAt(birdTime + 0.15, s, air2) + awayAt(0.15, s + 1.4);
         }
         vec3 v = ahead - at;
         float flying = step(0.02, air);
@@ -185,6 +199,9 @@ export class Birds {
   private attr: THREE.InstancedBufferAttribute;
   private mesh: THREE.Mesh;
   private sphere = new THREE.Sphere();
+  /** Which way their roost lies, s since they left for it (GONE: there), and whether they are on the way there or back */
+  private readonly roost = { value: new THREE.Vector4(-0.62, -0.785, 0, 0) };
+  private was = 0;
 
   /** `flocks`: middles of the flocks over the fields; `crows`: where groups feed [x, z, how many]. */
   constructor(flocks: [number, number][], crows: [number, number, number][], ground: number) {
@@ -217,7 +234,7 @@ export class Birds {
     this.attr = new THREE.InstancedBufferAttribute(new Float32Array(bird), 4);
     geometry.setAttribute('bird', this.attr);
     geometry.instanceCount = bird.length / 4;
-    this.mesh = new THREE.Mesh(geometry, birdMaterial(this.time));
+    this.mesh = new THREE.Mesh(geometry, birdMaterial(this.time, this.roost));
     this.mesh.frustumCulled = false; // placed by the shader; drawn when a flock or a group is in view (update)
     this.mesh.raycast = () => {};
     this.group.add(this.mesh);
@@ -227,14 +244,29 @@ export class Birds {
   update(eye: THREE.Vector3, frustum: THREE.Frustum): void {
     const now = performance.now() / 1000;
     this.time.value = now;
+    // To their roost as it gets dark, back as it gets light; a page that begins by night has them there.
+    const r = this.roost.value;
+    const asleep = atRoost(mood.night, 0.5, r.w > 0 || r.z >= GONE);
+    const leaving = asleep && r.z === 0 && this.was > 0;
+    const pace = asleep && mood.night > 0.85 ? 6 : 1; // night all at once (it was picked by hand): nobody sees them hurry
+    r.z = this.was ? THREE.MathUtils.clamp(r.z + (asleep ? pace : -1) * Math.min(0.1, now - this.was), 0, GONE) : asleep ? GONE : 0;
+    r.w = r.z === 0 || r.z === GONE ? 0 : asleep ? 1 : -1;
+    this.was = now;
+    if (r.z >= GONE) {
+      this.mesh.visible = false;
+      return;
+    }
+    if (leaving) for (const g of this.groups) if (Math.hypot(eye.x - g.at.x, eye.z - g.at.z) < 250) caws(g.at.clone().setY(g.at.y + 4), 4);
     // Where each flock is now (the shader's own sums for its middle), and the crows' fields.
     const inView = (c: THREE.Vector3, r: number, reach: number) => c.distanceTo(eye) < reach + r && frustum.intersectsSphere(this.sphere.set(c, r));
     const t = now;
     const flockAt = (h: THREE.Vector3) => new THREE.Vector3(h.x + 50 * Math.cos(t * 0.11) + 40 * Math.sin(t * 0.013), h.y + 5 * Math.sin(t * 0.21), h.z + 35 * Math.sin(t * 0.11) + 40 * Math.cos(t * 0.017));
-    this.mesh.visible = this.flocks.some((h) => inView(flockAt(h), 25, 700)) || this.groups.some((g) => inView(g.at, 45, 350));
+    const off = AWAY * r.z;
+    const away = (h: THREE.Vector3) => (off ? h.add(new THREE.Vector3(r.x * off, 0.06 * off, r.y * off)) : h);
+    this.mesh.visible = this.flocks.some((h) => inView(away(flockAt(h)), 25 + off * 0.15, 700)) || this.groups.some((g) => inView(off ? away(g.at.clone()) : g.at, 45 + off * 0.15, 350));
     const arr = this.attr.array as Float32Array;
     for (const g of this.groups) {
-      if (now - g.flushed < 40 || Math.hypot(eye.x - g.at.x, eye.z - g.at.z) > 25 || eye.y - g.at.y > 20) continue;
+      if (r.z > 0 || now - g.flushed < 40 || Math.hypot(eye.x - g.at.x, eye.z - g.at.z) > 25 || eye.y - g.at.y > 20) continue;
       g.flushed = now;
       for (let i = 0; i < g.count; i++) arr[(g.first + i) * 4 + 2] = now + Math.random() * 0.6;
       this.attr.clearUpdateRanges();
