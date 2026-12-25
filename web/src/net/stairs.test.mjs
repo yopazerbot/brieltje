@@ -191,3 +191,35 @@ test('a landing is brought to its tread in the course of the swing, also when th
     assert.ok(left < 0.02, `there before it lands: ${left}`);
   }
 });
+
+test('on a winding stair the line bends along: the treads as far apart as they are, a place found back where it was put', () => {
+  // The church's: treads of 0.245 rad round a middle 1.17 m to their left, 14.8 cm each.
+  const r = 1.17, each = 0.245;
+  const round = (x, z) => 0.148 * Math.min(20, Math.max(0, Math.floor(Math.atan2(-z, x + r) / each) + 1));
+  const s = new Stairs(), a = 3.4 * each;
+  s.look(r * Math.cos(a) - r, -r * Math.sin(a), -Math.sin(a), -Math.cos(a), round(r * Math.cos(a) - r, -r * Math.sin(a)), 1.4, round, 1 / r);
+  const ahead = s.at.filter((q) => q > 0 && q < 1.4);
+  assert.ok(ahead.length >= 4);
+  ahead.forEach((q, i) => assert.ok(Math.abs(q - (0.6 + i) * each * r) < 0.02, `tread ${i} at ${q.toFixed(3)} m`));
+  assert.ok(Math.abs(s.going - each * r) < 0.01 && Math.abs(s.rise - 0.148) < 1e-6);
+  for (const q of [-0.4, 0.3, 1.2]) {
+    const at = { x: 0, z: 0 };
+    s.spot(q, at);
+    assert.ok(Math.abs(s.s(at.x, at.z) - q) < 1e-9);
+    assert.ok(Math.abs(Math.hypot(at.x + r, at.z) - r) < 1e-9, 'on the way they walk');
+  }
+  const looks = s.looks;
+  const on = a + 0.2 / r;
+  s.look(r * Math.cos(on) - r, -r * Math.sin(on), -Math.sin(on), -Math.cos(on), 0.6, 1.2, round, 1 / r);
+  assert.equal(s.looks, looks, 'walking on round the bend it is the same line');
+  s.look(0, 1, 0, -1, 0, 1.2, round, 0.05);
+  assert.equal(s.s(0, 0), 1, 'as good as straight on: a straight line');
+});
+
+test('a stride keeps its number of treads until another is clearly nearer', () => {
+  const s = looked(flight(0.175, 0.28, 14), 2.2, 2);
+  assert.equal(Math.round(s.fit(0.6, 1.4) / s.going), 2);
+  assert.equal(Math.round(s.fit(0.45, 1.4) / s.going), 2, 'a little shorter: still two');
+  assert.equal(Math.round(s.fit(0.3, 1.4) / s.going), 1);
+  assert.equal(Math.round(s.fit(0.45, 1.4) / s.going), 1, 'and back: still one');
+});
