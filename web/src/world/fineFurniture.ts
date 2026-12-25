@@ -85,7 +85,7 @@ const OWN = /* glsl */ `
     spSheen = 0.8;
   } else if ( spKind == K_OPAL ) {
     // Milky glass, lit from within where its lamp is.
-    spGlow = c * 5.0;
+    spGlow = c * 5.0 * spPower;
     c *= 0.9;
   } else if ( spKind == K_EMPERADOR ) {
     // Brown marble in shards, ochre and cream in the cracks between them.

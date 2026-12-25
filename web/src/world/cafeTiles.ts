@@ -106,10 +106,10 @@ export const OWN_THINGS = /* glsl */ `
   else if ( spKind == K_OPAL ) {
     // A lamp behind milk glass: brightest where one looks straight into it, a warmer and darker rim that shows its round.
     #ifdef SP_LOW
-    spGlow = c * 1.5;
+    spGlow = c * 1.5 * spPower;
     #else
     float face = abs( dot( normalize( vNormal ), normalize( vViewPosition ) ) );
-    spGlow = c * mix( vec3( 0.62, 0.45, 0.26 ), vec3( 1.85, 1.77, 1.62 ), pow( face, 0.75 ) );
+    spGlow = c * mix( vec3( 0.62, 0.45, 0.26 ), vec3( 1.85, 1.77, 1.62 ), pow( face, 0.75 ) ) * spPower;
     #endif
   }
   #endif

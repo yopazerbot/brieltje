@@ -448,6 +448,9 @@ const LIT = /* glsl */ `
   vec3 a = vLit.rgb * vLit.rgb * spScale.x, b = vec3( vLit.a, vMore );
   b *= b * spScale.yzw;
   #endif
+  #ifndef CH_WINDOWS
+  a = min( a, 0.5 + 1000.0 * spPower ); // lamps out (a horror night): their own shades keep no more than the walls; the church has its candles left
+  #endif
   vec3 light = SP_LAMPS( spRoom ) * a;
   #ifdef SP_BY_DAY
   light = lampTone( light * spHue );
