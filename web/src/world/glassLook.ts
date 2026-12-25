@@ -227,7 +227,7 @@ float grShut = 0.0; // 1 where a roller shutter outside covers the glass: lit by
   #endif
   float grWall = floor( grIn.x * 4.0 + 0.5 ) * 7.0 + floor( grIn.z * 4.0 + 0.5 ) * 13.0; // the wall's side
   vec4 grH = vec4( glassHash( grCell + grWall * 1.31 ), glassHash( grCell * 1.7 + grWall + 4.1 ), glassHash( grCell + grWall + 8.3 ), glassHash( grCell * 0.7 + grWall + 2.9 ) );
-  bool grLit = grH.y < 0.4;
+  bool grLit = grH.y < glassLit;
   vec3 grLamp = mix( vec3( 1.0, 0.55, 0.24 ), vec3( 1.0, 0.82, 0.6 ), grH.z );
   #ifdef GLASS_STAINED
     // Stained glass: its own colours, dim by day (the nave behind is dark), softly lit from inside at night.
@@ -411,6 +411,7 @@ float grShut = 0.0; // 1 where a roller shutter outside covers the glass: lit by
 }
 `;
 const ROOM_PARS = /* glsl */ `
+uniform float glassLit;
 // How far a blind is down at this height of its storey (0 or 1): in about one room in four, down to a third to two thirds.
 float glassBlind( float y, float storey, float h ) {
   if ( h > 0.25 ) return 0.0;
@@ -554,7 +555,10 @@ export function usesProbe(m: THREE.Material): void {
   probeUsers.add(m);
 }
 
-/** A model's glass with no inside behind it: double glazing over a room (see ROOM), mirroring the street. */
+/**
+ * A model's glass with no inside behind it: double glazing over a room (see ROOM), mirroring the street. A lamp is on at night
+ * in two rooms in five, or in the share the material asks for (`userData.glassLit`).
+ */
 export function roomGlass<T extends THREE.MeshStandardMaterial>(m: T): T {
   if (patched.has(m)) return m;
   patched.add(m);
@@ -570,6 +574,7 @@ export function roomGlass<T extends THREE.MeshStandardMaterial>(m: T): T {
   m.onBeforeCompile = (shader, renderer) => {
     before.call(m, shader, renderer);
     probeOn(shader);
+    shader.uniforms.glassLit = { value: (m.userData.glassLit as number | undefined) ?? 0.4 };
     if (stained) shader.fragmentShader = `#define GLASS_STAINED\n${shader.fragmentShader}`;
     if (rooms) {
       shader.uniforms.glassXmas = glass.xmas;

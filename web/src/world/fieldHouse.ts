@@ -58,6 +58,7 @@ export async function fieldHouse(load: (url: string) => Promise<THREE.Object3D>,
     else mesh.castShadow = true;
     if (mesh.name === 'vh_edge') snowy(mesh.material); // the roofs' thin edges, the garden wall's top
     if (/^vh_(leaves|hedge)/.test(mesh.name)) snowy(mesh.material, { amount: 0.8, steep: true });
+    if (mesh.name.startsWith('vh_glass')) mesh.material.userData.glassLit = 1; // at night lit in every room, as its own rooms are from near by
     if (mesh.name === 'vh_plain_small') small.push(mesh);
     if (mesh.name === 'vh_leaves_plain_small') { // the small tree's leaves come last in it: as many as the date has left
       const { crown } = FIELD_GARDEN;
