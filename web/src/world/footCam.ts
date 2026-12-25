@@ -6,7 +6,7 @@ import { backOff, facing, frameFor, turnOf, viewKey, type Frame, type Spin } fro
 import type { Blow } from '../net/limp';
 import { bodiesIn, type Body } from '../net/swat';
 import type { WeaponId } from '../weapon';
-import type { World } from './collision';
+import type { Point, World } from './collision';
 import type { LadderHold } from './playground';
 import { Shoulder } from './shoulder';
 import type { AtPlay, Holding, OnBench, OnSwing } from '../toys/held';
@@ -328,14 +328,14 @@ export class FootCam {
       // Beside your head first: a wall at your shoulder brings it back over you.
       const clear = backOff((v) => {
         const p = spot(0, off * v);
-        return !this.world.blocked(head, p, 0.07) && !this.world.touching(p.x, p.z, p.y - 0.1, p.y + 0.1, 0.1);
+        return !this.shut(head, p, 0.07) && !this.world.touching(p.x, p.z, p.y - 0.1, p.y + 0.1, 0.1);
       }, 4);
       const base = spot(0, off * clear);
       const back = backOff((v) => {
         const p = spot(v, off * clear, dist);
         if (p.y < this.world.groundAt(p.x, p.z, p.y + 0.6, 0).y + CLEAR) return false;
-        if (chest && this.world.blocked(chest, p, 0.08)) return false;
-        return !this.world.blocked(base, p, 0.08) && !this.world.touching(p.x, p.z, p.y - (p.y > head.y - 0.1 ? OVER + (SKIN - OVER) * this.under : SKIN), p.y + SKIN, SKIN);
+        if (chest && this.shut(chest, p)) return false;
+        return !this.shut(base, p) && !this.world.touching(p.x, p.z, p.y - (p.y > head.y - 0.1 ? OVER + (SKIN - OVER) * this.under : SKIN), p.y + SKIN, SKIN);
       });
       return { clear, back };
     };
@@ -360,7 +360,7 @@ export class FootCam {
     const m = ease(this.mix);
     // Room for it to fall back into as you set off (camWeight.ts).
     const past = { x: b.x - dx * ROOM, y: b.y - dy * ROOM, z: b.z - dz * ROOM };
-    this.free = this.room < 0.995 || this.world.blocked(b, past, 0.08) ? 0 : ROOM - 0.1;
+    this.free = this.room < 0.995 || this.shut(b, past) ? 0 : ROOM - 0.1;
     this.shotNear = 0;
     if (m <= 0) {
       this.hand = 0;
@@ -380,6 +380,11 @@ export class FootCam {
     }
     this.shotNear = Math.max(0, (s.x - camera.position.x) * dx + (this.eye.y - camera.position.y) * dy + (s.z - camera.position.z) * dz);
     this.filmed(camera);
+  }
+
+  /** Whether something stands between a and b, a shut door's leaf or a window's glass too: behind it the camera would film an empty room. */
+  private shut(a: Point, b: Point, step = 0.08): boolean {
+    return this.world.blocked(a, b, step) || this.world.crossed(a, b);
   }
 
   /** Over from where it was last drawn to where it is now, in HAND_S. */
@@ -413,7 +418,7 @@ export class FootCam {
       const room = (side: number) => {
         const far = backOff((v) => {
           const p = back(side, v);
-          return !this.world.blocked(from, p, 0.08) && !this.world.touching(p.x, p.z, p.y - SKIN, p.y + SKIN, SKIN);
+          return !this.shut(from, p) && !this.world.touching(p.x, p.z, p.y - SKIN, p.y + SKIN, SKIN);
         });
         return far * DOWN.dist * (this.world.narrowBeside(from, back(side, far), DOWN.beside) ? DOWN.cut : 1);
       };

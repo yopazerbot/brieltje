@@ -33,3 +33,19 @@ test('a bollard under the line, a broad wall and what is only right by you do no
   assert.equal(beside(block(1.4, 1.5, 2.2, 0.2, 3)), false);
   assert.equal(beside(block(0.2, 0.05, 0.1, 0.1, 3)), false);
 });
+
+test('a shut door and a pane between the camera and you count, however thin, at any height they reach', () => {
+  const you = { x: 0, y: 1.7, z: 0 };
+  for (let k = 0; k < 60; k++) { // wherever the steps of a sampled line would fall
+    const world = new World([block(0, 1 + k * 0.013, 4, 0.02, 2.2)], 0);
+    assert.equal(world.crossed(you, { x: 0.3, y: 1.8, z: 2.2 }), true);
+    assert.equal(world.crossed(you, { x: 0.3, y: 1.8, z: 0.9 }), false, 'before it');
+    assert.equal(world.crossed({ ...you, y: 2.3 }, { x: 0.3, y: 2.5, z: 2.2 }), false, 'over it');
+  }
+  const leaf = new World([], 0);
+  leaf.setMoving('door', [[-0.5, 0.98], [0.5, 0.98], [0.5, 1.02], [-0.5, 1.02]], 0, 2.1);
+  assert.equal(leaf.crossed(you, { x: 0, y: 1.8, z: 2.2 }), true);
+  assert.equal(leaf.crossed(you, { x: 2, y: 1.8, z: 2.2 }), false, 'past its end');
+  leaf.setMoving('door', [[-0.5, 1], [-0.46, 1], [-0.46, 2], [-0.5, 2]], 0, 2.1);
+  assert.equal(leaf.crossed(you, { x: 0, y: 1.8, z: 2.2 }), false, 'it stands open');
+});

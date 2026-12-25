@@ -793,6 +793,33 @@ export class World {
   }
 
   /**
+   * Whether the straight line from a to b goes through the side of a block, however thin that is: a door's leaf of four
+   * centimetres and a pane of glass are thinner than the steps `blocked` goes in, which found them one time in two.
+   */
+  crossed(a: Point, b: Point): boolean {
+    const [dx, dz] = [b.x - a.x, b.z - a.z];
+    const [x0, x1, z0, z1] = [Math.min(a.x, b.x), Math.max(a.x, b.x), Math.min(a.z, b.z), Math.max(a.z, b.z)];
+    const through = (s: Solid): boolean => {
+      if (s.off || x1 < s.minX || x0 > s.maxX || z1 < s.minZ || z0 > s.maxZ) return false;
+      for (const ring of s.rings) {
+        for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+          const [px, pz] = [ring[j][0] - a.x, ring[j][1] - a.z];
+          const [ex, ez] = [ring[i][0] - ring[j][0], ring[i][1] - ring[j][1]];
+          const det = dx * ez - dz * ex;
+          if (Math.abs(det) < 1e-12) continue; // along it
+          const t = (px * ez - pz * ex) / det, k = (px * dz - pz * dx) / det;
+          if (t <= 0 || t >= 1 || k < 0 || k > 1) continue;
+          const [x, y, z] = [a.x + dx * t, a.y + (b.y - a.y) * t, a.z + dz * t];
+          if (y > this.lo(s, x, z) && y < this.hi(s, x, z)) return true;
+        }
+      }
+      return false;
+    };
+    for (const s of this.moving.values()) if (through(s)) return true;
+    return this.near(x0, z0, x1, z1).some((i) => through(this.solids[i]));
+  }
+
+  /**
    * Whether a rectangle on the plan (the car: its middle, heading, half length and half
    * width) is clear of every block between y0 and y1. The moving part `skip` (the car
    * itself; or every one it says yes to) doesn't count. A fixed block that `give` lets in (a hedge, world/carDamage.ts) doesn't stop it either: it
