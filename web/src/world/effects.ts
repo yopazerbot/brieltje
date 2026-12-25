@@ -42,12 +42,12 @@ type Kind = 'dust' | 'sparks' | 'wood' | 'earth' | 'chips' | 'fur' | 'cloth';
 const KIND: Record<string, Kind> = {
   steel: 'sparks', rail: 'sparks', alu: 'sparks', alu_out: 'sparks', alu_in: 'sparks', brass: 'sparks', champagne: 'sparks', mirror: 'sparks', black_glass: 'sparks',
   oak: 'wood', walnut: 'wood', floor_wood: 'wood', stair: 'wood', cladding: 'wood', old_wood: 'wood',
-  grass: 'earth', hedge: 'earth', nb_hedge: 'earth', cat: 'fur', cloth: 'cloth', nb_roof: 'chips', fence: 'sparks',
+  grass: 'earth', hedge: 'earth', nb_hedge: 'earth', cat: 'fur', cloth: 'cloth', curtain: 'cloth', nb_roof: 'chips', fence: 'sparks',
   floor_tile: 'chips', terrazzo: 'chips', ceramic: 'chips', rust_tile: 'chips', pink_tile: 'chips', microcement: 'chips', floor_bath: 'chips', stone: 'chips', old_floor: 'chips',
 };
 
 /** No mark stays on these: they move, or give way. */
-const UNMARKED = new Set(['cat', 'cloth']);
+const UNMARKED = new Set(['cat', 'cloth', 'curtain']);
 
 /** Dust colour per surface (brick and plaster dust differ); others fall back to pale plaster. */
 const DUST: Record<string, string> = {

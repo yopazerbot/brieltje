@@ -103,6 +103,9 @@ const BULLET_LOOK = 20;
  */
 const COVER: Record<string, number> = { hedge: 1.6, nb_hedge: 1.6, oak: 0.2, walnut: 0.2, fence: 0.2 };
 
+/** What a ray hits there is made of: its mesh's own, or by the triangle where one mesh holds many things (world/cafeRooms.ts). */
+const madeOf = (h: THREE.Intersection): string => String((h.face && h.object.userData.materialAt?.(h.face.a)) ?? h.object.userData.material ?? '');
+
 /** Muzzle flash length per gun, in metres. */
 const FLASH: Record<WeaponId, number> = { pistol: 0.22, rifle: 0.34, shotgun: 0.46, sniper: 0.44, bazooka: 0.5, launcher: 0.24, laser: 0.1 }; // the laser's never shows: it has no flame (its glow is the beam's, effects.ts)
 
@@ -1662,6 +1665,7 @@ export class Weapon {
   ): { point?: THREE.Vector3; clown?: boolean; surface?: { normal: THREE.Vector3; material: string; on: THREE.Object3D } } {
     const hits = this.raycaster.intersectObjects(this.scene.children, true);
     let hit: THREE.Intersection | undefined;
+    let cloth = false;
     for (const h of hits) {
       if (h.distance > reach) break;
       if (!drawn(h.object) || h.object.userData.ignoreRay || !h.face) continue;
@@ -1670,12 +1674,19 @@ export class Weapon {
         this.onBeamPane(h.point.clone());
         continue;
       }
-      const depth = COVER[String(h.object.userData.material ?? '')];
+      const made = madeOf(h);
+      // A curtain stops no bullet (paint and a beam it does): a little dust out of its first fold.
+      if (made === 'curtain' && !paint && !spec.beam) {
+        if (!cloth) this.onImpact(h.point.clone(), h.face.normal.clone().transformDirection(h.object.matrixWorld), made, h.object, w);
+        cloth = true;
+        continue;
+      }
+      const depth = COVER[made];
       if (depth && h.distance < pass.free) continue; // still inside the cover it is going through
       if (depth && pass.left > 0) {
         pass.left--;
         pass.free = h.distance + depth;
-        this.onImpact(h.point.clone(), h.face.normal.clone().transformDirection(h.object.matrixWorld), String(h.object.userData.material), h.object, w);
+        this.onImpact(h.point.clone(), h.face.normal.clone().transformDirection(h.object.matrixWorld), made, h.object, w);
         continue;
       }
       hit = h;
@@ -1742,8 +1753,9 @@ export class Weapon {
       this.onGlassHit(hit.object.userData.glassIndex, hit.point.clone(), eye, normal, hit.object, w);
     } else {
       const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
-      this.onImpact(hit.point.clone(), normal, String(hit.object.userData.material ?? ''), hit.object, w);
-      return { point, surface: { normal, material: String(hit.object.userData.material ?? ''), on: hit.object } };
+      const material = madeOf(hit);
+      this.onImpact(hit.point.clone(), normal, material, hit.object, w);
+      return { point, surface: { normal, material, on: hit.object } };
     }
     return { point };
   }
