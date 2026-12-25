@@ -18,6 +18,8 @@ WORK = (1.0, 0.9, 0.78)
 CLEAR = (1.0, 0.86, 0.68)
 # Where a piece looks: its `turn`.
 ROAD, RIGHT, GARDEN, LEFT = 0, 90, 180, -90
+# A wall in a colour, in plain matt paint.
+MATS.update({"wall_green": ("#78866f", "plaster", 0.9, 0), "wall_blue": ("#8596a3", "plaster", 0.9, 0), "wall_clay": ("#b99f8d", "plaster", 0.9, 0), "wall_sand": ("#dccfb9", "plaster", 0.9, 0)})
 TO_ROAD, TO_RIGHT, TO_GARDEN, TO_LEFT = (0, -1), (1, 0), (0, 1), (-1, 0)
 
 

@@ -18,7 +18,7 @@ from sparrenhof_kit import circle, curve, ears, round_rect, unit
 MATS.update({n: CAFE[n] for n in ("log", "log_end", "porcelain")})
 MATS.update({
     # joinery
-    "door_dark": ("#3d291d", "wood", 0.38, 0), "oak_honey": ("#a77848", "oak", 0.42, 0), "oak_honey_up": ("#a77848", "oak_up", 0.42, 0), "oak_middle": ("#80603f", "oak", 0.42, 0),
+    "door_dark": ("#3d291d", "wood", 0.47, 0), "oak_honey": ("#a77848", "oak", 0.42, 0), "oak_honey_up": ("#a77848", "oak_up", 0.42, 0), "oak_middle": ("#80603f", "oak", 0.42, 0),
     "oak_greyed": ("#8d857a", "oak", 0.6, 0), "greige": ("#b4a999", "matt", 0.44, 0), "black_wood2": ("#1e1c1b", "matt", 0.45, 0), "beam_washed": ("#e3dccf", "washed", 0.82, 0),
     # faces
     "plaster_old": ("#e6dfd1", "plaster", 0.9, 0), "plaster_grey": ("#d5cfc4", "plaster", 0.9, 0), "ceiling_warm": ("#efebe2", "plaster", 0.92, 0), "boards_white": ("#e8e5de", "boards_ceiling", 0.55, 0),
@@ -1240,13 +1240,24 @@ def arch(k, w, spring, rise, thick, top, sides, mat="plaster_old"):
     """The rounded head of an opening w wide in a wall `thick` deep (from z 0 to -thick) that is cut out square. Over each face of
     the wall one skin of plaster, up to `top` and as wide as `sides` says (from x, to x; the face at z 0 first): lit as one, no
     seam where the square's corners are filled. Then its reveal, up the one side, round and down the other."""
-    line = arched(0, w, 0, spring, rise, 16)[2:][::-1]                          # from the left springing over to the right one
+    line = [(min(max(x, 0.002), w - 0.002), y) for x, y in arched(0, w, 0, spring, rise, 16)[2:][::-1]]    # from the left springing over to the right one
+    m, low = math.ceil((top - spring) / 0.09), 14
     for z, way, (x0, x1) in ((0.002, 1, sides[0]), (-thick - 0.002, -1, sides[1])):
-        spans = [((x0, 0.0), (0.002, 0.0)), *zip(line[:-1], line[1:]), ((w - 0.002, 0.0), (x1, 0.0))]
-        for (xa, ya), (xb, yb) in spans:
-            n = math.ceil((top - min(ya, yb)) / 0.15)
-            P = [(x, y + (top - y) * i / n, z) for i in range(n + 1) for x, y in ((xa, ya), (xb, yb))]
-            k.add(P, [(0, 0, way)] * len(P), [(p[0], p[1]) for p in P], [t for i in range(n) for t in ((2 * i, 2 * i + 1, 2 * i + 3), (2 * i, 2 * i + 3, 2 * i + 2))], mat)
+        # One net over all of it, its knots shared: a value of light at each, no stripe between two strips. Close together where
+        # it meets what stands beside it and the ceiling: there the light falls off within a finger's breadth.
+        left = [(x, spring) for x in (x0, x0 + 0.012, (x0 + 0.014) / 2)]
+        right = [(x, spring) for x in ((x1 - 0.014 + w) / 2, x1 - 0.012, x1)]
+        cols = [*left, *line, *right]
+        ups = [*(j / m for j in range(m)), 1 - 0.012 / (top - spring), 1.0]
+        P = [(x, foot + (top - foot) * s, z) for x, foot in cols for s in ups]
+        n, F = len(ups), []
+        F += [f for i in range(len(cols) - 1) for j in range(n - 1) for f in ((i * n + j, i * n + n + j, i * n + n + j + 1), (i * n + j, i * n + n + j + 1, i * n + j + 1))]
+        for side in (range(len(left) + 1), range(len(cols) - len(right) - 1, len(cols))):         # beside the opening, down to the floor
+            at = len(P)
+            P += [(cols[i][0], spring * j / low, z) for i in side for j in range(low)]
+            knot = lambda c, j: at + c * low + j if j < low else side[c] * n
+            F += [f for c in range(len(side) - 1) for j in range(low) for f in ((knot(c, j), knot(c + 1, j), knot(c + 1, j + 1)), (knot(c, j), knot(c + 1, j + 1), knot(c, j + 1)))]
+        k.add(P, [(0, 0, way)] * len(P), [(p[0], p[1]) for p in P], F, mat)
     P, N, T, F = [], [], [], []
     run = 0.0
     up = [spring * i / 8 for i in range(8)]

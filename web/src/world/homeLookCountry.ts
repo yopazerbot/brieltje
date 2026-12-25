@@ -38,9 +38,9 @@ export const COUNTRY_BOTH = /* glsl */ `
   } else if ( spKind == K_SUEDE ) {
     // Suede: its nap lies this way and that, lighter and darker where a hand or a back went over it. Next to no shine.
     float near = 1.0 - smoothstep( 0.0006, 0.003, px ), lies = spN( g * 1.1 + 0.2 * spN( g * 0.6 ) ) * 0.6 + spN( g * 3.3 + 0.4 ) * 0.4;
-    c *= 0.72 + 0.52 * smoothstep( 0.26, 0.74, lies );
+    c *= 0.86 + 0.26 * smoothstep( 0.2, 0.8, lies );
     c *= 0.95 + 0.1 * spN( g * 23.0 ) * near + 0.05 * ( 1.0 - near );
-    c = mix( c, c * vec3( 1.06, 1.0, 0.93 ), lies );
+    c = mix( c, c * vec3( 1.03, 1.0, 0.97 ), lies );
     spLean = spRise( g * 2.7 ) * 0.55 + spRise( g * 37.0 ) * 0.4 * near;
     spSheen = 0.75;
   } else if ( spKind == K_MARBLE_WARM ) {
