@@ -247,9 +247,9 @@ function points(first, end, step, of = () => 0, only = null) {
 const range = (a, b) => Int32Array.from({ length: b - a }, (_, i) => a + i);
 const at = (p) => p.slice(0, 3).map((v, a) => (v + O[a]).toFixed(2)).join(', ');
 const mm = (v) => `${(v * 1000).toFixed(v < 0.01 ? 1 : 0)} mm`;
-/** What a home answers for: what is fixed in it, its furniture, and what else the page draws within its walls (a lamp's mark is no thing). */
+/** What a home answers for: what is fixed in it, its furniture, and what else the page draws within its walls (a lamp's mark is no thing, nor a string of lights along the eaves). */
 let within = null; // the home's box, from O
-const ours = (T) => T.from === 'leaf' || ((T.from === 'room' || T.from === 'piece') && T.hi.some((v, a) => v - T.lo[a] > 0.004)) || (T.from === 'scene' && !!within && !/^(crowd|villager|player|avatar|ped)/.test(T.name)
+const ours = (T) => T.from === 'leaf' || ((T.from === 'room' || T.from === 'piece') && T.hi.some((v, a) => v - T.lo[a] > 0.004)) || (T.from === 'scene' && !!within && !/^(crowd|villager|player|avatar|ped|christmas)/.test(T.name)
   && T.lo[0] > within[0] && T.hi[0] < within[2] && T.lo[2] > within[1] && T.hi[2] < within[3] && T.lo[1] > within[4] - 0.3 && T.hi[1] < within[5]);
 const called = (t) => `${things[t].name}${things[t].room >= 0 ? ` [${things[t].room}]` : ''}`;
 const box = (lo, hi) => `${at(lo)} to ${at(hi)}`;
@@ -527,6 +527,7 @@ function boxTouch(v, h) {
 function ways(all, list) {
   console.log("\n== what is in a door's way ==");
   let found = 0;
+  const sunk = new Set();
   for (const d of list) d.panels.forEach((p, i) => {
     if (!p.swing && !(p.slide ?? [0, 0]).some(Boolean)) return;
     const met = new Map();
@@ -545,6 +546,11 @@ function ways(all, list) {
           const v = [];
           for (let k = 0; k < 9; k += 3) { const x = P[f * 9 + k] - mid[0], y = P[f * 9 + k + 1] - mid[1], z = P[f * 9 + k + 2] - mid[2]; v.push(x * L.d[0] + z * L.d[1], y, x * L.n[0] + z * L.n[1]); }
           if (!boxTouch(v, h)) return false;
+          // A leaf that turns about the middle of its end sinks into the wall beside it there: nobody sees that.
+          if (!part && p.swing && T.from !== 'piece') {
+            const cut = 0.045 + p.thickness, w2 = v.map((q, k) => (k % 3 ? q : q - cut / 2)), h2 = [h[0] - cut / 2, h[1], h[2]];
+            if (!boxTouch(w2, h2)) { sunk.add(`${d.id}/${i}`); return false; }
+          }
           const m = met.get(W[f]) ?? met.set(W[f], { from: s, to: s, part, at: [P[f * 9], P[f * 9 + 1], P[f * 9 + 2]], n: 0 }).get(W[f]);
           m.to = Math.max(m.to, s); m.from = Math.min(m.from, s); m.n++; m.part = Math.min(m.part, part);
           return false;
@@ -557,7 +563,7 @@ function ways(all, list) {
       console.log(`  ${d.id}/${i} ${m.part ? 'its handle' : 'its leaf'} meets ${called(t)} from ${Math.round(m.from * 2.5)}% to ${Math.round(m.to * 2.5)}% open, near ${at(m.at)}`);
     }
   });
-  console.log(`  ${found} in all`);
+  console.log(`  ${found} in all${sunk.size ? `; ${sunk.size} leaves sink into the wall right beside their hinge, which nobody sees` : ''}`);
   return found;
 }
 
@@ -784,6 +790,7 @@ function saved(file) {
   let o = 0;
   for (const l of head.list) {
     const part = f.subarray(o, (o += l.n * 9));
+    if (/:depth$/.test(l.name)) continue; // only drawn into the depth: the same faces once more
     if (l.leaf) own.set(l.leaf.join('/'), [...(own.get(l.leaf.join('/')) ?? []), { part, look: l.look }]);
     else byName.set(l.name, [...(byName.get(l.name) ?? []), { part, look: l.look }]);
   }
