@@ -25,9 +25,10 @@ import { SHADOW_LAYER } from './tiles';
  * second number a corner, where the file has one, is the share of the open sky's light that comes there (tools/house_light.py
  * lay_shade).
  *
- * A house whose glass one looks through has its rooms in the file too (the house on the field side, tools/field_house_fine.py):
- * `hf_rooms` their walls, `hf_inside` what stands where the sun comes in, `hf_within` the rest, which throws no shadow, `hf_xmas_in`
- * what comes round Christmas. The same look, no snow, and sun only as far as a shadow map says where it comes in.
+ * A house with clear glass has what is behind it in the file too (the house on the field side, tools/field_house_fine.py: its
+ * drawn curtains before bare rooms): `hf_rooms` the rooms' walls, `hf_inside` what stands where the sun comes in, `hf_within` the
+ * rest, which throws no shadow, `hf_xmas_in` what comes round Christmas. The same look, no snow, and sun only as far as a shadow
+ * map says where it comes in.
  */
 
 /** Drawn within this many metres of the house's middle. */

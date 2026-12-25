@@ -1,5 +1,5 @@
 """The fine pieces of the house on the field side, for computers (Medium and up; web/src/world/houseFine.ts): its slats one by
-one, clear glass with simple rooms behind it, the picnic table's folded plates, lamps under the canopy, and the small tree and
+one, clear glass with drawn curtains behind it, the picnic table's folded plates, lamps under the canopy, and the small tree and
 the hedge leaf by leaf. They take the place of the plain shapes in the house's own model (tools/field_house.py: `..._plain_small`).
 
   blender -b --python-exit-code 1 -P tools/field_house_fine.py
@@ -7,11 +7,11 @@ the hedge leaf by leaf. They take the place of the plain shapes in the house's o
 Reads data/field_house.json (run tools/field_house.py first). Writes web/public/models/field_house_fine.glb and
 data/field_house_probes.json: thin strips beside the furniture and the slats that only tools/house_light.py knows. Run that one next.
 
-The rooms. A window painted with a made-up room (world/glassLook.ts) holds from the front, but not where one looks through a glass
-corner and out at the other side. So behind this house's panes stand real rooms: walls, floor and ceiling, cupboards, a counter, a
-table, a sofa, curtains, lamps. All of it is made up and plain: nobody's home. Their light is in the house's light picture, worked out in
-Blender: by day what falls in through the panes, in the evening the rooms' own lamps, which light the terrace through the glass too.
-A thing in a room has no place of its own in that picture; its corners read the strip next to it that looks the same way.
+The windows. Every curtain in this house is drawn, day and night (Yoshi, 25 December 2026: privacy): linen in folds from the
+floor to the ceiling, a hand behind the glass, round the glass corner too and turned back to the wall at its ends, so there is no
+gap to look through. Behind it are only bare rooms with their lamps, for the light: worked out in Blender with the rest of the
+house's light picture, by day what falls on the linen through the panes, in the evening the lamps that glow through it. A curtain
+has no place of its own in that picture; its corners read the strip beside it that looks the same way.
 
 Kit axes: x is u (along the front), y up from the slab, z is v (into the garden).
 """
@@ -224,6 +224,7 @@ for r in HOUSE["ribs"]:
 with k.into("glass"):
     for p in HOUSE["panes"]:
         a, b, out = np.array(p["a"], float), np.array(p["b"], float), np.array(p["out"], float)
+        a -= out * (p["depth"] if p["id"] == "front-pane" else 0)  # the others' data has them at the glass already, or a finger's breadth off
         k.quad((a[0], p["y0"], a[1]), (b[0] - a[0], 0, b[1] - a[1]), (0, p["y1"] - p["y0"], 0), (out[0], 0, out[1]), "glass")
 
 # --- the picnic table: boards on two folded plates (its published size: 2.38 x 1.63 x 0.74 m) -------------------------------------
@@ -373,15 +374,16 @@ with k.into("within"):
 
 
 def curtain(a, b, y0, y1, out, mat="linen", wave=.115, deep=.045):
-    """A linen curtain hanging in folds from a to b (u, v), seen from both sides."""
+    """A linen curtain hanging in folds from a to b (u, v), seen from both sides; its ends hang in the line, so two meet in a corner."""
     a, b, out = (np.array([q[0], 0, q[1]], float) for q in (a, b, out))
     L = float(np.linalg.norm(b - a))
     folds = max(2, round(L / wave))
     q = rnd.random() * 9
 
     def at(s, t):
-        f = math.sin(s * folds * TAU + .5 * math.sin(s * 13 + q)) * deep * (.8 + .3 * math.sin(s * 7 + q))
-        return a + (b - a) * (s + .006 * math.sin(s * folds * TAU * 2 + q) * (1 - t)) + out * f * (.75 + .25 * (1 - t)) + np.array([0, y0 + (y1 - y0) * t, 0])
+        end = min(1, s * L / .05, (1 - s) * L / .05)
+        f = math.sin(s * folds * TAU + .5 * math.sin(s * 13 + q)) * deep * (.8 + .3 * math.sin(s * 7 + q)) * end
+        return a + (b - a) * (s + .006 * math.sin(s * folds * TAU * 2 + q) * (1 - t) * end) + out * f * (.75 + .25 * (1 - t)) + np.array([0, y0 + (y1 - y0) * t, 0])
     for side in (-1, 1):  # what the room sees of it, and what the window does
         with item(sheet=(a + out * side * (deep + .02) + np.array([0, y0, 0]), b - a, (0, y1 - y0, 0), out * side)):
             k.sheet(at, folds * 8, 1, mat, out=(a + b) / 2 - out * side * 50)
@@ -389,200 +391,25 @@ def curtain(a, b, y0, y1, out, mat="linen", wave=.115, deep=.045):
     through.extend(([i, i + 1, .55], [i + 1, i, .55]))
 
 
-def pendant(u, v, y, top, r=.09, tall=.16, mat="black"):
-    with item():
-        with k.at(u, y, v):
-            k.lathe([(r, 0), (r * .92, tall * .35), (r * .4, tall * .92), (.012, tall), (0, tall)], mat, 18)
-            k.lathe([(0, .012), (r * .9, .012)], "lens_cool", 14)
-            k.lathe([(.0025, tall), (.0025, top - y)], "black", 5)
-
-
-def books(x0, x1, y, z0, z1):
-    """Books on a shelf, some leaning, with gaps."""
-    x = x0 + rnd.random() * .06
-    while x < x1 - .05:
-        if rnd.random() < .16:
-            x += rnd.uniform(.08, .28)
-            continue
-        w, h = rnd.uniform(.014, .042), rnd.uniform(.17, .27)
-        k.box(x, x + w, y, y + h, z0 + rnd.uniform(.02, .07), z1, f"book{rnd.randrange(7)}", r=.001)
-        x += w + .001
-
-
-def plant(u, v, tall=1.3, pot=.2, seed=1):
-    """A big-leaved plant in a pale pot."""
-    q = random.Random(seed)
-    with item():
-        with k.at(u, .004, v):
-            k.lathe([(0, 0), (pot * .72, 0), (pot, .36), (pot * .93, .36), (pot * .9, .32), (0, .32)], "pot", 20)
-            k.lathe([(0, .325), (pot * .9, .325)], "soil", 14)
-    for i in range(26):
-        turn, rise = q.random() * TAU, q.uniform(.3, 1)
-        base = np.array([u, .34, v])
-        reach = np.array([math.cos(turn), 0, math.sin(turn)]) * (1 - rise * .6) * .55
-        tip = base + reach + np.array([0, (tall - .34) * rise, 0])
-        with item(gap=.03):
-            k.sweep([base, (base + tip) / 2 + np.array([0, .08, 0]), tip], .006, "plant0", sides=3, caps=False)
-        way = unit(unit(reach) * .75 + np.array([0, .5 - 1.1 * q.random(), 0]))
-        side, size, droop = unit(np.cross(way, (0, 1, 0))), q.uniform(.24, .4), q.uniform(.25, .5)
-        blade = lambda s, t: tip + way * size * t - np.array([0, droop * size * t * t, 0]) + side * (s - .5) * size * .62 * math.sin(math.pi * min(1, t * .96 + .02) ** .7) + np.array([0, .05 * size * abs(s - .5), 0])
-        with item(gap=.03):
-            k.sheet(blade, 2, 6, f"plant{q.randrange(3)}", both=True)
-
-
-# Tall cupboards along the inner wall, a counter with three lamps over it.
-with item() as _:
-    for i in range(6):
-        v0 = 3.55 + i * .605
-        if i == 2:  # an oven in its niche
-            k.box(5.79, 6.39, .1, .78, v0, v0 + .6, "front", r=.002, skip="+x")
-            k.box(5.782, 6.39, .79, 1.38, v0, v0 + .6, "screen", r=.002, skip="+x")
-            k.box(5.76, 5.775, 1.28, 1.295, v0 + .06, v0 + .54, "steel", r=.002)
-            k.box(5.79, 6.39, 1.39, 2.44, v0, v0 + .6, "front", r=.002, skip="+x")
-        else:
-            k.box(5.79, 6.39, .1, 2.44, v0, v0 + .6, "front", r=.002, skip="+x")
-    k.box(5.84, 6.39, 0.004, .1, 3.55, 7.18, "black", r=.001)
-with item():
-    k.box(2.86, 3.66, .1, .87, 3.95, 6.55, "oak", r=.003, grain="z")
-    k.box(2.92, 3.6, .004, .1, 4.0, 6.5, "black", r=.001)
-    k.box(2.72, 3.72, .88, .92, 3.85, 6.65, "top", r=.004)
-    k.sweep(curve([(3.5, .92, 5.7), (3.5, 1.2, 5.7), (3.42, 1.27, 5.7), (3.3, 1.24, 5.7), (3.28, 1.17, 5.7)], 4), .011, "steel", sides=8)
-    k.lathe([(0, .92), (.13, .92), (.17, 1.0), (.165, 1.0), (.125, .93), (0, .93)], "pot", 18, 3.2, 4.4)
-for v in (4.45, 5.25, 6.05):
-    with item():
-        with k.at(2.42, .004, v):
-            k.lathe([(0, .63), (.17, .63), (.18, .645), (.17, .67), (0, .675)], "seat", 18)
-            for a in range(4):
-                c, s = math.cos(a * TAU / 4 + .78), math.sin(a * TAU / 4 + .78)
-                k.sweep([(c * .13, .63, s * .13), (c * .19, 0, s * .19)], .009, "black", sides=6)
-            k.sweep([(.165 * math.cos(q), .24, .165 * math.sin(q)) for q in np.linspace(0, TAU, 17)], .006, "black", sides=5, caps=False)
-# The table with six chairs and a long lamp.
-TAB = (3.35, 9.75)
-with item(), k.at(TAB[0], .004, TAB[1]):
-    k.box(-.48, .48, .71, .745, -1.2, 1.2, "oak", r=.006, grain="z")
-    for x in (-.36, .36):
-        for z in (-1.0, 1.0):
-            k.sweep([(x, .71, z), (x * 1.12, 0, z * 1.06)], .02, "black", sides=8)
-    k.lathe([(0, .745), (.1, .745), (.16, .8), (.155, .8), (.095, .755), (0, .755)], "pot", 18, 0, .2)
-for s in (-1, 1):
-    for z in (-.76, 0, .76):
-        with item(), k.at(TAB[0] + s * .62, .004, TAB[1] + z + rnd.uniform(-.04, .04), turn=90 * s + rnd.uniform(-7, 7)):
-            k.cushion(-.22, .22, .43, .47, -.22, .22, "seat", r=.018)
-            k.sheet(lambda q, t: (.23 * math.sin((q - .5) * 2.2), .5 + .3 * t, .2 + .09 * math.cos((q - .5) * 2.2) + .05 * t), 8, 2, "seat", both=True)
-            for x in (-.17, .17):
-                for zz in (-.17, .17):
-                    k.sweep([(x, .43, zz), (x * 1.2, 0, zz * 1.2)], .009, "black", sides=6)
-with item(), k.at(TAB[0], 0, TAB[1]):
-    k.box(-.025, .025, 1.6, 1.65, -.75, .75, "black", r=.004)
-    k.quad((-.018, 1.598, -.73), (.036, 0, 0), (0, 0, 1.46), (0, -1, 0), "lens_cool")
-    for z in (-.6, .6):
-        k.sweep([(0, 1.65, z), (0, CEIL, z)], .0025, "black", sides=4, caps=False)
-# The sitting corner: a sofa on a rug, a low table, a low cupboard with a dark screen, a standing lamp.
-with item():
-    k.box(4.9, 8.5, .004, .016, 10.6, 13.2, "rug", r=.004)
-with item(), k.at(6.7, .004, 10.95):
-    k.box(-1.35, 1.35, .1, .24, -.45, .45, "sofa_dark", r=.02)
-    for x0, x1 in ((-1.14, -.01), (.01, 1.14)):
-        k.cushion(x0, x1, .24, .43, -.28, .46, "sofa", r=.05, mid=2, puff=.02)
-        with k.at((x0 + x1) / 2, .6, -.3, tilt=-10):
-            k.cushion(-(x1 - x0) / 2 + .01, (x1 - x0) / 2 - .01, -.2, .22, -.09, .09, "sofa", r=.07, mid=2)
-    for x in (-1.25, 1.25):
-        k.cushion(x - .1, x + .1, .22, .58, -.45, .46, "sofa", r=.05)
-    k.box(-1.35, 1.35, .22, .66, -.46, -.36, "sofa", r=.03)
-    for x, turn, mat in ((-.86, 14, "shade"), (.8, -18, "book0")):
-        with k.at(x, .6, -.1, turn=turn, tilt=-18):
-            k.cushion(-.22, .22, -.2, .2, -.06, .06, mat, r=.055, mid=2)
-with item(), k.at(6.6, .004, 12.35):
-    k.lathe([(0, .3), (.42, .3), (.43, .315), (.42, .33), (0, .33)], "oak", 28)
-    k.lathe([(0, 0), (.24, 0), (.24, .012), (.03, .02), (.03, .3), (0, .3)], "black", 20)
-    k.box(-.16, .1, .33, .355, -.12, .07, "book2", r=.001)
-with item():
-    k.box(5.3, 8.4, .14, .5, 14.36, 14.77, "oak", r=.004, grain="x")
-    k.box(5.95, 7.6, .62, 1.55, 14.70, 14.765, "screen", r=.004)
-    k.lathe([(0, .5), (.07, .5), (.1, .62), (.05, .78), (.045, .78), (.04, .7), (0, .7)], "pot", 16, 8.05, 14.56)
-with item(), k.at(9.1, .004, 11.2):
-    k.lathe([(0, 0), (.15, 0), (.15, .015), (.012, .02), (.012, 1.4), (0, 1.4)], "black", 18)
-    k.lathe([(.2, 1.35), (.15, 1.62), (.148, 1.62), (.198, 1.35)], "shade", 22)
-    k.lathe([(0, 1.44), (.045, 1.46), (.05, 1.5), (0, 1.55)], "lens_cool", 10)
-plant(3.45, 11.35, 1.55, .21, 4)
-for v in (4.5, 5.25, 6.0):
-    pendant(3.22, v, 1.72, CEIL)
-item.room = "inside"
-# The front room: a wall of books, a desk with its lamp, a chair.
-with item():
-    for i in range(9):
-        k.box(4.5 + i * .62, 4.52 + i * .62, .004, 2.5, 2.88, 3.19, "case", r=.001, grain="y")
-    for j in range(8):
-        y = .08 + j * .345
-        k.box(4.5, 9.48, y - .02, y, 2.88, 3.19, "case", r=.001, grain="x")
-    k.quad((4.5, .06, 3.185), (4.98, 0, 0), (0, 2.44, 0), (0, 0, -1), "case")
-with item("within", gap=.12):
-    for j in range(7):
-        for i in range(8):
-            x, y, what = 4.53 + i * .62, .08 + j * .345, rnd.random()
-            if what < .84:
-                books(x, x + .57, y, 2.9, 3.16)
-            elif what < .93:  # a few lying down
-                for q in range(rnd.randint(2, 4)):
-                    k.box(x + .1, x + .1 + rnd.uniform(.2, .27), y + q * .031, y + .029 + q * .031, 2.95, 3.14, f"book{rnd.randrange(7)}", r=.001)
-            else:  # a bowl
-                k.lathe([(0, .004), (.05, .004), (.12, .07), (.11, .07), (.045, .015), (0, .015)], "pot", 16, x + .27, 3.02, y)
-with item(), k.at(6.2, .004, 1.55, turn=0):
-    k.box(-.85, .85, .7, .735, -.37, .37, "oak", r=.004, grain="x")
-    for x in (-.78, .78):
-        k.box(x - .02, x + .02, 0, .7, -.33, .33, "black", r=.003)
-    k.box(-.62, -.3, .735, .755, -.1, .14, "book1", r=.001)
-    k.box(.1, .52, .737, .752, -.12, .16, "screen", r=.002)
-    k.sweep(curve([(.7, .737, .2), (.68, 1.05, .22), (.5, 1.18, .12)], 5), .008, "black", sides=6)
-    k.lathe([(.07, 1.1), (.03, 1.19), (0, 1.2)], "black", 16, .47, .1)
-with item(), k.at(6.1, .004, 2.25, turn=172):
-    k.cushion(-.24, .24, .43, .5, -.24, .22, "seat", r=.03)
-    k.sheet(lambda q, t: (.25 * math.sin((q - .5) * 2.2), .56 + .34 * t, .18 + .1 * math.cos((q - .5) * 2.2) + .05 * t), 8, 2, "seat", both=True)
-    k.lathe([(0, .06), (.03, .06), (.03, .43), (0, .43)], "steel", 10)
-    for a in range(5):
-        k.sweep([(0, .07, 0), (.27 * math.cos(a * TAU / 5), .05, .27 * math.sin(a * TAU / 5))], .014, "black", sides=6)
-with item(), k.at(6.35, 0, 1.6):
-    k.lathe([(.26, 2.0), (.24, 2.1), (.01, 2.13), (0, 2.13)], "shade", 24)
-    k.lathe([(0, 2.02), (.23, 2.02)], "lens_cool", 18)
-    k.lathe([(.003, 2.12), (.003, CEIL)], "black", 5)
-# The hall: a bench; the back hall: a low cupboard, a picture of three plain fields.
-with item():
-    k.box(1.0, 2.5, .4, .45, 2.8, 3.18, "oak", r=.004, grain="x")
-    for u in (1.1, 2.4):
-        k.box(u - .02, u + .02, .004, .4, 2.84, 3.14, "black", r=.002)
-    k.box(2.9, 3.8, .004, 2.15, 3.17, 3.195, "oak", r=.002, grain="y")
-with item():
-    k.box(6.56, 6.98, .1, .92, 4.1, 6.9, "front", r=.003)
-    k.box(6.56, 7.0, .92, .945, 4.08, 6.92, "oak", r=.003, grain="z")
-    k.lathe([(0, .945), (.08, .945), (.12, 1.1), (.05, 1.28), (.045, 1.28), (0, 1.15)], "pot", 18, 6.78, 4.7)
-with item():
-    k.box(6.555, 6.58, 1.05, 1.95, 7.55, 8.75, "black", r=.002)
-    for v0, v1, y0, y1, out, mat in ((7.58, 8.72, 1.08, 1.46, .001, "book1"), (7.58, 8.72, 1.46, 1.92, .001, "book2"), (8.08, 8.42, 1.38, 1.72, .002, "book6")):
-        k.quad((6.58 + out, y0, v0), (0, 0, v1 - v0), (0, y1 - y0, 0), (1, 0, 0), mat)
-# Curtains at the ends of the panes.
-curtain((7.35, .42), (7.62, .42), .32, 2.68, (0, -1))
-curtain((4.36, .42), (4.68, .42), .32, 2.68, (0, -1))
-curtain((9.78, 5.82), (9.78, 6.5), .01, 2.68, (1, 0))
-item.room = "within"
-curtain((1.45, 7.86), (1.45, 8.5), .01, 2.68, (-1, 0))
-curtain((.24, 6.72), (.24, 7.28), .01, 2.68, (-1, 0))
-curtain((4.22, 14.05), (4.22, 14.6), .01, 2.68, (-1, 0))
-curtain((.3, 3.35), (.3, 4.0), UP0, UP1, (-1, 0))
-curtain((2.5, 9.1), (2.5, 9.75), UP0, UP1, (-1, 0))
-curtain((6.4, 11.62), (7.0, 11.62), UP0, UP1, (0, 1))
-curtain((7.75, 11.62), (8.27, 11.62), UP0, UP1, (0, 1))
-# The slot towards the lane: pale film on the glass but for its top, as over a stair.
-s = PANES["up-lane-slot"]
-p, a, b = np.array([s["a"][0] - .045, s["y0"] + .045, s["a"][1] + .006]), np.array([s["b"][0] - s["a"][0] + .09, 0, 0]), np.array([0, 2.22, 0])
-back = np.array([0, 0, .03])
-with item(sheet=(p - back, a, b, (0, 0, -1))):
-    k.quad(p, a, b, (0, 0, -1), "film")
-strip_at(p + back, a, b, back)
-through.append([len(strips) - 2, len(strips) - 1, .7])  # the lit stair glows in it
-for u, v, y, r in ((2.4, 3.0, 5.75, .2), (4.1, 9.8, 5.75, .18), (7.9, 9.9, 5.75, .2), (8.2, 2.8, 5.75, .16)):
-    with item(), k.at(u, y, v):
-        k.ball(r * .8, "shade", sides=16, rows=10)
-        k.lathe([(.003, r * .8), (.003, UP1 - y)], "black", 5)
+# Each window's curtain as one sees it from above, from end to end; at its ends it turns back to the glass.
+DRAWN = [
+    ([(7.95, .15), (7.95, .36), (4.115, .36), (4.115, .15)], .006, CEIL),                                # the big pane to the lane
+    ([(.04, 2.3), (.2, 2.3), (.2, 3.19), (.04, 3.19)], .006, CEIL),                                      # the hall's slim pane
+    ([(.04, 3.36), (.24, 3.36), (.24, 7.34), (.04, 7.34)], .006, CEIL),                                  # the long pane to the field
+    ([(1.24, 7.69), (1.45, 7.69), (1.45, 11.72), (4.25, 11.72), (4.25, 14.77), (4.04, 14.77)], .006, CEIL),  # the terrace, round the glass corner
+    ([(9.89, 5.58), (9.7, 5.58), (9.7, 8.82), (9.89, 8.82)], .006, CEIL),                                # towards the main house
+    ([(7.34, 1.07), (7.34, 1.25), (8.72, 1.25), (8.72, 1.07)], UP0, UP1),                                # upstairs: the slot to the lane
+    ([(.11, 1.9), (.28, 1.9), (.28, 4.2), (.11, 4.2)], UP0, UP1),                                        # the two to the field
+    ([(2.31, 8.85), (2.48, 8.85), (2.48, 11.2), (2.31, 11.2)], UP0, UP1),
+    ([(1.3, 7.56), (1.3, 7.39), (2.12, 7.39), (2.12, 7.56)], UP0, UP1),                                  # the slit in the step
+    ([(6.14, 11.81), (6.14, 11.6), (8.52, 11.6), (8.52, 11.81)], UP0, UP1),                              # to the garden
+]
+for line, y0, y1 in DRAWN:
+    mid = np.mean(line, axis=0)
+    for a, b in zip(line, line[1:]):
+        long = np.linalg.norm(np.subtract(b, a))
+        n = np.array([b[1] - a[1], a[0] - b[0]]) / long
+        curtain(a, b, y0, y1, tuple(n), wave=.13 if long > .5 else .09)
 
 # --- the weeks round Christmas: the game shows these only then ----------------------------------------------------------------------------
 def bulb(p, r=.01):
@@ -591,37 +418,6 @@ def bulb(p, r=.01):
     k.add(P + np.asarray(p, float), P, np.zeros((6, 2)), [(a, b, c) for a in (0, 1) for b in (2, 3) for c in (4, 5)], "xmas", raw=True)
 
 
-def fir(u, v, tall, wide, seed=3):
-    """A small fir in a pot: twigs round the stem, longer the lower, with twigs of their own; lights, a few plain balls."""
-    q = random.Random(seed)
-    foot = np.array([u, .2, v])
-    k.lathe([(0, .004), (.13, .004), (.16, .25), (.145, .25), (.13, .2), (0, .2)], "pot", 18, u, v)
-    k.sweep([foot, foot + np.array([0, tall * .97, 0])], 1.0, "stem", sides=5, scale=np.array([.02, .005]), caps=False)
-    for i in range(170):
-        f = (i + .5) / 170
-        h, a = .09 + .9 * f, i * 2.39996 + q.uniform(-.3, .3)
-        reach = wide * (1 - h) ** .85 * q.uniform(.8, 1.08) + .03
-        way, up = np.array([math.cos(a), 0, math.sin(a)]), np.array([0, 1.0, 0])
-        o = foot + up * tall * h
-        line = lambda t, o=o, way=way, reach=reach, f=f: o + way * reach * t + up * reach * ((.42 * f - .12) * t - .3 * t * t * (1 - f))
-        across = np.cross(way, up)
-        k.spray([line(0), line(.5), line(1)], .03, "fir", across)
-        k.spray([line(.25), line(.6), line(1)], .026, "fir", up * .9 + across * .4)
-        for s in (-1, 1):
-            for t in ((.35, .65) if reach > .16 else (.5,)):
-                side = unit(way + across * s * q.uniform(.8, 1.2) + up * q.uniform(-.15, .1))
-                k.spray([line(t), line(t) + side * reach * (1 - t) * .4, line(t) + side * reach * (1 - t) * .75 - up * .008], .026, "fir", np.cross(side, up))
-        if i % 6 == 2 and reach > .1:
-            k.ball(.021 + .006 * q.random(), q.choice(("brass", "book6", "white")), *(line(.96) - up * .035), 10, 7)
-    for i in range(120):
-        f = i / 119
-        a, w = f * TAU * 8.5, wide * (1 - (.08 + .88 * f)) ** .85 * (.72 + .3 * q.random()) + .02
-        bulb(foot + np.array([w * math.cos(a), tall * (.08 + .88 * f) + .05 * (q.random() - .5), w * math.sin(a)]), .008)
-    k.ball(.026, "brass", u, .2 + tall, v, 10, 7)
-
-
-with item("xmas_in"):  # in the front room's window, where the lane sees it
-    fir(4.99, 1.02, 1.72, .43)
 with k.into("xmas"):  # a string of lights in the small tree before the garden wall
     q = random.Random(9)
     for points, r0, r1 in green.STEMS[1:]:

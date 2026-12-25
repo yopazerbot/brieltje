@@ -227,7 +227,7 @@ float grShut = 0.0; // 1 where a roller shutter outside covers the glass: lit by
   #endif
   float grWall = floor( grIn.x * 4.0 + 0.5 ) * 7.0 + floor( grIn.z * 4.0 + 0.5 ) * 13.0; // the wall's side
   vec4 grH = vec4( glassHash( grCell + grWall * 1.31 ), glassHash( grCell * 1.7 + grWall + 4.1 ), glassHash( grCell + grWall + 8.3 ), glassHash( grCell * 0.7 + grWall + 2.9 ) );
-  bool grLit = grH.y < glassLit;
+  bool grLit = grH.y < 0.4;
   vec3 grLamp = mix( vec3( 1.0, 0.55, 0.24 ), vec3( 1.0, 0.82, 0.6 ), grH.z );
   #ifdef GLASS_STAINED
     // Stained glass: its own colours, dim by day (the nave behind is dark), softly lit from inside at night.
@@ -235,6 +235,16 @@ float grShut = 0.0; // 1 where a roller shutter outside covers the glass: lit by
     diffuseColor.rgb = grSeen * 0.35;
     glassRoomLight = grSeen * vec3( 1.0, 0.8, 0.55 ) * 0.3;
     grLit = true; // the whole nave, softly
+  #elif defined( GLASS_DRAWN )
+    // Every curtain drawn: linen in folds a hand behind the glass, and no room to look into. In a flat roof a milky dome.
+    float gdX = grO.x + grD.x / grD.z * 0.16;
+    float gdAt = gdX / 0.13 + 0.25 * sin( gdX * 2.1 ) + 0.2 * sin( gdX * 5.3 );
+    float gdFold = mix( 0.74 + 0.26 * cos( gdAt * 6.28318 ), 0.76, clamp( fwidth( gdAt ) * 1.6, 0.0, 1.0 ) );
+    vec3 gdLinen = abs( grN.y ) > 0.5 ? vec3( 0.6 ) : vec3( 0.62, 0.57, 0.48 ) * gdFold;
+    diffuseColor.rgb = gdLinen * 0.45;
+    glassRoomLight = gdLinen * 0.35;
+    grLit = true;
+    grLamp = vec3( 1.0, 0.7, 0.42 );
   #else
     vec3 grWallC = mix( vec3( 0.72, 0.68, 0.6 ), vec3( 0.5, 0.52, 0.55 ), grH.x );
     vec3 grAlbedo;
@@ -411,7 +421,6 @@ float grShut = 0.0; // 1 where a roller shutter outside covers the glass: lit by
 }
 `;
 const ROOM_PARS = /* glsl */ `
-uniform float glassLit;
 // How far a blind is down at this height of its storey (0 or 1): in about one room in four, down to a third to two thirds.
 float glassBlind( float y, float storey, float h ) {
   if ( h > 0.25 ) return 0.0;
@@ -557,14 +566,15 @@ export function usesProbe(m: THREE.Material): void {
 
 /**
  * A model's glass with no inside behind it: double glazing over a room (see ROOM), mirroring the street. A lamp is on at night
- * in two rooms in five, or in the share the material asks for (`userData.glassLit`).
+ * in two rooms in five. `userData.curtains`: the house has all its curtains drawn, so nothing of a room is made up behind them.
  */
 export function roomGlass<T extends THREE.MeshStandardMaterial>(m: T): T {
   if (patched.has(m)) return m;
   patched.add(m);
   probeUsers.add(m);
   const stained = !!m.map;
-  const rooms = !stained && cardsBuilt(); // not on a phone
+  const drawn = !!m.userData.curtains;
+  const rooms = !stained && !drawn && cardsBuilt(); // not on a phone
   glass.xmas.value = seasonNow().santa ? 1 : 0;
   m.roughness = 0.03;
   m.metalness = 0;
@@ -574,7 +584,7 @@ export function roomGlass<T extends THREE.MeshStandardMaterial>(m: T): T {
   m.onBeforeCompile = (shader, renderer) => {
     before.call(m, shader, renderer);
     probeOn(shader);
-    shader.uniforms.glassLit = { value: (m.userData.glassLit as number | undefined) ?? 0.4 };
+    if (drawn) shader.fragmentShader = `#define GLASS_DRAWN\n${shader.fragmentShader}`;
     if (stained) shader.fragmentShader = `#define GLASS_STAINED\n${shader.fragmentShader}`;
     if (rooms) {
       shader.uniforms.glassXmas = glass.xmas;
@@ -598,7 +608,7 @@ export function roomGlass<T extends THREE.MeshStandardMaterial>(m: T): T {
         '#include <lights_fragment_end>\nreflectedLight.directDiffuse *= grShut;\nreflectedLight.indirectDiffuse *= 1.0 - 0.5 * glassWater;\ntotalEmissiveRadiance += glassRoomLight;',
       );
   };
-  m.customProgramCacheKey = () => `${key}|roomGlass${stained ? 's' : ''}${rooms ? 'r' : ''}`;
+  m.customProgramCacheKey = () => `${key}|roomGlass${stained ? 's' : ''}${drawn ? 'd' : ''}${rooms ? 'r' : ''}`;
   m.needsUpdate = true;
   return m;
 }
@@ -667,7 +677,7 @@ export function glassOnModel(root: THREE.Object3D): void {
       const name = `${mesh.name} ${m.name}`;
       if (/(^|_)glass(\s|$)/.test(name)) {
         roomGlass(m as THREE.MeshStandardMaterial);
-        if (cardsBuilt() && !(m as THREE.MeshStandardMaterial).map) giveRooms(mesh);
+        if (cardsBuilt() && !(m as THREE.MeshStandardMaterial).map && !m.userData.curtains) giveRooms(mesh);
       }
       else if (/(^|_)clear(\s|$)/.test(name)) clearGlass(m as THREE.MeshStandardMaterial);
     }
