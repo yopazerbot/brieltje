@@ -21,19 +21,23 @@ import { homeAt } from '../../shared/homes.mjs';
 export const curtainNight = { value: 0 };
 
 let cloth: THREE.MeshStandardMaterial | null = null;
-/** The coverings, one band of the picture each (from the bottom): linen, nets, a roller blind, a heavy curtain. */
-const KINDS = 4;
+/** The coverings, one band of the picture each (from the bottom): linen, nets, a roller blind, a heavy curtain, a Roman blind. */
+const KINDS = 5;
+/** Where a Roman blind's tucks hang (its share of the window's height), and its pale hem's foot and top. */
+const TUCKS = [0.61, 0.757, 0.9];
+const HEM = [0.43, 0.5];
 /**
- * The coverings drawn once, in four bands one above the other: linen in folds (light and shade in upright bands of
+ * The coverings drawn once, in bands one above the other: linen in folds (light and shade in upright bands of
  * uneven width), net curtains (fine gathers, the dark room just showing between them), a roller blind pulled nearly all
- * the way down (smooth, its bar near the foot, a dim strip under it) and a heavy curtain in deep folds; a fine weave over all and a darker hem.
- * The picture is grey: each pane's colour comes per corner. The same size as the one picture of linen it replaces.
+ * the way down (smooth, its bar near the foot, a dim strip under it), a heavy curtain in deep folds and a Roman blind let
+ * down to the middle (flat, in tucks, a pale hem, the dim room under it); a fine weave over all and a darker hem.
+ * The picture is grey: each pane's colour comes per corner. A band is 256 by 64.
  */
 function clothMaterial(): THREE.MeshStandardMaterial {
   if (cloth) return cloth;
   const W = 256;
-  const H = 256;
-  const B = H / KINDS;
+  const B = 64;
+  const H = B * KINDS;
   const c = document.createElement('canvas');
   c.width = W;
   c.height = H;
@@ -59,9 +63,16 @@ function clothMaterial(): THREE.MeshStandardMaterial {
       if (kind === 0) light = folds(x, 0.2); // linen: 0.58 in a fold's shade to 0.98 on its ridge
       else if (kind === 1) light = 0.45 + 0.5 * (0.5 + 0.5 * Math.cos((x / W) * Math.PI * 2 * 44)) * (0.9 + 0.1 * Math.sin((x / W) * Math.PI * 2 * 7)); // nets
       else if (kind === 2) light = t < 0.1 ? 0.22 : t < 0.15 ? 0.5 : 0.9 + 0.04 * Math.sin(t * 9) - 0.05 * t; // roller blind, its bar, the dim room under it
-      else light = folds(x, 0.34) * 0.92; // heavy curtain, deeper folds
+      else if (kind === 3) light = folds(x, 0.34) * 0.92; // heavy curtain, deeper folds
+      else if (t < HEM[0]) light = 0.13 + 0.09 * (1 - t / HEM[0]); // the room under the blind, its floor a little lighter
+      else if (t < HEM[1]) light = 1;
+      else {
+        // Each tuck hangs over the cloth under it: a bright fold, a soft shade below.
+        const under = Math.min(...[...TUCKS, 1].map((k) => (k > t ? k - t : 9)));
+        light = 0.62 - 0.2 * Math.exp(-under * 30) + (TUCKS.some((k) => t >= k && t < k + 0.02) ? 0.36 : 0) + 0.025 * Math.sin((x / W) * Math.PI * 2 * 3);
+      }
       light *= 1 - 0.05 * (y % 2); // the weave
-      if (kind !== 2 && t < 0.06) light *= 1 - 0.28 * (1 - t / 0.06); // the hem
+      if (kind < 4 && kind !== 2 && t < 0.06) light *= 1 - 0.28 * (1 - t / 0.06); // the hem
       const v = Math.max(0, Math.min(255, 245 * light));
       img.data.set([v, v, v, 255], (y * W + x) * 4);
     }
@@ -95,7 +106,7 @@ const COLOURS: string[][] = [
   ['#f4f2ee', '#ece9e2', '#f0ebe0'],
   ['#e8e2d4', '#d6d0c4', '#b9b5ad', '#8a8780', '#c9b99a'],
   ['#7a3a36', '#3e4a5e', '#5a6450', '#8a7a62', '#6e6a66', '#a08a6a'],
-];
+]; // a Roman blind only where a home asks for it (HOME_LOOKS)
 
 /** A number from 0 to 1 that depends only on the numbers given. */
 function hash(...v: number[]): number {
@@ -118,11 +129,12 @@ function coveringOf(x: number, y: number, z: number): { band: number; colour: TH
 
 /**
  * Homes with one calm covering behind all their glass, and the windows no lamp burns behind (their middle, x and z, and from
- * which height up). The friends' house: the light its lit windows throw on the terrace is worked out with these
- * (tools/friends_house.py LIT_UP).
+ * which height up). The friends' houses: the light their lit windows throw outside is worked out with these
+ * (tools/friends_house.py LIT_UP, tools/molenhoek_home.py DARK).
  */
 const HOME_LOOKS: Record<string, { band: number; colour: string; dark: { at: [number, number][]; from: number } }> = {
   friends_house: { band: 0, colour: '#ebe4d6', dark: { at: [[-422.7, -384.9], [-429.3, -382.4], [-439.6, -386.1], [-424.2, -389.7]], from: 8.5 } },
+  molenhoek_home: { band: 4, colour: '#c6c9c1', dark: { at: [[1280.4, -416.3], [1272.2, -408.3], [1269.7, -408.6]], from: 11 } }, // the right dormer and the garage
 };
 
 /** How strongly the lamps behind a pane's curtain shine through it in the evening: 0 behind about half of them. */
