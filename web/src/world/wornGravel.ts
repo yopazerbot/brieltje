@@ -38,7 +38,7 @@ export function wornGravel(m: THREE.MeshStandardMaterial, w: Worn): void {
     shader.fragmentShader = shader.fragmentShader
       .replace('void main() {', /* glsl */ `uniform sampler2D wgNoise;
         ${STONES_GLSL}
-        const float WG_CHIP = 0.027; // m
+        const float WG_CHIP = 0.023; // m
         // How far p lies from the line a to b.
         float wgLine(vec2 p, vec2 a, vec2 b) {
           vec2 q = b - a;
@@ -46,19 +46,22 @@ export function wornGravel(m: THREE.MeshStandardMaterial, w: Worn): void {
         }
         // The chip at m: its colour, its lean; how much of it wheels, moss and dirt have taken here. Chip by chip: each goes under at a share of its own.
         vec3 wgChipAt(vec2 m, float track, float moss, float dirt, float slow, out vec2 lean) {
-          vec4 s = stoneAt(m / WG_CHIP);
+          vec2 q = m / WG_CHIP;
+          vec4 s = stoneAt(q + 0.16 * sin(q.yx * 2.9 + vec2(1.7, 4.1))); // crushed: no straight outlines
           float a = s.z, b = fract(a * 57.31), c = fract(a * 113.7);
-          vec3 chip = a < 0.24 ? vec3(0.078, 0.082, 0.090) : a < 0.66 ? vec3(0.225, 0.235, 0.252) : a < 0.9 ? vec3(0.46, 0.47, 0.485) : vec3(0.76, 0.76, 0.74);
-          chip *= (0.70 + 0.60 * b) * (c > 0.88 ? vec3(1.12, 0.98, 0.80) : vec3(1.0));
+          vec3 chip = a < 0.24 ? vec3(0.065, 0.066, 0.068) : a < 0.66 ? vec3(0.213, 0.216, 0.220) : a < 0.9 ? vec3(0.372, 0.375, 0.376) : vec3(0.58, 0.575, 0.56);
+          // Broken over a line of its own: one face to the sky, one away from it.
+          float face = smoothstep(-0.05, 0.05, dot(s.xy, vec2(cos(6.2832 * c), sin(6.2832 * c))) + (b - 0.5) * 0.4);
+          chip *= (0.70 + 0.60 * b) * mix(0.55, 1.2, face) * (c > 0.88 ? vec3(1.12, 0.98, 0.80) : vec3(1.0));
           float gone = smoothstep(b - 0.06, b + 0.06, track);
-          chip = mix(chip, vec3(0.060, 0.058, 0.057) * (0.5 + 1.2 * c), gone);
+          chip = mix(chip, vec3(0.050, 0.049, 0.049) * (0.4 + 1.2 * c) * mix(0.7, 1.25, face), gone);
           float under = smoothstep(c - 0.10, c + 0.10, dirt);
           chip = mix(chip, vec3(0.085, 0.061, 0.042) * (0.4 + 1.3 * b), under * 0.92);
           float green = smoothstep(b - 0.10, b + 0.10, moss);
           chip = mix(chip, mix(vec3(0.082, 0.066, 0.030), vec3(0.128, 0.140, 0.032), slow) * (0.5 + 1.0 * c), green * 0.9);
           float soft = max(gone * 0.5, max(under * 0.6, green * 0.8)); // no deep gaps left there
-          chip *= mix(mix(0.20, 1.0, smoothstep(0.02, 0.30, s.w)), 1.0, soft);
-          lean = ((vec2(b, c) - 0.5) * 1.5 + s.xy * 1.6 * smoothstep(0.45, 0.05, s.w)) * (1.0 - 0.7 * soft);
+          chip *= mix(mix(0.35, 1.0, smoothstep(0.0, 0.10 + 0.25 * c, s.w)), 1.0, soft);
+          lean = ((vec2(b, c) - 0.5) * (3.0 * face - 1.5) + s.xy * 1.6 * smoothstep(0.45, 0.05, s.w)) * (1.0 - 0.7 * soft);
           return chip;
         }
         void main() {
@@ -77,13 +80,13 @@ export function wornGravel(m: THREE.MeshStandardMaterial, w: Worn): void {
           float wgFar = smoothstep(0.012, 0.036, length(wgWay));
           // The wheels' tracks; their edges wander.
           float wgTrack = 0.0;
-          ${w.tracks.map((t) => `{ float d = ${line(t)} + (wgA - 0.5) * 1.2 + (wgB - 0.5) * 0.7 + (wgD - 0.5) * 0.35; wgTrack = max(wgTrack, ${n(t[5])} * (1.0 - smoothstep(${n(t[4] - 0.42)}, ${n(t[4] + 0.42)}, d))); }`).join('\n          ')}
+          ${w.tracks.map((t) => `{ float d = ${line(t)} + (wgA - 0.5) * 2.4 + (wgB - 0.5) * 1.5 + (wgD - 0.5) * 0.7; wgTrack = max(wgTrack, ${n(t[5])} * (1.0 - smoothstep(${n(t[4] - 0.7)}, ${n(t[4] + 0.7)}, d))); }`).join('\n          ')}
           float wgMoss = 0.0;
           ${w.moss.map((t) => `{ float d = distance(wgM, vec2(${n(t[0])}, ${n(t[1])})) / ${n(t[2])}; wgMoss = max(wgMoss, smoothstep(1.0, 0.35, d + (wgA - 0.5) * 1.3 + (wgB - 0.5) * 1.3 + (wgD - 0.5) * 0.9)); }`).join('\n          ')}
           float wgDirt = 0.0;
           ${w.dirt.map((t) => `wgDirt = max(wgDirt, smoothstep(${n(t[4])}, 0.0, ${line(t)} + (wgA - 0.45) * ${n(t[4] * 1.4)} + (wgB - 0.5) * ${n(t[4] * 0.5)}));`).join('\n          ')}
           // Their mean, for where a chip is smaller than a pixel.
-          vec3 wgChip = mix(vec3(0.232, 0.239, 0.250), vec3(0.060, 0.058, 0.057), wgTrack);
+          vec3 wgChip = mix(vec3(0.206, 0.207, 0.207), vec3(0.052, 0.051, 0.050), wgTrack);
           wgChip = mix(wgChip, vec3(0.085, 0.063, 0.044), wgDirt * 0.92);
           wgChip = mix(wgChip, mix(vec3(0.082, 0.066, 0.030), vec3(0.128, 0.140, 0.032), wgD), wgMoss * 0.9);
           if (wgFar < 1.0) {
@@ -94,7 +97,7 @@ export function wornGravel(m: THREE.MeshStandardMaterial, w: Worn): void {
           }
           wgChip *= 0.80 + 0.36 * wgC;
           ${(w.pale ?? []).map((t) => `wgChip *= mix(1.0, ${n(t[5])}, smoothstep(${n(t[4])}, ${n(t[4] * 0.45)}, ${line(t)} + (wgB - 0.5) * 0.4));`).join('\n          ')}
-          diffuseColor.rgb *= min(wgChip, vec3(0.9));
+          diffuseColor.rgb = min(wgChip, vec3(0.9)); // not the tint: that is for the picture a phone keeps
           wgWet = wgTrack * (0.4 + 0.6 * wgB);
         }
         #endif`)
