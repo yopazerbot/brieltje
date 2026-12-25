@@ -309,10 +309,11 @@ const LOOK = { max: 1.3, behind: 2.1, ease: 6 };
  */
 export const NOTICE = { far: 7, front: 1.2, look: [2.5, 4], away: [2, 5], ease: 4, cam: [0.2, 0.45], most: 1.0 } as const;
 /**
- * A hard landing (Yoshi: "polished AAA game"): from faster than `from` m/s down (about 2 m; the fall speed is eased), the hips go down up to
- * `most` m in `down` s, the body over the knees and a hand to the ground, and up again over the rest of `time` s.
+ * A hard landing (Yoshi: "polished AAA game"): from faster than `from` m/s down (about 2 m; the fall speed is eased), the hips go on down at that
+ * speed and stop up to `most` m lower, the body over the knees and a hand to the ground a little after it (`hand` 1/s), and up
+ * again over the rest of `time` s. (Both stopped dead first: the hand then went down at 19 m/s, its elbow flipped over.)
  */
-const HARD_LAND = { from: 6, most: 0.45, down: 0.12, time: 0.8, bend: 0.75 };
+const HARD_LAND = { from: 6, most: 0.45, time: 0.8, bend: 0.75, hand: 16 };
 /**
  * A lighter one, from faster than `from` m/s down: the hips go on down at `share` of the speed they came with (aiming
  * `aim` less) and come up again, critically damped (`ease` 1/s), so the body never stops dead: 9 cm from a jump, up again
@@ -414,9 +415,9 @@ const longOf = (w: WeaponId): number => (w === 'pistol' ? 0 : 1);
  * Falling from a height (Yoshi, 18 Dec 2026; filmed, a 4,5 m drop held the jump's tuck all the way down, the arms at
  * the sides): dropping faster than `from` m/s, fully at `full`, the legs reach down for the ground a little apart, one
  * knee up, pedalling slowly; free arms go out and up for balance, waving `wave` m at `rate` rad/s; the body leans back
- *  `back` rad. A jump lands at 3,1 m/s (player.ts JUMP_HEIGHT), under `from`.
+ *  `back` rad. A jump lands at 3,1 m/s (player.ts JUMP_HEIGHT), under `from`. `up`, `down`: how fast the arms go there and back (1/s).
  */
-const FALL = { from: -4, full: -6.5, wave: 0.07, rate: 7, back: 0.14 };
+const FALL = { from: -4, full: -6.5, wave: 0.07, rate: 7, back: 0.14, up: 16, down: 14 };
 /**
  * Out of breath (Yoshi, 18 Dec 2026: high end; as in Red Dead): sprinting (over `fast` m/s) for `build` s fills it, it
  * ebbs over `rest` s after. Slowed down to a walk or standing it shows: the chest heaves `chest` rad, from `rate[0]` up
@@ -1578,10 +1579,12 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let airV = 0; // AIR: how fast airW changes (1/s)
   let overW = 0; // OVER_TUCK
   let fallW = 0; // FALL: how much they fall from a height
+  const fallE = { w: 0, v: 0 }; // (its way there and back: settle)
   let fallT = 0; // FALL: its pedalling and waving (rad)
   const fallS = new THREE.Vector3(); // FALL: a shoulder
   const fallH = new THREE.Vector3(); // FALL: the hand's way out
   const fallP = new THREE.Vector3(); // FALL: its elbow's pole
+  const [fallU, fallL] = [new THREE.Quaternion(), new THREE.Quaternion()]; // FALL: that arm as it was
   let lookYaw = 0;
   let lookPitch = 0;
   let flyW = 0;
@@ -1594,6 +1597,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   /** A hard landing (HARD_LAND): deeper and longer, a hand to the ground */
   let hardLand = false;
   let landLen = 0.36;
+  /** s it takes the hips to come down as low as they go (HARD_LAND), and how far the hand is on its way to the ground */
+  let landDown = 0.1;
+  const plantE = { w: 0, v: 0 };
   let give = 0; // LAND: how far the knees give now (m), and how fast (m/s)
   let giveV = 0;
   let jumpWas = 0; // the horse's jump height a frame ago: going up or coming down
@@ -1923,9 +1929,6 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         airV += (K * K * ((inAir ? 1 : 0) - airW) - 2 * K * airV) * h;
         airW = Math.min(1, Math.max(0, airW + airV * h));
       }
-      const falling = inAir ? smooth(-FALL.from, -FALL.full, -p.vy) : 0;
-      fallW += (falling - fallW) * k(falling > fallW ? 8 : 20);
-      fallT = fallW > 0.01 ? fallT + dt * FALL.rate : 0;
       flyW += ((flying ? 1 : 0) - flyW) * k(5);
       // A new figure begins as its first pose has it. It began with a gun in its hands whatever the pose: without one,
       // its first frame stood in the gun's stance (the left foot 28 cm ahead of the right) and the feet held their place
@@ -1939,33 +1942,45 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         // Down from a jump or a fall: the knees take it, deeper the harder it was.
         if (wasInAir && !swimming) {
           if (fall < -HARD_LAND.from) {
-            landT = 0;
+            landT = -dt / 2; // they came down somewhere in this picture
             hardLand = true;
             landLen = HARD_LAND.time;
             landDepth = Math.min(HARD_LAND.most, 0.25 + (-fall - HARD_LAND.from) * 0.03);
+            landDown = (2 * landDepth) / -fall; // from the speed they fell at to none
           } else if (fall < -LAND.from) giveV = Math.max(giveV, -fall * LAND.share * (1 - LAND.aim * aimW));
         }
         fall = 0;
       }
+      const falling = inAir ? smooth(-FALL.from, -FALL.full, -p.vy) : 0;
+      fallW = settle(fallE, falling, inAir ? FALL.up : FALL.down, dt);
+      fallT = fallW > 0.01 ? fallT + dt * FALL.rate : 0;
       for (let left = dt; left > 1e-6; left -= 1 / 120) {
         const h = Math.min(left, 1 / 120);
         giveV -= (LAND.ease * LAND.ease * give + 2 * LAND.ease * giveV) * h;
         give = Math.max(0, give + giveV * h);
       }
-      if (landT >= 0) landT = landT + dt > landLen ? -1 : landT + dt;
-      if (round > 0) landT = -1; // rolling out of it (net/landRoll.ts): no hand planted, no dip
-      // Hard: down at once (HARD_LAND.down), up again slowly; else a quick dip and back.
-      const dip = landT < 0 ? give : hardLand ? landDepth * (landT < HARD_LAND.down ? smooth(0, HARD_LAND.down, landT) : 1 - smooth(HARD_LAND.down, landLen, landT)) : landDepth * Math.sin(Math.PI * Math.pow(landT / landLen, 0.65));
-      const plantW = hardLand && landT >= 0 && alive && !riding ? dip / landDepth : 0;
+      if (landT > -1) landT = landT + dt > landLen ? -1 : landT + dt;
+      // Rolling out of it (net/landRoll.ts): no hand planted; the hips go on down a little and come up again.
+      if (round > 0 && landT >= 0) (give = landDepth * (1 - Math.max(0, 1 - landT / landDown) ** 2)), (giveV = Math.max(0, ((2 * landDepth) / landDown) * (1 - landT / landDown))), (landT = -1);
+      // Hard: on down at the speed of the fall (landDown), up again slowly; else a quick dip and back.
+      const dip = landT < 0 ? give : hardLand ? landDepth * (landT < landDown ? 1 - (1 - landT / landDown) ** 2 : 1 - smooth(landDown, landLen, landT)) : landDepth * Math.sin(Math.PI * Math.pow(landT / landLen, 0.65));
+      const plantW = settle(plantE, hardLand && landT >= 0 && alive && !riding ? dip / landDepth : 0, HARD_LAND.hand, dt); // after the body, not before it
+      /** An arm `w` of the way from how it is to its wrist at `to`, its elbow towards `by`: turned there, so no elbow flips over on the way. */
+      const armTo = (arm: { upper: THREE.Object3D; lower: THREE.Object3D; wrist: THREE.Object3D }, to: THREE.Vector3, by: THREE.Vector3, w: number) => {
+        fallU.copy(arm.upper.quaternion);
+        fallL.copy(arm.lower.quaternion);
+        reach(arm.upper, arm.lower, arm.wrist, to, by);
+        arm.upper.quaternion.slerp(fallU, 1 - w);
+        arm.lower.quaternion.slerp(fallL, 1 - w);
+        arm.upper.updateMatrixWorld(true);
+      };
       /** Landing hard: the left hand to the ground ahead and to the side, as the knees take it (after any gun's hold). */
       const plantHand = () => {
         if (plantW <= 0.01 || !arms.l.upper || !arms.l.lower || !arms.l.wrist) return;
-        worldPos(arms.l.wrist, _c);
         target.copy(worldPos(hips!, v)).addScaledVector(fwd, 0.38).addScaledVector(right, -0.34);
         target.y = root.matrixWorld.elements[13] + 0.06;
-        target.copy(_c.lerp(target, plantW));
         pole.copy(worldPos(arms.l.upper, v)).addScaledVector(right, -0.4).addScaledVector(fwd, -0.2);
-        reach(arms.l.upper, arms.l.lower, arms.l.wrist, target, pole);
+        armTo(arms.l as Parameters<typeof armTo>[0], target, pole, plantW);
       };
       // The last of the pose: the hand down on a hard landing, then LETGO.
       const plant = () => {
@@ -3301,7 +3316,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           const off = Math.acos(Math.max(-1, Math.min(1, v.dot(swimT))));
           if (off > 0.05) rotateWorld(arm.wrist, v.cross(swimT).normalize(), off * ELBOW.wrist * armRun);
           arm.wrist.updateMatrixWorld(true);
-          // The fist over and round the thigh that comes up beside it.
+          // The fist over and round the thigh that comes up beside it (not down over both knees: HARD_LAND).
           const hip = worldPos(leg.upper, swimT), fist = worldPos(arm.wrist, swimB).lerp(worldPos(knuckle, swimA), 0.6);
           if (finger) fist.lerp(worldPos(finger, swimA), 0.5);
           v.copy(worldPos(leg.lower, swimA)).sub(hip);
@@ -3309,7 +3324,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           const d = fist.length();
           if (d >= THIGH.near || d < 0.01) continue;
           v.copy(fist).divideScalar(d).addScaledVector(right, leg.sign * THIGH.out).normalize();
-          worldPos(arm.wrist, swimT).addScaledVector(v, offThigh(d, v.dot(fist) / d) * armRun);
+          worldPos(arm.wrist, swimT).addScaledVector(v, offThigh(d, v.dot(fist) / d) * armRun * (1 - plantW));
           reach(arm.upper, arm.lower, arm.wrist, swimT, worldPos(arm.lower, swimA));
           arm.upper.updateMatrixWorld(true);
         }
@@ -3441,9 +3456,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         worldPos(arm.upper, fallS);
         const wave = Math.sin(fallT + (s > 0 ? 0 : 2.1));
         fallH.copy(right).multiplyScalar(s * 0.82).addScaledVector(UP, 0.32 + wave * FALL.wave * 2).addScaledVector(fwd, 0.22).normalize();
-        fallH.multiplyScalar(armLengths[i] * 0.9).add(fallS).addScaledVector(fwd, wave * FALL.wave).lerp(worldPos(arm.wrist, fallP), 1 - w);
+        fallH.multiplyScalar(armLengths[i] * 0.9).add(fallS).addScaledVector(fwd, wave * FALL.wave);
         fallP.copy(fallS).addScaledVector(UP, -0.4).addScaledVector(fwd, -0.3);
-        reach(arm.upper, arm.lower, arm.wrist, fallH, fallP);
+        armTo(arm, fallH, fallP, w);
       };
       const armAt = (arm: (typeof armList)[number]) => armList.indexOf(arm);
       if (!shownGun) for (let i = 0; i < armList.length; i++) flail(i, fallW);
