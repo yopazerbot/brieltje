@@ -604,12 +604,13 @@ class Rooms:
                     self.run(tv, [(0.0, a["spring"] - 0.2), (0.03, a["spring"] - 0.18), (0.03, a["spring"] - 0.12), (0.07, a["spring"] - 0.06), (0.09, a["spring"] - 0.04), (0.09, a["spring"]), (0, a["spring"] + 0.01)],
                              [(u, side * (a["half"] + 0.28)), (u - 0.05, side * (a["half"] + 0.28)), (u - 0.05, side * a["half"]), (p.CHOIR_R[0], side * a["half"])], side, GREY)
                     self.run(tv, [(0.05, p.CHOIR - 0.0), (0.05, p.CHOIR + 0.2), (0.02, p.CHOIR + 0.24), (0, p.CHOIR + 0.25)], [(u, side * (a["half"] + 0.28)), (u - 0.05, side * (a["half"] + 0.28)), (u - 0.05, side * a["half"]), (p.CHOIR_R[0], side * a["half"])], side, "bluestone")
-        # White tie rods across the nave with small black spotlights, each hung from the vault by a thin rod.
+        # Tie rods across the nave with small black spotlights, each hung from the vault by a thin rod. In the ribs' grey: painted
+        # white they went into the white vault, and the lamps hung in the air.
         rods = self.own("rods", "nave")
         for u in p.BAYS:
             y = 6.86
-            rods.sweep([(u, y, s), (u, y, n)], 0.017, "white_paint", sides=7, caps=False)
-            rods.sweep([(u, y, 0), (u, p.NAVE_V[2] - 0.1, 0)], 0.008, "white_paint", sides=5, caps=False)
+            rods.sweep([(u, y, s), (u, y, n)], 0.022, GREY, sides=7, caps=False)
+            rods.sweep([(u, y, 0), (u, p.NAVE_V[2] - 0.1, 0)], 0.012, GREY, sides=5, caps=False)
             for m, to in ((-3.4, (0.9, -1, 0.25)), (-1.5, (0.3, -1, 0.5)), (1.5, (0.3, -1, -0.5)), (3.4, (0.9, -1, -0.25))):
                 self.spotlight(rods, (u, y, m), to, "spot_nave")
             for m in (-2.4, 2.4):
@@ -617,8 +618,8 @@ class Rooms:
         rods = self.own("rods", "transept")
         for u, y in ((p.CROSS, 6.86),):
             for side in (1, -1):
-                rods.sweep([(t0, y, side * 5.0), (t1, y, side * 5.0)], 0.017, "white_paint", sides=7, caps=False)
-                rods.sweep([(u, y, side * 5.0), (u, p.TR_V[2] - 0.1, side * 5.0)], 0.008, "white_paint", sides=5, caps=False)
+                rods.sweep([(t0, y, side * 5.0), (t1, y, side * 5.0)], 0.022, GREY, sides=7, caps=False)
+                rods.sweep([(u, y, side * 5.0), (u, p.TR_V[2] - 0.1, side * 5.0)], 0.012, GREY, sides=5, caps=False)
                 for x, to in ((2.4, (0.2, -1, 0.7 * side)), (5.4, (0.75, -0.9, -0.75 * side)), (6.4, (0.75, -1, 0.1 * side))):
                     self.spotlight(rods, (x, y, side * 5.0), to)
                 self.spotlight(rods, (4.0, y, side * 5.0), (0.1, 1.0, -0.3 * side), "uplight")
