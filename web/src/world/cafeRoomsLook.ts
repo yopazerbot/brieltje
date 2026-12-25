@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { groundNoise } from './groundNoise';
+import { LAMP_TONE } from './lampTone';
 import { softCut } from './softCut';
 import { OWN_GLASS, OWN_GLASS_OUT, OWN_THINGS, TILE_PARS, TILE_SHELL } from './cafeTiles';
 import type { Bunch, PackHead } from './cafeRoomsPack';
@@ -86,6 +87,7 @@ uniform vec3 spGain; // the lamps', the flames', what the sun throws back
 #ifdef SP_BY_DAY
 uniform float spOn[ SP_ROOMS ]; // how far each room's lamps are on now
 uniform vec3 spHue;             // and what the eye makes of their colour
+${LAMP_TONE}
 #define SP_LAMPS( r ) ( spGain.x * spOn[ r ] )
 #define SP_LAMPS_SEEN( r ) ( spLampsSeen * spOn[ r ] )
 #else
@@ -417,10 +419,11 @@ const LIT = /* glsl */ `
   vec3 a = vLit.rgb * vLit.rgb * spScale.x, b = vec3( vLit.a, vMore );
   b *= b * spScale.yzw;
   #endif
+  vec3 light = SP_LAMPS( spRoom ) * a;
   #ifdef SP_BY_DAY
-  a *= spHue;
+  light = lampTone( light * spHue );
   #endif
-  vec3 light = SP_LAMPS( spRoom ) * a + spDay * b.x + spGain.y * vec3( 1.72, 0.94, 0.34 ) * b.y + spGain.z * vec3( 1.1, 1.0, 0.86 ) * b.z;
+  light += spDay * b.x + spGain.y * vec3( 1.72, 0.94, 0.34 ) * b.y + spGain.z * vec3( 1.1, 1.0, 0.86 ) * b.z;
 `;
 
 const LIGHT = /* glsl */ `

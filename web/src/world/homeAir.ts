@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { HomeHead } from './homeRoomsFile';
+import { LAMP_TONE, lampTone } from './lampTone';
 
 /**
  * The light in the air of a home's rooms (world/homeRooms.ts), for what has no light of its own worked out: whoever walks
@@ -35,11 +36,12 @@ varying vec3 vHaAt; uniform float haSun;
 uniform mediump sampler3D haLamps; uniform mediump sampler3D haDay;
 uniform vec3 haAt; uniform vec4 haAxes; uniform vec4 haGrid; uniform vec3 haSize; uniform float haYs[ HA_YS ];
 uniform vec4 haScale; uniform vec3 haGain; uniform vec3 haSky; uniform float haEvening; uniform vec3 haHue;
+${LAMP_TONE}
 vec3 haFrom( float way, vec3 at ) {
   vec3 p = vec3( ( at.xz + 0.5 ) / haSize.xz, ( way * haSize.y + at.y + 0.5 ) / ( 6.0 * haSize.y ) );
   vec4 a = texture( haLamps, p ), b = texture( haDay, p );
   a *= a; b *= b;
-  return haGain.x * haScale.x * mix( b.b, 1.0, haEvening ) * haHue * a.rgb + haSky * ( haScale.y * a.a ) + vec3( ${FLAME.join(', ')} ) * ( haGain.y * haScale.z * b.r ) + vec3( ${BOUNCE.map((v) => v.toFixed(2)).join(', ')} ) * ( haGain.z * haScale.w * b.g );
+  return lampTone( haGain.x * haScale.x * mix( b.b, 1.0, haEvening ) * haHue * a.rgb ) + haSky * ( haScale.y * a.a ) + vec3( ${FLAME.join(', ')} ) * ( haGain.y * haScale.z * b.r ) + vec3( ${BOUNCE.map((v) => v.toFixed(2)).join(', ')} ) * ( haGain.z * haScale.w * b.g );
 }
 // The light that falls on a face at \`world\` looking along \`n\`.
 vec3 haLight( vec3 world, vec3 n ) {
@@ -123,8 +125,9 @@ export class HomeAir {
     }
     const { gain: { value: g }, day: { value: s }, evening: { value: all }, hue: { value: h } } = this.strengths;
     const lamps = g.x * scale[0] * (sum[6] + (1 - sum[6]) * all);
-    const part = (i: number, sky: number, hue: number) => lamps * hue * sum[i] + sky * scale[1] * sum[3] + g.y * scale[2] * sum[4] * FLAME[i] + g.z * scale[3] * sum[5] * BOUNCE[i];
-    return out.setRGB(part(0, s.r, h.r), part(1, s.g, h.g), part(2, s.b, h.b), THREE.LinearSRGBColorSpace);
+    const own = lampTone([lamps * h.r * sum[0], lamps * h.g * sum[1], lamps * h.b * sum[2]]);
+    const part = (i: number, sky: number) => own[i] + sky * scale[1] * sum[3] + g.y * scale[2] * sum[4] * FLAME[i] + g.z * scale[3] * sum[5] * BOUNCE[i];
+    return out.setRGB(part(0, s.r), part(1, s.g), part(2, s.b), THREE.LinearSRGBColorSpace);
   }
 
   /**
