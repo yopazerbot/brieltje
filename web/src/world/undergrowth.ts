@@ -6,7 +6,7 @@ import { terrain } from './terrain';
 import { PLANT_YEAR_GLSL, plantUniforms, wind } from './wind';
 import { leafLight, leafy } from './leaves';
 import { bushCards } from './cardTrees';
-import { CUT, leafAtlas, watchCards } from './leafCards';
+import { barkPictures, CUT, leafAtlas, watchCards } from './leafCards';
 import { reflectionSkips } from './reflections';
 import { WASH_GLSL, washUniforms } from './washShader';
 
@@ -28,7 +28,8 @@ import { WASH_GLSL, washUniforms } from './washShader';
  * The plants themselves are our own models (tools/undergrowth.py, public/models/undergrowth.glb), fetched once:
  * bracken in three looks (the last green fronds upright, dead brown ones arching over or collapsed flat), two
  * bramble mounds, holly, hazel and a young beech, and a fallen branch, a log or a stump; every leaflet real,
- * opaque geometry. Each in two levels of detail: the near model within a dozen metres of the eye (five on Low and
+ * opaque geometry (on Medium and up the bracken's leaflets are painted, on hanging strips: world/frondCards.ts, and the lying
+ * wood wears the trees' bark: world/deadWood.ts). Each in two levels of detail: the near model within a dozen metres of the eye (five on Low and
  * phones), the far one, a tenth of its triangles, beyond. Which model a plant is follows from its place, as the
  * rest. Until the file is there (or if it can't be fetched), the simple shapes below stand in.
  */
@@ -271,6 +272,17 @@ function variant(kind: Kind, colour: number, look: number): number {
   return v;
 }
 
+/** A material's own pictures and its parts of the shader: `head` before all, `colour` once a corner's colour is in, `relief` for the normal map's part. */
+interface OwnLook {
+  map: THREE.Texture;
+  normalMap?: THREE.Texture;
+  /** Cut out where the picture's alpha is under this */
+  cut?: number;
+  head?: string;
+  colour: string;
+  relief?: string;
+}
+
 export class Undergrowth {
   readonly group = new THREE.Group();
   private woods: Wood[] = [];
@@ -300,8 +312,14 @@ export class Undergrowth {
   /** Triangles the near models may take in all: the nearest plants get them first */
   private nearBudget = NEAR_TRIS.high;
   private gathered: Gathered[] = [];
+  /** What a computer's presets show for a kind's models, once made: per model [near, far], and their material */
+  private readonly finer = new Map<Kind, { shapes: [THREE.BufferGeometry, THREE.BufferGeometry][]; material: THREE.Material }>();
+  /** The code that makes them, asked for once (never on a phone) */
+  private makers: { fronds: typeof import('./frondCards'); wood: typeof import('./deadWood') } | 'asked' | null = null;
+  /** The preset shows them */
+  private fine = false;
 
-  constructor(shade?: GroundShadeUniforms) {
+  constructor(private shade?: GroundShadeUniforms) {
     const geometries = [fernGeometry(), lumpGeometry(1.3, 0.75, 0.2), lumpGeometry(4.1, 1.2, 0.5), branchGeometry()];
     const fern = this.material('fern', shade);
     // The lumps with leaves, as the hedges' (world/leaves.ts): clumps of about 12 cm, a ragged outline.
@@ -327,6 +345,7 @@ export class Undergrowth {
     reflectionSkips.objects.add(this.group); // not in the reflections (world/reflections.ts)
     // The brambles and shrubs: leaf cards while the trees are (world/leafCards.ts: Medium and up, once painted).
     watchCards((full) => {
+      this.dress(); // the trees' bark is in, for the lying wood
       if (this.planted) return; // the models stand instead
       if (full && !card.map) {
         card.map = leafAtlas();
@@ -399,15 +418,66 @@ export class Undergrowth {
     }
     for (const g of new Set([...this.meshes.map((m) => m.geometry), ...this.looks.lumps, ...this.looks.cards])) g.dispose();
     this.meshes = [];
+    this.dress();
     this.last.set(Infinity, 0, 0);
+  }
+
+  /** The kinds with finer looks take them on the presets that show them, else the models' own. */
+  private dress(): void {
+    if (this.fine) this.makeFiner();
+    if (!this.planted) return;
+    for (const [kind, own] of this.finer) {
+      this.planted[kind].forEach((pair, v) => pair.forEach((slot, lod) => {
+        const plain = (slot.mesh.userData.plain ??= [slot.mesh.geometry, slot.mesh.material]) as [THREE.BufferGeometry, THREE.Material];
+        [slot.mesh.geometry, slot.mesh.material] = this.fine ? [own.shapes[v][lod], own.material] : plain;
+        slot.tris = slot.mesh.geometry.index!.count / 3;
+      }));
+    }
+    this.last.set(Infinity, 0, 0);
+  }
+
+  /** Fetches the code for the finer looks the first time a preset shows them. */
+  private async askFiner(): Promise<void> {
+    if (this.makers) return;
+    this.makers = 'asked';
+    const got = await Promise.all([import('./frondCards'), import('./deadWood')]).catch(() => null);
+    if (!got) return; // the models stay
+    this.makers = { fronds: got[0], wood: got[1] };
+    this.dress();
+  }
+
+  /** Makes the finer looks there is all for: the bracken at once, the wood when the trees' bark is in. */
+  private makeFiner(): void {
+    if (!this.makers || this.makers === 'asked') return;
+    const { fronds, wood } = this.makers;
+    const both = <T>(looks: readonly T[], make: (look: T, near: boolean, i: number) => THREE.BufferGeometry) =>
+      looks.map((look, i): [THREE.BufferGeometry, THREE.BufferGeometry] => [make(look, true, i), make(look, false, i)]);
+    // Both in the order of MODELS.
+    if (!this.finer.has(Kind.Fern)) {
+      // By the day's place in the year (PLANT_YEAR_GLSL): alive in summer, from November the last green ones dead as well.
+      const { y, w } = wind.yearD.value;
+      const alive = w < 0.5;
+      const last = !alive && y > 0.8 ? 'stand' : 'green';
+      this.finer.set(Kind.Fern, {
+        shapes: both([last, 'arch', 'flat'] as const, (look, near, i) => fronds.bracken(look, 11 + i * 13, near, look !== 'green' && !alive)),
+        material: this.material('fronds', this.shade, { map: fronds.frondAtlas(), cut: fronds.FROND_CUT, colour: fronds.FROND_STALK }),
+      });
+    }
+    const bark = barkPictures();
+    if (bark && !this.finer.has(Kind.Branch)) {
+      this.finer.set(Kind.Branch, {
+        shapes: both(['branch', 'log', 'stump'] as const, (kind, near) => wood.deadWood(kind, near)),
+        material: this.material('bark', this.shade, { map: bark.map, normalMap: bark.normal, head: wood.DEAD_WOOD_HEAD, colour: wood.deadWoodColour('vUgOwn'), relief: wood.DEAD_WOOD_RELIEF }),
+      });
+    }
   }
 
   /**
    * The plants' material: the ground's shade at the foot, growing in with the reach, ferns swaying (the models of
    * bramble and shrubs, `plant`, a little); lit as leaves are (the lumps get that from leafy(), with their leaves).
    */
-  private material(kind: 'fern' | 'lump' | 'wood' | 'cards' | 'plant', shade?: GroundShadeUniforms): THREE.MeshStandardMaterial {
-    const fern = kind === 'fern';
+  private material(kind: 'fern' | 'fronds' | 'lump' | 'wood' | 'bark' | 'cards' | 'plant', shade?: GroundShadeUniforms, own?: OwnLook): THREE.MeshStandardMaterial {
+    const fern = kind === 'fern' || kind === 'fronds';
     const cards = kind === 'cards';
     const plant = kind === 'plant';
     const sway = fern ? 0.06 : plant ? 0.025 : 0;
@@ -418,13 +488,13 @@ export class Undergrowth {
       ? `#if defined(USE_COLOR) || defined(USE_INSTANCING_COLOR)
           vColor.rgb = plantWinter(plantGreen(vColor.rgb, 1.0 - plantYear.w), smoothstep(0.62, 1.0, plantYear.y) * plantYear.w);
           #endif`
-      : kind === 'wood'
+      : kind === 'wood' || kind === 'bark'
         ? ''
         : `#if defined(USE_COLOR) || defined(USE_INSTANCING_COLOR)
           vColor.rgb = plantGreen(vColor.rgb, 1.0 - plantYear.x);
           #endif`;
-    const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: fern || cards || plant ? THREE.DoubleSide : THREE.FrontSide, alphaTest: cards ? CUT : 0 });
-    if (cards) softCut(m);
+    const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: fern || cards || plant ? THREE.DoubleSide : THREE.FrontSide, alphaTest: cards ? CUT : (own?.cut ?? 0), map: own?.map ?? null, normalMap: own?.normalMap ?? null });
+    if (cards || own?.cut) softCut(m);
     m.onBeforeCompile = (shader) => {
       shader.uniforms.ugReach = this.reachUniform;
       shader.uniforms.windTime = wind.time;
@@ -447,6 +517,7 @@ export class Undergrowth {
           uniform vec2 windDir;
           uniform float windSpeed;
           varying vec2 vUgLight;
+          varying float vUgOwn;
           ${shade ? 'uniform sampler2D ugShade;\nuniform sampler2D ugShadeAll;\nuniform vec3 ugArea;\nuniform vec3 ugAreaAll;\nuniform sampler2D ugDusk;\nuniform sampler2D ugDuskAll;\nuniform float ugDuskK;\nuniform float ugDuskKAll;' : ''}`,
         )
         .replace(
@@ -458,6 +529,7 @@ export class Undergrowth {
           ${sway ? `transformed.xz += windDir * sin(windTime * 1.6 + ugRoot.x * 0.4 + ugRoot.z * 0.3) * ${sway.toFixed(3)} * transformed.y * windStrength * windSpeed;` : ''}
           ${sway ? `transformed.xz += washAt(ugRoot.xz).xy * ${(sway * 8).toFixed(3)} * transformed.y; // a helicopter's rotor wash (world/rotorWash.ts)` : ''}
           vUgLight = vec2(1.0);
+          vUgOwn = fract(sin(dot(ugRoot.xz, vec2(12.9898, 78.233))) * 43758.5453); // a number of its own
           ${shade
             ? `{
             // The ground's light at the foot (sun, sky), as world/groundShade.ts gives the floor round it.
@@ -484,7 +556,9 @@ export class Undergrowth {
       shader.fragmentShader = (kind === 'lump' ? shader.fragmentShader : leafLight(shader.fragmentShader, fern ? 0.5 : cards || plant ? 0.35 : 0))
         // Leaf cards: both sides of a card lit alike, by the bush's shape (world/leafCards.ts).
         .replace('#include <normal_fragment_begin>', cards ? '#include <normal_fragment_begin>\n#ifdef DOUBLE_SIDED\nnormal *= faceDirection;\n#endif' : '#include <normal_fragment_begin>')
-        .replace('#include <common>', '#include <common>\nvarying vec2 vUgLight;')
+        .replace('#include <common>', `#include <common>\nvarying vec2 vUgLight;\nvarying float vUgOwn;\n${own?.head ?? ''}`)
+        .replace('#include <color_fragment>', `#include <color_fragment>\n${own?.colour ?? ''}`)
+        .replace('#include <normal_fragment_maps>', own?.relief ?? '#include <normal_fragment_maps>')
         .replace(
           '#include <lights_fragment_end>',
           `#include <lights_fragment_end>
@@ -564,6 +638,9 @@ export class Undergrowth {
     this.near = low ? 5 : quality === 'medium' ? 10 : 12;
     this.nearBudget = low ? NEAR_TRIS.low : quality === 'medium' ? NEAR_TRIS.medium : NEAR_TRIS.high;
     this.reachUniform.value = this.reach;
+    this.fine = !low;
+    if (this.fine) void this.askFiner();
+    this.dress();
     this.last.set(Infinity, 0, 0);
     // The brambles and shrubs follow the trees: leaf cards or lumps (the constructor's watchCards).
   }

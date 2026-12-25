@@ -644,6 +644,8 @@ function dress(m: THREE.MeshStandardMaterial): void {
 
 /** The bark's colour and relief (tools/bark.py): furrowed bark on the left, a birch's on the right, from scans of real trees. */
 let bark: { map: THREE.Texture; normal: THREE.Texture } | null = null;
+/** The same for other wood than the trees' (world/undergrowth.ts), once they are in: the cards are drawn from then on (watchCards). */
+export const barkPictures = (): typeof bark => bark;
 
 /** Fetches the bark's pictures; throws when they can't be had (the plain trees then stay). */
 async function loadBark(renderer: THREE.WebGLRenderer): Promise<{ map: THREE.Texture; normal: THREE.Texture }> {
