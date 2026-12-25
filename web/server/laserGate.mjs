@@ -44,8 +44,8 @@ export const AFTER_VENT = 0.15;
 /** A cell with shots left is swapped quicker: this share of the reload (src/weapon.ts reload) */
 export const QUICK = 0.8;
 
-/** The messages a pull of the laser rifle sends (game.mjs laserPace): the 'shot', and a hit on a player, zombies, the Brook Spirit, a vehicle or a strongman. */
-export const LASER_MESSAGES = new Set(['shot', 'hit', 'zhit', 'sphit', 'vhit', 'clownhit']);
+/** The messages a pull of the laser rifle sends (game.mjs laserPace): the 'shot', and a hit on a player, zombies, a stone a zombie threw, the Brook Spirit, a vehicle or a strongman. */
+export const LASER_MESSAGES = new Set(['shot', 'hit', 'zhit', 'zpop', 'sphit', 'vhit', 'clownhit']);
 
 /**
  * Where a laser beam the others are shown ends: `t` ({ tx, ty, tz }, already finite and held to the map) brought back

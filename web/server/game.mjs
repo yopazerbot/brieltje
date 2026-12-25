@@ -516,7 +516,7 @@ const ROOM_REFUSED = new Set(['furn', 'tesla', 'clown', 'rules', 'mood', 'moodsk
  * moodskip moodspeed newround zwave kick repair travel look (travel answers with its refusal). server/helis.test.mjs fails
  * when a type Game.handle reads is in neither list.
  */
-export const HELI_REFUSED = new Set(['hit', 'rocket', 'nade', 'boom', 'shot', 'crack', 'bauble', 'vil', 'cat', 'clownhit', 'zhit', 'zitem', 'zbuy', 'revive', 'pickup', 'coin', 'tag', 'kickball',
+export const HELI_REFUSED = new Set(['hit', 'rocket', 'nade', 'boom', 'shot', 'crack', 'bauble', 'vil', 'cat', 'clownhit', 'zhit', 'zpop', 'zitem', 'zbuy', 'revive', 'pickup', 'coin', 'tag', 'kickball',
   'glass', 'door', 'furn', 'tesla', 'clown', 'claymore', 'turret', 'stakes', 'placement', 'car', 'dent', 'smash', 'ram', 'horse', 'bike', 'bell', 'candle', 'rope', 'spawn', 'chute', 'unstuck', 'vhit', 'asup', 'sphit', 'gl', 'whistle', 'toy', 'treat']);
 
 /** The ids a `door` message may carry: the house data's and the end house's door ids (letters, digits, dots and dashes), at most 40 characters. */
@@ -1095,6 +1095,24 @@ export class Game {
     this.npcDamage(name, p, amount, now, big ? 'a big zombie' : 'a zombie', from);
   }
 
+  /**
+   * A zombie's stone met pane `i` at `at` (server/zombies.mjs), thrown at `target`: the first cracks it, the next one breaks it. Only a
+   * pane that player could shoot out too (a café's, or one of a home they may); as many cracked and broken at once as by shots.
+   */
+  stonePane(i, at, target) {
+    if (!(publicPane(i) || (PANE_HOME.has(i) && target)) || (target && !this.gate.glass(target, i)) || this.broken.has(i)) return;
+    if (!this.cracked.has(i)) {
+      if (this.cracked.size >= 200) return;
+      this.cracked.set(i, at);
+      return this.broadcastHome({ t: 'crack', i, ...at, by: '' }, PANE_HOME(i));
+    }
+    if (this.broken.size >= 200) return;
+    this.broken.add(i);
+    this.cracked.delete(i);
+    this.broadcastHome({ t: 'glass', i, by: '' }, PANE_HOME(i));
+    this.modes.zombies?.panes(this.broken); // a way in for the zombies too
+  }
+
   /** A weapon's numbers (shared/weapons.json), or null for a name that isn't one. */
   weaponSpec(w) {
     return typeof w === 'string' && Object.hasOwn(WEAPONS, w) ? WEAPONS[w] : null;
@@ -1222,7 +1240,7 @@ export class Game {
     if (!m || typeof m !== 'object') return;
     if (m.t === 'state' ? ++player.states > 30 : ++player.others > 40) return metrics.drop();
     metrics.message(m.t); // by type, from the server's own list (server/metrics.mjs)
-    if ((this.modes.noShooting || this.lan?.holds(player) || this.police?.holds(player)) && ['hit', 'vhit', 'rocket', 'nade', 'boom', 'shot', 'crack', 'glass', 'bauble', 'vil', 'sphit', 'gl'].includes(m.t)) return; // no fighting during a party game or a freeze
+    if ((this.modes.noShooting || this.lan?.holds(player) || this.police?.holds(player)) && ['hit', 'vhit', 'rocket', 'nade', 'boom', 'shot', 'crack', 'glass', 'bauble', 'vil', 'sphit', 'gl', 'zpop'].includes(m.t)) return; // no fighting during a party game or a freeze
     // A room changes nothing of the open world and holds its players at its place (server/rooms.mjs).
     if (this.room && ROOM_REFUSED.has(m.t)) return;
     if (this.room?.duel && (m.t === 'mode' || m.t === 'zwave')) return; // a duel room's game is the host's alone (server/duel.mjs)
@@ -1517,6 +1535,9 @@ export class Game {
     } else if (m.t === 'zhit') {
       // A shot that hit zombies (server/zombies.mjs checks it as a hit on a strongman is checked).
       this.modes.zombies?.hit(name, player, m, now);
+    } else if (m.t === 'zpop') {
+      // A shot that met a stone a zombie threw (server/zombies.mjs pop: the stone, the gun, its pace, reach and sight).
+      this.modes.zombies?.pop(name, player, m, now);
     } else if (m.t === 'sphit') {
       // A shot that hit the Brook Spirit's heart or lights (server/brookSpirit.mjs hit: every check and the damage are the server's).
       this.spirit?.hit(name, player, m, now);

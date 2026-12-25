@@ -25,7 +25,7 @@ export const MESSAGE_TYPES = [
   'door', 'furn', 'gl', 'glass', 'heli', 'hit', 'horse', 'kick', 'kickball', 'look', 'mode', 'mood', 'moodskip', 'moodspeed',
   'nade', 'newround', 'pickup', 'placement', 'pong', 'rally', 'ram', 'repair', 'revive', 'rocket', 'rope', 'rules', 'shot', 'smash',
   'spawn', 'sphit', 'stakes', 'state', 'tag', 'team', 'teamstart', 'tesla', 'toy', 'travel', 'treat', 'turret', 'unstuck', 'vhit', 'vil', 'whistle', 'zbuy',
-  'zhit', 'zitem', 'zwave',
+  'zhit', 'zitem', 'zpop', 'zwave',
 ];
 /** Where a game is: the open world (the house), a players' Zombies room, one of the Zombies duel's two rooms. */
 export const PLACES = ['house', 'room', 'duel'];

@@ -25,7 +25,7 @@ export const CONGESTED_BYTES = 4096;
 export type SendKind = 'latest' | 'lossy' | 'keep';
 
 const LATEST = new Set(['state']);
-const LOSSY = new Set(['shot', 'hit', 'vhit', 'zhit', 'sphit', 'clownhit']);
+const LOSSY = new Set(['shot', 'hit', 'vhit', 'zhit', 'zpop', 'sphit', 'clownhit']);
 
 /** How a message of type `t` is treated while the connection is congested. */
 export function sendKind(t: unknown): SendKind {

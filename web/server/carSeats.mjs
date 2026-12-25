@@ -24,7 +24,7 @@ import { homeAt } from '../shared/homes.mjs';
 /** What nobody sends from a car's seat or a bike's saddle: everything that takes, collects, tags, hurts, shoots or opens. */
 export const SEAT_REFUSED = new Set([
   'hit', 'vhit', 'rocket', 'nade', 'boom', 'shot', 'crack', 'glass', 'bauble', 'vil', 'cat', 'clownhit',
-  'zhit', 'zitem', 'zbuy', 'revive', 'claymore', 'turret', 'stakes', 'placement',
+  'zhit', 'zpop', 'zitem', 'zbuy', 'revive', 'claymore', 'turret', 'stakes', 'placement',
   'pickup', 'coin', 'tag', 'kickball', 'toy', 'treat', 'door', 'candle', 'rope', 'asup', 'sphit', 'gl',
 ]);
 

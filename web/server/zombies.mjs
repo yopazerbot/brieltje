@@ -43,6 +43,7 @@ import { BIG, bigOf, Horde, waveKind } from '../shared/zombies.mjs';
 import { fireClock } from './hitCheck.mjs';
 import { Loot, LOOT } from '../shared/loot.mjs';
 import { sold, Stall } from '../shared/stall.mjs';
+import { STONE, stoneAt } from '../shared/stones.mjs';
 import { zombieEntry } from '../shared/wire.mjs';
 import { arenaOf } from '../shared/arenas.mjs';
 import { homeAt } from '../shared/homes.mjs';
@@ -65,6 +66,9 @@ const LINE_SLACK = 0.65;
 const REVIVE_MS = 3000;
 const REVIVE_REACH = 1.9;
 const REVIVE_HP = 50;
+
+/** ms player `p`'s own page is behind this clock, by its answers to the server's pings (0 before the first): STONE.lag at most, whatever it says. */
+const lagOf = (p) => Math.min(STONE.lag, Math.max(0, Number.isFinite(p.rttAvg) ? p.rttAvg : 0));
 
 export class ZombieGame {
   /**
@@ -143,7 +147,7 @@ export class ZombieGame {
     for (const [name, p] of this.game.players) {
       const s = p.state;
       if (!s) continue;
-      list.push({ name, x: s.x, y: s.y, z: s.z, alive: p.alive, fighter: !!s.armed && !this.game.inCar(name), safe: now < p.protectedUntil || this.game.calm(p) });
+      list.push({ name, x: s.x, y: s.y, z: s.z, alive: p.alive, fighter: !!s.armed && !this.game.inCar(name), safe: now < p.protectedUntil || this.game.calm(p), lag: lagOf(p), tall: s.c ? 1.25 : 1.8 });
     }
     return list;
   }
@@ -242,6 +246,19 @@ export class ZombieGame {
         g.zombieDoor(e.id, e.dir);
       } else if (e.type === 'runners') {
         this.modes.say('Runners! Some zombies sprint at you. Dodge them!', 'zRunners');
+      } else if (e.type === 'throwers') {
+        this.modes.say('Cobblestones! One in an orange vest throws them. Step aside, or shoot them out of the air.', 'zThrowers');
+      } else if (e.type === 'stone') {
+        // Everyone sees it go: from where, how fast, and when it breaks on what stands there (inside a home: only with its right).
+        g.broadcastHome({ t: 'zstone', n: e.n, z: e.by, p: [e.x, e.y, e.z], v: [e.vx, e.vy, e.vz], e: e.end }, homeAt(e.x, e.z, e.y));
+      } else if (e.type === 'stoneHit') {
+        const p = g.players.get(e.name);
+        this.stoneGone(e, 'player', e.name);
+        if (p) this.swipe(e, p, now);
+      } else if (e.type === 'stoneOn') {
+        this.stoneGone(e, 'zombie');
+      } else if (e.type === 'stoneEnd') {
+        if (e.glass >= 0) g.stonePane(e.glass, { x: e.x, y: e.y, z: e.z }, g.players.get(e.name));
       } else if (e.type === 'perch') {
         const p = g.players.get(e.name);
         const n = Math.round(e.ms / 1000);
@@ -438,7 +455,7 @@ export class ZombieGame {
     const g = this.game;
     const name = e.name;
     if (!p.alive || !p.state?.armed || g.inCar(name) || now < (p.protectedUntil || 0) || g.calm(p)) return;
-    const z = this.horde.zombies.get(e.id);
+    const z = this.horde.zombies.get(e.id) ?? e.from; // (a stone's thrower may be gone by now)
     const big = z?.kind === BIG;
     const before = this.loot.kits.get(name)?.armor ?? 0;
     const left = this.loot.soak(name, e.damage);
@@ -743,6 +760,40 @@ export class ZombieGame {
       if (h.legs > 0) this.horde.lame(h.id); // it limps from now on (if it still stands after this)
       if (this.damage(h.id, h.amount, name, w, now, pierce > 1 && downs === 1)) downs++;
     }
+  }
+
+  /** Stone `e.n` ended at (x, y, z) before it met what stands there: on a player (`who`), on another zombie, or shot (by `who`). */
+  stoneGone({ n, x, y, z }, on, who = null) {
+    const r = (v) => Math.round(v * 100) / 100;
+    this.game.broadcastHome({ t: 'zstop', n, p: [r(x), r(y), r(z)], on, ...(who === null ? {} : { who }) }, homeAt(x, z, y));
+  }
+
+  /**
+   * A page says its shot met stone `m.n` on its way (shared/stones.mjs). Broken, for a few coins, when that stone was still in the
+   * air where their page had it as they fired (its own delay back, STONE.lag at most), within the gun's reach and in their sight there,
+   * from a gun they hold, at the gun's own pace (the zombies' clock: a claim for a stone costs a shot like any other).
+   */
+  pop(name, p, m, now) {
+    const g = this.game;
+    const w = m.w;
+    const spec = g.weaponSpec(w);
+    if (!spec || spec.rocket || spec.lob || !Number.isSafeInteger(m.n)) return;
+    if (!p.alive || !p.state?.armed || !p.weapons.has(w) || p.state.w !== w || g.inCar(name) || g.calm(p) || this.horde.phase === 'over') return;
+    const s = this.horde.stones.get(m.n);
+    if (!s) return; // broken already: no harm in that
+    if (!fireClock(p, 'nextZombie', spec, w, 1, now, false)) return void g.hitCheck?.count('zombie', 'rate');
+    const lag = lagOf(p);
+    const at = stoneAt(s, Math.min(s.end, Math.max(0, (now - s.at - lag) / 1000)));
+    if (Math.hypot(at.x - p.state.x, at.z - p.state.z) > MAX_RANGE || g.gate.hidesAt(at.x, at.z, at.y, p)) return;
+    const why = g.hitCheck?.zombie(p, { x: at.x, y: at.y - 1.1, z: at.z }, w, spec, now, false); // (looked for 1.1 m over its feet)
+    if (why) return void g.hitCheck.count('zombie', why);
+    if (!this.horde.pop(m.n, now, lag)) return;
+    fireClock(p, 'nextZombie', spec, w, 1, now);
+    g.hitCheck?.count('zombie', 'ok');
+    p.protectedUntil = 0; // shooting ends your own spawn protection
+    this.stall.stone(name);
+    this.tell(name, p);
+    this.stoneGone({ n: m.n, ...at }, 'shot', name);
   }
 
   /** `name` fired gun `w` (game.mjs, the 'shot' it already checked): the zombies within its earshot stir. */

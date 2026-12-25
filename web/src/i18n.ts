@@ -1633,6 +1633,8 @@ const en = {
   'z.helping': '{name} is helping you up…',
   'z.runners': 'Runners!',
   'z.runnersSub': 'Some zombies sprint at you. Dodge them!',
+  'z.throwers': 'Cobblestones!',
+  'z.throwersSub': 'One in an orange vest throws them. Step aside, or shoot them out of the air.',
 
   // ---- Chat lines made here
   'adm.notConnected': 'Not connected right now. Try again in a moment.',
@@ -1952,6 +1954,7 @@ const en = {
   'srv.horseCallInside': 'Step outside to whistle for a horse.',
   'srv.zNoBike': 'No cycling during Zombies.',
   'srv.zRunners': 'Runners! Some zombies sprint at you. Dodge them!',
+  'srv.zThrowers': 'Cobblestones! One in an orange vest throws them. Step aside, or shoot them out of the air.',
   'srv.zRevived': '{name} helped {target} up.',
   'srv.zHelped': '+{n} coins for helping {name} up.',
   'srv.zMineNone': 'You have no claymore.',
@@ -3602,6 +3605,8 @@ const nl = {
   'z.helping': '{name} helpt je overeind…',
   'z.runners': 'Ze rennen!',
   'z.runnersSub': 'Sommige zombies sprinten op je af. Ontwijk ze!',
+  'z.throwers': 'Kasseien!',
+  'z.throwersSub': 'Eentje in een fluohesje gooit ermee. Stap opzij, of schiet ze uit de lucht.',
 
   // ---- Chat lines made here
   'adm.notConnected': 'Even niet verbonden. Probeer het zo opnieuw.',
@@ -3921,6 +3926,7 @@ const nl = {
   'srv.horseCallInside': 'Ga naar buiten om een paard te fluiten.',
   'srv.zNoBike': 'Niet fietsen tijdens Zombies.',
   'srv.zRunners': 'Ze rennen! Sommige zombies sprinten op je af. Ontwijk ze!',
+  'srv.zThrowers': 'Kasseien! Eentje in een fluohesje gooit ermee. Stap opzij, of schiet ze uit de lucht.',
   'srv.zRevived': '{name} hielp {target} overeind.',
   'srv.zHelped': '+{n} munten omdat je {name} overeind hielp.',
   'srv.zMineNone': 'Je hebt geen claymore.',

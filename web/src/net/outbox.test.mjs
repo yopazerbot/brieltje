@@ -6,7 +6,7 @@ const SLOW = CONGESTED_BYTES + 1;
 
 test('the kinds: the state is the newest only, shot and hit reports may drop, the rest is kept', () => {
   assert.equal(sendKind('state'), 'latest');
-  for (const t of ['shot', 'hit', 'vhit', 'zhit', 'sphit', 'clownhit']) assert.equal(sendKind(t), 'lossy', t);
+  for (const t of ['shot', 'hit', 'vhit', 'zhit', 'zpop', 'sphit', 'clownhit']) assert.equal(sendKind(t), 'lossy', t);
   for (const t of ['chat', 'pong', 'mode', 'team', 'teamstart', 'door', 'glass', 'car', 'horse', 'bike', 'heli', 'nade', 'rocket', 'gl', 'boom', 'spawn', 'revive', 'pickup', 'furn', 'something-new', undefined, 3]) {
     assert.equal(sendKind(t), 'keep', String(t));
   }

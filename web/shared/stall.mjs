@@ -21,6 +21,8 @@ import { BIG, RUNNER } from './zombies.mjs';
 export const STALL = Object.freeze({
   /** Coins for a beaten walker, runner and big one */
   kill: Object.freeze({ walker: 10, runner: 15, big: 100 }),
+  /** Coins for a zombie's stone shot out of the air (shared/stones.mjs) */
+  stone: 5,
   /** Wave bonus: this, plus bonusStep per wave, bonusMax at most; whoever is down gets downShare of it */
   bonus: 20,
   bonusStep: 5,
@@ -132,6 +134,12 @@ export class Stall {
     const k = STALL.kill;
     this.add(name, zombieKind === BIG ? k.big : zombieKind === RUNNER ? k.runner : k.walker);
     return this.of(name);
+  }
+
+  /** `name` shot a zombie's stone out of the air: its coins. Returns what they got. */
+  stone(name) {
+    this.add(name, STALL.stone);
+    return STALL.stone;
   }
 
   /** `name` helped a teammate up: its coins. Returns what they got. */
