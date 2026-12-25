@@ -518,12 +518,12 @@ def air_of(light, head, more):
     of = rooms_at(head)
     lamps = balanced(light["probes_lamps"].astype(float), own_colours(head)[of.ravel()][:, None])
     a = np.concatenate([lamps, *[light[f"probes_{k}"].astype(float).mean(axis=2, keepdims=True) for k in LIGHTS[1:]]], axis=2).reshape(ny, nd, nu, 6, 6)
-    d, u = np.meshgrid(*(head["probes"]["lo"][k] + np.arange(n) * head["probes"]["step"][k] for k, n in ((1, nd), (0, nu))), indexing="ij")
-    at = np.broadcast_to(np.stack([u, d], axis=-1), (ny, nd, nu, 2))
+    a[..., 3] *= np.array(more)[of][..., None]
+    ok = light["valid"].reshape(ny, nd, nu).copy()
+    every = a.sum(axis=(3, 4))                                    # next to no light at all: inside a basket or a box, whose foot of a wardrobe beside it went dark
     for room in np.unique(of):
         mine = of == room
-        a[mine, :, 3] *= help_at(head, more, room, at[mine])[:, None]
-    ok = light["valid"].reshape(ny, nd, nu)
+        ok[mine & (every < 0.04 * np.median(every[mine]))] = False
     for _ in range(12):
         if ok.all():
             break
