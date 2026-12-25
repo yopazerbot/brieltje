@@ -66,6 +66,7 @@ const TILES: Tile[] = [
       { text: t('todo.heli.spots') },
       { key: k('use', c), text: t('todo.heli.in') },
       { key: t('key.hold', { key: k('heliUp', c) }), text: t('todo.heli.start') },
+      { key: k('jump', c), text: t('todo.heli.base') },
     ],
     way: { x: -32, z: -8 }, // the pad by the main house (shared/heli.json)
   },

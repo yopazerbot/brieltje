@@ -21,6 +21,8 @@ const SPRINT_FACTOR = 2.5; // sprint speed = walking speed x this
 const JOG_FACTOR = 1.75;
 const GRAVITY = 9.81;      // m/s2
 const JUMP_HEIGHT = 0.5;   // m
+const CORD = 3;             // m/s down before a parachute opens in the air (Player.base), and m over the ground on top of DROP.jumpMin
+const CORD_ROOM = 0.5;
 const FASTEST = 15.5;      // m/s: nobody falls faster (shared/falls.mjs FALL.top): the server lets no one come down at more than 16
 const RISE = 4;            // m/s: lifted out of a roof that came in round you
 const LIFT_MAX = 0.3;      // m: up onto a drawn roof at most this in one frame, however you got there
@@ -129,6 +131,13 @@ export class Player {
   /** In a landing roll (ROLL): s since it began, its way across and how fast; and when crouch was last pressed (ms) */
   private roll: { t: number; x: number; z: number; v: number } | null = null;
   private ducked = -Infinity;
+  /**
+   * Jump pressed on the way down, high enough over the ground: whether your parachute may open there (main.ts). The press is
+   * kept until you fall fast enough, and where holding it makes you fly, until you let go: a tap opens it, holding on flies.
+   */
+  base: () => boolean = () => false;
+  private cord = false;
+  private cordFrom = NaN; // where that fall counts from, if the parachute is taken away again
   private wasDown = false;
   /** In a landing roll: how far through it (0 to 1) and the way it goes (a yaw); else null. */
   get rolling(): { k: number; yaw: number } | null {
@@ -285,6 +294,10 @@ export class Player {
   startDrop(jump?: { vx: number; vz: number; vy: number; openAfter: number; openSoon: number }): void {
     Object.assign(this, { chute: 0, canopy: null, flying: false, mantle: null, vy: jump?.vy ?? 0, vx: jump?.vx ?? 0, vz: jump?.vz ?? 0, steer: 0, autoLook: true, lastStep: performance.now(), openAfter: jump?.openAfter, openSoon: jump?.openSoon });
     this.air = Math.max(0, this.feet - this.world.groundAt(this.x, this.z, this.feet, 0).y);
+  }
+  /** No parachute after all (the server's word on `base`): on down as you were, a fall from where it began. */
+  cutAway(): void {
+    if (this.chute !== null) Object.assign(this, { chute: null, canopy: null, openAfter: undefined, openSoon: undefined, peak: Math.max(this.feet, this.cordFrom || this.feet) });
   }
   /** After a jump from the helicopter: the canopy opens by itself this many seconds in (else at DROP.openAt only). */
   private openAfter: number | undefined;
@@ -939,6 +952,7 @@ export class Player {
         this.jumpWant = this.groundAt = -Infinity; // in the air at an edge: up onto it
       } else if (!footing && !this.flying && input.jumpPressed) {
         this.jumpWant = this.clock; // in the air: jumps as you land, if that is soon
+        this.cord = true;
       } else if (footing && !this.water && !this.stooped && this.ledge()) {
         this.jumpWant = this.groundAt = -Infinity; // facing an edge: up onto it, no jump
       } else if (footing && !this.water?.swimming && !this.stooped) { // no jumping into the play tower's roof
@@ -950,6 +964,14 @@ export class Player {
         this.onJump();
       }
       if (input.jumpPressed) this.lastJumpPress = this.clock;
+    }
+    if (footing || this.flying) this.cord = false;
+    else if (this.cord && this.vy < -CORD && !(input.jumpHeld && this.canFly)) {
+      this.cord = false;
+      if (this.feet - this.ground.y >= DROP.jumpMin + CORD_ROOM && !this.water && this.base()) {
+        this.cordFrom = this.peak;
+        return this.startDrop({ vx: this.vx, vz: this.vz, vy: Math.max(-DROP.jumpSink, this.vy), openAfter: 0, openSoon: 0 });
+      }
     }
     if (grounded) this.thrown = false;
     this.holdTime = input.jumpHeld && !this.thrown ? this.holdTime + dt : 0;

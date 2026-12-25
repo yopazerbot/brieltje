@@ -119,7 +119,8 @@ export class FallWatch {
   /**
    * At `t` ms (their page's clock) their feet were at `y`; `mark`: anything to keep with it, its own `t` (ms) being when the
    * server got it. As soon as they have landed from a fall: { height, marks (of the positions of the fall and the one they
-   * landed at, oldest first) }, else null.
+   * landed at, oldest first), fast (m/s: the fastest they came down in it, over a tenth of a second), on (m/s: how fast they
+   * still come down after it: down a slope, or held by a canopy that has just opened) }, else null.
    */
   feed(t, y, mark = null) {
     if (!Number.isFinite(t)) return null; // no time at all
@@ -145,7 +146,7 @@ export class FallWatch {
       else if (w < -THROWN) this.drop(); // a trampoline
       else if (hit.n < 2) hit.w = w;
       // The same way twice: standing still, running on over a slope, or jumping off again, slower and slower up.
-      else if (w - hit.w > -0.5 && w - hit.w < 0.12 * hit.v) return this.landed();
+      else if (w - hit.w > -0.5 && w - hit.w < 0.12 * hit.v) return this.landed(w);
       else if (w > hit.w) this.drop();
       else hit.w = w; // still turning round (a jump that began in between): the next one tells
       return null;
@@ -161,6 +162,16 @@ export class FallWatch {
     return null;
   }
 
+  /**
+   * How fast they come down (m/s) by their page's clock, over the last `ms` or a little more of what is kept, as far back as
+   * `fits(mark)`; 0 when that does not go back so far.
+   */
+  sinking(ms = 40, fits = () => true) {
+    const s = this.s, b = s[s.length - 1];
+    for (let i = s.length - 2; i >= 0 && fits(s[i].mark); i--) if (b.t - s[i].t >= ms) return ((s[i].y - b.y) * 1000) / (b.t - s[i].t);
+    return 0;
+  }
+
   /** The highest they were in what is kept, up to `i`. */
   high(i) {
     let y = -Infinity;
@@ -168,8 +179,8 @@ export class FallWatch {
     return y;
   }
 
-  /** Down: how far, by the curve they came along. */
-  landed() {
+  /** Down: how far, by the curve they came along. `on`: how fast they go on down (m/s). */
+  landed(on) {
     const { i, y } = this.hit;
     const s = this.s;
     let height = 0, from = i;
@@ -181,9 +192,14 @@ export class FallWatch {
       }
     }
     const marks = s.slice(from, i + 2).map((p) => p.mark);
+    let fast = 0;
+    for (let k = from, to = from; k < i && to < i; k++) {
+      while (to < i && s[to].t - s[k].t < 100) to++;
+      fast = Math.max(fast, ((s[k].y - s[to].y) * 1000) / (s[to].t - s[k].t));
+    }
     const caught = this.caught;
     this.drop();
-    return caught || height <= 0 ? null : { height, marks };
+    return caught || height <= 0 ? null : { height, marks, fast, on };
   }
 
   /** Done with what lies behind: from the last position on. */

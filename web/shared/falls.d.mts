@@ -12,5 +12,7 @@ export function hardFall(m: number): number;
 export class FallWatch {
   constructor();
   reset(caught?: boolean): void;
-  feed(t: number, y: number, mark?: unknown): { height: number; marks: unknown[] } | null;
+  /** How fast they come down (m/s) over the last `ms`, as far back as `fits(mark)`; 0 when that does not go back so far. */
+  sinking(ms?: number, fits?: (mark: unknown) => boolean): number;
+  feed(t: number, y: number, mark?: unknown): { height: number; marks: unknown[]; fast: number; on: number } | null;
 }

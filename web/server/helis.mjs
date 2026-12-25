@@ -279,11 +279,10 @@ export class Helis {
    */
   chute(p, h, now) {
     const g = this.game;
-    const st = p?.state;
     // On any built pad (the church's deck stands 12.8 m over the server's floor), or at rest anywhere (a roof the
     // server doesn't know): no parachute, whatever the height.
-    if (!st || !p.alive || !g.rules.parachute || g.fenced() || this.onPad(h) || h.g === 1 || h.y - this.floor(h.x, h.z) < DROP.jumpMin) return false;
-    Object.assign(st, { x: h.x, y: h.y, z: h.z, flying: false, d: false }); // where release put them: the machine's place
+    if (this.onPad(h) || h.g === 1 || !this.mayChute(p, h)) return false;
+    Object.assign(p.state, { x: h.x, y: h.y, z: h.z, flying: false, d: false }); // where release put them: the machine's place
     p.budget = p.vbudget = 0.5;
     p.movedAt = now;
     g.startDrop(p, now);
@@ -291,6 +290,15 @@ export class Helis {
     const cm = (v) => Math.round(v * 100) / 100;
     g.send(p.ws, { t: 'spawn', ok: true, drop: 1, x: cm(h.x), z: cm(h.z), yaw: Math.round(h.yaw * 1000) / 1000, sx: cm(h.x), sz: cm(h.z), sy: cm(h.y) });
     return true;
+  }
+
+  /**
+   * Whether `p` may hang from a parachute from `at` ({ x, y, z }) on: alive, the admin's rule on, no game that holds
+   * everyone, and DROP.jumpMin or more over the server's own floor. Out of a machine (chute) as off a roof (game.mjs baseJump).
+   */
+  mayChute(p, at) {
+    const g = this.game;
+    return !!p?.state && !!p.alive && !!g.rules.parachute && !g.fenced() && at.y - this.floor(at.x, at.z) >= DROP.jumpMin;
   }
 
   /**

@@ -110,6 +110,9 @@ import { ASSIST, mend, Wounds } from './wounds.mjs';
 
 /** /parachute (manualDrop): once every CHUTE_MS, and not within HURT_CALM_MS of being hit. */
 const CHUTE_MS = 60_000;
+/** A parachute opened in the air (baseJump): at most once every BASE_MS, coming down at BASE_SINK m/s or faster. */
+const BASE_MS = 15_000;
+const BASE_SINK = 1.5;
 const HURT_CALM_MS = 10_000;
 // How many may play at once on a fresh server: no number (0), as many as the server carries (server/capacity.mjs; Yoshi,
 // 12 Dec 2026: "don't put hard cap at 32 players"). The admin may still set one (the host page, the in-game menu; Yoshi,
@@ -1281,6 +1284,7 @@ export class Game {
       // server started (and only then) across goes up to the skydive's speed, down as fast as a fall, and
       // up next to nothing (stepping onto a roof's edge): nobody climbs in a drop.
       const drop = this.dropping(player, now);
+      const cord = drop && !!player.drop.base; // a parachute they opened themselves on the way down (baseJump)
       // On a bike only while the server has them riding one, never on a page's say (a forged ride state is no speed-hack).
       // In a helicopter the flight's own caps (shared/heli.mjs HELI), the admin's too; going up has a budget of its own (climb).
       const speed = heli ? HELI_SPEED : inCar ? CAR_SPEED : mount ? HORSE_SPEED : bike ? BIKE_SPEED : player.role === 'admin' ? ADMIN_SPEED : drop ? DROP_SPEED : RUN_SPEED;
@@ -1359,7 +1363,7 @@ export class Game {
       this.goals?.moved(name, prev, next, !free ? null : driving ? 'car' : bike ? 'bike' : !inCar && !mount ? 'foot' : null, { gapMs: secs * 1000, seek: free && !(inCar && !driving) }); // a car's passenger finds no gnome
       if (drop) this.dropCheck(player, now); // on the ground, or not coming down: the drop ends
       this.stampState(player, m.ct);
-      this.falls.moved(name, player, m, heli || next.flying ? 'air' : inCar || mount || bike || drop ? 'seat' : 'foot', now); // down from a height: what it costs
+      this.falls.moved(name, player, m, heli || next.flying ? 'air' : inCar || mount || bike || (drop && !cord) ? 'seat' : 'foot', now, cord); // down from a height: what it costs
       if (driving) {
         const before = { x: car.x, y: car.y, z: car.z, yaw: car.yaw };
         Object.assign(car, { x: next.x, y: next.y, z: next.z, yaw: next.yaw, s: next.s });
@@ -1751,7 +1755,8 @@ export class Game {
     } else if (m.t === 'spawn' && typeof m.to === 'string') {
       this.spawn(name, player, m.to, now);
     } else if (m.t === 'chute') {
-      this.manualDrop(name, player, now);
+      if (m.air === true) this.baseJump(name, player, now);
+      else this.manualDrop(name, player, now);
     } else if (m.t === 'travel' && typeof m.to === 'string' && m.to.length <= 64) {
       // At most four asks a second (a page asks once a trip); more go unanswered, so a flood costs nothing.
       if (now < (player.nextTravelAsk || 0)) return;
@@ -1857,6 +1862,29 @@ export class Game {
     this.moved(p);
     this.startDrop(p, now);
     this.send(p.ws, { t: 'spawn', ok: true, drop: 1, x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100, yaw, sx: from.x, sz: from.z });
+  }
+
+  /**
+   * A parachute opened in the air: the jump key on the way down, off the church's tower or out of flying (a base jump). The
+   * message says no more than that they pulled the cord. Theirs is open already on their own page, so a yes goes without a
+   * word and the drop goes on from where we have them; a no takes it away again and says why. No: the admin's rule off, a game
+   * on, not on their own feet, beaten or held (by the host or an officer), less than DROP.jumpMin over our own floor (as out of a helicopter: helis.mayChute),
+   * not coming down by the positions we have (standing on a roof is no jump), within BASE_MS of the last one, or right after a
+   * fight: under a parachute nobody can be hurt, so it is no way out of one (as /parachute).
+   *
+   * Damage avoidance: a yes makes no fall cheaper. Their way down is watched on as anyone's (`base`: falls.mjs), and only a
+   * canopy that brakes it is one: a page that says it has one and comes down like a stone pays for all of it, unprotected.
+   */
+  baseJump(name, p, now) {
+    if (!p.state || this.dropping(p, now)) return;
+    const no = (code) => this.send(p.ws, { t: 'chute', ok: false, air: 1, code });
+    if (!this.rules.parachute) return no('chuteOff');
+    if (this.inFight(p, now)) return no('chuteFight');
+    const kept = this.carOf(name) || this.horseOf(name) || this.bikeOf(name) || this.helis.of(name) || this.lan?.holds(p) || this.police?.holds(p);
+    if (kept || this.modes.active || now < (p.nextBase ?? 0) || !(p.fallWatch?.sinking() >= BASE_SINK) || !this.helis.mayChute(p, p.state)) return no('chuteNotNow');
+    p.nextBase = now + BASE_MS;
+    this.startDrop(p, now);
+    p.drop.jump = p.drop.base = true; // no rise from its first state on; and their way down stays a fall until a canopy brakes it
   }
 
   homeDrop(name, p, now) {
@@ -3110,7 +3138,8 @@ export class Game {
   /**
    * A drop begins, from where the player's state is now (high up): protected until it ends (see calm and
    * landed). `top`: its ceiling; `rise`: what is left of its tiny allowance to go up; `markY`, `markAt`: where it
-   * was at the start of the stretch dropCheck measures; `low`: since when it is on the bare ground.
+   * was at the start of the stretch dropCheck measures; `low`: since when it is on the bare ground. (Set on it after:
+   * `jump`, out of a machine or off a roof; `base`, a parachute they opened themselves, baseJump.)
    */
   startDrop(p, now) {
     const y = p.state?.y ?? 0;
@@ -3150,8 +3179,8 @@ export class Game {
 
   /** On the ground (or the drop took too long, or they travelled): the usual short protection after a respawn. */
   landed(p, now) {
+    p.protectedUntil = p.drop?.base ? 0 : now + PROTECT_MS; // one they opened themselves protects them no longer than it carries them
     p.drop = null;
-    p.protectedUntil = now + PROTECT_MS;
     if (p.state) p.state.chute = p.state.open = false;
   }
 

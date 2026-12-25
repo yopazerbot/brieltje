@@ -10,6 +10,8 @@
 // - Only whoever fights has health to lose: armed at some moment of the way down (putting the gun away in the air spares
 //   nobody), not on the school grounds, not just back, not in a party game or once a game shows its result.
 // - Nothing a page says of the way it lands takes anything off: crouched, in a landing roll (src/player.ts), it costs the same.
+//   Nor does saying it has a parachute out (Game.baseJump), but by braking the fall: they are watched on under it, and whoever
+//   comes down faster than a canopy lets anyone (BRAKED) has none: its protection ends there, and the whole fall counts.
 // - It is nobody's: no kill, no points, no assist. At nothing it goes as any other end (Game.npcDamage): three seconds, a
 //   flag game's five, or down until helped up in Zombies; the flag a carrier had lies where they fell (server/flags.mjs).
 //   One that leaves you standing is no fight's either (no hurtAt): it bars no seat, no parachute and no holster.
@@ -21,11 +23,14 @@
 // Resource exhaustion (a history bounded by the client's clock): what is kept of someone's way is let go of by their page's
 // times, by our own, and past a fixed number of positions, so no clock makes it grow (shared/falls.mjs MOST).
 import { fallCost, FallWatch, softness } from '../shared/falls.mjs';
+import { DROP } from '../shared/parachute.mjs';
 
 /** m under the ground's own height from which feet are in deep water (world/water.ts: you float 1.8 m under a pond's bank; a ditch is 1 m deep) */
 const DEEP = 1.25;
 /** m a landing may be off the top of the block that softened it */
 const NEAR = 0.3;
+/** m/s down: faster than anybody comes down under a parachute they opened themselves (DROP.jumpSink at its opening), and a little */
+const BRAKED = DROP.jumpSink + 1.5;
 /** m/s across: faster than anyone runs, the admin's extremely fast walking, whose way down is no fall */
 const RUSH = 8;
 const CELL = 16;
@@ -41,20 +46,26 @@ export class Falls {
 
   /**
    * A state of `name` (`p`) as the server took it, after every check; `m`: as the page sent it. `how`: 'foot'; 'air' (flying,
-   * in a helicopter: the way down after it is free); 'seat' (a car, a saddle, a drop).
+   * in a helicopter: the way down after it is free); 'seat' (a car, a saddle, a drop). `cord`: under a parachute they opened
+   * themselves on the way down.
    */
-  moved(name, p, m, how, now) {
+  moved(name, p, m, how, now, cord = false) {
     const watch = (p.fallWatch ??= new FallWatch());
     const s = p.state;
     // The server held their way up or down back: its height is not where they were.
     if (how !== 'foot' || !p.alive || Math.abs(s.y - m.y) > 0.02) return watch.reset(how === 'air');
-    const f = watch.feed(Number.isFinite(m.ct) ? m.ct : now, s.y, { t: now, x: s.x, z: s.z, armed: s.armed });
+    const f = watch.feed(Number.isFinite(m.ct) ? m.ct : now, s.y, { t: now, x: s.x, z: s.z, armed: s.armed, cord });
+    if (cord && watch.sinking(100, (k) => k.cord) > BRAKED) this.game.landed(p, now); // no canopy holds them: there is none
     if (f) this.land(name, p, f, now);
   }
 
   /** Down from a fall (`f`, FallWatch.feed): what it costs. */
   land(name, p, f, now) {
     const g = this.game;
+    if (f.marks.some((k) => k.cord)) {
+      if (f.fast <= BRAKED || (p.drop && f.on > 1)) return; // their canopy holds them, or it caught them just now: no fall, whatever the curve
+      if (p.drop) g.landed(p, now);
+    }
     if (!f.marks.some((k) => k.armed) || now < (p.protectedUntil || 0) || !this.counts(p) || g.calm(p)) return;
     const cost = fallCost(f.height, this.share(p.state));
     if (cost <= 0 || (p.role === 'admin' && this.rushed(f.marks))) return;

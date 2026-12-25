@@ -247,3 +247,68 @@ test('put somewhere, or in the air again: no roll any more', () => {
   p.update(1 / 60, NONE, camera);
   assert.equal(p.rolling, null);
 });
+
+/** Off a roof `high` m up at a run; jump pressed `after` s after leaving it, for `hold` s. `may`: what main.ts says to a parachute there. */
+function cord(high, { after = 0.5, hold = 0.05, may = () => true, fly = false, fps = 60, s = 30, cut = null, world = roof(high) } = {}) {
+  const p = new Player(world, { x: 0, z: 14, yaw: 0 });
+  p.canFly = fly;
+  p.place(0, 11, G + high, 0, 0);
+  let left = null, t = 0, was = false;
+  const seen = { asked: 0, opened: null, lands: [], down: null, sinks: [] };
+  p.base = () => (seen.asked++, may());
+  p.onLand = (speed, fallen) => seen.lands.push({ speed, fallen });
+  for (; t < s && seen.down === null; t += 1 / fps) {
+    if (left === null && p.feet < G + high - 0.01) left = t;
+    const held = left !== null && t - left >= after && t - left < after + hold;
+    const feet = p.feet;
+    p.update(1 / fps, { ...(p.chute === null && !p.flying ? RUN : NONE), jumpPressed: held && !was, jumpHeld: held }, camera);
+    was = held;
+    if (p.chute !== null && !seen.opened) seen.opened = { high: p.feet - G, fell: G + high - p.feet, t: t - left };
+    if (seen.opened) seen.sinks.push((feet - p.feet) * fps);
+    if (cut !== null && seen.opened && t - left > seen.opened.t + cut) p.cutAway();
+    if (seen.lands.length || (seen.opened && p.chute === null && cut === null)) seen.down = t - left; // (under it: wherever it ends, the ground rises there)
+  }
+  return { p, ...seen };
+}
+
+test('jump again on the way down, high enough: your parachute opens and sets you down', () => {
+  for (const high of [14, 16.15, 25, 60]) for (const fps of [30, 60, 144]) {
+    const c = cord(high, { fps, after: 0.4 });
+    const how = `${high} m, ${fps} pictures a second`;
+    assert.equal(c.asked, 1, how);
+    assert.ok(c.opened.t < 0.6 && c.opened.fell < 1.9, `${how}: opened ${c.opened.fell.toFixed(2)} m down`);
+    assert.ok(c.p.chute === null && c.down > 2, `${how}: down after ${c.down} s`);
+    assert.ok(c.sinks.at(-3) < 4.5, `${how}: ${c.sinks.at(-3).toFixed(1)} m/s at the end`);
+    assert.ok(Math.max(...c.sinks) < DROP.jumpSink + 0.01, `${how}: never faster than the server takes a parachute to be`);
+    assert.deepEqual(c.lands.filter((l) => l.fallen > FALL.free), [], `${how}: no fall`);
+  }
+});
+
+test('pressed early it opens as soon as you come down fast enough; too low, on the ground or once refused it does not', () => {
+  const early = cord(16.15, { after: 0.15 }); // (sooner after the edge it is still a jump off it)
+  assert.ok(early.opened.t > 0.25 && early.opened.t < 0.4 && early.opened.fell < 0.8, `${early.opened.t.toFixed(2)} s`);
+  for (const high of [6, 9, 11.9, 12.8]) assert.deepEqual([cord(high).opened, cord(high).asked], [null, 0], `${high} m`);
+  const late = cord(16.15, { after: 1 }); // 4.9 m down by then
+  assert.deepEqual([late.opened, late.asked], [null, 0]);
+  const no = cord(16.15, { may: () => false });
+  assert.deepEqual([no.opened, no.asked], [null, 1]);
+  assert.ok(no.lands[0].fallen > 16, 'a fall like any other');
+});
+
+test('where holding jump makes you fly: a tap opens the parachute, holding on flies', () => {
+  assert.ok(cord(25, { fly: true, hold: 0.1 }).opened);
+  const held = cord(25, { fly: true, hold: 0.6, s: 2 });
+  assert.deepEqual([held.opened, held.asked, held.p.flying], [null, 0, true]);
+  assert.ok(cord(25, { fly: false, hold: 0.6 }).opened, 'with flying off at once');
+});
+
+test('taken away again (the server\'s no): on down, and the fall counts from the roof', () => {
+  const c = cord(16.15, { cut: 0.1 });
+  assert.ok(c.opened && c.p.chute === null);
+  assert.equal(c.lands.length, 1);
+  assert.ok(Math.abs(c.lands[0].fallen - 16.15) < 0.1, `${c.lands[0].fallen}`);
+  const p = new Player(roof(16), { x: 0, z: 14, yaw: 0 });
+  const before = JSON.stringify([p.x, p.feet, p.chute]);
+  p.cutAway();
+  assert.equal(JSON.stringify([p.x, p.feet, p.chute]), before, 'without one: nothing');
+});

@@ -199,7 +199,7 @@ export type ServerMsg =
    */
   | { t: 'spawn'; ok: true; drop?: 1; x: number; z: number; yaw?: number; sx?: number; sz?: number; sy?: number }
   /** /parachute refused (server/game.mjs manualDrop): why, as a code the page translates */
-  | ({ t: 'chute'; ok: false } & Coded)
+  | ({ t: 'chute'; ok: false; /** the one you opened in the air (baseJump): away with it */ air?: 1 } & Coded)
   | { t: 'mode'; mode: ModeView }
   | { t: 'clowns'; list: ClownSpec[] }
   /** Twenty times a second: what moved (shared/wire.mjs) */

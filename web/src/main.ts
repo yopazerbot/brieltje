@@ -2074,6 +2074,20 @@ function dropPrompt(mode: 'kbm' | 'pad' | 'touch'): string {
   const [dive, open] = mode === 'touch' ? [t('touch.dive'), t('touch.open')] : [key('down', mode), key('jump', mode)];
   return t('prompt.fall', { move, dive, open });
 }
+/**
+ * Jump pressed on the way down, as high up as out of a helicopter (shared/parachute.mjs DROP.jumpMin): your parachute opens, off the
+ * church's tower as out of flying, with the admin's rule on and no game going on. Together the server looks at it too and
+ * takes it away if it may not (server/game.mjs baseJump).
+ */
+player.base = () => {
+  if (!mayBase()) return false;
+  cordPulled = net.connected; // told right after where you are now, which the server judges it by
+  if (footCam.outside) dropView.handover(camera, player.x, player.feet, player.z);
+  return true;
+};
+let cordPulled = false;
+let baseHint = 8; // s left to say so, standing that high up
+const mayBase = (): boolean => rules.parachute !== false && combat.alive && !games.active && !rooms.current && !solo && !soloStarting && !trip && (net.connected || alone());
 avatars.seatOf = (name) => carPeople.seat(name) ?? heliPeople.seat(name) ?? horses.seat(name) ?? bikes.seat(name); // a rider sits in the saddle as their horse (or bike, or car) is drawn
 const chat = new Chat();
 chat.paused = () => menu.open; // T and Enter belong to the menu while it is open
@@ -4326,6 +4340,7 @@ net.onMessage = (m: ServerMsg) => {
       player.update(0, NO_INPUT, camera);
       break;
     case 'chute':
+      if (m.air) player.cutAway(); // opened in the air, and it may not
       chat.system(() => serverText(m.code, m.args ?? {}, t('srv.chuteNotNow')));
       break;
     case 'travel': {
@@ -5531,6 +5546,11 @@ renderer.setAnimationLoop((now: number) => {
     let prompt = hand?.line() ?? '';
     hud.setRing(helping ? (helping.start ? (now - helping.start) / helping.ms : 0) : null);
     if (!pad && !stallAim && !portals.shut && (!inCar || onBike) && portalNear(player.x, player.z) && (onHorse || onBike || (!rules.portals && !prompt))) prompt = t(onHorse ? 'prompt.horsePortal' : onBike ? 'prompt.bikePortal' : 'prompt.portalsOff');
+    // High enough up for your parachute, the first times you stand there: over the bare ground, whatever is built there.
+    if (!prompt && baseHint > 0 && player.feet - player.ground.y < 0.05 && !inCar && mayBase() && player.feet - world.groundAt(player.x, player.z, -1000, 0).y > DROP.jumpMin) {
+      prompt = t('prompt.base', { jump: key('jump', mode) });
+      baseHint -= dt;
+    }
     if (!prompt && weapon.laserHint > 0 && weapon.current === 'laser') prompt = t(`laser.hint.${mode}`, { shoot: key('shoot', mode), reload: key('reload', mode) }); // its keys, a few seconds
     // When it says nothing else: a timed route's race on offer (world/goals.ts); not over your first steps, whose start is in a gate.
     hud.setPrompt(jacks.mine(car) ? '' : goals.settled ? goals.prompt(prompt, mode) : prompt);
@@ -5613,9 +5633,11 @@ renderer.setAnimationLoop((now: number) => {
       const key = JSON.stringify(state);
       const changed = key !== sent.key;
       const every = changed || sent.moved || now < sent.quick ? 50 : 300; // `quick`: just down from a height, so the server knows at once
-      if (now - sent.at >= every - 4) {
+      if (cordPulled || now - sent.at >= every - 4) {
         sent = { ...sent, at: Math.max(sent.at + every, now - 25), key, moved: changed }; // 20 a second on average at any frame rate
         net.send({ ...state, ct: Math.round(now) });
+        if (cordPulled) net.send({ t: 'chute', air: true });
+        cordPulled = false;
       }
     }
 
