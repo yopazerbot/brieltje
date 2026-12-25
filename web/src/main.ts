@@ -1249,6 +1249,7 @@ CarWear.breaker = breakage;
 const tyreSpray = new TyreSpray(effects.particles, world); // behind the wheels on a wet road
 const grenades = new Grenades(world);
 scene.add(grenades.group);
+grenades.hand = (by, out) => (by === null ? footCam.handAt(out) : avatars.handAt(by, out)); // drawn in the hand until the arm lets go of it
 const pickups = new Pickups((x, z, y) => world.groundAt(x, z, y + 0.3, 0).y);
 scene.add(pickups.group);
 // The hearts to find all over the map (src/hearts.ts): the server's together, this page's own alone; none while you explore.
@@ -5824,6 +5825,7 @@ renderer.setAnimationLoop((now: number) => {
   // The others, after the horses and bikes: a rider sits in the saddle where it is drawn this frame.
   avatars.zoom = Math.tan(THREE.MathUtils.degToRad(camera.getEffectiveFOV()) / 2) / Math.tan(THREE.MathUtils.degToRad(weapon.baseFov) / 2); // a scope: the figures as near as they look
   avatars.tick(dt, camera.position, driving || riding || horses.mounted >= 0 || bikes.mounted ? null : player);
+  grenades.inHands();
   // Watching: the camera on the player followed, and this page's own player with them (the place name, the map, what loads).
   if (watching && watchView) {
     const at = watchView.update(dt, camera, avatars, (n) => online.get(n) ?? '#fbf6ea', paintball.on || !!rules.paintball, (a, b) => world.clearance(a, b));

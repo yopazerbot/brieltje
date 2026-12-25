@@ -24,6 +24,7 @@ import type { RiderFeel } from '../world/horses';
 import type { LadderHold } from '../world/playground';
 import type { AtPlay, Holding, OnBench, OnSwing } from '../toys/held';
 import { RopeTip, turnOver } from '../toys/turnOver';
+import { throwingHand } from '../world/inHand';
 import { ROLL } from '../../shared/falls.mjs';
 import { ROLL_TIME, rollOver, turned } from './landRoll';
 import { isOfficerName, onLang, playerName, t } from '../i18n';
@@ -908,6 +909,12 @@ export class Avatars {
   /** A player was hit by one of your shots: they flinch. */
   flinch(name: string, by?: Blow): void {
     this.avatars.get(name)?.body.flinch?.(by);
+  }
+
+  /** Where the hand is that `name` throws with; false when they are not in the picture. */
+  handAt(name: string, out: THREE.Vector3): boolean {
+    const root = this.avatars.get(name)?.root;
+    return !!root?.visible && throwingHand(root, out);
   }
 
   /** A player threw a grenade: their figure throws (net/swat.ts THROW). */

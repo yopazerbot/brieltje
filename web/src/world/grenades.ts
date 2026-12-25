@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { anyPaint, paintball } from '../paintball';
 import { sound } from '../sound';
 import type { World } from './collision';
+import { HAND, inHand } from './inHand';
 import { waterLevel } from './water';
 import SPEC from '../../shared/grenade.json';
 import { LOOT } from '../../shared/loot.mjs';
@@ -107,6 +108,8 @@ interface Live {
   lob: THREE.Vector3 | null;
   /** Touched something: it goes off (yours) or waits for its blast (another's) */
   hit: boolean;
+  /** Just thrown: from where it is to the hand it is still drawn in (world/inHand.ts) */
+  hold: THREE.Vector3 | null;
 }
 
 export class Grenades {
@@ -117,6 +120,8 @@ export class Grenades {
   onPane: (index: number, at: THREE.Vector3, from: THREE.Vector3) => boolean = () => false;
   /** One (anyone's) went into the water at `at` at `speed` m/s: a plop (world/splashes.ts). */
   onWater: (at: THREE.Vector3, speed: number) => void = () => {};
+  /** Where the hand is of who throws one (null: you), false when that isn't in the picture. */
+  hand: (by: string | null, out: THREE.Vector3) => boolean = () => false;
   private live: Live[] = [];
   /** When each of your grenades is back, on this clock (seconds); in your pocket once passed */
   private back: number[] = Array(GRENADE.carry).fill(0);
@@ -215,9 +220,24 @@ export class Grenades {
         if (!g.hit && g.vel.lengthSq() > 0.01) g.mesh.quaternion.setFromUnitVectors(UP, this.t.copy(g.vel).normalize());
         continue;
       }
+      if (g.hold && g.age < HAND.goes) continue; // no tumbling in the hand
       g.mesh.rotation.x += g.spin.x * dt;
       g.mesh.rotation.y += g.spin.y * dt;
       g.mesh.rotation.z += g.spin.z * dt;
+    }
+  }
+
+  /** Once the figures are posed: one just thrown is drawn in the hand until the arm lets go, then comes over to its own way. */
+  inHands(): void {
+    for (const g of this.live) {
+      if (!g.hold) continue;
+      const left = inHand(g.age);
+      if (left === 1) {
+        if (this.hand(g.by, this.t)) g.hold.copy(this.t).sub(g.pos);
+        else g.hold = null; // through your own eyes, or nobody there to see
+      }
+      if (left === 0) g.hold = null;
+      if (g.hold) g.mesh.position.addScaledVector(g.hold, left);
     }
   }
 
@@ -227,7 +247,7 @@ export class Grenades {
     this.group.add(mesh);
     // A launcher's grenade doesn't tumble: it keeps its nose along its flight (update).
     const spin = lob ? new THREE.Vector3() : new THREE.Vector3(-8 - Math.random() * 4, (Math.random() - 0.5) * 4, (Math.random() - 0.5) * 3);
-    this.live.push({ mesh, pos: from.clone(), vel: vel.clone(), spin, age: 0, by, still: false, wet: false, lob: lob ? from.clone() : null, hit: false });
+    this.live.push({ mesh, pos: from.clone(), vel: vel.clone(), spin, age: 0, by, still: false, wet: false, lob: lob ? from.clone() : null, hit: false, hold: lob ? null : new THREE.Vector3() });
   }
 
   private remove(i: number): void {

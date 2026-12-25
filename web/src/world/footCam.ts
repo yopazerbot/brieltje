@@ -13,6 +13,7 @@ import { Shoulder } from './shoulder';
 import type { AtPlay, Holding, OnBench, OnSwing } from '../toys/held';
 import type { Film } from '../toys/play';
 import { RopeTip, turnOver } from '../toys/turnOver';
+import { throwingHand } from './inHand';
 import { rollOver, turned } from '../net/landRoll';
 
 /**
@@ -579,6 +580,11 @@ export class FootCam {
     this.body?.flinch?.(by);
   }
 
+
+  /** Where the hand is that your figure throws with; false through your own eyes. */
+  handAt(out: THREE.Vector3): boolean {
+    return this.outside && this.root.visible && throwingHand(this.root, out);
+  }
 
   /** You threw a grenade: your figure throws (net/swat.ts THROW). */
   throwNade(): void {
