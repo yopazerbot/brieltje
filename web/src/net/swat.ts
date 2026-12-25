@@ -820,7 +820,7 @@ const DROP = { ahead: 0.4, carry: 0.5, up: 0.4, spin: 1.8, g: 9.8, settle: 10 };
 /** Where the police cap's peak sits from the head bone in the rest pose (m): up, and ahead of it. */
 const CAP = { up: 0.118, ahead: 0.15 };
 /** HOLD: the lips, up from the head's joint and ahead of it (m); how far the head goes back over an empty mug (rad); from the palm to what it closes round (m). */
-const HOLD = { up: 0.03, ahead: 0.115, back: 0.3, palm: 0.02, finger: 0.0085, flat: [0.22, 0.2, 0.3] };
+const HOLD = { up: -0.041, ahead: 0.114, back: 0.3, palm: 0.02, finger: 0.0085, flat: [0.22, 0.2, 0.3] };
 let peakGeo: THREE.BufferGeometry | null = null;
 const peakMats = new Map<string, THREE.Material>();
 /** The cap's peak: a thin half disc, tilted down a little at the front. */
