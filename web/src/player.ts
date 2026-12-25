@@ -133,7 +133,8 @@ export class Player {
   private ducked = -Infinity;
   /**
    * Jump pressed on the way down, high enough over the ground: whether your parachute may open there (main.ts). The press is
-   * kept until you fall fast enough, and where holding it makes you fly, until you let go: a tap opens it, holding on flies.
+   * kept until you fall fast enough and are past what sticks out below the edge, and where holding it makes you fly, until you
+   * let go: a tap opens it, holding on flies.
    */
   base: () => boolean = () => false;
   private cord = false;
@@ -966,9 +967,9 @@ export class Player {
       if (input.jumpPressed) this.lastJumpPress = this.clock;
     }
     if (footing || this.flying) this.cord = false;
-    else if (this.cord && this.vy < -CORD && !(input.jumpHeld && this.canFly)) {
+    else if (this.cord && this.vy < -CORD && !(input.jumpHeld && this.canFly) && this.feet - this.ground.y >= DROP.jumpMin + CORD_ROOM && !this.water) {
       this.cord = false;
-      if (this.feet - this.ground.y >= DROP.jumpMin + CORD_ROOM && !this.water && this.base()) {
+      if (this.base()) {
         this.cordFrom = this.peak;
         return this.startDrop({ vx: this.vx, vz: this.vz, vy: Math.max(-DROP.jumpSink, this.vy), openAfter: 0, openSoon: 0 });
       }

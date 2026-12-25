@@ -295,6 +295,14 @@ test('pressed early it opens as soon as you come down fast enough; too low, on t
   assert.ok(no.lands[0].fallen > 16, 'a fall like any other');
 });
 
+test('pressed over a ledge below the edge (the church’s roof walk under its platform): it opens past it', () => {
+  const ledge = { m: 'concrete', y0: G - 2, y1: G + 16.15 - 3.3, p: [[[-4, 7.9], [4, 7.9], [4, 10], [-4, 10]]] };
+  const c = cord(16.15, { after: 0.2, world: roof(16.15, [ledge]) });
+  assert.equal(c.asked, 1);
+  assert.ok(c.opened.fell > 1.2 && c.opened.fell < 2.9 && c.p.z < 7.9 && c.p.chute === null, `${c.opened.fell.toFixed(2)} m down`);
+  assert.deepEqual(c.lands.filter((l) => l.fallen > FALL.free), []);
+});
+
 test('where holding jump makes you fly: a tap opens the parachute, holding on flies', () => {
   assert.ok(cord(25, { fly: true, hold: 0.1 }).opened);
   const held = cord(25, { fly: true, hold: 0.6, s: 2 });
