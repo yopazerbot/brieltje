@@ -77,6 +77,10 @@ WIDE = math.tan(math.pi / 8)
 
 
 class Rooms(base.Rooms):
+    # What tools/keet_rooms.py has its own of: which kind of leaf hangs where (the others are panelled), what lines a doorway.
+    STYLE = {"hoek-front": "front", "hoek-side": "side", "hoek-yard": "yard", "hoek-back": "glass"}
+    LINING = {"bar_wall": OAK, "middle": "brown_paint"}
+
     def kit(self, name, seed=7):
         k = super().kit(name, seed)
         if not self.low:
@@ -348,7 +352,7 @@ class Rooms(base.Rooms):
         wood = look["wood"]
         around(k, x0, x1, 0, hi, self.CASING, wood, sides="lrt")
         name, t, half = s.wall.name, 0.014, thick / 2
-        lining = OAK if name == "bar_wall" else "brown_paint" if name == "middle" else "cream_paint"
+        lining = self.LINING.get(name) or self.LINING.get("", "cream_paint")
         for x, way in ((x0, 1), (x1, -1)):
             k.box(*sorted((x, x + way * t)), 0, hi, 0.0, half, lining, r=0)
         k.box(x0, x1, hi - t, hi, 0.0, half, lining, r=0)
@@ -367,7 +371,6 @@ class Rooms(base.Rooms):
 
     def doors(self):
         """The doors' leaves, each where it stands at the start of a game (the game swings them: `door` says which one it is)."""
-        style = {"hoek-front": "front", "hoek-side": "side", "hoek-yard": "yard", "hoek-back": "glass"}
         for d in plan.DOORS:
             h = d["y"][1] - d["y"][0]
             for i, l in enumerate(d["leaves"]):
@@ -386,7 +389,7 @@ class Rooms(base.Rooms):
                     r = next(r for r in (base.room_at((au + bu) / 2 + way[0] * q, (ad + bd) / 2 + way[1] * q) for q in (0.15, 0.3, 0.6, 0.9)) if r)
                     rooms.append(KEY[r["n"]])
                     faces.append([LOOK[r["n"]]["door"], None])
-                more = dict(w=round(w, 3), h=round(h, 3), style=style.get(d["id"], "panel"), near=faces[0], far=faces[1], out=out)
+                more = dict(w=round(w, 3), h=round(h, 3), style=self.STYLE.get(d["id"], "panel"), near=faces[0], far=faces[1], out=out)
                 if not outer:
                     more["inner"] = True
                 self.put("door_leaf", au, ad, turn, d["y"][0] - FL, rooms[0], **more)

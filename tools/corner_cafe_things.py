@@ -1601,7 +1601,7 @@ def rug(k, t):
 def drapes(k, t):
     """A window's curtains by rings on a brass rod: `w` wide, the rod `h` over y 0 (their hem). `parts`: [from, to (shares of the
     width), folds, tied to which side (-1, 0, 1)], hung `off` the wall; within the window's hole (`off` below 0) the rod goes
-    from side to side, 5 cm past the cloth."""
+    from side to side, 5 cm past the cloth. `back`: their outer edges turn back to the wall, and no sun falls past them."""
     w, h, off, mat = t["w"], t["h"], t.get("off", 0.07), t.get("mat", "drape")
     rod(k, -w / 2 - 0.05, w / 2 + 0.05, h, -off, 0.0085, ends="cups" if off < 0 else "balls")
     for i, (a, b, folds, tie) in enumerate(t["parts"]):
@@ -1610,11 +1610,17 @@ def drapes(k, t):
             rings(k, curtain(k, x0, x1, 0.0, h - 0.019, -off, mat, folds, t.get("seed", 1) + i), h, -off)
             continue
         path = [(x0, -off), (x1, -off)] if tie <= 0 else [(x1, -off), (x0, -off)]
-        cloth(k, path, 0.0, h - 0.019, mat, folds, 0.026, tie=(t.get("tie", 0.42) * h, 0.42), seed=t.get("seed", 1) + i, rows=12, a_fold=6 if k.low else 8)
+        edge = cloth(k, path, 0.0, h - 0.019, mat, folds, 0.026, tie=(t.get("tie", 0.42) * h, 0.42), seed=t.get("seed", 1) + i, rows=8 if k.low and t.get("back") else 12, a_fold=6 if k.low else 8)
         rings(k, np.linspace(x0 + 0.01, x1 - 0.01, folds + 1), h, -off)
+        if t.get("back"):
+            def turned(u, v, wall=path[0][0], s=1 if tie > 0 else -1, edge=edge, p=t.get("seed", 1) + 2.1 * i):
+                x, y, z = edge(0, v)
+                fold = (0.35 + 0.65 * min(1.0, v * 3)) * (0.012 * math.sin(u * 15 + p + 0.6 * v) + 0.005 * math.sin(u * 31 + p - v))
+                return wall + (x - wall) * u + s * (0.006 + fold) * math.sin(math.pi * u), y, -0.002 + (z + 0.002) * u
+            k.sheet(turned, *((3, 24) if k.low else (14, 12)), mat, both=True)     # as many rows as the cloth it meets
         if tie:                                                                    # the band that holds it
             s = 1 if tie > 0 else -1
-            ex, y = (x1 if s > 0 else x0), t.get("tie", 0.42) * h
+            ex, y = (x1 if s > 0 else x0) - (0.022 * s if t.get("back") else 0), t.get("tie", 0.42) * h
             wide = 0.42 * (x1 - x0)
             k.sweep(curve([(ex, y + 0.05, -off + 0.03), (ex - s * wide * 0.5, y, -off - 0.045), (ex - s * wide, y - 0.01, -off - 0.01), (ex - s * wide * 0.5, y - 0.005, -off + 0.035), (ex, y + 0.05, -off + 0.03)], 4), (0.022, 0.003), "brass_worn" if mat == "drape_white" else mat, "rect")
 
@@ -1676,7 +1682,7 @@ def lace(k, t):
     F = [f for i in range(n) for j in range(m - 1) for f in ((i * m + j, i * m + m + j, i * m + m + j + 1), (i * m + j, i * m + m + j + 1, i * m + j + 1))]
     with k.into("things:net"):
         for s in (1, -1):                                                        # each side with its own light
-            k.add(P, s * N, T, F, "lace", raw=True)
+            k.add(P, s * N, T, F, "lace", t.get("color"), raw=True)
 
 
 def draught_curtain(k, t=None):
@@ -1895,8 +1901,9 @@ def wash_basin(k, t=None):
     for s in (-1, 1):
         k.sweep(curve([(s * 0.13, 0.81, -0.22), (s * 0.13, 0.76, -0.15), (s * 0.13, 0.66, -0.03), (s * 0.13, 0.6, -0.004)], 3), (0.006, 0.011), "cast_green", "rect")
     k.sweep(curve([(0, 0.67, -0.14), (0, 0.55, -0.14), (0, 0.5, -0.1), (0, 0.56, -0.05), (0, 0.5, 0.0)], 3), 0.017, "brass_worn", sides=9)
-    around(k, -0.17, 0.17, 1.22, 1.66, ((0, 0.003), (0.005, 0.013), (0.02, 0.016), (0.034, 0.008), (0.036, 0)), OAK)
-    plane(k, -0.17, 0.17, 1.22, 1.66, -0.0025, "mirror_old")
+    if (t or {}).get("mirror", True):
+        around(k, -0.17, 0.17, 1.22, 1.66, ((0, 0.003), (0.005, 0.013), (0.02, 0.016), (0.034, 0.008), (0.036, 0)), OAK)
+        plane(k, -0.17, 0.17, 1.22, 1.66, -0.0025, "mirror_old")
     k.sweep([(0.33 + 0.07 * math.cos(a), 1.0 + 0.07 * math.sin(a), -0.03) for a in np.linspace(0, 2 * math.pi, 15)[:-1]], 0.004, "brass_worn", sides=5, closed=True)
     k.sweep([(0.33, 1.07, -0.03), (0.33, 1.08, 0.0)], 0.007, "brass_worn", sides=6)
     k.sheet(lambda u, v: (0.33 + (0.055 + 0.012 * abs(v - 0.5)) * math.cos(math.pi * u) , 0.935 - 0.36 * abs(v - 0.5) * 2 * (0.95 if v < 0.5 else 1.0), -0.03 + (0.014 if v < 0.5 else -0.014) * min(1, abs(v - 0.5) * 9) + 0.005 * math.sin(u * 14)), 8, 12, "tea_cloth", both=True)

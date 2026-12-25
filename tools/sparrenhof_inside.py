@@ -54,7 +54,7 @@ NIGHT = "--night" in argv
 SAMPLES = int(option("--samples", 192 if ROUND else 48 if LOOK else 1024))
 OUTSIDE = Path(option("--outside", ROOT / AROUND["file"]))
 SIZE = 2048
-GLOWS = {"glow", "glow_soft", "fire", "flame", "shade", "opal"}      # what shines itself: no light falls on it, and it stops none
+GLOWS = {"glow", "glow_soft", "fire", "flame", "shade", "opal", "shade_woven"}      # what shines itself: no light falls on it, and it stops none
 SUN = (0.56, 0.27, 0.784)                                    # to midwinter's noon sun in the game's x, y, z
 
 # The lamps by kind: Blender's light, its watts (only how they compare counts), its colour, and more.
@@ -137,7 +137,7 @@ def look_material(row, is_cut=False):
     k = row["kind"]
     if k in GLOWS:
         b.inputs["Emission Color"].default_value = (*c, 1)
-        b.inputs["Emission Strength"].default_value = {"glow": 14, "flame": 20, "fire": 5, "shade": 1.6, "opal": 1.6, "glow_soft": 2}[k]
+        b.inputs["Emission Strength"].default_value = {"glow": 14, "flame": 20, "fire": 5, "shade": 1.6, "shade_woven": 1.3, "opal": 1.6, "glow_soft": 2}[k]
     if k == "glass":
         b.inputs["Transmission Weight"].default_value = 1
         b.inputs["IOR"].default_value = 1.12

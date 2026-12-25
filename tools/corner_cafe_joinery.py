@@ -336,6 +336,7 @@ def cloth(k, path, y0, y1, mat, folds, deep=0.028, both=True, gather=1.0, tie=No
         off, along = d * math.sin(a), 0.35 * d * math.sin(2 * a)
         return x + (-dz * off + dx * along) / ln, y1 + (y0 - y1) * v + 0.006 * v * math.sin(a + ph[3]), z + (dx * off + dz * along) / ln
     k.sheet(point, max(2, int(folds * a_fold)), rows, mat, both=both, color=color)
+    return point
 
 
 def hung(x0, x1, y0, y1, z, folds, seed=0, deep=0.034):

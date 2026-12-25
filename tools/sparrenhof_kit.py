@@ -74,12 +74,43 @@ def unit(v):
     return v / np.where(n > 1e-12, n, 1)
 
 
+def needed(line, slack, closed=False):
+    """Which points of a line keep it within `slack` metres of where it runs. A small ring keeps five."""
+    line = np.asarray(line, float)
+    n = len(line)
+    ring = closed or np.allclose(line[0], line[-1])
+    keep = np.zeros(n + 1, bool)
+    if closed:                                                                  # round from its first point, by the one farthest off
+        line = np.concatenate([line, line[:1]])
+        far = int(np.linalg.norm(line - line[0], axis=1).argmax())
+        keep[[0, far]], todo = True, [(0, far), (far, n)]
+    else:
+        keep[[0, n - 1]], todo = True, [(0, n - 1)]
+    while todo:
+        a, b = todo.pop()
+        if b - a < 2:
+            continue
+        way, off = line[b] - line[a], line[a + 1:b] - line[a]
+        t = np.clip(off @ way / max(way @ way, 1e-12), 0, 1)
+        off = np.linalg.norm(off - t[:, None] * way, axis=1)
+        i = a + 1 + int(off.argmax())
+        if off.max() > slack:
+            keep[i] = True
+            todo += [(a, i), (i, b)]
+    kept = np.flatnonzero(keep[:n])
+    return kept if not ring or len(kept) > 4 or n < 6 else np.arange(5) * (n if closed else n - 1) // (5 if closed else 4)
+
+
 class Kit:
     """What is being built: `groups[name]` holds the arrays of each group (a room's things, its glass)."""
+    # How much less Low gets; tools/keet_rooms.py asks for less yet.
+    LESS = 2                       # its round things have this part of the sides
+    CUT = 0.9                      # its long faces are cut this often, for the light at their corners
+    SLACK = 0                      # its turned and bent lines may lie this far off the full ones
 
     def __init__(self, low=False, seed=7, palette=None):
         self.low = low
-        self.cut = 0.9 if low else 0.4
+        self.cut = self.CUT if low else 0.4
         self.rnd = random.Random(seed)
         self.palette = palette or Palette()
         self.groups = {}
@@ -244,6 +275,9 @@ class Kit:
         worn. `scale`: a factor a ring, for legs that taper."""
         path = np.asarray(path, float)
         scale = np.ones(len(path)) if scale is None else np.asarray(scale, float)
+        if self.low and self.SLACK:
+            i = needed(np.column_stack([path, scale * np.max(half)]), self.SLACK, closed)
+            path, scale = path[i], scale[i]
         if not closed:
             path, scale = self.cut_up(path, scale)
         n = len(path)
@@ -259,7 +293,7 @@ class Kit:
         nor = unit(nor)
         if shape == "round":
             if self.low:
-                sides = max(3, sides // 2)
+                sides = max(3, sides // self.LESS)
             t = np.arange(sides + 1) / sides * 2 * np.pi
             ring = np.stack([np.cos(t), np.sin(t)], 1) * half
             rn = np.stack([np.cos(t), np.sin(t)], 1)
@@ -298,8 +332,10 @@ class Kit:
         """A turned piece: `profile` of (radius, height) from its foot's middle out, up and over to its top's middle (and down
         inside for a hollow one). Corners sharper than `hard` (radians) stay sharp. `part`: a slice of the turn only."""
         if self.low:
-            sides = max(6, sides // 2)
+            sides = max(6 if self.LESS == 2 else 5, sides // self.LESS)
         pr = np.asarray(profile, float)
+        if self.low and self.SLACK:
+            pr = pr[needed(pr, self.SLACK)]
         seg = np.diff(pr, axis=0)
         sn = unit(np.stack([seg[:, 1], -seg[:, 0]], 1))
         rows = []                       # (radius, height, normal out, normal up, metres along the profile)
@@ -414,7 +450,7 @@ class Kit:
         """A bent sheet: `fn(u, v)` its points for u, v from 0 to 1. `out`: a point it bulges away from (else its normals as
         they come). `both`: seen from both sides."""
         if self.low:
-            nu, nv = max(1, nu // 2), max(1, nv // 2)
+            nu, nv = max(1, nu // self.LESS), max(1, nv // self.LESS)
         g = np.array([[fn(i / nu, j / nv) for j in range(nv + 1)] for i in range(nu + 1)], float)
         N = np.cross(np.gradient(g, axis=0), np.gradient(g, axis=1))
         # Where a side runs into a point its corners have no direction of their own: the next row's.

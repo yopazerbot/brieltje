@@ -41,15 +41,17 @@ LIGHTS = ("lamps", "sky", "flames", "sun")
 SEASONS = {None: 0, "christmas": 1, "!christmas": 2}
 KINDS = ["plain", "wood", "paint", "metal_paint", "metal", "gloss", "leather", "cloth", "wax", "marble", "mirror", "wicker", "leaves", "needles", "shade", "glow", "glow_soft",
          "fire", "flame", "glass", "picture", "tile_cream", "tile_marbled", "tile_quarry", "tile_wall", "boards", "boards_wall", "boards_ceiling", "plaster", "plaster_rough", "brick_painted",
-         "tile_cement", "tile_frieze", "tile_check", "plaster_smoke", "lace", "opal", "marble_worn"]              # the café on the corner's (web/src/world/cafeTiles.ts)
+         "tile_cement", "tile_frieze", "tile_check", "plaster_smoke", "lace", "opal", "marble_worn",              # the café on the corner's (web/src/world/cafeTiles.ts)
+         "tile_octagon", "paper_pub", "boards_pub", "planks", "mirror_dim", "paint_old", "shade_woven"]           # the café by the church's (web/src/world/keetLook.ts)
 OWN = KINDS.index("tile_cement")                            # from here on only in the file of a café that has them: the others' shaders do without
 WARM = np.array([1.0, 0.75, 0.48])                          # a lamp's light, as in tools/sparrenhof_inside.py
-GLOWS = {"glow", "glow_soft", "fire", "flame", "shade", "opal"}
+GLOWS = {"glow", "glow_soft", "fire", "flame", "shade", "opal", "shade_woven"}
 # The pieces big enough to throw a shadow in the sun that falls in, and to be seen from out of doors.
 BIG = ("chair", "stool", "high_chair", "armchair", "bench", "table", "high_table", "counter", "back_bar", "hearth", "floor_vase", "coat_stand", "football_table", "sideboard", "buffet", "stage", "drums",
        "speaker", "amp", "keyboard", "tree", "range", "work_table", "sink_line", "fridges", "shelf_line", "frames", "woodwork", "roof", "radiator", "door_leaf", "wc", "basin", "coat_rack", "pot_plant")
 BIG = getattr(own, "BIG", BIG)
 THIN = getattr(own, "THIN", set())                          # cloth the light comes through: each of its sides takes part of the other's
+LOW_LIGHT = getattr(own, "LOW_LIGHT", 1)                    # Low's pictures of the light this many times smaller yet, for a café a phone has around it from the start
 
 
 class Out:
@@ -462,12 +464,11 @@ def charts(work, rooms, info, write):
                 v = way_of(a, k)
                 page[y:y + h + 2 * pad, x:x + w + 2 * pad] = np.pad(v if along else v[:, :, ::-1], ((pad, pad), (pad, pad), (0, 0)), "edge")
     if write:
-        half = lambda p: p.reshape(SIZE // 2, 2, SIZE // 2, 2, 3).mean(axis=(1, 3))
-        quarter = lambda p: half(p).reshape(SIZE // 4, 2, SIZE // 4, 2, 3).mean(axis=(1, 3))
+        less = lambda p, n: p.reshape(SIZE // n, n, SIZE // n, n, 3).mean(axis=(1, 3))
         small = lambda p: p.reshape(SIZE // 4, 4, SIZE // 4, 4, 2).mean(axis=(1, 3))
         way = np.concatenate([small(w) for w in ways], axis=1) * 0.5 + 0.5
         way = np.concatenate([way, np.full((*way.shape[:2], 1), 0.5)], axis=2)
-        for name, p in (("lamps", pages[0]), ("lamps_low", half(pages[0])), ("day", half(pages[1])), ("day_low", quarter(pages[1])), ("way", way)):
+        for name, p in (("lamps", pages[0]), ("lamps_low", less(pages[0], 2 * LOW_LIGHT)), ("day", less(pages[1], 2)), ("day_low", less(pages[1], 4 * LOW_LIGHT)), ("way", way)):
             im = Image.fromarray(np.round(p * 255).astype(np.uint8))
             path = OUT / f"{CAFE}_{name}.webp"
             im.save(path, quality=80 if name == "way" else 90, method=6)
