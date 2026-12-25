@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { inRings, makingStrips, pathSides, type Edge } from './edgeStrips';
+import { inCovers, makingStrips, pathSides, type Edge } from './edgeStrips';
 import { groundLayers, RANK, runSoon, type Pt } from './groundLayers';
 import { groundNoise } from './groundNoise';
 import type { GroundShade } from './groundShade';
@@ -10,10 +10,10 @@ import { TORN_GLSL } from './edgeTear';
 
 /**
  * The grass over the edges of loose ground, not on a phone: ploughed fields, crops, gravel yards and gravel paths ended
- * against the lawn on a line cut with a knife. Along each of those edges, wherever open grass lies beside it, a strip of
- * the lawn itself is laid over the first few hands of the ground, its far side torn into tufts and tongues, as grass
- * grows into a path nobody edges and over the headland a plough leaves. So does a road's earth verge where it has no
- * kerb. Hard paving keeps its clean line.
+ * against the lawn on a line cut with a knife, and so did the woods' floor. Along each of those edges, wherever open
+ * grass lies beside it, a strip of the lawn itself is laid over the first few hands of the ground, its far side torn into
+ * tufts and tongues, as grass grows into a path nobody edges and over the headland a plough leaves. So does a road's
+ * earth verge where it has no kerb. Hard paving keeps its clean line.
  */
 
 /**
@@ -22,23 +22,26 @@ import { TORN_GLSL } from './edgeTear';
  */
 const FIELD = { into: 0.9, lift: 0.08, step: 2.4 };
 const GRAVEL = { into: 0.34, lift: 0.045, step: 1.2 };
-const LOOSE: Record<string, typeof FIELD> = { field_soil: FIELD, field_dark: FIELD, field_crop: FIELD, gravel: GRAVEL };
+/** Into a wood's leaves, along the tracks through it and the meadows round it: longer tongues, as grass thins out under the trees. */
+const WOOD = { into: 1.6, lift: 0.08, step: 2.4 };
+const LOOSE: Record<string, typeof FIELD> = { field_soil: FIELD, field_dark: FIELD, field_crop: FIELD, gravel: GRAVEL, forest: WOOD };
 /** Metres from the eye the strips are drawn: further off the edge is a line anyway. */
 export const REACH = 130;
 
-/** The strips' meshes, each a square of the map. `paths`: the gravel footpaths (a middle line, and half widths in turn); `verges`: the roads' (world/roadVerges.ts). Made between frames. */
+/** The strips' meshes, each a square of the map. `prisms`: every cover of the map, for a field and a wood claim no spot (world/groundLayers.ts), so only their outlines tell what lies beside another; `paths`: the gravel footpaths (a middle line, and half widths in turn); `verges`: the roads' (world/roadVerges.ts). Made between frames. */
 export async function grassEdges(prisms: Prism[], paths: { p: number[]; w: number[] }[], verges: Edge[], height: (x: number, z: number) => number, grass: THREE.MeshStandardMaterial, shade: GroundShade, between: () => Promise<unknown>): Promise<THREE.Mesh[]> {
   const edges: Edge[] = [...verges];
-  const loose: Pt[][] = [];
+  const loose: Pt[][][] = [];
   for (const p of prisms) {
     const how = LOOSE[p.m];
     if (!how) continue;
-    edges.push({ line: p.p[0] as Pt[], closed: true, ...how });
-    loose.push(p.p[0] as Pt[]);
+    const rings = (p.p as Pt[][]).filter((r, k) => k === 0 || r.length > 2);
+    rings.forEach((line, k) => edges.push({ line, closed: true, gap: k > 0, ...how }));
+    loose.push(rings);
   }
   for (const { p, w } of paths) for (const line of pathSides(p, (k, side) => w[2 * k + side])) edges.push({ line, closed: false, ...GRAVEL });
-  const inLoose = inRings(loose);
-  /** Open grass: no field, and nothing laid over the lawn there (world/groundLayers.ts: a speck of it isn't cut). */
+  const inLoose = inCovers(loose);
+  /** Open grass: no field, no wood, and nothing laid over the lawn there (world/groundLayers.ts: a speck of it isn't cut). */
   const open = (x: number, z: number) => {
     if (inLoose(x, z)) return false;
     const speck: Pt[] = [[x, z], [x + 0.03, z], [x, z + 0.03]];

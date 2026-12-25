@@ -11,6 +11,8 @@ export interface Edge {
   line: Pt[];
   /** A ring (its last point joins its first), or the one side of a path: its ground to the right of the way it runs */
   closed: boolean;
+  /** A ring round a gap in the ground (a glade in a wood): its ground lies outside it */
+  gap?: boolean;
   into: number;
   lift: number;
   step: number;
@@ -46,12 +48,12 @@ export function edgeStrips(...of: Parameters<typeof makingStrips>): Map<string, 
 /** The same, an outline at a time (world/groundLayers.ts runSoon, between frames). */
 export function* makingStrips(edges: Edge[], height: (x: number, z: number) => number, open: (x: number, z: number) => boolean): Generator<void, Map<string, THREE.BufferGeometry>> {
   const squares = new Map<string, { pos: number[]; way: number[]; lawn: number[]; idx: number[] }>();
-  for (const { line, closed, into, lift, step } of edges) {
+  for (const { line, closed, gap, into, lift, step } of edges) {
     yield;
     const n = line.length;
     let turn = 0;
     if (closed) for (let i = 0; i < n; i++) turn += line[i][0] * line[(i + 1) % n][1] - line[(i + 1) % n][0] * line[i][1];
-    const hand = closed ? Math.sign(turn) || 1 : 1;
+    const hand = (closed ? Math.sign(turn) || 1 : 1) * (gap ? -1 : 1);
     // From out on the lawn to the furthest in, a wide strip in steps, so it follows the ground.
     const rows = Math.max(1, Math.round(into / 1.1));
     const across = [-OUT, ...Array.from({ length: rows }, (_, r) => (into * (r + 1)) / rows)];
@@ -62,10 +64,13 @@ export function* makingStrips(edges: Edge[], height: (x: number, z: number) => n
       const [dx, dz] = [(b[0] - a[0]) / far, (b[1] - a[1]) / far];
       const [nx, nz] = [-dz * hand, dx * hand]; // towards the ground it grows over
       const many = Math.ceil(far / step);
-      // Whether the grass is there, at every station; a stretch without any is left out.
+      // Whether the grass is there, at every station (at a corner a little along: beside the corner itself lies the next
+      // side); a stretch without any is left out.
       const there: number[] = [];
+      const aside = Math.min(0.3, far / 2);
       for (let k = 0; k <= many; k++) {
-        const [x, z] = [a[0] + (dx * far * k) / many, a[1] + (dz * far * k) / many];
+        const s = Math.min(far - aside, Math.max(aside, (far * k) / many));
+        const [x, z] = [a[0] + dx * s, a[1] + dz * s];
         there.push(open(x - nx * 0.3, z - nz * 0.3) ? 1 : 0);
       }
       for (let k = 0; k < many; k++) {
@@ -97,8 +102,9 @@ export function* makingStrips(edges: Edge[], height: (x: number, z: number) => n
     yield;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    geo.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
-    geo.setAttribute('way', new THREE.Float32BufferAttribute(way, 2)); // 0 at the edge to 1 at its furthest in; whether the grass is there
+    geo.setAttribute('normal', new THREE.BufferAttribute(Int8Array.from(pos, (_, i) => (i % 3 === 1 ? 127 : 0)), 3, true));
+    // 0 at the edge to 1 at its furthest in; whether the grass is there
+    geo.setAttribute('way', new THREE.BufferAttribute(Int16Array.from(way, (v) => Math.round(v * 32767)), 2, true));
     geo.setAttribute('lawn', new THREE.Float32BufferAttribute(lawn, 2)); // the spot on the lawn it has its tone from
     geo.setIndex(idx);
     out.set(key, geo);
@@ -106,26 +112,28 @@ export function* makingStrips(edges: Edge[], height: (x: number, z: number) => n
   return out;
 }
 
-/** Whether a spot lies in one of the rings, found by the squares they lie over. */
-export function inRings(rings: Pt[][]): (x: number, z: number) => boolean {
+/** Whether a spot lies in one of the covers (each its outline, then the gaps in it), found by the squares they lie over. */
+export function inCovers(covers: Pt[][][]): (x: number, z: number) => boolean {
   const CELL = 32;
-  const cells = new Map<string, Pt[][]>();
-  for (const ring of rings) {
-    const [xs, zs] = [ring.map((p) => p[0]), ring.map((p) => p[1])];
+  const cells = new Map<string, Pt[][][]>();
+  for (const rings of covers) {
+    const [xs, zs] = [rings[0].map((p) => p[0]), rings[0].map((p) => p[1])];
     for (let i = Math.floor(Math.min(...xs) / CELL); i <= Math.floor(Math.max(...xs) / CELL); i++) {
       for (let j = Math.floor(Math.min(...zs) / CELL); j <= Math.floor(Math.max(...zs) / CELL); j++) {
         const key = `${i},${j}`;
         const list = cells.get(key);
-        if (list) list.push(ring);
-        else cells.set(key, [ring]);
+        if (list) list.push(rings);
+        else cells.set(key, [rings]);
       }
     }
   }
-  return (x, z) => (cells.get(`${Math.floor(x / CELL)},${Math.floor(z / CELL)}`) ?? []).some((ring) => {
+  return (x, z) => (cells.get(`${Math.floor(x / CELL)},${Math.floor(z / CELL)}`) ?? []).some((rings) => {
     let odd = false;
-    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-      const [[xi, zi], [xj, zj]] = [ring[i], ring[j]];
-      if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) odd = !odd;
+    for (const ring of rings) {
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const [[xi, zi], [xj, zj]] = [ring[i], ring[j]];
+        if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) odd = !odd;
+      }
     }
     return odd;
   });

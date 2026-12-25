@@ -19,7 +19,8 @@ nor one with much paving, nor the football ground.
 - `trees`: the crowns the laser scan saw on that land (x, z and height in whole metres, one after the other), outside the
   village's data, which has its own. `near`: those a player can come close to, inside the edge of the game
   (web/shared/bounds.json) or within CLOSE metres of it: real trees. The rest are pictures (web/src/world/farLand.ts).
-- `woods`: the floors of the woods those trees make.
+- `woods`: the floors of the woods those trees make, and the floor between the parcels of the woods the village's data has:
+  they lie two metres apart there, and the lawn stood between them in ruler-straight strips, four kilometres of them.
 - `land`: the outline of what all this covers; past it the painted far land goes on.
 
 Clear of everything the village's data has on the ground: buildings, gardens' paving, streets, tracks, water, woods and
@@ -50,6 +51,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "web" / "src" / "data"
 TILE, CX, CZ = 200, 4.45, -3.0  # web/src/world/tiles.ts
 EDGE = 6.0  # m inside the relief's end
+JOIN = 1.3  # m: parcels of a wood within twice this of each other are one wood, but for where something lies between them
 CLOSE = 40.0  # m outside the edge of the game: as far as this the trees are real ones
 PARKED = [(800, 574), (793, 573), (789, 573)]  # web/shared/assaultFields.mjs: the attackers' cars by the Sparrenhof
 STANDING = ("nb_hedge", "fence", "pole", "hedge", "steel", "alu")  # not ground: a field runs up to them
@@ -164,19 +166,22 @@ def main():
     have = unary_union([shape(m["p"]) for d in (village, ring) for m in d.get("grass", {}).get("meadows", [])] + [own])
     fields, meadows = [], []
 
+    def cut(soil, crop, row, piece):
+        """A piece of it, as the game's tiles cut it."""
+        a, b, c, d = piece.bounds
+        for i in range(math.floor((a - CX) / TILE + 0.5), math.floor((c - CX) / TILE + 0.5) + 1):
+            for j in range(math.floor((b - CZ) / TILE + 0.5), math.floor((d - CZ) / TILE + 0.5) + 1):
+                x, z = CX + (i - 0.5) * TILE, CZ + (j - 0.5) * TILE
+                for q in street.parts_of(piece.intersection(box(x, z, x + TILE, z + TILE)), "Polygon"):
+                    if q.area >= 1:
+                        fields.append({"m": soil, **({"c": crop} if crop else {}), "r": row, "p": street.rings(q)})
+
     def add(soil, crop, row, free):
         """A field, in the pieces the game's tiles cut it in."""
         for piece in street.parts_of(free, "Polygon"):
             if piece.area < 200:
                 continue
-            piece = piece.simplify(0.4)
-            a, b, c, d = piece.bounds
-            for i in range(math.floor((a - CX) / TILE + 0.5), math.floor((c - CX) / TILE + 0.5) + 1):
-                for j in range(math.floor((b - CZ) / TILE + 0.5), math.floor((d - CZ) / TILE + 0.5) + 1):
-                    x, z = CX + (i - 0.5) * TILE, CZ + (j - 0.5) * TILE
-                    for q in street.parts_of(piece.intersection(box(x, z, x + TILE, z + TILE)), "Polygon"):
-                        if q.area >= 1:
-                            fields.append({"m": soil, **({"c": crop} if crop else {}), "r": row, "p": street.rings(q)})
+            cut(soil, crop, row, piece.simplify(0.4))
 
     for poly, crop in declared:
         plot = poly.intersection(land).difference(ours)
@@ -239,6 +244,14 @@ def main():
         if piece.area > 1200:
             piece = Polygon(piece.exterior, [h for h in piece.interiors if Polygon(h).area > 150])
             add("forest", None, None, piece.simplify(1.0))
+    parcels = unary_union([shape(p["p"]) for d in (village, ring) for p in d["prisms"] if p["m"] == "forest"])
+    between = parcels.buffer(JOIN, join_style="mitre").buffer(-JOIN, join_style="mitre").difference(parcels)
+    laid = [shape(p["p"]).buffer(0.4) for d in (village, ring) for p in d["prisms"] if p["m"] != "forest" and p.get("p")]
+    # A finger under the parcels' own floor, so no slit is left, but never onto a house's own ground.
+    between = between.difference(unary_union(laid)).buffer(0.05, join_style="mitre").difference(own.buffer(0.3))
+    for piece in street.parts_of(between, "Polygon"):
+        if piece.area > 2:
+            cut("forest", None, None, piece)
     woods = [f["p"] for f in fields if f["m"] == "forest"]
     fields = [f for f in fields if f["m"] != "forest"]
     out = {"_source": "Landbouwgebruikspercelen (Dept. LV), GRB and DHM Vlaanderen II (Digitaal Vlaanderen), open data, via tools/farmland.py", "fields": fields, "meadows": meadows,
