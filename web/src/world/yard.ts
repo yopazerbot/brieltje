@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { World } from './collision';
 import type { Prism } from './houseData';
 import { looseProps, type Place as Loose } from './looseProps';
-import { DOCK } from './mower';
+import { DOCK } from './mowerRounds';
 import { snowy } from './snowCover';
 
 /**

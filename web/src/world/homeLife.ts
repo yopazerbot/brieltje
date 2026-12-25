@@ -5,7 +5,10 @@ import { Birdsong } from './birdsong';
 import { Butterflies } from './butterflies';
 import type { World } from './collision';
 import { looseProps } from './looseProps';
+import { mood } from './mood';
 import { Mower } from './mower';
+import { mowerMay } from './outNow';
+import { dayNow } from './season';
 import { Smoke } from './smoke';
 import type { Taken, TerraceSet } from './terraceSet';
 import { painted, Yard } from './yard';
@@ -14,7 +17,7 @@ import { painted, Yard } from './yard';
  * Life round the main house and the bungalow: the things in their gardens (world/yard.ts), the
  * robot mower on the back lawn (world/mower.ts, on the shared clock), birds (world/birds.ts) and
  * their songs (world/birdsong.ts), butterflies over the borders and smoke from two chimneys
- * (Medium and up), and but for phones the seats on the main house's terraces (world/terraceSet.ts).
+ * (Medium and up; who is out when: world/outNow.ts), and but for phones the seats on the main house's terraces (world/terraceSet.ts).
  * The models (tools/garden_life.py, about 0.2 MB sent) are fetched once the start screen is up. Far
  * from both gardens all of it is hidden and nothing is worked out.
  */
@@ -37,6 +40,7 @@ export class HomeLife {
   private smoke: Smoke | null = null;
   private seats: TerraceSet | null = null;
   private check = 0;
+  private may = false;
   private flat = new THREE.Vector3();
 
   /** `detail`: Medium and up and not a phone (butterflies and smoke). `seatsBut`: the terraces' furniture too, but where the players' own stands (not on a phone). */
@@ -108,11 +112,14 @@ export class HomeLife {
       }
       this.yard.bungalow.visible = toBungalow < SHOWN;
       const fine = this.detail();
-      if (this.butterflies) this.butterflies.mesh.visible = fine && Math.min(toHouse, toBungalow) < NEAR;
+      if (this.butterflies) this.butterflies.mesh.visible = fine && Math.min(toHouse, toBungalow) < NEAR && this.butterflies.about();
       if (this.smoke) this.smoke.mesh.visible = fine && Math.min(toHouse, toBungalow) < SHOWN;
-      if (this.mower) this.mower.mesh.visible = toHouse < 160;
+      if (this.mower) {
+        this.mower.mesh.visible = toHouse < 160;
+        this.may = mowerMay(dayNow(), mood, this.mower.out);
+      }
     }
-    this.mower?.update(performance.now() / 1000 + this.offset, eye); // hidden, it still stops its whine
+    this.mower?.update(performance.now() / 1000 + this.offset, this.may, eye); // hidden, it still stops its whine
     this.birds?.update(dt, eye);
     this.song?.update(dt, eye, toHouse < 170 || toBungalow < 130);
     if (this.butterflies?.mesh.visible) this.butterflies.update(dt);

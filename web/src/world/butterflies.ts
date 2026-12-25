@@ -1,25 +1,27 @@
 import * as THREE from 'three';
 import { daylight } from './daylight';
 import { mood } from './mood';
+import { insectsOut } from './outNow';
+import { dayNow } from './season';
 
 /**
  * Butterflies over the borders of the main house and round the bungalow's veranda: small whites,
  * red admirals, peacocks and a brimstone, each wandering its own loops over a bed and beating
  * its wings. Everything happens in the vertex shader from one clock (the CPU does nothing per
  * butterfly), one draw call for all of them; no textures, the wings' markings are drawn by the
- * fragment shader. Medium and up only. They take no light, so they are shaded by the day's (world/daylight.ts),
- * and they rest at night and in the rain (world/mood.ts): drawn as nothing.
+ * fragment shader. Medium and up only. They take no light, so they are shaded by the day's (world/daylight.ts).
+ * They are about from April to September, by day and in the dry (world/outNow.ts); else drawn as nothing.
  */
 
 /** Over a bed: its middle on the plan, how far it roams (m) and its kind. */
-const ROUNDS: { x: number; z: number; r: number; kind: number }[] = [
+export const ROUNDS: { x: number; z: number; r: number; kind: number }[] = [
   { x: -0.8, z: -14.8, r: 1.3, kind: 0 },
   { x: 3.0, z: -7.4, r: 1.2, kind: 1 },
   { x: 3.6, z: -6.0, r: 1.0, kind: 0 },
   { x: 11.0, z: -1.6, r: 0.9, kind: 3 },
   { x: 11.1, z: 8.0, r: 0.8, kind: 0 },
   { x: 6.2, z: 14.6, r: 1.6, kind: 2 },
-  { x: 89.2, z: 196.0, r: 1.4, kind: 0 },
+  { x: 89.75, z: 195.6, r: 0.5, kind: 0 }, // over the pots before the veranda, clear of its panes
   { x: 92.5, z: 200.5, r: 2.0, kind: 3 },
   { x: 85.0, z: 201.5, r: 1.8, kind: 1 },
 ];
@@ -131,6 +133,7 @@ export class Butterflies {
   private time = { value: 0 };
   private awake = { value: 1 };
   private light = { value: 1 };
+  private day = dayNow();
 
   constructor(groundY: (x: number, z: number) => number) {
     const g = shape();
@@ -155,10 +158,15 @@ export class Butterflies {
     this.mesh.userData.ignoreRay = true;
   }
 
+  /** Now and then: whether any is about today and in this weather. Off to rest as dusk falls or the rain sets in, out again after. */
+  about(): boolean {
+    this.day = dayNow();
+    return insectsOut(this.day, mood) > 0;
+  }
+
   update(dt: number): void {
     this.time.value += dt;
     this.light.value = daylight();
-    // Off to rest as dusk falls or the rain sets in, out again after.
-    this.awake.value = Math.max(0, Math.min(1, (0.5 - mood.night) * 5, (0.5 - mood.wet) * 5));
+    this.awake.value = insectsOut(this.day, mood);
   }
 }
