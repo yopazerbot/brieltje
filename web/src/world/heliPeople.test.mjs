@@ -102,7 +102,8 @@ test('the pilot\'s hands close round the two sticks: at the grips at every defle
       assert.ok(h ? palm.x < -0.8 : palm.x > 0.8, `${which}: the palm from the hand's own side`);
     });
   }
-  for (const p of places(m).slice(1)) assert.equal(p.seat.bike, undefined, 'the passengers hold no stick');
+  assert.ok(!places(m)[0].seat.car.lap);
+  for (const { seat } of places(m).slice(1)) assert.ok(!seat.bike && seat.car.lap, 'the passengers hold no stick: their hands are on their laps');
 });
 
 test('the poses follow the machine: the same places in its frame, banked or not, never a frame behind', () => {

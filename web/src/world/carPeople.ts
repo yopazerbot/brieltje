@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import type { Car } from './car';
 import type { Seat } from '../net/avatars';
 import { newBar } from '../net/grip';
-import { SEAT_HIP, hasSwat, type Body, type Pose } from '../net/swat';
+import { SEAT_HIP, hasSwat, offLap, type Body, type Pose } from '../net/swat';
 import { boarded, seatCopy, type CarSeat as BoardSeat } from './carBoard';
 
 /**
@@ -106,7 +106,7 @@ function place(i: number): Place {
   return {
     seat: {
       x: 0, y: 0, z: 0, yaw: 0, pitch: 0, root: { x: 0, y: 0, z: 0 }, quat: new THREE.Quaternion(), tagUp: i,
-      car: { feet: [new THREE.Vector3(), new THREE.Vector3()], hands: [new THREE.Vector3(), new THREE.Vector3()], head: 0, knees: KNEES[i], bars: i === 0 ? [newBar(), newBar()] : undefined },
+      car: { feet: [new THREE.Vector3(), new THREE.Vector3()], hands: [new THREE.Vector3(), new THREE.Vector3()], head: 0, knees: KNEES[i], bars: i === 0 ? [newBar(), newBar()] : undefined, lap: i > 0 },
     },
     head: new THREE.Vector3(),
   };
@@ -409,7 +409,7 @@ export class CarPeople {
       const leg = (s: string) => bone(`UpperLeg${s}`).distanceTo(bone(`LowerLeg${s}`)) + bone(`LowerLeg${s}`).distanceTo(bone(`LowerLeg${s}_end`));
       res.push({
         seat: i, checked, pokes, where, top: Math.round(top * 1000) / 1000, headRoom: headRoom === null ? null : Math.round(headRoom * 1000) / 1000,
-        wristGap: [bone('WristL').distanceTo(c.hands[0]), bone('WristR').distanceTo(c.hands[1])].map((n) => Math.round(n * 1000) / 1000),
+        wristGap: (c.lap ? [offLap(bone, 'L'), offLap(bone, 'R')] : [bone('WristL').distanceTo(c.hands[0]), bone('WristR').distanceTo(c.hands[1])]).map((n) => Math.round(n * 1000) / 1000),
         ankleGap: [bone('LowerLegL_end').distanceTo(c.feet[0]), bone('LowerLegR_end').distanceTo(c.feet[1])].map((n) => Math.round(n * 1000) / 1000),
         arm: Math.round(arm('L') * 1000) / 1000, leg: Math.round(leg('L') * 1000) / 1000,
         hips: r3(local(bone('Body'))), head: r3(local(bone('Head'))), shoulder: r3(local(bone('UpperArmL'))),

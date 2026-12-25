@@ -70,6 +70,7 @@ export function copySeat(dst: CarSeat, src: CarSeat): CarSeat {
   d.head = s.head;
   d.knees = s.knees;
   d.bars = s.bars;
+  d.lap = s.lap;
   return dst;
 }
 
@@ -126,6 +127,6 @@ export function boarded(out: CarSeat, seat: CarSeat, from: THREE.Vector3, w: num
     _b.set(0, 0.8, 0).add(_a).addScaledVector(_r, i === 0 ? -0.24 : 0.24);
     out.car.hands[i].copy(_b).lerp(seat.car.hands[i], hands);
   }
-  if (hands < 0.98) out.car.bars = undefined; // they close round the wheel once there
+  if (hands < 0.98) out.car.bars = out.car.lap = undefined; // they close round the wheel, or lie down on the lap, once there
   return out;
 }

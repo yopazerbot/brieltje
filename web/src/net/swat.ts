@@ -98,9 +98,10 @@ export interface Pose {
    * In a car's seat (world/carPeople.ts, with `seat`): where the ankles and the wrists go, left then right, in the world;
    * how far the head turns (rad, to the left); how far apart the knees go (m); `frame`: the turn of a seat that leans with
    * what it is in (a helicopter), its nose to -z: the knees and the lean over the sticks go by it instead of the world's up;
-   * `bars` (a bike's too): the rim or the grips themselves, the hands then turned to them and closed round them
+   * `bars` (a bike's too): the rim or the grips themselves, the hands then turned to them and closed round them; `lap`: a
+   * passenger, whose hands lie flat on their thighs (LAP) instead of where `hands` says
    */
-  car?: { feet: [THREE.Vector3, THREE.Vector3]; hands: [THREE.Vector3, THREE.Vector3]; head: number; knees: number; frame?: THREE.Quaternion; bars?: [Bar, Bar] } | null;
+  car?: { feet: [THREE.Vector3, THREE.Vector3]; hands: [THREE.Vector3, THREE.Vector3]; head: number; knees: number; frame?: THREE.Quaternion; bars?: [Bar, Bar]; lap?: boolean } | null;
   /** On a horse (world/horses.ts, with `seat`): its stirrups and how its saddle moves */
   horse?: RiderFeel | null;
   /** Getting on or off a horse (net/avatars.ts): how far into the saddle, 0 standing beside it .. 1 seated */
@@ -380,6 +381,13 @@ const BENCH = {
   hips: 0.1, bend: 0.62, back: 0.09, thigh: 0.6, over: 0.1, roll: 0.1, lie: -0.65, level: 0.7, keep: [9, 20], ease: 1.6,
   fore: { lean: 0.5, hands: 0.09 }, out: { lean: -0.13, ahead: 0.17, cross: 0.1, lift: 0.045 },
 };
+/** A passenger's hands in a car or the helicopter: flat on the thighs as on a bench, nearer the hips (how far along them), for they lean back. */
+const LAP = 0.42;
+/** How far (m) a figure's hand is from lying on its thigh, for the checks: `bone` gives a bone's place in the world, `s` its side. */
+export function offLap(bone: (name: string) => THREE.Vector3, s: 'L' | 'R'): number {
+  const palm = bone(`Middle1${s}`);
+  return Math.abs(new THREE.Line3(bone(`UpperLeg${s}`), bone(`LowerLeg${s}`)).closestPointToPoint(palm, true, new THREE.Vector3()).distanceTo(palm) - BENCH.over - 0.036); // the knuckles over the middle of what the hand lies on
+}
 /**
  * At a table (BENCH with a `desk`): the forearms on it, one hand over the other `on` m past its edge, `over` m above it;
  * as far as the arms are too short for that (`arm` m from the hips) the body leans to it, at most `lean` rad.
@@ -1572,6 +1580,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let upW = 0; // hands up (Pose.handsUp)
   let barW = 0; // the hands closed round a wheel's rim or a bike's grips (Pose.car.bars)
   let heldBars: [Bar, Bar] | null = null;
+  let lapW = 0; // LAP
   let barLean = 0; // rad further over a bike's bars, as far as the arms are too short for its grips
   const barTurn = new THREE.Quaternion();
   const rope = newBar(); // SWING
@@ -1771,6 +1780,16 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     rotateWorld(spine[0], fwd, -h.roll * 0.6 * w);
     const L = RIDE.lean;
     return w * (L.halt + h.trot * L.trot + post * L.post + h.gallop * L.gallop + seatAir * L.jump);
+  };
+  /** Into `rope`: a hand flat on its thigh, `far` of the way to the knee (BENCH, LAP), in a seat with this up and right; returns the knee. */
+  const onThigh = (s: number, far: number, up: THREE.Vector3, side: THREE.Vector3): THREE.Vector3 => {
+    const l = legs.find((e) => e.sign === s)!;
+    const hip = worldPos(l.upper, swimA);
+    const knee = worldPos(l.lower, swimB);
+    rope.at.copy(hip).lerp(knee, far).addScaledVector(up, BENCH.over);
+    rope.along.copy(knee).sub(hip).normalize().addScaledVector(side, -s * 0.28);
+    rope.palm.copy(up).multiplyScalar(-1).addScaledVector(side, s * BENCH.roll);
+    return knee;
   };
   /** A hand on the reins: low in front of the saddle's pommel, further up the neck at the gallop and over a jump (`s`: -1 left, 1 right). */
   let onto: RiderFeel | null = null; // the horse under them, this frame
@@ -3447,6 +3466,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       // Let go, and nowhere near it any more (the car it sat in last): no arm reaching back for it.
       if (!bars && barW > 0 && heldBars && worldPos(arms.l.upper, _c).distanceToSquared(heldBars[0].at) > 1.5 * 1.5) barW = 0;
       if (!p.bike?.bars) barLean = 0;
+      lapW = !grips ? 0 : lapW + ((sitting?.lap ? 1 : 0) - lapW) * k(8);
       let short = -1; // m the arm furthest from its grip lacks (below 0: to spare)
       if (grips) {
         // On a bike: both hands on the grips, the elbows bent down and a little out (in a car on the wheel, or the lap).
@@ -3454,6 +3474,13 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           worldPos(arm.upper, pole).addScaledVector(seatUp, -0.45).addScaledVector(seatRight, s * 0.3).addScaledVector(seatFwd, -0.15);
           if (barW < 0.01) {
             reach(arm.upper, arm.lower, arm.wrist, grip, pole);
+            if (lapW < 0.01) continue;
+            onThigh(s, LAP, seatUp, seatRight);
+            t.grip.onBar(s < 0 ? 'left' : 'right', rope, target, barTurn);
+            reach(arm.upper, arm.lower, arm.wrist, target.lerp(worldPos(arm.wrist, swimT), 1 - lapW), pole);
+            barFree.copy(arm.wrist.quaternion);
+            alignHand(arm.wrist, barTurn, noTurn);
+            arm.wrist.quaternion.slerp(barFree, 1 - lapW);
             continue;
           }
           t.grip.onBar(s < 0 ? 'left' : 'right', heldBars![s < 0 ? 0 : 1], target, barTurn, 0.031);
@@ -3464,6 +3491,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           arm.wrist.quaternion.slerp(barFree, 1 - barW);
         }
         if (barW > 0.01) for (const f of fingers) bendFinger(f, 'bar', barW);
+        else if (lapW > 0.01) for (const f of fingers) bendFinger(f, BENCH.lie, lapW);
         if (p.bike?.bars && !sitting) barLean += (Math.min(0.5, Math.max(-0.1, barLean + short * 1.5)) - barLean) * k(6);
       }
       if (saddle && !shownGun && rideW > 0.01) {
@@ -3535,12 +3563,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         const together = benchWay[0];
         for (const f of fingers) bendFinger(f, BENCH.lie, w * (1 - together)), f.bone.quaternion.slerp(f.q, w * 0.75 * together);
         for (const [arm, s] of [[arms.l, -1], [arms.r, 1]] as const) {
-          const l = legs.find((e) => e.sign === s)!;
-          const hip = worldPos(l.upper, swimA);
-          const knee = worldPos(l.lower, swimB);
-          rope.at.copy(hip).lerp(knee, BENCH.thigh).addScaledVector(UP, BENCH.over);
-          rope.along.copy(knee).sub(hip).normalize().addScaledVector(right, -s * 0.28);
-          rope.palm.copy(UP).multiplyScalar(-1).addScaledVector(right, s * BENCH.roll);
+          const knee = onThigh(s, BENCH.thigh, UP, right);
           if (together > 0.01) {
             // Before and between the knees, one hand round the other.
             fallP.copy(knee).addScaledVector(right, -s * (0.5 * worldPos(legs[0].lower, fallH).distanceTo(worldPos(legs[1].lower, fallS)) - 0.03)).addScaledVector(fwd, BENCH.fore.hands).addScaledVector(UP, 0.03 + (s > 0 ? 0.02 : 0));

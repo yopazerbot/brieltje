@@ -407,7 +407,7 @@ export interface Seat {
   pitch?: number;
   bike?: NonNullable<Pose['bike']>;
   /** In a car (world/carPeople.ts, with `root`): the root's turn in the world (the car's, the seat's lean back), the head's nod that undoes the lean (`pitch`), where the feet and hands go, and how many lines up the name goes; `frame`: a helicopter's turn (net/swat.ts) */
-  car?: { feet: [THREE.Vector3, THREE.Vector3]; hands: [THREE.Vector3, THREE.Vector3]; head: number; knees: number; frame?: THREE.Quaternion; bars?: [Bar, Bar] };
+  car?: { feet: [THREE.Vector3, THREE.Vector3]; hands: [THREE.Vector3, THREE.Vector3]; head: number; knees: number; frame?: THREE.Quaternion; bars?: [Bar, Bar]; lap?: boolean };
   quat?: THREE.Quaternion;
   tagUp?: number;
   /** On a horse (world/horses.ts): the stirrups, the gait and how the saddle moves, for the rider's seat (net/swat.ts) */

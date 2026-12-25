@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import type { Heli } from './heli';
 import type { Seat } from '../net/avatars';
 import { newBar } from '../net/grip';
-import { SEAT_HIP, hasSwat, type Body, type Pose } from '../net/swat';
+import { SEAT_HIP, hasSwat, offLap, type Body, type Pose } from '../net/swat';
 
 /**
  * The model's points the people use (docs/helicopter/manifest.json), in its frame: metres, nose to -z, +x right, +y up,
@@ -118,7 +118,7 @@ const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const angle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 function place(i: number): Place {
-  const car: SeatCar = { feet: [new THREE.Vector3(), new THREE.Vector3()], hands: [new THREE.Vector3(), new THREE.Vector3()], head: 0, knees: FITS[i].knees, frame: new THREE.Quaternion() };
+  const car: SeatCar = { feet: [new THREE.Vector3(), new THREE.Vector3()], hands: [new THREE.Vector3(), new THREE.Vector3()], head: 0, knees: FITS[i].knees, frame: new THREE.Quaternion(), lap: i > 0 };
   return {
     seat: {
       x: 0, y: 0, z: 0, yaw: 0, pitch: 0, root: { x: 0, y: 0, z: 0 }, quat: new THREE.Quaternion(), tagUp: i, car,
@@ -483,7 +483,7 @@ export class HeliPeople {
       res.push({
         seat: i, checked: rays ? list.length : 0, pokes, where, inside, deepest: mm(deepest), within, top: rays ? mm(top) : null, headRoom: headRoom === null ? null : mm(headRoom),
         neighbour: rays && others.length ? mm(Math.sqrt(neighbour)) : null, stick: rays && i === 0 ? mm(stick) : null, stickAt,
-        wristGap: [bone('WristL').distanceTo(c.hands[0]), bone('WristR').distanceTo(c.hands[1])].map(mm),
+        wristGap: (c.lap ? [offLap(bone, 'L'), offLap(bone, 'R')] : [bone('WristL').distanceTo(c.hands[0]), bone('WristR').distanceTo(c.hands[1])]).map(mm),
         ankleGap: [bone('LowerLegL_end').distanceTo(c.feet[0]), bone('LowerLegR_end').distanceTo(c.feet[1])].map(mm),
         arm: mm(arm('L')), leg: mm(leg('L')),
         hips: r3(local(bone('Body'))), head: r3(local(bone('Head'))), shoulders: [r3(local(bone('UpperArmL'))), r3(local(bone('UpperArmR')))], hipJoints: [r3(local(bone('UpperLegL'))), r3(local(bone('UpperLegR')))],
