@@ -3434,7 +3434,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           arm.wrist.quaternion.slerp(barFree, 1 - barW);
         }
         if (barW > 0.01) for (const f of fingers) bendFinger(f, 'bar', barW);
-        if (p.bike?.bars) barLean += (Math.min(0.5, Math.max(-0.1, barLean + short * 1.5)) - barLean) * k(6);
+        if (p.bike?.bars && !sitting) barLean += (Math.min(0.5, Math.max(-0.1, barLean + short * 1.5)) - barLean) * k(6);
       }
       if (saddle && !shownGun && rideW > 0.01) {
         // On a horse with no gun in hand: both hands on the reins, the fingers closed round them.

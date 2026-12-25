@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import type { Heli } from './heli';
 import type { Seat } from '../net/avatars';
+import { newBar } from '../net/grip';
 import { SEAT_HIP, hasSwat, type Body, type Pose } from '../net/swat';
 
 /**
@@ -16,6 +17,15 @@ export const POINTS = {
   pedals: [[0.25, 0.86, -2.185], [0.49, 0.86, -2.185]],
   floor: 0.72,
 } as const;
+/**
+ * How the pilot's hands close round the two grips, in the model's frame: where each hand points (wrist to knuckles) and
+ * where its palm faces. The left from above and outside round the lever's, the right from behind round the cyclic's, a
+ * little inwards as its forearm comes.
+ */
+const HOLDS = [
+  { along: [-0.493, -0.853, 0.174], palm: [0.87, -0.483, 0.099] },
+  { along: [-0.259, -0.186, -0.948], palm: [-0.966, 0.05, 0.254] },
+] as const;
 /** The seats the game uses: 0 the pilot's (front right), 1 beside it, 2 and 3 behind, all facing the nose */
 export const SEATS = 4;
 
@@ -26,7 +36,7 @@ export const SEATS = 4;
  * The grips are low, so the pilot also leans its upper body forward over the sticks, as a rider over the bars
  * (net/swat.ts), sits nearly upright and 6.5 cm into the cushion. The pilot's ankles go `heel` from each pedal's point (the left
  * `out` further to its outer side), and the wrists `wristCyclic` and
- * `wristCollective` from the grips (towards the shoulders: the fist round the grip); the passengers' ankles on the floor
+ * `wristCollective` from the grips, where a hand closed round them has its wrist (HOLDS); the passengers' ankles on the floor
  * `ahead` of the hips and `spread` either side, the wrists over the thighs (`lap`).
  */
 export interface Fit {
@@ -36,7 +46,7 @@ export interface Fit {
   vest: number;
   out: number;
 }
-export const PILOT = { heel: [0, 0.07, 0.1], out: 0.02, wristCyclic: [0.03, 0.07, 0.06], wristCollective: [0.02, 0.06, 0.02] } as const;
+export const PILOT = { heel: [0, 0.07, 0.1], out: 0.02, wristCyclic: [0.054, 0.033, 0.075], wristCollective: [0.018, 0.089, -0.037] } as const;
 export const PASSENGER = { ahead: 0.38, spread: 0.07, ankle: 0.09, lap: { up: 0.26, ahead: 0.12, side: 0.12 } } as const;
 export const FITS: readonly Fit[] = [
   { recline: 0.07, drop: 0.065, knees: 0.155, vest: 0.012, out: 0 },
@@ -113,7 +123,7 @@ function place(i: number): Place {
     seat: {
       x: 0, y: 0, z: 0, yaw: 0, pitch: 0, root: { x: 0, y: 0, z: 0 }, quat: new THREE.Quaternion(), tagUp: i, car,
       // The pilot also as on a bike (the same points): the upper body over the sticks.
-      bike: i === 0 ? { pedals: car.feet, grips: car.hands } : undefined,
+      bike: i === 0 ? { pedals: car.feet, grips: car.hands, bars: [newBar(), newBar()] } : undefined,
     },
     head: new THREE.Vector3(),
   };
@@ -167,8 +177,15 @@ export function seatPlaces(places: Place[], seatAt: (i: number) => THREE.Vector3
         if (f === 0) c.feet[f].x -= PILOT.out; // the left on its pedal's outer half: that knee clear of the cyclic beside it
         c.feet[f].applyMatrix4(m);
       }
-      gripAt('collective', sticks, c.hands[0]).add(vec(PILOT.wristCollective)).applyMatrix4(m);
-      gripAt('cyclic', sticks, c.hands[1]).add(vec(PILOT.wristCyclic)).applyMatrix4(m);
+      gripAt('collective', sticks, c.hands[0]);
+      gripAt('cyclic', sticks, c.hands[1]);
+      seat.bike!.bars!.forEach((b, h) => {
+        b.at.copy(c.hands[h]).applyMatrix4(m);
+        b.along.copy(vec(HOLDS[h].along)).transformDirection(m);
+        b.palm.copy(vec(HOLDS[h].palm)).transformDirection(m);
+      });
+      c.hands[0].add(vec(PILOT.wristCollective)).applyMatrix4(m);
+      c.hands[1].add(vec(PILOT.wristCyclic)).applyMatrix4(m);
       c.head = look;
       c.knees = fit.knees + KNEE_BANK * bank;
     } else {

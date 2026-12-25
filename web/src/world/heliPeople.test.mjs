@@ -10,7 +10,8 @@ import * as THREE from 'three';
 
 const SEAT_HIP = 0.8; // net/swat.ts
 const source = readFileSync(new URL('./heliPeople.ts', import.meta.url), 'utf8').replace(/^import .*;\n/gm, '').replaceAll('export ', '');
-const P = new Function('THREE', 'SEAT_HIP', 'hasSwat', `${stripTypeScriptTypes(source)}; return { POINTS, SEATS, FITS, PILOT, PASSENGER, gripAt, seatPlaces, place, HeliPeople };`)(THREE, SEAT_HIP, () => true);
+const newBar = () => ({ at: new THREE.Vector3(), along: new THREE.Vector3(), palm: new THREE.Vector3() }); // net/grip.ts
+const P = new Function('THREE', 'SEAT_HIP', 'hasSwat', 'newBar', `${stripTypeScriptTypes(source)}; return { POINTS, SEATS, FITS, PILOT, PASSENGER, gripAt, seatPlaces, place, HeliPeople };`)(THREE, SEAT_HIP, () => true, newBar);
 const manifest = JSON.parse(readFileSync(new URL('../../../docs/helicopter/manifest.json', import.meta.url), 'utf8'));
 const heliJson = JSON.parse(readFileSync(new URL('../../shared/heli.json', import.meta.url), 'utf8'));
 const node = (n) => manifest.nodes[n].position;
@@ -22,10 +23,10 @@ const near = (a, b, eps = 1e-6) => a.every((v, i) => Math.abs(v - b[i]) < eps);
  * its arm and leg lengths, and its shoulders and hip joints (left, right) from the seat's point in the model's frame, the
  * pilot's (leant over the sticks) and a passenger's. Measure again when FITS or the figure changes.
  */
-const ARM = 0.413;
-const LEG = 0.934;
-const SHOULDERS = { pilot: [[-0.155, 0.541, -0.147], [0.154, 0.541, -0.149]], passenger: [[-0.153, 0.573, 0.023], [0.153, 0.573, 0.023]] };
-const HIPS = { pilot: [[-0.119, 0.094, -0.035], [0.119, 0.094, -0.035]], passenger: [[-0.119, 0.112, -0.024], [0.119, 0.112, -0.024]] };
+const ARM = 0.529;
+const LEG = 0.858;
+const SHOULDERS = { pilot: [[-0.187, 0.522, -0.067], [0.175, 0.502, -0.041]], passenger: [[-0.187, 0.562, 0.043], [0.175, 0.535, 0.061]] };
+const HIPS = { pilot: [[-0.121, 0.052, -0.004], [0.117, 0.064, 0.019]], passenger: [[-0.121, 0.076, -0.019], [0.117, 0.087, 0.005]] };
 
 test("the points are the model's own (docs/helicopter/manifest.json)", () => {
   assert.ok(near(P.POINTS.gripCyclic, node('Grip_Cyclic')));
@@ -76,12 +77,32 @@ test('every hand and foot in the cabin and within reach, at every stick deflecti
       });
       seat.car.hands.forEach((h, k) => {
         const d = hip.clone().add(new THREE.Vector3(...SHOULDERS[role][k])).distanceTo(h);
-        // At most 2 cm short (the check in the game allows 3): at a full diagonal of the cyclic the right hand is 1.6 cm short.
-        assert.ok(d <= ARM + 0.02, `seat ${i}: a hand within an arm (${d.toFixed(3)} m, sticks ${JSON.stringify(sticks)})`);
+        assert.ok(d <= ARM, `seat ${i}: a hand within an arm (${d.toFixed(3)} m, sticks ${JSON.stringify(sticks)})`);
         if (!sticks.fwd && !sticks.side && !sticks.lift) assert.ok(d <= ARM, `seat ${i}: at rest a hand within an arm (${d.toFixed(3)} m)`);
       });
     });
   }
+});
+
+test('the pilot\'s hands close round the two sticks: at the grips at every deflection, across them, as the machine leans', () => {
+  const m = new THREE.Matrix4().compose(new THREE.Vector3(12, 5, -7), new THREE.Quaternion().setFromEuler(new THREE.Euler(0.3, 1.1, -0.5, 'YXZ')), new THREE.Vector3(1, 1, 1));
+  const back = m.clone().invert(), v = new THREE.Vector3();
+  // The drawn grips' own axes (helicopter.glb): the lever's head slopes down to its front, the cyclic's stands nearly upright.
+  const heads = [new THREE.Vector3(0, -0.392, -0.92), new THREE.Vector3(0, 0.98, -0.199)];
+  for (const sticks of [{ fwd: 0, side: 0, lift: 0 }, { fwd: 1, side: -1, lift: 1 }, { fwd: -1, side: 1, lift: 0.5 }]) {
+    const { seat } = places(m, sticks)[0];
+    assert.equal(seat.bike.bars?.length, 2, 'the pilot has something to close the hands round');
+    ['collective', 'cyclic'].forEach((which, h) => {
+      const bar = seat.bike.bars[h];
+      assert.ok(bar.at.clone().applyMatrix4(back).distanceTo(P.gripAt(which, sticks, v)) < 1e-6, `${which}: the hand round its grip`);
+      const along = bar.along.clone().transformDirection(back), palm = bar.palm.clone().transformDirection(back);
+      const held = along.clone().cross(palm).normalize(); // the way of what the closed hand holds
+      assert.ok(Math.abs(held.dot(heads[h])) > Math.cos((15 * Math.PI) / 180), `${which}: ${((Math.acos(Math.min(1, Math.abs(held.dot(heads[h])))) * 180) / Math.PI).toFixed(0)} degrees across its grip`);
+      assert.ok(Math.abs(along.dot(palm)) < 0.02, 'the palm square to the hand');
+      assert.ok(h ? palm.x < -0.8 : palm.x > 0.8, `${which}: the palm from the hand's own side`);
+    });
+  }
+  for (const p of places(m).slice(1)) assert.equal(p.seat.bike, undefined, 'the passengers hold no stick');
 });
 
 test('the poses follow the machine: the same places in its frame, banked or not, never a frame behind', () => {
