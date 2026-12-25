@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { LookExtra } from './cafeRoomsLook';
+import { COUNTRY, COUNTRY_BOTH, COUNTRY_FACES, COUNTRY_PARS } from './homeLookCountry';
 import { sharedTexture } from './houseMeshes';
 import type { MirrorUniforms } from './roomMirror';
 
@@ -273,12 +274,13 @@ async function reliefs(url: string): Promise<THREE.DataArrayTexture> {
   return t;
 }
 
-/** The home's part of the look, for home `id`. */
+/** The home's part of the look, for home `id`; `kinds`: what its rooms are made of. */
 /** `mirror`: what its flat mirrors read to show the room as it is, and you in it (world/roomMirror.ts). */
 export function homeLook(id: string, s: HomeSurfaces, kinds: string[], renderer: THREE.WebGLRenderer, mirror?: MirrorUniforms): LookExtra {
   const own = kinds.includes('tile_slab') || kinds.includes('terrazzo');
+  const [pars, both, faces] = COUNTRY.some((k) => kinds.includes(k)) ? [`${PARS}${COUNTRY_PARS}`, `${BOTH}${COUNTRY_BOTH}`, `${FACES}${COUNTRY_FACES}`] : [PARS, BOTH, FACES];
   const uniforms: LookExtra['uniforms'] = { hmOak: { value: s.oak }, hmRelief: { value: s.relief } };
   if (own) Object.assign(uniforms, { hmChips: { value: sharedTexture('terrazzo', 'color', renderer, 1) } });
   if (mirror) Object.assign(uniforms, mirror);
-  return { name: `home ${id}`, pars: `${own ? '#define HM_OWN\n' : ''}${PARS}${mirror ? GLASS_PARS : ''}`, things: BOTH, shell: `${BOTH}${FACES}`, light: `${JOINTS}${mirror ? GLASS : ''}`, uniforms };
+  return { name: `home ${id}`, pars: `${own ? '#define HM_OWN\n' : ''}${pars}${mirror ? GLASS_PARS : ''}`, things: both, shell: `${both}${faces}`, light: `${JOINTS}${mirror ? GLASS : ''}`, uniforms };
 }

@@ -348,7 +348,7 @@ export class HomeRooms {
     this.corner.set(home.x + head.corner[0], home.y, home.z + head.corner[1]);
     const [lamps, day, way, seen] = (['lamps', 'day', 'way', 'seen'] as const).map((k) => pictureOf(pictures[k]));
     const mirrors: HomeMirrors = { list: [], uniforms: mirrorUniforms(), axes: this.axes(head), seen: (room) => !!this.room && !!this.sights[room]?.seen, frame: (room, camera) => glimpses.frame(room, camera), seesOut: (room, camera) => glimpses.mirror(room, camera) };
-    const look = new CafeRoomsLook(head, { lamps, day, seen, way, art: null }, this.corner, homeLook(id, surfaces, head.kinds, renderer, mirrors.uniforms));
+    const look = new CafeRoomsLook(head, { lamps, day, seen, way, art: null }, this.corner, homeLook(id, surfaces, head.palette.map((p) => head.kinds[p[1]]), renderer, mirrors.uniforms));
     const air = new HomeAir(head, volume, this.corner, look.strengths, id);
     const group = new THREE.Group();
     const glassware = new THREE.Group();

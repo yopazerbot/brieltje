@@ -42,7 +42,8 @@ EPS = 1e-4
 KINDS = ["plain", "wood", "paint", "metal_paint", "metal", "gloss", "leather", "cloth", "wax", "marble", "mirror", "wicker", "leaves", "needles", "shade", "glow", "glow_soft",
          "fire", "flame", "glass", "picture", "tile_cream", "tile_marbled", "tile_quarry", "tile_wall", "boards", "boards_wall", "boards_ceiling", "plaster", "plaster_rough", "brick_painted",
          "oak", "matt", "quartz", "linen", "boucle", "rug", "sheer", "pages", "concrete", "tile_big", "tile_stone", "tile_stick", "planks", "limewash", "water",
-         "planks_d", "knit", "tile_slab", "terrazzo", "oak_up", "veneer"]
+         "planks_d", "knit", "tile_slab", "terrazzo", "oak_up", "veneer",
+         "travertine", "tile_cloudy", "tile_plank", "washed", "suede", "marble_warm"]                      # tools/home_country.py's (web/src/world/homeLookCountry.ts)
 GLOWS = {"glow", "glow_soft", "fire", "flame", "shade"}      # what shines itself: no light falls on it, and it stops none
 KINDS += ["edge"]      # a frame's paint with the joint beside its leaf drawn in it
 
