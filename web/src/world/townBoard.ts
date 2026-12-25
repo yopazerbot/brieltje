@@ -34,9 +34,9 @@ import { menu } from '../start';
  * those of the page's own list (never drawn as they came).
  *
  * Draw calls: two (the board, one material with its baked shade in the vertex colours as the square's furniture
- * has; the glass with the list). No real-time shadow, as the town's models. At dusk and at night the list lights
- * up softly from behind (emissive, at most 0.36: far under the half-float limit). Blocks for walking, driving and
- * shots, as the square's other furniture.
+ * has; the glass with the list). No real-time shadow, as the town's models. At dusk and at night a small lamp under the
+ * roof lights the list from above: brightest at the title, less towards the foot and the sides, and never as bright as the
+ * street's lamps. Blocks for walking, driving and shots, as the square's other furniture.
  */
 
 /** Where it stands: its middle at ground level, and the way its glass faces (a unit vector on the plan). */
@@ -54,6 +54,8 @@ const REACH = 2.6;
 const W = 1024;
 const H = 768;
 const ROWS = 10;
+/** How brightly the list shines by itself: by day, so that the paper reads white in the board's shade, and by night. */
+const GLOW = [0.12, 0.2] as const;
 /** The longest name the server allows (server/auth.mjs NAME_RE). */
 const NAME_MAX = 20;
 
@@ -180,6 +182,12 @@ export class TownBoard {
     this.texture.generateMipmaps = true;
     this.texture.minFilter = THREE.LinearMipmapLinearFilter;
     this.display = new THREE.MeshStandardMaterial({ map: this.texture, roughness: 0.16, metalness: 0, emissive: '#fff1dc', emissiveMap: this.texture, emissiveIntensity: 0 });
+    this.display.onBeforeCompile = (shader) => {
+      // The lamp's light down the paper (the canvas's v goes down) and out to its sides.
+      shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
+  totalEmissiveRadiance *= ( 1.0 - 0.72 * smoothstep( 0.0, 1.0, vEmissiveMapUv.y ) ) * ( 1.0 - 0.5 * pow( abs( 2.0 * vEmissiveMapUv.x - 1.0 ), 3.0 ) );`);
+    };
+    this.display.customProgramCacheKey = () => 'town-board';
     this.group.position.set(x, this.ground, z);
     this.group.rotation.y = this.yaw;
     this.group.visible = false;
@@ -241,8 +249,7 @@ export class TownBoard {
     const scoresDue = now - this.fetchedAt > REFRESH_MS;
     const boardsDue = playing && now - this.boardsAt > REFRESH_MS;
     if (d < NEAR && !this.fetching && (scoresDue || boardsDue)) void this.fetch(scoresDue, boardsDue);
-    // A little by day too, so the paper reads white in the board's shade; by night it is lit from behind.
-    this.display.emissiveIntensity = 0.12 + 0.24 * Math.min(1, Math.max(0, mood.night));
+    this.display.emissiveIntensity = GLOW[0] + (GLOW[1] - GLOW[0]) * Math.min(1, Math.max(0, mood.night));
     // The pages turn only while someone is near; from afar it rests on Zombies.
     if (d >= NEAR || !playing) {
       this.pageSince = now;
@@ -409,19 +416,43 @@ export class TownBoard {
     g.fillStyle = INK;
     g.fillRect(40, top - 5, W - 80, 3);
     const rows = sheet.rows;
+    const shade = (i: number): void => {
+      if (i % 2 === 0) return;
+      g.fillStyle = 'rgba(120, 110, 80, 0.08)';
+      g.fillRect(40, top + step * i, W - 80, step);
+    };
+    // The places nobody has yet: a number, and a dotted line to be written on.
+    for (let i = rows.length; i < ROWS; i++) {
+      const y = top + step * (i + 0.5);
+      shade(i);
+      g.fillStyle = '#b4af9f';
+      g.font = `600 27px ${FONT}`;
+      g.textAlign = 'center';
+      g.fillText(String(i + 1), COL.rank, y + 1);
+      for (let x = COL.name; x < W - 56; x += 13) g.fillRect(x, y + 14, 4, 2.5);
+    }
     if (!rows.length) {
-      // Nothing yet, or no answer (yet): one friendly line in the middle.
-      g.fillStyle = '#4a4f4a';
+      // Nothing yet, or no answer (yet): one friendly line, on a note pinned over the list.
+      g.save();
+      g.translate(W / 2, top + step * 4.4);
+      g.rotate(-0.022);
+      g.fillStyle = 'rgba(40, 34, 20, 0.28)';
+      g.fillRect(-322, -98, 652, 208);
+      g.fillStyle = '#f1e2a4';
+      g.fillRect(-330, -106, 652, 208);
+      g.fillStyle = '#4a4636';
       g.font = `500 38px ${FONT}`;
       g.textAlign = 'center';
-      this.wrap(sheet.empty, W / 2, top + 250, W - 200, 50);
+      this.wrap(sheet.empty, -4, 8, 560, 48);
+      g.fillStyle = '#b5342b';
+      g.beginPath();
+      g.arc(-4, -84, 11, 0, Math.PI * 2);
+      g.fill();
+      g.restore();
     }
     for (const [i, r] of rows.entries()) {
       const y = top + step * (i + 0.5);
-      if (i % 2 === 1) {
-        g.fillStyle = 'rgba(120, 110, 80, 0.08)';
-        g.fillRect(40, y - step / 2, W - 80, step);
-      }
+      shade(i);
       // The rank: a coloured disc for the first three.
       g.textAlign = 'center';
       if (i < 3) {
