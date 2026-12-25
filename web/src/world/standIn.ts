@@ -10,21 +10,28 @@ export const OVER = 0.24; // s
 
 const ease = (u: number) => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u));
 const _v = new THREE.Vector3();
+const _s = new THREE.Vector3();
 const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
 
+/** The topmost bone, over the hips and the feet. No animation ever writes it: turned once, it would stay so. */
+const TOP = 'Root';
+const isBone = (o: THREE.Object3D | null) => !!(o as THREE.Bone | null)?.isBone;
+const moves = (o: THREE.Object3D) => isBone(o) && o.name !== TOP;
+
 export class TakeOver {
-  private was = new Map<string, { p: THREE.Vector3; q: THREE.Quaternion; top: boolean }>();
-  private stood: THREE.Matrix4 | null = null; // where the other one stood and faced, until the first frame of the new one
+  /** Each bone as it was in the other one; `hung`: where the hips and the feet hung in the world, until the first frame of the new one. */
+  private was = new Map<string, { p: THREE.Vector3; q: THREE.Quaternion; hung: THREE.Matrix4 | null }>();
+  private fresh = false;
   private t: number = OVER;
 
   /** From the stance `other` is in now (its root's children, by the bones' names). */
   from(other: THREE.Object3D): void {
     this.t = 0;
+    this.fresh = true;
     this.was.clear();
-    this.stood = other.matrixWorld.clone();
     other.traverse((o) => {
-      if ((o as THREE.Bone).isBone) this.was.set(o.name, { p: o.position.clone(), q: o.quaternion.clone(), top: !(o.parent as THREE.Bone).isBone });
+      if (moves(o)) this.was.set(o.name, { p: o.position.clone(), q: o.quaternion.clone(), hung: moves(o.parent!) ? null : o.parent!.matrixWorld.clone() });
     });
   }
 
@@ -39,20 +46,21 @@ export class TakeOver {
     this.t += dt;
     const w = 1 - ease(this.t / OVER);
     if (w <= 0) return;
-    if (this.stood) {
-      // The two needn't face alike (a car's seat leans back, on a horse the look turns the whole figure): the same stance in the world.
-      figure.updateWorldMatrix(true, false);
-      _m.copy(figure.matrixWorld).invert().multiply(this.stood);
-      _q.setFromRotationMatrix(_m);
-      for (const s of this.was.values()) if (s.top) s.p.applyMatrix4(_m), s.q.premultiply(_q);
-      this.stood = null;
-    }
     figure.traverse((o) => {
-      const s = (o as THREE.Bone).isBone ? this.was.get(o.name) : undefined;
+      const s = moves(o) ? this.was.get(o.name) : undefined;
       if (!s) return;
+      if (this.fresh && s.hung) {
+        // The two needn't face alike (a car's seat leans back, on a horse the look turns the whole figure, and in its root a
+        // figure turns with its legs: net/swat.ts `twist`): the same stance in the world.
+        o.parent!.updateWorldMatrix(true, false);
+        _m.copy(o.parent!.matrixWorld).invert().multiply(s.hung).decompose(_v, _q, _s);
+        s.p.applyMatrix4(_m);
+        s.q.premultiply(_q);
+      }
       o.position.lerp(s.p, w);
       o.quaternion.slerp(s.q, w);
     });
+    this.fresh = false;
     figure.updateMatrixWorld(true);
     // The feet hang from the root, not from the shins: each on the end of its own.
     for (const side of ['L', 'R']) {
