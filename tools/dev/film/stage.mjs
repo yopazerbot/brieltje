@@ -227,6 +227,7 @@ three.motionBlur.enabled = false; // ours is real
 three.motionBlur.wanted = false;
 B.avatars.showNames = false;
 Object.defineProperty(B.footCam, 'mirrored', { get: () => false, set() {} }); // nobody holds this camera: a mirror shows the room alone
+Object.defineProperty(B.weapon, 'hiddenFlag', { get: () => true, set() {} }); // and no gun in front of it
 
 /** The game's camera put where the shot has it, its picture shifted by the moment's place within a pixel and on the lens. */
 function hold() {
@@ -542,23 +543,28 @@ S.roll = async (shot, how) => {
   return S.state;
 };
 
-/**
- * The way looked over before it is filmed: does the camera go through a wall, or right past something? Ten times a second
- * the walls between here and the next place, a wall within `near` metres, and how near the nearest thing in the picture is.
- */
+/** Does the camera go through a wall, or within `near` metres of one? Ten times a second, by the game's own walls: [[s, what], …]. */
+S.clear = (shot) => {
+  const least = shot.near ?? 0.22, trouble = [], way = cameraWay(placed(shot)), P = ({ x, y, z }) => ({ x, y, z });
+  for (let t = 0; t <= shot.seconds + 1e-6; t += 0.1) {
+    const p = way.at(t), q = way.at(Math.min(shot.seconds, t + 0.1));
+    if (B.world.clearance(P(p), P(q), '*') < 1) trouble.push([+t.toFixed(1), 'through a wall']);
+    else {
+      const wall = B.world.touching(p.x, p.z, p.y - 0.1, p.y + 0.1, least);
+      if (wall) trouble.push([+t.toFixed(1), `within ${least} m of ${wall.name || wall.mat || wall.key || 'a wall'}`]);
+    }
+  }
+  return trouble;
+};
+/** The way looked over before it is filmed: S.clear, and how near the nearest thing in the picture is. */
 S.look = async (shot, how) => {
-  const least = shot.near ?? 0.22, trouble = [], near = [];
+  const least = shot.near ?? 0.22, near = [];
+  let trouble = [];
   try {
     await dress(shot, { ...how, draft: true });
-    const at = (t) => S.way.at(t), P = (p) => ({ x: p.x, y: p.y, z: p.z });
+    trouble = S.clear(shot);
     for (let t = 0; t <= shot.seconds + 1e-6; t += 0.1) {
       step(t, 0.1);
-      const p = at(t), q = at(Math.min(shot.seconds, t + 0.1));
-      if (B.world.clearance({ ...P(p) }, { ...P(q) }, '*') < 1) trouble.push([+t.toFixed(1), 'through a wall']);
-      else {
-        const wall = B.world.touching(p.x, p.z, p.y - 0.1, p.y + 0.1, least);
-        if (wall) trouble.push([+t.toFixed(1), `within ${least} m of ${wall.name || wall.mat || wall.key || 'a wall'}`]);
-      }
       const d = film.nearest();
       near.push(+d.toFixed(2));
       if (d < least) trouble.push([+t.toFixed(1), `something at ${d.toFixed(2)} m`]);

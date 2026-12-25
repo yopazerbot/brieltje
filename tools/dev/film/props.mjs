@@ -91,7 +91,7 @@ export function props(S, B) {
    */
   S.heli = (keys, { yaw, tilt = [0, 0], id = 'church', people = ['#d8452f', '#3a6ea5'], ...how } = {}) => {
     const m = B.helis.machines.find((h) => h.spec.id === id), { park } = m.spec;
-    const route = keys.length > 1 ? S.route(keys, { soft: 0.8, ...how }) : null, one = here(keys[0].at ?? keys[0]);
+    const route = keys.length > 1 ? S.route(keys, { soft: 0.8, ...how }) : null, one = here(Array.isArray(keys[0]) ? keys[0] : keys[0].at);
     let nose = yaw ?? 0;
     const put = (t) => {
       const p = route?.(t) ?? { x: one[0], y: one[1], z: one[2], vx: 0, vz: 0, ax: 0, az: 0 };
