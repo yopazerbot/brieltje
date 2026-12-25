@@ -1089,6 +1089,9 @@ export function navOn(nb, boxes = []) {
   const SIDE_A = Int32Array.from([0, 0, 0, 0, nz, nz, -nz, -nz]);
   const SIDE_B = Int32Array.from([0, 0, 0, 0, 1, -1, 1, -1]);
   const open = (k, s) => !block[k + OFF[s]] && (s < 4 || (!block[k + SIDE_A[s]] && !block[k + SIDE_B[s]]));
+  // The same for every open square, worked out once (nothing outdoors opens or shuts during a game): a bit for each step it has.
+  const steps = new Uint8Array(n);
+  for (let k = nz + 1; k < n - nz - 1; k++) if (!block[k]) for (let s = 0; s < 8; s++) if (open(k, s)) steps[k] |= 1 << s;
   const isOpen = (q) => (q < n ? !block[q] : q >= M || enabled[q - n] === 1);
   /** Per node: 1 it joins a roof's floor (each of those does), 2 a climb starts or ends there */
   const flag = X ? new Uint8Array(N) : null;
@@ -1120,18 +1123,19 @@ export function navOn(nb, boxes = []) {
   };
 
   const buckets = Array.from({ length: X ? 512 : 16 }, () => []); // a climb costs up to WAY_MOST, a step no more than 10
-  let dist = new Uint16Array(N).fill(INF);
-  // A distance counts only when stamped with the field's number: no clearing 160,000 squares each time.
-  let stamp = new Uint16Array(N);
-  let epoch = 0;
-  const at = (k) => (stamp[k] === epoch ? dist[k] : INF);
+  // How far each node is by the last field, on top of that field's own `base`. Each field's base is lower than the one before it, so
+  // whatever an earlier one left there counts as further off: no clearing 160,000 squares each time, and one look at a neighbour.
+  const TOP = 0x3fff0000; // below 2^30: a small whole number in every browser
+  const none = () => ({ dist: new Int32Array(N).fill(TOP), base: TOP - INF - 1 }); // everything out of reach
+  let { dist, base } = none();
+  const at = (k) => Math.min(dist[k] - base, INF);
   // The big ones' own field, over the climbs they fit on only: made once it is asked for.
   let forBig = false;
   let other = null;
   const layer = (big) => {
     if (big === forBig) return;
-    const was = { dist, stamp, epoch };
-    ({ dist, stamp, epoch } = other ?? { dist: new Uint16Array(N).fill(INF), stamp: new Uint16Array(N), epoch: 0 });
+    const was = { dist, base };
+    ({ dist, base } = other ?? none());
     other = was;
     forBig = big;
   };
@@ -1474,9 +1478,10 @@ export function navOn(nb, boxes = []) {
      */
     field(sources, until = null, big = false, must = -1) {
       layer(big);
-      if (++epoch > 0xfffe) {
-        stamp.fill(0);
-        epoch = 1;
+      base -= INF + 1;
+      if (base < 0) {
+        dist.fill(TOP);
+        base = TOP - INF - 1;
       }
       let pending = 0;
       let wanted = 0;
@@ -1505,19 +1510,18 @@ export function navOn(nb, boxes = []) {
         if (k >= 0 && want[k] && !few.met[of[k]]) want[k] = 0, wanted--;
       }
       for (const k of sources) {
-        if (k < 0 || at(k) === 0) continue;
-        dist[k] = 0;
-        stamp[k] = epoch;
+        if (k < 0 || dist[k] === base) continue;
+        dist[k] = base;
         buckets[0].push(k);
         pending++;
       }
-      let d = 0;
-      for (; pending > 0 && d <= max && (until === null || wanted > 0); d++) {
+      const most = base + max;
+      for (let d = base; pending > 0 && d <= most && (until === null || wanted > 0); d++) {
         const b = buckets[d & mask];
         while (b.length) {
           const k = b.pop();
           pending--;
-          if (at(k) !== d) continue;
+          if (dist[k] !== d) continue;
           if (want[k]) {
             want[k] = 0;
             wanted--;
@@ -1529,9 +1533,8 @@ export function navOn(nb, boxes = []) {
                 const q = X.to[e];
                 if (!isOpen(q) || (live && !live[of[q]])) continue;
                 const nd = d + X.cost[e] + (q < n ? near[q] * 4 : q < M ? fnear[q - n] * 2 : 0);
-                if (nd < at(q)) {
+                if (nd < dist[q]) {
                   dist[q] = nd;
-                  stamp[q] = epoch;
                   buckets[nd & mask].push(q);
                   pending++;
                 }
@@ -1543,9 +1546,8 @@ export function navOn(nb, boxes = []) {
                 if ((big && !way.c.big) || (live && !live[of[e.to]])) continue;
                 // A zombie comes the other way over it: from its far end to here.
                 const nd = d + (e.up ? way.down : way.up);
-                if (nd < at(e.to)) {
+                if (nd < dist[e.to]) {
                   dist[e.to] = nd;
-                  stamp[e.to] = epoch;
                   buckets[nd & mask].push(e.to);
                   pending++;
                 }
@@ -1554,13 +1556,12 @@ export function navOn(nb, boxes = []) {
             if (k >= M) continue;
           }
           if (k < n) {
-            for (let s = 0; s < 8; s++) {
+            for (let s = 0, go = steps[k]; go; s++, go >>= 1) {
+              if (!(go & 1)) continue;
               const q = k + OFF[s];
-              if (!open(k, s)) continue;
               const nd = d + COST[s] + near[q] * 4;
-              if (nd < at(q)) {
+              if (nd < dist[q]) {
                 dist[q] = nd;
-                stamp[q] = epoch;
                 buckets[nd & mask].push(q);
                 pending++;
               }
@@ -1569,9 +1570,8 @@ export function navOn(nb, boxes = []) {
             for (const q of seams.get(k)) {
               if (!enabled[q - n] || (live && !live[of[q]])) continue;
               const nd = d + 3 + fnear[q - n] * 2;
-              if (nd < at(q)) {
+              if (nd < dist[q]) {
                 dist[q] = nd;
-                stamp[q] = epoch;
                 buckets[nd & mask].push(q);
                 pending++;
               }
@@ -1589,9 +1589,8 @@ export function navOn(nb, boxes = []) {
               if (!enabled[q - n]) continue;
               nd = d + ACOST[e] + fnear[q - n] * 2;
             }
-            if (nd < at(q)) {
+            if (nd < dist[q]) {
               dist[q] = nd;
-              stamp[q] = epoch;
               buckets[nd & mask].push(q);
               pending++;
             }
@@ -1768,6 +1767,18 @@ function doorOf(spec) {
   }
   return { id: spec.id, y0: spec.y0, y1: spec.y1, both: !!spec.both, leaves };
 }
+
+/**
+ * A zombie just out. All it will ever keep is there from the start, in one order: with fields that come later the zombies get a dozen
+ * shapes in memory, and the engine then reads each field of each of them the slow way (twice as long a step, with players on the roofs).
+ */
+const fresh = (z, now) => ({
+  id: z.id, kind: z.kind, x: z.x, y: z.y, z: z.z, node: z.node, yaw: z.yaw, speed: 0, top: z.top, hp: z.hp, max: z.max, damage: z.damage,
+  act: 'walk', actAt: now, until: 0, struck: false, next: now + 800, downAt: 0, target: null,
+  lunger: !!z.lunger, lame: !!z.lame, hurry: false, lungeAt: 0, dashFrom: 0, dashTo: 0, alertUntil: 0, steadyUntil: 0, climbUntil: 0, lostAt: undefined,
+  slow: 1, slowUntil: 0, lull: 1, lullUntil: 0, // shared/loot.mjs
+  on: null, queue: null, round: null, fall: null, line: false, lineTo: 0, lineAt: null, // the ways up to the roofs
+});
 
 /**
  * The game's waves and zombies. `nav`: the grid (makeNav); `spots`: where they come out
@@ -2284,11 +2295,10 @@ export class Horde {
     const id = this.nextId++;
     const kind = big ? BIG : run ? RUNNER : WALKERS[Math.floor(this.mix() * WALKERS.length)];
     const yaw = Math.atan2(this.home.x - at.x, this.home.z - at.z);
-    this.zombies.set(id, {
-      id, kind, x: at.x, y: this.nav.y(at.node, at.x, at.z), z: at.z, node: at.node, yaw, speed: 0, top: s.speed, hp: s.hp, max: s.hp, damage: s.damage,
-      act: 'walk', actAt: now, until: 0, struck: false, next: now + 800, downAt: 0, target: null,
+    this.zombies.set(id, fresh({
+      id, kind, x: at.x, y: this.nav.y(at.node, at.x, at.z), z: at.z, node: at.node, yaw, top: s.speed, hp: s.hp, max: s.hp, damage: s.damage,
       lunger: !big && !run && this.wave >= ZOMBIE.lungeFrom && id % ZOMBIE.lungeOf === 0,
-    });
+    }, now));
     this.nextSpawn = now + (this.players > ZOMBIE.crowd ? ZOMBIE.crowdStagger : ZOMBIE.stagger);
     if ((cur.n <= 0 || !this.toSpawn) && (cur.bigs <= 0 || !this.bigs)) {
       // The pulse is out: a rest after a peak, else the next pulse of it.
@@ -2489,7 +2499,7 @@ export class Horde {
   rehome(now, targets, ev) {
     for (const z of [...this.zombies.values()]) {
       if (z.act === 'down' || this.nav.distance(z.node, z.kind === BIG && this.bigField) < Infinity) {
-        delete z.lostAt;
+        z.lostAt = undefined;
         continue;
       }
       z.lostAt ??= now;
@@ -2500,10 +2510,7 @@ export class Horde {
       const id = this.nextId++;
       const yaw = Math.atan2(this.home.x - at.x, this.home.z - at.z);
       this.zombies.delete(z.id);
-      this.zombies.set(id, {
-        id, kind: z.kind, x: at.x, y: this.nav.y(at.node, at.x, at.z), z: at.z, node: at.node, yaw, speed: 0, top: z.top, hp: z.hp, max: z.max, damage: z.damage,
-        act: 'walk', actAt: now, until: 0, struck: false, next: now + 800, downAt: 0, target: null, ...(z.lame ? { lame: true } : {}),
-      });
+      this.zombies.set(id, fresh({ id, kind: z.kind, x: at.x, y: this.nav.y(at.node, at.x, at.z), z: at.z, node: at.node, yaw, top: z.top, hp: z.hp, max: z.max, damage: z.damage, lame: z.lame }, now));
       this.rehomed = (this.rehomed ?? 0) + 1;
       ev.push({ type: 'gone', ids: [z.id] }, { type: 'spawn', id });
     }
