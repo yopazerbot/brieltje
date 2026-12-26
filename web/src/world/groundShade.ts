@@ -695,7 +695,7 @@ export class GroundShade {
             ? `#include <normal_fragment_maps>
           // A low sun lights one side of each clump and leaves the other in its shade.
           normal = normalize(normal - mat3(viewMatrix) * vec3(gsLawn.z, 0.0, gsLawn.w) * 0.11);`
-            : '#include <normal_fragment_maps>',
+            : hard || loose ? `#include <normal_fragment_maps>\n${SMALL_STONES}` : '#include <normal_fragment_maps>',
         )
         .replace(
           '#include <lights_fragment_end>',
@@ -1028,6 +1028,21 @@ export class GroundShade {
     return this.combine.material as THREE.ShaderMaterial;
   }
 }
+
+/**
+ * Pavers, setts and stones that are smaller than a pixel. Each pixel then picked one stone's slope to mirror the low sun with, so a
+ * street rippled with bands and glints from some 20 m on, and they crawled as you walked. Their slopes average out to a flat but
+ * rougher surface (as Toksvig's and LEAN mapping work it out; here by how much of the texture a pixel covers, the longer way across it).
+ */
+const SMALL_STONES = /* glsl */ `
+          #ifdef USE_NORMALMAP_TANGENTSPACE
+          {
+            vec2 gsAlong = dFdx(vNormalMapUv), gsDown = dFdy(vNormalMapUv);
+            float gsSmall = smoothstep(0.03, 0.17, sqrt(max(dot(gsAlong, gsAlong), dot(gsDown, gsDown))));
+            normal = normalize(mix(normal, nonPerturbedNormal, 0.85 * gsSmall * (1.0 - wetPuddle)));
+            roughnessFactor = mix(roughnessFactor, 1.0, 0.7 * gsSmall * (1.0 - max(wetK, wetPuddle))); // a wet street keeps its mirror (world/wetGround.ts)
+          }
+          #endif`;
 
 /**
  * The lawn's own part (after the texture and the slow variation): its kind from the shading's fourth

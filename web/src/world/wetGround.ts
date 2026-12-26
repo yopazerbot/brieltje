@@ -123,8 +123,11 @@ export interface WetLook {
  * slab it mirrored the pale sky along the road's edge, and a verge in the rain looked like one with snow on it.
  */
 export const SOAKS: WetLook = { dark: 0.58, pools: 0.3, gloss: 0.3, matte: 0.22 };
-/** A field's and a flower bed's earth: dark and dull when wet, puddles in its hollows. As a sheet every field mirrored the sky after rain, and the land looked flooded. */
-export const EARTH: WetLook = { dark: 0.52, pools: 0.55, gloss: 0.3, mirror: 0.1 };
+/**
+ * A field's and a flower bed's earth: dark and dull when wet, puddles in its hollows. As a sheet every field mirrored the sky after
+ * rain, and the land looked flooded; dry clods throw their own shadows and hardly shine either.
+ */
+export const EARTH: WetLook = { dark: 0.52, pools: 0.55, gloss: 0.3, mirror: 0.1, matte: 0.3 };
 
 const num = (v: number | string) => (typeof v === 'number' ? v.toFixed(3) : v);
 

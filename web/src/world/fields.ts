@@ -330,7 +330,9 @@ export function patchFields(material: THREE.MeshStandardMaterial): void {
             float ridge = 1.0 - tri;
             float lumps = 0.5 + 0.5 * sin(along * 3.1 + across * 0.7) * sin(along * 1.7 - own * 9.0);
             diffuseColor.rgb = soil * mix(1.0, mix(mix(0.72, 0.93, worked), mix(1.12, 1.03, worked), ridge) * mix(0.92, 1.05, lumps), fade);
-            fieldSlope = side * 0.45 * (1.0 - 0.75 * worked) * fade;
+            // Rounded by the weather, not cut: level on the ridge and in the furrow. As a saw's teeth one whole side of every row
+            // turned its back to a low sun, and the field lay striped in black.
+            fieldSlope = side * 0.42 * smoothstep(0.0, 0.3, tri) * smoothstep(1.0, 0.7, tri) * (1.0 - 0.75 * worked) * fade;
           } else if (kind < 2.5) {
             // Maize stubble: a row of cut stalks every 75 cm, straw between.
             vec3 straw = texel * vec3(1.05, 0.92, 0.66);
