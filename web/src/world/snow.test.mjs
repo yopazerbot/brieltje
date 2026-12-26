@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 
 // What lies and sounds in the snow: the prints' relief (world/printShapes.ts), where wheels and feet went (world/snowPaths.ts), a step's crunch (snowSteps.ts).
 const { PRINTS, PRINT_KINDS, printHeight, printTiles } = await import('./printShapes.ts');
-const { snowLines, snowStrips, Trails } = await import('./snowPaths.ts');
+const { crossed, snowLines, snowStrips, Trails } = await import('./snowPaths.ts');
 const { marketFeet } = await import('./marketFeet.ts');
 const { crunch } = await import('../snowSteps.ts');
 
@@ -153,4 +153,13 @@ test('a step crunches twice, heel and ball, and has died away at its end', () =>
     assert.ok(loud(d, 0.345, 0.36) < 0.01, `${loud(d, 0.345, 0.36)} at its end`);
   }
   assert.notDeepEqual(a.slice(1000, 1100), b.slice(1000, 1100));
+});
+
+test('at a crossing the snow between the wheels is trodden away, over the whole street and its three metres', () => {
+  const lines = crossed([{ x: 10, z: 5, u: [1, 0], w: [3, 2.5] }]);
+  for (const l of lines) for (const [x, z] of l.p) assert.ok(Math.abs(x - 10) < 1e-9 && z >= 2.5 && z <= 8, `${x}, ${z}`);
+  // How bare it is at so many metres along the street from its middle (world/snowTracks.ts: a soft hill, one and a half half widths to its foot).
+  const bare = (d) => Math.max(...lines.map((l) => { const k = Math.min(1, Math.abs(d - l.side) / (l.half * 1.5)); return l.bare * (1 - k * k * (3 - 2 * k)); }));
+  for (let d = -1.4; d <= 1.4; d += 0.1) assert.ok(bare(d) > 0.6, `${bare(d)} at ${d} m`);
+  assert.ok(bare(2.2) < 0.05);
 });

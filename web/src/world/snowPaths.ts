@@ -154,6 +154,25 @@ export function snowLines(routes: { legs: { p: number[] }[] }[], streets: Paved[
   return out;
 }
 
+/** A crossing on a street: its middle, the way along the street (a unit) and the carriageway's half widths across it. */
+export interface Crossing {
+  x: number;
+  z: number;
+  u: [number, number];
+  w: [number, number];
+}
+
+/**
+ * Where people cross a street, all day long: what the wheels leave between them is trodden and carried off there, three metres
+ * wide, so the strips of snow down the street break off at the crossing instead of running on through its white bars.
+ */
+export function crossed(zebras: Crossing[]): Line[] {
+  return zebras.flatMap(({ x, z, u, w }) => {
+    const p = [-w[1], (w[0] - w[1]) / 2, w[0]].map((o): P => [x - u[1] * o, z + u[0] * o]);
+    return [-1.1, -0.4, 0.4, 1.1].map((side): Line => ({ p, side, half: 0.7, bare: 0.9 }));
+  });
+}
+
 /** Where a crowd goes (world/marketFeet.ts): their ways, the spots where somebody stays, and the lines worn down to the stones. */
 export interface Crowd {
   ways: number[][];

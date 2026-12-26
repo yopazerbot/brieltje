@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import type { GroundShade } from './groundShade';
-import { trackedRuns } from './roadDetail';
-import { type Crowd, snowLines, snowStrips, trodden } from './snowPaths';
+import { trackedRuns, zebraCrossings } from './roadDetail';
+import { type Crowd, crossed, snowLines, snowStrips, trodden } from './snowPaths';
 import { readyInto } from './warmShaders';
 
 /**
  * Snow does not close where wheels go, and is trodden down where a crowd goes: every street's wheel tracks, where the traffic
- * drives and down the quiet ones, and the ways of the market's guests, drawn once into the ground's own shading (its fourth channel over a half, which hard
+ * drives and down the quiet ones, the crossings, and the ways of the market's guests, drawn once into the ground's own shading (its fourth channel over a half, which hard
  * ground leaves free: world/groundShade.ts) as the first snow comes. The snow reads it there (world/snowCover.ts `rut`),
  * so it costs no picture, no texture and nothing a frame, on a phone as on a computer, and from far off a street is a
  * darker line through the white. Nothing is worked out before there is snow.
@@ -41,7 +41,7 @@ const fragmentShader = /* glsl */ `
 async function make(renderer: THREE.WebGLRenderer, feet?: Crowd): Promise<void> {
   const roads = await import('../data/roads.json');
   const { routes } = roads.default as unknown as { routes: { legs: { p: number[] }[] }[] };
-  const s = snowStrips([...snowLines(routes, trackedRuns()), ...(feet ? trodden(feet) : [])]);
+  const s = snowStrips([...snowLines(routes, trackedRuns()), ...crossed(zebraCrossings()), ...(feet ? trodden(feet) : [])]);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array((s.at.length / 2) * 3), 3)); // not read
   g.setAttribute('at', new THREE.BufferAttribute(s.at, 2));

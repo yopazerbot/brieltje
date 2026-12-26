@@ -1358,6 +1358,9 @@ export const streetRuns = (): readonly Run[] =>
 export const trackedRuns = (): { p: number[]; w: number[]; q: number[]; feet: boolean }[] =>
   streetRuns().map((r) => ({ p: r.p, w: r.w, q: r.q, feet: !!(PROFILES[r.pf] ?? PROFILES.asphalt).path }));
 
+/** The crossings, where feet clear the snow from the street (world/snowPaths.ts). */
+export const zebraCrossings = (): { x: number; z: number; u: [number, number]; w: [number, number] }[] => DETAIL.zebras;
+
 /** The pieces of road beside the runs as drawn (forecourts, junctions, the old road before a street model): outline and holes each. */
 export const streetFills = (): [number, number][][][] =>
   DETAIL.fills.map((f) => f.r.map((r) => Array.from({ length: r.length / 2 }, (_, i): [number, number] => [r[2 * i], r[2 * i + 1]])));
