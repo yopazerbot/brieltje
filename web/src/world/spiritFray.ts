@@ -31,17 +31,8 @@ function quiet<T extends THREE.Object3D>(o: T): T {
 
 // ---- Marks in the ground
 
-const MARK_VERT = /* glsl */ `
-attribute vec2 aAt;
-varying vec2 vAt;
-varying float vNear;
-void main() {
-  vAt = aAt;
-  vec4 mv = modelViewMatrix * vec4(position, 1.0);
-  vNear = smoothstep(0.3, 1.2, -mv.z);
-  gl_Position = projectionMatrix * mv;
-}`;
-const MARK_FRAG = /* glsl */ `
+/** What lies on the ground takes the light the ground takes: the scene's own lights, its shadows and its fog. */
+const MARK_HEAD = /* glsl */ `
 uniform sampler2D uNoise;
 uniform float uKind;
 uniform float uP;
@@ -50,13 +41,12 @@ uniform float uLen;
 uniform float uHalf;
 uniform float uSeed;
 uniform float uTime;
-uniform float uLit;
 uniform float uGlow;
 uniform vec3 uTint;
 varying vec2 vAt;
 varying float vNear;
-float n(vec2 p) { return texture2D(uNoise, p).r; }
-void main() {
+float n(vec2 p) { return texture2D(uNoise, p).r; }`;
+const MARK_BODY = /* glsl */ `{
   bool disc = uKind == 1.0 || uKind == 3.0;
   // Metres on the ground, and how far across the mark (0 its middle, 1 its edge).
   vec2 m = disc ? vAt * uHalf : vec2(vAt.x * uLen, vAt.y * uHalf);
@@ -76,29 +66,32 @@ void main() {
   float torn = smoothstep(0.38, 0.62, n(m * 0.21 + uSeed) * 0.6 + c * 0.4);
   float rim = smoothstep(0.11, 0.02, abs(ragged - 0.86)) * mix(0.35, 1.0, torn);
   float crack = max(k, rim);
-  vec3 earth = mix(vec3(0.030, 0.021, 0.014), vec3(0.105, 0.075, 0.05), c) * uLit;
+  vec3 earth = mix(vec3(0.030, 0.021, 0.014), vec3(0.105, 0.075, 0.05), c);
   vec3 col;
+  vec3 own = vec3(0.0);
   float al;
   if (uKind == 2.0) {
     // Water running out over the ground, in long streaks.
     float s = n(vec2(m.x * 0.10 - uTime * 0.55, m.y * 0.33 + uSeed));
     float t = n(vec2(m.x * 0.31 - uTime * 1.1, m.y * 0.9));
     float foam = smoothstep(0.62, 0.8, s * 0.6 + t * 0.4);
-    col = mix(vec3(0.02, 0.026, 0.024), vec3(0.75, 0.8, 0.8), foam * 0.8) * (0.1 + 0.9 * uLit);
+    col = mix(vec3(0.014, 0.014, 0.010), vec3(0.42, 0.42, 0.37), foam * 0.8);
     al = (0.55 + 0.4 * foam + 0.3 * rim) * smoothstep(0.0, 0.25, uP + 0.05);
   } else if (uKind == 3.0) {
     // Will-o'-the-wisp fire lying on the ground: tongues of it, brightest at the edge.
     float s = n(q * 0.23 + vec2(uTime * 0.09, -uTime * 0.05));
     float t = n(q * 0.6 - vec2(uTime * 0.13, uTime * 0.1));
     float f = smoothstep(0.42, 0.75, s * 0.6 + t * 0.4);
-    col = uTint * uGlow * (0.25 + 1.5 * f + 1.6 * rim) + earth * 0.4;
+    col = earth * 0.4;
+    own = uTint * uGlow * (0.25 + 1.5 * f + 1.6 * rim);
     al = (0.35 + 0.5 * f + 0.5 * rim);
   } else {
     // Broken earth, pale where it is turned up along the cracks; what lives in it shows deep in them and runs outward.
     float deep = max(smoothstep(wide * 0.42, 0.0, abs(a * 0.55 + b * 0.45 - 0.5)), torn * smoothstep(0.035, 0.0, abs(ragged - 0.86)));
     float lip = smoothstep(wide * 3.2, wide * 1.2, abs(a * 0.55 + b * 0.45 - 0.5)) + rim;
     float runs = disc ? 0.6 + 0.4 * sin(uTime * 7.0 - edge * 5.0) : 0.35 + 1.1 * smoothstep(0.55, 1.0, sin(vAt.x * uLen * 0.9 - uTime * 9.0) * 0.5 + 0.5);
-    col = earth * (1.0 + 0.9 * lip * c) * (1.0 - 0.85 * crack) + uTint * uGlow * deep * uP * (0.35 + 0.65 * c) * runs;
+    col = earth * (1.0 + 0.9 * lip * c) * (1.0 - 0.85 * crack);
+    own = uTint * uGlow * deep * uP * (0.35 + 0.65 * c) * runs;
     al = (0.42 + 0.3 * c) * (0.4 + 0.6 * uP) + crack * 0.6 + 0.25 * lip * uP;
     if (disc) {
       // What falls here throws its shadow, darker as it comes.
@@ -107,10 +100,22 @@ void main() {
       al = max(al, 0.75 * sh);
     }
   }
-  gl_FragColor = vec4(col, clamp(al, 0.0, 0.95) * inside * come * uAlpha * vNear);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
+  diffuseColor = vec4(col, clamp(al, 0.0, 0.95) * inside * come * uAlpha * vNear);
+  totalEmissiveRadiance += own;
 }`;
+
+function markMaterial(u: Record<string, { value: unknown }>): THREE.MeshLambertMaterial {
+  const m = new THREE.MeshLambertMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 });
+  m.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, u);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec2 aAt;\nvarying vec2 vAt;\nvarying float vNear;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvAt = aAt;\nvNear = smoothstep(0.3, 1.2, -mvPosition.z);');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>${MARK_HEAD}`).replace('#include <color_fragment>', `#include <color_fragment>\n${MARK_BODY}`);
+  };
+  m.customProgramCacheKey = () => 'spirit-mark';
+  return m;
+}
 
 export type MarkKind = 'lane' | 'disc' | 'water' | 'fire';
 const KINDS: Record<MarkKind, number> = { lane: 0, disc: 1, water: 2, fire: 3 };
@@ -128,8 +133,7 @@ export class Marks {
   private readonly marks: Mark[] = [];
   private readonly nu: number;
   private readonly nv: number;
-  /** 0.12 night to 1 day; how bright what glows is */
-  lit = 1;
+  /** How bright what glows is */
   glow = 1;
   time = 0;
   /** The light's colour now (its anger turns it) */
@@ -153,13 +157,11 @@ export class Marks {
       geo.setIndex(index);
       const u: Mark['u'] = {
         uNoise: { value: noise }, uKind: { value: 0 }, uP: { value: 0 }, uAlpha: { value: 1 }, uLen: { value: 1 }, uHalf: { value: 1 },
-        uSeed: { value: 0 }, uTime: { value: 0 }, uLit: { value: 1 }, uGlow: { value: 1 }, uTint: { value: new THREE.Vector3(0.45, 1, 0.62) },
+        uSeed: { value: 0 }, uTime: { value: 0 }, uGlow: { value: 1 }, uTint: { value: new THREE.Vector3(0.45, 1, 0.62) },
       };
-      const mat = new THREE.ShaderMaterial({
-        vertexShader: MARK_VERT, fragmentShader: MARK_FRAG, uniforms: u, transparent: true, depthWrite: false,
-        side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6,
-      });
-      const mesh = quiet(new THREE.Mesh(geo, mat));
+      geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(n * 3).map((_, q) => (q % 3 === 1 ? 1 : 0)), 3));
+      const mesh = quiet(new THREE.Mesh(geo, markMaterial(u)));
+      mesh.receiveShadow = !low;
       mesh.frustumCulled = false;
       mesh.visible = false;
       mesh.renderOrder = 3;
@@ -168,9 +170,8 @@ export class Marks {
     }
   }
 
-  begin(time: number, lit: number, glow: number): void {
+  begin(time: number, glow: number): void {
     this.time = time;
-    this.lit = lit;
     this.glow = glow;
     for (const m of this.marks) m.used = false;
   }
@@ -192,7 +193,6 @@ export class Marks {
     u.uHalf.value = half;
     u.uSeed.value = seed;
     u.uTime.value = this.time;
-    u.uLit.value = this.lit;
     u.uGlow.value = this.glow;
     (u.uTint.value as THREE.Vector3).set(...(tint ?? this.tint));
   }
@@ -772,51 +772,48 @@ export class Clods {
 
 // ---- The wave
 
-const WAVE_VERT = /* glsl */ `
-attribute vec2 aAt;
-varying vec2 vAt;
-varying vec3 vN;
-varying vec3 vW;
-void main() {
-  vAt = aAt;
-  vN = normal;
-  vW = position;
-  gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0);
-}`;
-const WAVE_FRAG = /* glsl */ `
-uniform sampler2D uNoise;
-uniform float uTime;
-uniform float uLit;
-uniform float uFade;
-varying vec2 vAt;
-varying vec3 vN;
-varying vec3 vW;
-void main() {
-  vec3 n = normalize(vN);
-  vec3 e = normalize(cameraPosition - vW);
-  if (dot(n, e) < 0.0) n = -n;
-  // The water runs up the front of it and over: the noise slides with it.
-  vec2 at = vW.xz * 0.30 + vec2(vW.y * 0.24 - uTime * 0.55, vW.y * 0.17 + uTime * 0.21);
-  float a = texture2D(uNoise, at).r;
-  float b = texture2D(uNoise, at * 2.7 + 0.31).r;
-  float c = texture2D(uNoise, at * 6.1 + 0.77).r;
-  n = normalize(n + vec3(a - 0.5, 0.25 * (c - 0.5), b - 0.5) * 0.9);
-  float high = vAt.y;
-  // Foam in torn strings: thick on the lip, a web behind and below it.
-  float web = smoothstep(0.075, 0.0, abs(a * 0.5 + b * 0.5 - 0.5)) + 0.8 * smoothstep(0.06, 0.0, abs(b * 0.45 + c * 0.55 - 0.5));
-  float lip = smoothstep(0.80, 1.0, high + (b - 0.5) * 0.35);
-  float foam = clamp(lip * (0.25 + 0.9 * smoothstep(0.35, 0.65, c * 0.6 + b * 0.4)) + web * (0.12 + 0.4 * smoothstep(0.3, 0.95, high)), 0.0, 1.0);
-  float rim = pow(1.0 - max(dot(n, e), 0.0), 4.0);
-  // Brook water: brown-green and dark, clearer where it is thin at the top, the sky in it at a low angle.
-  vec3 col = mix(vec3(0.014, 0.015, 0.009), vec3(0.070, 0.074, 0.040), high * high);
-  col = mix(col, vec3(0.30, 0.35, 0.40), rim * 0.5);
-  col = mix(col, vec3(0.44, 0.44, 0.39), foam * 0.8);
-  float ends = smoothstep(0.0, 0.16, vAt.x) * smoothstep(1.0, 0.84, vAt.x);
-  float thin = smoothstep(0.0, 0.3, high + (a - 0.5) * 0.3);
-  gl_FragColor = vec4(col * (0.05 + 0.95 * uLit), clamp((0.62 + 0.3 * thin + 0.3 * foam) * (0.25 + 0.75 * thin), 0.0, 0.97) * ends * uFade);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
-}`;
+/** The brook's own water, brown-green and dark, lit as everything else is: the sky in it, foam in torn strings. */
+function waveMaterial(u: Record<string, { value: unknown }>): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ transparent: true, side: THREE.DoubleSide, roughness: 0.16, metalness: 0 });
+  m.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, u);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec2 aAt;\nvarying vec2 vAt;\nvarying vec3 vW;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = aAt;\nvW = position;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        uniform sampler2D uNoise;
+        uniform float uTime;
+        uniform float uFade;
+        varying vec2 vAt;
+        varying vec3 vW;
+        vec3 spiritRipple = vec3(0.0);
+        float spiritFoam = 0.0;`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        {
+          // The water runs up the front of it and over: the noise slides with it.
+          vec2 at = vW.xz * 0.30 + vec2(vW.y * 0.24 - uTime * 0.55, vW.y * 0.17 + uTime * 0.21);
+          float a = texture2D(uNoise, at).r;
+          float b = texture2D(uNoise, at * 2.7 + 0.31).r;
+          float c = texture2D(uNoise, at * 6.1 + 0.77).r;
+          spiritRipple = vec3(a - 0.5, 0.2 * (c - 0.5), b - 0.5) + 0.5 * vec3(c - 0.5, 0.0, texture2D(uNoise, at * 5.3).r - 0.5);
+          float high = vAt.y;
+          // Foam: broken on the lip, a web of it behind and below.
+          float web = smoothstep(0.06, 0.0, abs(a * 0.5 + b * 0.5 - 0.5)) + 0.8 * smoothstep(0.045, 0.0, abs(b * 0.45 + c * 0.55 - 0.5));
+          float lip = smoothstep(0.86, 1.0, high + (b - 0.5) * 0.4) * smoothstep(0.42, 0.62, c * 0.55 + b * 0.45);
+          spiritFoam = clamp(lip + web * (0.10 + 0.35 * smoothstep(0.3, 0.95, high)), 0.0, 1.0);
+          diffuseColor.rgb = mix(vec3(0.010, 0.010, 0.006), vec3(0.052, 0.050, 0.026), high * high);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.36, 0.35, 0.30), spiritFoam * 0.8);
+          float ends = smoothstep(0.0, 0.16, vAt.x) * smoothstep(1.0, 0.84, vAt.x);
+          float thin = smoothstep(0.0, 0.3, high + (a - 0.5) * 0.3);
+          diffuseColor.a = clamp((0.66 + 0.26 * thin + 0.3 * spiritFoam) * (0.25 + 0.75 * thin), 0.0, 0.96) * ends * uFade;
+        }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.9, spiritFoam);')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(normal + (viewMatrix * vec4(spiritRipple * 1.1, 0.0)).xyz);');
+  };
+  m.customProgramCacheKey = () => 'spirit-wave';
+  return m;
+}
 
 /** m of its cross-section ahead of the edge, and up: a wall that leans over. */
 const SECTION: [number, number][] = [[-1.9, 0.0], [-1.2, 0.28], [-0.6, 0.68], [-0.2, 0.97], [0.1, 1.06], [0.34, 0.94], [0.36, 0.74], [0.2, 0.52], [0.12, 0.28], [0.3, 0.0]];
@@ -828,7 +825,7 @@ const CREST: [number, number][] = (() => {
 /** The wave out of the brook: one curling front running over the ground, lower as it goes. */
 export class Wave {
   readonly mesh: THREE.Mesh;
-  private readonly u = { uNoise: { value: null as THREE.Texture | null }, uTime: { value: 0 }, uLit: { value: 1 }, uFade: { value: 1 } };
+  private readonly u = { uNoise: { value: null as THREE.Texture | null }, uTime: { value: 0 }, uFade: { value: 1 } };
   private readonly across: number;
   private run: { x: number; z: number; ux: number; uz: number; len: number; t0: number; half: (u: number) => number } | null = null;
   /** Its front now: m out, and how high; for spray and sound */
@@ -852,7 +849,7 @@ export class Wave {
     }
     geo.setAttribute('aAt', new THREE.BufferAttribute(at, 2));
     geo.setIndex(index);
-    this.mesh = quiet(new THREE.Mesh(geo, new THREE.ShaderMaterial({ vertexShader: WAVE_VERT, fragmentShader: WAVE_FRAG, uniforms: this.u, transparent: true, side: THREE.DoubleSide })));
+    this.mesh = quiet(new THREE.Mesh(geo, waveMaterial(this.u)));
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
     this.mesh.renderOrder = 4;
@@ -870,7 +867,7 @@ export class Wave {
     return this.run;
   }
 
-  update(time: number, lit: number): void {
+  update(time: number): void {
     const r = this.run;
     if (!r) return;
     const age = time - r.t0;
@@ -907,7 +904,6 @@ export class Wave {
     pos.needsUpdate = true;
     this.mesh.geometry.computeVertexNormals();
     this.u.uTime.value = time;
-    this.u.uLit.value = lit;
     this.u.uFade.value = 1 - smooth(u, r.len - 2.5, r.len + 1);
     this.mesh.visible = true;
     for (let i = 0; i < 2; i++) {
@@ -929,41 +925,32 @@ export class Wave {
   }
 }
 
-const TREAD_VERT = /* glsl */ `
-attribute float aAge;
-varying vec2 vUv;
-varying float vAge;
-#include <fog_pars_vertex>
-void main() {
-  vUv = uv * 2.0 - 1.0;
-  vAge = aAge;
-  vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
-  gl_Position = projectionMatrix * mvPosition;
-  #include <fog_vertex>
-}`;
-const TREAD_FRAG = /* glsl */ `
-uniform sampler2D uNoise;
-uniform float uLit;
-varying vec2 vUv;
-varying float vAge;
-#include <common>
-#include <fog_pars_fragment>
-void main() {
-  float a = atan(vUv.y, vUv.x);
-  float r = length(vUv);
-  float n = texture2D(uNoise, vUv * 0.33 + vAge * 0.0).r;
-  // Five toes gripping forward, a heel; leaves and earth pushed up along the edge.
-  float toes = 0.62 + 0.20 * cos(a * 5.0 + 0.6) + 0.22 * (n - 0.5);
-  float in_ = smoothstep(toes, toes - 0.14, r);
-  float rim = smoothstep(0.15, 0.0, abs(r - toes - 0.06)) * smoothstep(0.35, 0.65, n);
-  vec3 c = mix(vec3(0.022, 0.016, 0.011), vec3(0.13, 0.085, 0.045), rim) * uLit;
-  float al = max(in_ * 0.72, rim * 0.6) * (1.0 - vAge);
-  if (al < 0.01) discard;
-  gl_FragColor = vec4(c, al);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
-  #include <fog_fragment>
-}`;
+function treadMaterial(noise: THREE.Texture): THREE.MeshLambertMaterial {
+  const m = new THREE.MeshLambertMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.uNoise = { value: noise };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aAge;\nvarying vec2 vFoot;\nvarying float vAge;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFoot = uv * 2.0 - 1.0;\nvAge = aAge;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform sampler2D uNoise;\nvarying vec2 vFoot;\nvarying float vAge;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        {
+          float a = atan(vFoot.y, vFoot.x);
+          float r = length(vFoot);
+          float n = texture2D(uNoise, vFoot * 0.33).r;
+          // Five toes gripping forward, a heel; leaves and earth pushed up along the edge.
+          float toes = 0.62 + 0.20 * cos(a * 5.0 + 0.6) + 0.22 * (n - 0.5);
+          float pit = smoothstep(toes, toes - 0.14, r);
+          float rim = smoothstep(0.15, 0.0, abs(r - toes - 0.06)) * smoothstep(0.35, 0.65, n);
+          diffuseColor.rgb = mix(vec3(0.022, 0.016, 0.011), vec3(0.13, 0.085, 0.045), rim);
+          diffuseColor.a = max(pit * 0.72, rim * 0.6) * (1.0 - vAge);
+          if (diffuseColor.a < 0.01) discard;
+        }`);
+  };
+  m.customProgramCacheKey = () => 'spirit-tread';
+  return m;
+}
 /** s a trodden spot stays. */
 const TREAD_S = 45;
 
@@ -972,7 +959,6 @@ export class Treads {
   readonly mesh: THREE.InstancedMesh;
   private readonly at: number[];
   private readonly age: THREE.InstancedBufferAttribute;
-  private readonly u;
   private next = 0;
   private m = new THREE.Matrix4();
   private q = new THREE.Quaternion();
@@ -986,8 +972,7 @@ export class Treads {
     const g = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
     this.age = new THREE.InstancedBufferAttribute(new Float32Array(most).fill(1), 1).setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('aAge', this.age);
-    this.u = { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), uNoise: { value: noise }, uLit: { value: 1 } };
-    this.mesh = quiet(new THREE.InstancedMesh(g, new THREE.ShaderMaterial({ vertexShader: TREAD_VERT, fragmentShader: TREAD_FRAG, uniforms: this.u, transparent: true, depthWrite: false, fog: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }), most));
+    this.mesh = quiet(new THREE.InstancedMesh(g, treadMaterial(noise), most));
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
     this.mesh.renderOrder = 2;
@@ -1009,7 +994,7 @@ export class Treads {
     this.at[i] = time;
   }
 
-  update(time: number, lit: number): void {
+  update(time: number): void {
     let on = false;
     for (let i = 0; i < this.most; i++) {
       const a = clamp((time - this.at[i]) / TREAD_S, 0, 1);
@@ -1017,7 +1002,6 @@ export class Treads {
       on ||= a < 1;
     }
     this.age.needsUpdate = true;
-    this.u.uLit.value = lit;
     this.mesh.visible = on;
   }
 
@@ -1055,15 +1039,15 @@ export class Fray {
   }
 
   /** (The bits and the marks are stepped by their owner.) */
-  update(time: number, lit: number): void {
+  update(time: number): void {
     this.roots.update(time);
     this.clods.update(time);
-    this.wave.update(time, lit);
-    this.treads?.update(time, lit);
+    this.wave.update(time);
+    this.treads?.update(time);
   }
 
   hide(): void {
-    this.marks.begin(this.marks.time, 1, 1);
+    this.marks.begin(this.marks.time, 1);
     this.marks.end();
     this.roots.mesh.visible = this.clods.mesh.visible = this.wave.mesh.visible = false;
     if (this.treads) this.treads.mesh.visible = false;

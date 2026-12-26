@@ -704,14 +704,14 @@ export class SpiritFx {
     const p = Math.min(1, Math.max(0, (len - left) / len));
     const act = awake ? v.act : '';
     if (f) {
-      f.marks.begin(time, 0.1 + 0.9 * day, 0.7 + 1.1 * day);
+      f.marks.begin(time, 0.7 + 1.1 * day);
       f.marks.tint.splice(0, 3, HUE[0], HUE[1], HUE[2]);
       this.tells(v, act, p, len, left, time, k, few);
       if (act === 'throw') {
         f.clods.held.copy(pose.hold);
         f.clods.holding = pose.held;
       } else f.clods.holding = 0;
-      f.update(time, 0.1 + 0.9 * day);
+      f.update(time);
       f.marks.end();
     }
     this.mist(time, awake ? 1 : 0.4, day, few);
