@@ -289,6 +289,8 @@ import { keetCafe } from './world/keetRooms';
 import { ChurchRooms } from './world/churchRooms';
 import { ChurchLife } from './world/churchLife';
 import { cornerRooms } from './world/cornerCafe';
+import { hallRooms } from './world/lanHall';
+import { LanNear } from './world/lanNear';
 import { inside as insideRing } from './world/houseKeys';
 import { Insides, type InsidePack } from './world/insides';
 import { CAR_REACH, CAR_SLOW, findPortal, PORTALS, portalNear, REACH, type Portal } from '../shared/portals.mjs';
@@ -301,9 +303,11 @@ import CHURCH_GROUND from './data/church_ground.json';
 import { churchPrisms, makeChurch } from '../shared/church.mjs';
 import CAFE_DATA from '../shared/sparrenhof.json';
 import CORNER_DATA from '../shared/corner_cafe.json';
+import HALL_DATA from '../shared/lan_hall.json';
 import HUTS_DATA from '../shared/tree_huts.json';
 import { cafePrisms, makeCafe } from '../shared/sparrenhof.mjs';
 import { cornerPrisms, makeCornerCafe } from '../shared/cornerCafe.mjs';
+import { HALL_PANES, hallPrisms, hallShutPrisms, makeLanHall } from '../shared/lanHall.mjs';
 import { ownBlocks, solidBlocks } from '../shared/solidBlocks.mjs';
 import { carName, doorName, isGuard, isOfficerName, lang, onLang, placeName, playerName, portalName, serverText, setLang, t, whoName } from './i18n';
 import { seat, tellHost } from './seat';
@@ -1225,6 +1229,7 @@ function adaptQuality(took: number, now: number): void {
 const churchAccess = makeChurch(CHURCH_DATA, house.ground + terrain.height(...CHURCH_DATA.origin as [number, number]));
 const cafeAccess = makeCafe(CAFE_DATA, house.ground + terrain.height(...CAFE_DATA.origin as [number, number]), HUTS_DATA); // the café's blocks and stairs to its roofs, and the tree huts
 const cornerAccess = makeCornerCafe(CORNER_DATA, house.ground + terrain.height(...CORNER_DATA.origin as [number, number])); // the café on the corner by the church (world/cornerCafe.ts)
+const hallAccess = makeLanHall(HALL_DATA, house.ground + terrain.height(...HALL_DATA.origin as [number, number])); // the hall beside the school (world/lanHall.ts)
 // The Sparrenhof's forecourt, terrace and café stand where the open data has wood: no ferns or logs on them, nor under the tree huts.
 undergrowth.addBare([...cafeAccess.clear, ...cafeAccess.outlines, ...cafeAccess.huts.map((h) => h.footprint)].map((ring) => [ring as [number, number][]]));
 const world = new World(house.prisms, house.ground, drawnRoofs);
@@ -1309,11 +1314,15 @@ const homeLocks = new HomeLocks({
   relocked: () => (putOutside(), furnishing.redraw()),
 }, house.prisms, house.doors);
 doors.lockedHome = (id) => homeLocks.lockedOfDoor(id);
+// The hall beside the school is a team's base's: shut in Zombies and the games of two teams, for who stands outside it (the server's rule: shared/lanHall.mjs hallShutIn).
+const hallShut = () => !!solo || games.zombies || games.flagOn || games.teamsOn;
+doors.shutNow = (id) => hallAccess.outer.includes(id) && hallShut() && !hallAccess.contains(player.x, player.z);
 // Curtains behind the panes of a home that is locked here: its inside isn't on this page, so the glass showed an empty box (world/curtains.ts).
 const curtains = new Curtains(built.panes, (i) => homeLocks.homeOfPane(i), (id) => homeLocks.isOpen(id), (i) => doors.panes.has(i), scene);
 let curtainsAt = -1e9;
 doors.refresh();
 glass.locked = (i) => {
+  if (i >= HALL_PANES.glass) return true; // the hall beside the school: its panes never break (on the server neither)
   const home = homeLocks.homeOfPane(i);
   return home ? !homeLocks.isOpen(home) : !me && !isKeetPane(i) && !cafeAccess.publicPane(i) && !cornerAccess.publicPane(i); // the cafés' panes break alone as together (world/keet.ts, world/cafeRooms.ts)
 };
@@ -1519,7 +1528,7 @@ const footNow = (aimHeld: boolean): OnFoot => {
     roll: player.rolling,
     play,
     hold,
-    bodied: roofs.busy,
+    bodied: roofs.busy || !!lan?.seated, // at a computer of the LAN party too: your hands on its keys and mouse
     notice: noticeFor(),
     reload: armed ? weapon.reloadDone : null,
   };
@@ -2613,6 +2622,7 @@ weapon.onGlassHit = (i, point, from, normal, pane, w) => {
   else if (glass.locked(i)) {
     // A locked home's panes hold: the bullet chips off, and the way in is explained.
     effects.shot(point, normal, 'black_glass', pane);
+    if (i >= HALL_PANES.glass) return;
     lockHint = 4;
     lockKey = homeLocks.homeOfPane(i) ? 'prompt.locked' : 'prompt.multiplayerOnly';
   }
@@ -3090,6 +3100,7 @@ async function startSolo(id: string): Promise<void> {
       // The café's stairs and the trees' trunks too, from the trees as the server has them (before the models thin them out);
       // at the church the café there, its rooms and doors (world/keet.ts).
       const keetGround = arena.id === 'church' ? await keetForZombies() : null;
+      data = { ...data, prisms: hallShutPrisms(data.prisms ?? [], hallAccess) }; // the hall beside the school is shut in Zombies, as on the server
       ground = villageGround(arena, edge, { ...data, trees: villageTrees ?? data.trees }, churchAccess, cafeAccess, keetGround, cornerAccess, (await import('../shared/roofways.json')).default.blocks as unknown as Prism[]);
       prisms = ground.prisms;
     } finally {
@@ -3097,6 +3108,7 @@ async function startSolo(id: string): Promise<void> {
     }
     if (me || solo) return; // joined a game together meanwhile
   } else prisms = [...insides.housePrisms(house.prisms), ...solidBlocks(house.surroundings?.prisms), ...homeStreet.blocks, ...zombieTrunks(house.surroundings?.trees ?? [], edge)];
+  for (const id of hallAccess.outer) doors.set(id, false); // the hall beside the school is shut while they come
   prepareZombies();
   rewards.wantModels(); // what they will drop
   zombies.bringHorde();
@@ -5434,6 +5446,7 @@ renderer.setAnimationLoop((now: number) => {
       const still = games.blindfolded ? NO_INPUT : { ...NO_INPUT, mouseX: frame.mouseX, mouseY: frame.mouseY, lookX: frame.lookX, lookY: frame.lookY };
       player.facing = footCam.facing; // seen from behind: a climb standing still goes the way your figure faces
       player.ownWay = footCam.facing !== null; // from behind, not aiming: the figure runs every way at full pace
+      lan?.keys(dt, frame, toys?.rest); // at a computer of the LAN party: its little game's keys (world/lanGame.ts)
       player.update(dt, dead || games.blindfolded ? still : frame, camera, took - dt);
       // From behind you or your own eyes (world/footCam.ts). R3 stays the found scope's while you aim with that gun.
       const ownScope = frame.viewPressed && weapon.scopeOwned && frame.aimHeld;
@@ -5444,7 +5457,7 @@ renderer.setAnimationLoop((now: number) => {
       footCam.third = settings.value.thirdPerson;
       hearBody(dt, !dead && !games.blindfolded && Math.hypot(frame.moveX, frame.moveY) > 0.5);
       footCam.wish = Math.hypot(frame.moveX, frame.moveY) > 0.15 ? player.yaw + Math.atan2(-frame.moveX, frame.moveY) : null;
-      footCam.film = toys?.film ?? null; // the darts' own camera
+      footCam.film = lan?.film ?? toys?.film ?? null; // the darts' own camera, or your computer's screen at the LAN party
       footCam.follow(dt, camera, toys ? toys.calm(footNow(frame.aimHeld), dt) : footNow(frame.aimHeld));
     }
     filmDrop(dt); // in a drop: filmed from behind
@@ -5534,6 +5547,7 @@ renderer.setAnimationLoop((now: number) => {
     const nearSint = onFeet ? [sinterklaas, sintMaarten.rider].find((s) => s.near(player.x, player.z, player.feet)) : undefined;
     // In front of the notice board on the square (world/townBoard.ts): E opens the menu's whole leaderboard.
     const nearBoard = onFeet && !games.zombies && townBoard.near(player.x, player.z, player.feet);
+    const nearPoster = onFeet && !!lan?.atPoster(player.x, player.z, player.feet, -Math.sin(player.yaw), -Math.cos(player.yaw)); // the game night's, by the hall's door
     // In the church: a candle on the stand, the rope of the bell (world/churchLife.ts).
     const nearChurch = onFeet && church?.level(player.x, player.z, player.feet) ? churchLife.near(player.x, player.feet, player.z, camera.getWorldDirection(churchWay)) : null;
     // A swing's seat within reach (toys/toys.ts): E sits you down on it, and again gets you off.
@@ -5587,15 +5601,18 @@ renderer.setAnimationLoop((now: number) => {
       bikeOff: onBike && { line: () => (bikeHint <= 0 ? ''
         : bikes.ridden?.kind === 'mtb' ? mode === 'touch' ? t('prompt.mtbTouch', { speed: kmh(bikes.ridden.speed), use }) : t('prompt.mtbRiding', { speed: kmh(bikes.ridden.speed), jump: key('jump', mode), view: key('horseView', mode), use })
         : t('prompt.cycling', { speed: kmh(bikes.ridden?.speed ?? 0), bell: key('bell', mode), use })), use: () => getOffBike() },
-      seat: toys?.sitting && { line: toyLine, use: () => toys!.stand() },
+      seat: toys?.sitting && {
+        line: () => (lan?.party?.hint ? t(lan.party.hint === 'run' ? 'prompt.lanRun' : 'prompt.lanPlay', { use, move: key('move', mode), fire: key(action ? 'shoot' : 'click', mode) }) : toyLine()),
+        use: () => void (lan?.party?.stop() || toys!.stand()),
+      },
       door: target && {
         click: !action, // in Explore a click opens doors too
-        line: () => t(target.home ? 'home.door' : target.locked ? 'prompt.locked' : target.open ? 'prompt.close' : 'prompt.open', { key: key(action ? 'use' : 'click', mode), door: doorName(target.name) })
+        line: () => target.shut ? t('prompt.hallShut') : t(target.home ? 'home.door' : target.locked ? 'prompt.locked' : target.open ? 'prompt.close' : 'prompt.open', { key: key(action ? 'use' : 'click', mode), door: doorName(target.name) })
           + (homeLocks.accountDoor(target.id) ? `  ·  ${t('home.byAccount')}` : ''), // a home the account opens for good
         use: () => {
           const home = target.home && findHome(target.home); // a locked home (src/world/homeLocks.ts): the door asks for its code
           if (home) homeCard.show(home, menu.mode === 'pad');
-          if (target.home) return;
+          if (target.home || target.shut) return;
           target.toggle();
           if (target.locked) {
             lockHint = 4;
@@ -5643,6 +5660,7 @@ renderer.setAnimationLoop((now: number) => {
           leaderboard.reveal();
         },
       },
+      poster: nearPoster && { line: () => t('prompt.lanPoster', { use }), use: () => lan!.sign() },
       swing: nearSwing >= 0 && { line: () => t('toy.sit', { use }), use: () => toys!.sit(nearSwing, { ...player.velocity, x: player.x, z: player.z, feet: player.feet, yaw: player.yaw }) },
       game: nearPlay && game && { line: () => t(game.line, { use }), use: game.how === 'full' ? undefined : () => toys!.play.start({ x: player.x, z: player.z, feet: player.feet, yaw: footCam.facing ?? player.yaw }) },
       bench: nearRest && { line: () => t('toy.rest', { use }), use: () => toys!.rest.sit(footCam.facing ?? player.yaw) },
@@ -5945,6 +5963,7 @@ renderer.setAnimationLoop((now: number) => {
   snowPrints.update(dt); // and where feet and wheels went, they left a print
   keetLife.update(dt, camera.position, mood.night, !phone && quality !== 'low'); // the church café's two lights, its terrace (world/keet.ts)
   for (const c of cafes) c.update(dt, camera.position, mood.night, !phone && quality !== 'low', indoorLight); // the three cafés' rooms (world/cafeRooms.ts)
+  lan?.update(dt, camera.position, driving || riding || horses.mounted >= 0 ? null : lanEye.set(player.x, player.feet + (toys?.rest.sitting ? 1.2 : 1.6), player.z), mood.night, !phone && quality !== 'low', hallShut()); // the LAN party in the hall (world/lanParty.ts)
   church?.update(dt, camera, mood.night, !phone && quality !== 'low', indoorLight); // the church's (world/churchRooms.ts)
   insides.update(camera.position, mood.night, !phone && quality !== 'low', indoorLight, camera.getWorldDirection(villagerLook)); // the homes' rooms with their light (world/homeRooms.ts)
   ao.soften(cafes.some((c) => c.inside) || church?.inside ? 0.45 : insides.inRooms ? 0.12 : 1, dt); // a home's own light has its corners in it: on top of that this drew steps along the ceilings
@@ -6042,6 +6061,7 @@ renderer.setAnimationLoop((now: number) => {
     ...roadLife.traffic.cars,
     ...cars.filter((c) => (driving && c === car) || !!c.driver).map((c) => ({ x: c.x, z: c.z, yaw: c.yaw, length: c.spec.length, width: c.spec.width })),
   ]);
+  lan?.end();
   horses.update(dt, camera.position, !phone && quality !== 'low' ? renderer : null); // on Medium and up the finer horses (world/horseFine.ts)
   // Your figure in the saddle while filmed from behind (world/horseCam.ts), where the horse is drawn this frame.
   horseCam.pose(dt, horses.mySeat(), { yaw: camera.rotation.y, pitch: horses.look.pitch, armed: weapon.enabled && !games.peaceful, aim: false, weapon: weapon.current, eye: camera.position },
@@ -6227,6 +6247,9 @@ function fromCafes<T>(ask: (c: CafeRooms) => T | null): T | null {
   }
   return null;
 }
+/** The LAN party in the hall beside the school (world/lanParty.ts), once the hall is there. */
+let lan: LanNear | null = null;
+const lanEye = new THREE.Vector3();
 /** The church's inside, once its outside is in: public as well (world/churchRooms.ts). */
 let church: ChurchRooms | null = null;
 /**
@@ -6629,7 +6652,7 @@ async function buildVillage(): Promise<void> {
   if (toysMod && gardenProps.placed.length) {
     toys = player.toy = avatars.toy = new toysMod.Toys(world, gardenProps.placed);
     footCam.soft = (x, z, y) => toys!.floorAt(x, z, y);
-    toys.rest.taken = (x, z) => villagers.satAt(x, z);
+    toys.rest.taken = (x, z) => villagers.satAt(x, z) || !!lan?.taken(x, z);
     minimap.games = toysMod.MARKS;
     toys.play.me = () => me?.username ?? '';
     toys.play.together = () => net.connected;
@@ -6704,11 +6727,11 @@ async function buildVillage(): Promise<void> {
   // The end house's own walls, floors and doors take the place of its plain block once its inside has come (until then
   // the plain block stands, and its doors, windows and lawn are the shell's).
   const off = switchedOff(models); // a model's open side: its data block not solid either (world/villageHouses.ts)
-  const villageBlocks = cornerPrisms(cafePrisms(churchPrisms(data.prisms ?? [], churchAccess), cafeAccess), cornerAccess).filter((p) => (!endHouse?.replaces(p) || endHouse.standIn(p)) && !brickHouse?.replaces(p) && !friendsHouse?.replaces(p) && !home6House?.replaces(p) && !keet?.replaces(p) && !off(p));
-  const drawnBlocks = new Set([...(kept.prisms ?? []), ...churchAccess.prisms, ...cafeAccess.prisms, ...cornerAccess.prisms]);
+  const villageBlocks = hallPrisms(cornerPrisms(cafePrisms(churchPrisms(data.prisms ?? [], churchAccess), cafeAccess), cornerAccess), hallAccess).filter((p) => (!endHouse?.replaces(p) || endHouse.standIn(p)) && !brickHouse?.replaces(p) && !friendsHouse?.replaces(p) && !home6House?.replaces(p) && !keet?.replaces(p) && !off(p));
+  const drawnBlocks = new Set([...(kept.prisms ?? []), ...churchAccess.prisms, ...cafeAccess.prisms, ...cornerAccess.prisms, ...hallAccess.prisms]);
   const firstBlock = world.addPrisms(villageBlocks, (p) => !drawnBlocks.has(p)); // the rest: a model stands for it
   breakage.addBlocks(firstBlock, villageBlocks, kept.prisms ?? []); // its hedges and light fences break (those the tiles draw)
-  const open = new Set([...churchAccess.prisms, ...cafeAccess.prisms, ...cornerAccess.prisms]); // you see in through their doors and windows
+  const open = new Set([...churchAccess.prisms, ...cafeAccess.prisms, ...cornerAccess.prisms, ...hallAccess.prisms]); // you see in through their doors and windows
   hidden!.add(villageBlocks, (p) => !drawnBlocks.has(p), (p) => open.has(p));
   helis.settle(); // the church's helicopter onto its deck, now there (src/heliPilot.ts)
   roofs.open(playing);
@@ -6763,6 +6786,12 @@ async function buildVillage(): Promise<void> {
   if (keetHouse) cafes.push(keetCafe(keetHouse, (on) => keetLife.setPlain(on), keetIn, cafeDeps)); // the one at the church: its rooms' looks, once its floors are in
   if (cafeModel) cafes.push(new CafeRooms(SPARRENHOF, cafeAccess, cafeModel, cafeDeps));
   if (townModel) cafes.push(cornerRooms(cornerAccess, townModel, (x, z) => house.ground + terrain.height(x, z), cafeDeps));
+  const schoolModel = models.find((m) => m.userData.landmark === 'school');
+  if (schoolModel) {
+    const rooms = hallRooms(hallAccess, schoolModel, (x, z) => house.ground + terrain.height(x, z), cafeDeps), [x, z] = HALL_DATA.origin;
+    cafes.push(rooms);
+    lan = new LanNear({ hall: hallAccess, rooms, scene, villagers, origin: new THREE.Vector3(x, house.ground + terrain.height(x, z), z), low: phone || quality === 'low', prepare: precompile, after: playing, names: () => [...online.keys()].map(playerName), open: (id) => doors.isOpen(id), lamps: (...a) => keetLife.lend(...a) });
+  }
   for (const c of cafes) {
     data.groundCuts.cells.push(...c.spec.ground.groundCuts.cells);
     data.groundCuts.tris.push(...c.spec.ground.groundCuts.tris);
@@ -7427,6 +7456,8 @@ if (import.meta.env.DEV) {
       keetCafe: () => cafes.find((c) => c.spec.id === 'keet') ?? null,
       sparrenhof: () => cafes.find((c) => c.spec === SPARRENHOF) ?? null,
       cornerCafe: () => cafes.find((c) => c.spec.id === 'corner_cafe') ?? null,
+      lanHall: () => cafes.find((c) => c.spec.id === 'lan_hall') ?? null,
+      lan: () => lan,
       church: () => church,
       churchLife, // its candles, its rope, its clock (world/churchLife.ts)
       countryside: () => countryside,

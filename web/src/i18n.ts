@@ -460,6 +460,21 @@ const en = {
   'board.sub.games': 'Hide and seek, tag, treasure hunt, teams',
   'board.pageOf': '{n} / {total}',
   'prompt.board': '{use}  See the whole leaderboard',
+  // The LAN party in the hall beside the school (world/lanParty.ts)
+  'lan.title': 'Game night',
+  'lan.days': 'days to go',
+  'lan.tomorrow': 'Tomorrow',
+  'lan.today': 'Today',
+  'lan.playing': 'Playing now',
+  // On the computer you sit at (world/lanGame.ts): capitals of 3 by 5 dots, so short
+  'lan.gnomes': 'Find the gnomes',
+  'lan.press': 'Click to play',
+  'lan.best': 'Best',
+  'lan.yours': 'Score',
+  'lan.record': 'New best',
+  'prompt.lanPlay': '{fire}  Play  ·  {use}  Stand up',
+  'prompt.lanRun': '{move}  Run  ·  {use}  Stop',
+  'prompt.lanPoster': '{use}  Sign up for the game night',
   'prompt.candle': '{use}  Light a candle',
   'prompt.rope': '{use}  Ring the bell',
 
@@ -785,6 +800,12 @@ const en = {
   'todo.cafe.title': 'Café Onder den Toren',
   'todo.cafe.where': 'On the corner of the church square',
   'todo.cafe.lead': 'Step in and look around, the stove is lit.',
+  'todo.lan.title': 'LAN party',
+  'todo.lan.where': 'Veerleheem, the hall beside the school',
+  'todo.lan.lead': 'Four rows of computers, and everyone plays Brieltje.',
+  'todo.lan.sit': 'Sit down at a free computer',
+  'todo.lan.night': 'The big screen counts down to the real game night.',
+  'todo.lan.shut': 'The hall is closed in Zombies and team games.',
   'todo.pool.title': 'Pool and darts',
   'todo.pool.where': 'In de Oude Keet, across from the church door',
   'todo.pool.lead': 'The balls are racked and a cue lies ready.',
@@ -1296,6 +1317,7 @@ const en = {
   'prompt.fall': 'Free fall · {move} to steer · hold {dive} to dive · {open} opens your parachute',
   'prompt.stick': 'the stick',
   'prompt.locked': 'This home is locked.\nYou need its access code.',
+  'prompt.hallShut': 'The hall is closed during this game.',
   'fb.title': 'Enjoying Brieltje?',
   'fb.sub': 'A quick rating helps Yoshi. Everything here is optional.',
   'fb.stars': 'Your rating',
@@ -1931,6 +1953,8 @@ const en = {
   'place.trackSub': 'quads and mountain bikes',
   'place.keet': 'In de Oude Keet',
   'place.keetSub': 'Café by the church',
+  'place.lan': 'Veerleheem',
+  'place.lanSub': 'LAN party',
 
   // ---- The furniture planner
   'spawn.clown': 'Clown',
@@ -2634,6 +2658,21 @@ const nl = {
   'board.sub.games': 'Verstoppertje, tikkertje, schattenjacht, teams',
   'board.pageOf': '{n} / {total}',
   'prompt.board': '{use}: het volledige klassement bekijken',
+  // The LAN party in the hall beside the school (world/lanParty.ts)
+  'lan.title': 'Game night',
+  'lan.days': 'dagen te gaan',
+  'lan.tomorrow': 'Morgen',
+  'lan.today': 'Vandaag',
+  'lan.playing': 'Nu aan het spelen',
+  // On the computer you sit at (world/lanGame.ts): capitals of 3 by 5 dots, so short
+  'lan.gnomes': 'Zoek de kabouters',
+  'lan.press': 'Klik om te spelen',
+  'lan.best': 'Beste',
+  'lan.yours': 'Score',
+  'lan.record': 'Nieuw record',
+  'prompt.lanPlay': '{fire}: spelen  ·  {use}: opstaan',
+  'prompt.lanRun': '{move}: lopen  ·  {use}: stoppen',
+  'prompt.lanPoster': '{use}: inschrijven voor de game night',
   'prompt.candle': '{use}: een kaarsje aansteken',
   'prompt.rope': '{use}: de klok luiden',
 
@@ -2953,6 +2992,12 @@ const nl = {
   'todo.cafe.title': 'Café Onder den Toren',
   'todo.cafe.where': 'Op de hoek van het kerkplein',
   'todo.cafe.lead': 'Kom binnen, de kachel brandt.',
+  'todo.lan.title': 'LAN-party',
+  'todo.lan.where': 'Veerleheem, de zaal naast de school',
+  'todo.lan.lead': 'Vier rijen computers, en iedereen speelt Brieltje.',
+  'todo.lan.sit': 'Ga aan een vrije computer zitten',
+  'todo.lan.night': 'Het grote scherm telt af naar de echte game night.',
+  'todo.lan.shut': 'In Zombies en in teamspellen is de zaal dicht.',
   'todo.pool.title': 'Pool en vogelpik',
   'todo.pool.where': 'In de Oude Keet, tegenover de kerkdeur',
   'todo.pool.lead': 'De ballen liggen klaar, de keu ook.',
@@ -3460,6 +3505,7 @@ const nl = {
   'prompt.fall': 'Vrije val · stuur met {move} · houd {dive} ingedrukt om te duiken · {open} opent je parachute',
   'prompt.stick': 'de stick',
   'prompt.locked': 'Deze woning is afgesloten.\nJe hebt de toegangscode nodig.',
+  'prompt.hallShut': 'De zaal is dicht tijdens dit spel.',
   'fb.title': 'Vind je Brieltje leuk?',
   'fb.sub': 'Een snelle score helpt Yoshi. Alles hier is vrijblijvend.',
   'fb.stars': 'Jouw score',
@@ -4080,6 +4126,8 @@ const nl = {
   'place.trackSub': 'quads en mountainbikes',
   'place.keet': 'In de Oude Keet',
   'place.keetSub': 'Café aan de kerk',
+  'place.lan': 'Veerleheem',
+  'place.lanSub': 'LAN-party',
 
   // ---- The furniture planner
   'spawn.clown': 'Clown',
@@ -4545,6 +4593,8 @@ const PLACES_NL: Record<string, string> = {
   Bar: 'Gelagzaal', 'Party hall': 'Feestzaal', 'Back passage': 'Gang', 'Café kitchen': 'Cafékeuken',
   // the café on the corner by the church (tools/corner_cafe_plan.py)
   Taproom: 'Gelagzaal', 'Card room': 'Kaartkamer', 'Café passage': 'Gang', 'Billiard room': 'Biljartkamer',
+  // the hall beside the school (tools/lan_hall_plan.py)
+  'Village hall': 'Zaal', Stage: 'Podium', 'Hall entrance': 'Inkomhal', 'Hall kitchen': 'Keuken van de zaal', 'Hall store': 'Berging van de zaal',
 };
 /** The church's blocks (shared/church.json) are named by id: their English names. */
 const PLACES_EN: Record<string, string> = {
@@ -4589,6 +4639,9 @@ const DOORS_NL: Record<string, string> = {
   'door to the back passage': 'deur naar de gang', 'door to the café kitchen': 'deur naar de cafékeuken', 'door to the party hall': 'deur naar de feestzaal',
   // the café on the corner by the church (tools/corner_cafe_plan.py)
   'café door': 'cafédeur', 'door to the billiard room': 'deur naar de biljartkamer',
+  // the hall beside the school (tools/lan_hall_plan.py)
+  'front door of the hall': 'voordeur van de zaal', 'door to the hall': 'deur naar de zaal', 'door to the playground': 'deur naar de speelplaats',
+  'kitchen door': 'keukendeur', 'store door': 'deur van de berging',
 };
 export function doorName(name: string): string {
   if (current === 'en') return name;

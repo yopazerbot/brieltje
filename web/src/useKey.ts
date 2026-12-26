@@ -33,6 +33,7 @@ export const ORDER = [
   'sint',
   'church', // a candle on the church's stand, the rope of its bell
   'board',
+  'poster', // by the door of the hall beside the school: the game night's sign-up page
   'swing',
   'game',
   'bench',

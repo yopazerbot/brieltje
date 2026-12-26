@@ -22,8 +22,8 @@ import { snowy } from './snowCover';
 const REACH = 150;
 const LONG = { at: [475.4, -796.68], to: [481.64, -840.06] } as const;
 const PAVILION = { at: [452.56, -810.06], to: [455.68, -830.85], deep: 6.85, from: 3.4, long: 21.02 } as const;
-/** The windows' middles along each wall (tools/school.py), their width, foot and head */
-const LONG_WINDOWS = { at: [3.6, 7, 10.4, 16.2, 19.6, 23, 28.8, 32.2, 35.6, 41.2], half: 1.2, low: 1.35, high: 2.6 };
+/** The windows' middles along each wall (tools/school.py), their width, foot and head; the long wall's from past the hall (world/lanHall.ts), whose windows have nothing of the children's */
+const LONG_WINDOWS = { at: [28.8, 32.2, 35.6, 41.2], half: 1.2, low: 1.35, high: 2.6 };
 const PAVILION_WINDOWS = { at: [2.1, 4.9, 7.7, 12.8, 15.6], half: 1, low: 0.8, high: 2.2 };
 /** How far the panes lie back in the wall, less a hair */
 const PANE = 0.152;
@@ -154,15 +154,15 @@ class SchoolYard {
     const wall = (g: THREE.BufferGeometry) => solid.push(g.translate(0, base, 0));
     for (const [w, h, x, y] of [[0.9, 0.05, 8.7, 1.62], [0.9, 0.05, 8.7, 0.78], [0.05, 0.89, 8.27, 1.2], [0.05, 0.89, 9.13, 1.2]]) wall(box(w, h, 0.06, [x, y, -0.03], '#8a6a48'));
     wall(box(0.8, 0.8, 0.03, [8.7, 1.2, -0.02], '#28332f'));
-    const round = (radius: number, deep: number, z: number, colour: string) => part(new THREE.CylinderGeometry(radius, radius, deep, 28).rotateX(Math.PI / 2), colour, new THREE.Matrix4().makeTranslation(13.3, 2.95, z));
+    const round = (radius: number, deep: number, z: number, colour: string) => part(new THREE.CylinderGeometry(radius, radius, deep, 28).rotateX(Math.PI / 2), colour, new THREE.Matrix4().makeTranslation(20.1, 2.95, z));
     wall(round(0.23, 0.07, -0.035, '#2c2f33'));
     wall(round(0.205, 0.074, -0.035, '#f0eee6'));
     for (let k = 0; k < 12; k++) {
       const a = (k * Math.PI) / 6;
-      wall(bar([13.3 + Math.sin(a) * 0.16, 2.95 + Math.cos(a) * 0.16, -0.075], [13.3 + Math.sin(a) * 0.185, 2.95 + Math.cos(a) * 0.185, -0.075], 0.012, '#26282b'));
+      wall(bar([20.1 + Math.sin(a) * 0.16, 2.95 + Math.cos(a) * 0.16, -0.075], [20.1 + Math.sin(a) * 0.185, 2.95 + Math.cos(a) * 0.185, -0.075], 0.012, '#26282b'));
     }
-    wall(bar([13.3, 2.95, -0.077], [13.3 + 0.09, 2.95 + 0.05, -0.077], 0.018, '#26282b'));
-    wall(bar([13.3, 2.95, -0.079], [13.3 + 0.02, 2.95 + 0.155, -0.079], 0.012, '#26282b'));
+    wall(bar([20.1, 2.95, -0.077], [20.1 + 0.09, 2.95 + 0.05, -0.077], 0.018, '#26282b'));
+    wall(bar([20.1, 2.95, -0.079], [20.1 + 0.02, 2.95 + 0.155, -0.079], 0.012, '#26282b'));
     [['#2f5f94', '#d8a636'], ['#a83a4c', '#e2dccd'], ['#3f7a55', '#20262a'], ['#5a4a86', '#d98a3a'], ['#2b2f36', '#4f9fc0']].forEach(([c, trim], k) => {
       const x = k < 3 ? 11.78 + k * 0.33 : 14.1 + (k - 3) * 0.38;
       solid.push(put(bag(c, trim), x, yard(x, -0.1), -0.02, (r() - 0.5) * 0.3, 0.1));

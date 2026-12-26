@@ -41,7 +41,7 @@ interface Panel {
 }
 
 /** A door you look at within reach, and how to open or shut it. */
-export interface DoorInSight { id: string; name: string; open: boolean; locked: boolean; home: string | null; kind?: DoorKind; toggle: () => void }
+export interface DoorInSight { id: string; name: string; open: boolean; locked: boolean; home: string | null; shut?: boolean; kind?: DoorKind; toggle: () => void }
 
 interface Door {
   spec: DoorSpec;
@@ -229,6 +229,8 @@ export class Doors {
    * main house, the bungalow and the end house open only with their codes. Set by main.ts.
    */
   lockedHome: (doorId: string) => string | null = () => null;
+  /** Whether door `id` can't be opened now, by the game that is on (the hall beside the school: shared/lanHall.mjs hallShutIn). Set by main.ts. */
+  shutNow: (doorId: string) => boolean = () => false;
   /** What the server said of doors not here yet (a house whose inside comes later), for when they come. */
   private pending = new Map<string, { open: boolean; dir?: number }>();
 
@@ -379,6 +381,7 @@ export class Doors {
       open: door.target === 1,
       locked: !!home,
       home,
+      shut: door.target === 0 && this.shutNow(door.spec.id),
       kind: door.kind,
       toggle: () => this.swing(door.spec.id, camera.position),
     };
@@ -387,7 +390,7 @@ export class Doors {
   /** You open door `id` or shut it, standing at `from`; halfway it turns back. */
   swing(id: string, from: { x: number; z: number }): void {
     const door = this.doors.find((d) => d.spec.id === id);
-    if (!door || this.lockedHome(id)) return;
+    if (!door || this.lockedHome(id) || (door.target === 0 && this.shutNow(id))) return;
     door.target = door.target === 1 ? 0 : 1;
     door.by = 'you';
     const p = door.panels[0];
