@@ -8,6 +8,7 @@ import type { Piece, TileData } from './tiles';
 import { fieldRows } from './fields';
 import { sway } from './wind';
 import { paneGeometry, paneLook, paneMaterial, porchPoolMaterial, COVER, sashes, transomDown } from './windows';
+import { windowLight, windowLightMaterial } from './windowLight';
 import { brickLook, byteAttribute, frameColour, glazeable, Houses, isBrick, renderable, roofLook, stable } from './facadeLook';
 import { brickSurface } from './brickSurface';
 import { toneClayRoof } from './roofTone';
@@ -525,6 +526,7 @@ function buildOpenings(list: Opening[], ground: number, houses: Houses, pitched:
   const edges: THREE.BufferGeometry[] = [];
   const glass: THREE.BufferGeometry[] = [];
   const pools: THREE.BufferGeometry[] = [];
+  const spills: THREE.BufferGeometry[] = [];
   const pots: DoorPot[] = [];
   const sill = new THREE.Color('#d8d3c7');
   const trim: OpeningContext = { houses, groundAt: (x, z) => ground + terrain.height(x, z), pitched, list };
@@ -583,9 +585,12 @@ function buildOpenings(list: Opening[], ground: number, houses: Houses, pitched:
       // On some houses a transom under a top light in the taller windows (world/houseStyle.ts).
       // Not in a garden door (1.9 m or more: world/windows.ts paneLook), where it would cross at chest height.
       const transom = !!round.style?.transom && h >= 1.25 && h < 1.9 && w >= 0.45;
-      glass.push(paneGeometry(out(0.053), d, n, w, h, {
-        ...paneLook(mid.x, mid.z, n.x, n.z, upper, i, h >= 1.9), home, frame, bars: (w > 1.3 ? 1 : 0) + (transom ? 2 : 0), ...(o.shed && { cell: COVER.none, home: 0 }),
-      }, mid.x + mid.y + mid.z * 1.7));
+      const look = { ...paneLook(mid.x, mid.z, n.x, n.z, upper, i, h >= 1.9), home, frame, bars: (w > 1.3 ? 1 : 0) + (transom ? 2 : 0), ...(o.shed && { cell: COVER.none, home: 0 }) };
+      glass.push(paneGeometry(out(0.053), d, n, w, h, look, mid.x + mid.y + mid.z * 1.7));
+      if (!upper && !o.shed && cardsBuilt()) {
+        const light = windowLight(out(0.06), d, n, w, y0, y1, trim.groundAt, look.seed, home, look.cell === COVER.venetian || look.cell === COVER.shutter);
+        if (light) spills.push(light);
+      }
       if (w > 1.3) near.push(boxSides(slab(out(0.056), d, n, 0.06, h, 0.02, frame), [0, 1, 4]));
       if (cardsBuilt()) {
         const q = spot(0.053);
@@ -669,6 +674,11 @@ function buildOpenings(list: Opening[], ground: number, houses: Houses, pitched:
   if (pools.length) {
     out.push({ material: porchPoolMaterial(), geometry: mergeGeometries(pools), tag: 'glass', shadow: false, small: true, order: 2 });
     pools.forEach((g) => g.dispose());
+  }
+  // And what the lit rooms downstairs throw on the ground (world/windowLight.ts), near you only.
+  if (spills.length) {
+    out.push({ material: windowLightMaterial(), geometry: mergeGeometries(spills), tag: 'glass', shadow: false, small: true, close: true, order: 2 });
+    spills.forEach((g) => g.dispose());
   }
   return out;
 }

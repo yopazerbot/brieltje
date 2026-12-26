@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { probeOn, usesProbe } from './glassLook';
 import { powerLeft } from './power';
+import { EVENING, EVENING_STRENGTH, eveningClock, eveningTime } from './evening';
+import { setWindowLight } from './windowLight';
 
 /**
  * The glass of the village's own windows (the open-data houses; world/surroundings.ts builds the
@@ -22,7 +24,8 @@ import { powerLeft } from './power';
  * it, worked out per pixel of glass from the view ray (interior mapping: no geometry, so it costs only
  * where glass is drawn). Each room has its own depth, walls, floor, a cabinet or sofa, a picture, a door,
  * and about one in ten its curtains closed, all from one number per window. Low and phones get a flat
- * back wall in the room's colour instead. At night (setWindowNight) about half the rooms light up warm.
+ * back wall in the room's colour instead. At night (setWindowNight) about half the rooms light up warm, each in its own
+ * way, and in many the curtains are drawn (world/evening.ts).
  *
  * Further than FRAMES_FAR metres the pane draws its own frame (25 Dec 2026): it takes in the 5 cm round the glass and
  * paints the frame, the bar and the transom there, each as large a share of a pixel as it covers. The modelled ones are
@@ -135,10 +138,7 @@ export interface PaneLook {
   room: number;
   /** Metres from the floor of the room behind to the bottom of the glass */
   sill: number;
-  /**
-   * The room's own number, 0 to 1: its depth, walls, floor and furniture follow from it, and at night
-   * whether its light is on (below one half: on).
-   */
+  /** The room's own number, 0 to 1: its depth, walls, floor and furniture follow from it, and its evening (world/evening.ts) */
   seed: number;
   /** The household's number, 0 to 1 (the house's key): its rooms' lights at night agree a little; default from the place */
   home?: number;
@@ -259,8 +259,6 @@ export function sashes<T extends THREE.MeshStandardMaterial>(m: T): T {
 
 /** At night: 0 by day, 1 at full night (setWindowNight). */
 const night = { value: 0 };
-/** Seconds, for the televisions' flicker. */
-const clock = { value: 0 };
 
 /**
  * How dark it is, from 0 (day) to 1 (night): about half the rooms behind the village's windows light up
@@ -269,9 +267,10 @@ const clock = { value: 0 };
  */
 export function setWindowNight(amount: number): void {
   night.value = Math.min(1, Math.max(0, Number.isFinite(amount) ? amount : 0));
-  clock.value = (performance.now() / 1000) % 3600;
+  eveningTime(performance.now());
   poolMat.visible = rooms && night.value * powerLeft.value > 0.02; // the porch lights' pools: Medium and up, from dusk
   poolMat.color.setScalar(night.value * powerLeft.value);
+  setWindowLight(night.value, rooms); // and what the lit rooms throw on the ground
 }
 
 /** The glass materials made so far, to switch the rooms behind them with the graphics preset. */
@@ -289,6 +288,7 @@ poolMat.visible = false;
 poolMat.name = 'porch_pools';
 poolMat.userData.noRay = true; // world/tiles.ts: its meshes are never hit by a shot
 poolMat.userData.noGroundShade = true; // and throw no shade on the ground's bake (world/groundShade.ts)
+poolMat.userData.anyOrder = true; // added light: only the parts in view, in whatever order (world/tiles.ts)
 
 /** The pools' material (one for every tile). */
 export function porchPoolMaterial(): THREE.Material {
@@ -392,10 +392,10 @@ export function paneMaterial(): THREE.MeshStandardMaterial {
     shader.uniforms.coverings = { value: coverings() };
     shader.uniforms.windowNight = night;
     shader.uniforms.windowPower = powerLeft; // fewer rooms lit on a horror night, then none
-    shader.uniforms.windowTime = clock;
+    shader.uniforms.windowTime = eveningClock;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 look;\nattribute vec4 room;\nattribute vec2 home;\nattribute vec4 frame;\nflat varying vec4 vFrame;\nvarying vec4 vLook;\nvarying vec4 vRoom;\nvarying vec2 vHome;\nvarying vec2 vPane;\n#ifdef ROOMS\nvarying vec3 vRay;\n#endif')
-      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvLook = look;\nvRoom = room;\nvHome = home;\nvPane = uv;')
+      .replace('#include <common>', `#include <common>\nattribute vec4 look;\nattribute vec4 room;\nattribute vec2 home;\nattribute vec4 frame;\nuniform float windowNight;\nuniform float windowPower;\nuniform float windowTime;\nflat varying vec4 vFrame;\nflat varying vec4 vEvening;\nvarying vec4 vLook;\nvarying vec4 vRoom;\nvarying vec2 vHome;\nvarying vec2 vPane;\n#ifdef ROOMS\nvarying vec3 vRay;\n#endif\n${EVENING}`)
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvLook = look;\nvRoom = room;\nvHome = home;\nvPane = uv;\nvEvening = eveningRoom(room.w, home.x, mod(home.y, 2.0), windowNight, windowPower, windowTime);')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         // Further off the pane takes in its frame (along the wall as u runs, and up) and draws it (below).
         vFrame = vec4(frame.rgb * frame.rgb, 0.0);
@@ -429,9 +429,11 @@ export function paneMaterial(): THREE.MeshStandardMaterial {
         varying vec2 vHome;
         varying vec2 vPane;
         flat varying vec4 vFrame;
+        flat varying vec4 vEvening; // how its lamps burn, how white, a television, how far its curtains are drawn (world/evening.ts)
         #ifdef ROOMS
         varying vec3 vRay;
         #endif
+        ${EVENING}
         // How much of a pixel "wide" metres across a strip covers that runs from 0 to "across" metres, the pixel's middle at
         // "at". A strip thinner than a pixel is drawn a pixel wide and as much fainter: wherever it falls between the pixels
         // the line is as bright, with no beads along it.
@@ -452,36 +454,33 @@ export function paneMaterial(): THREE.MeshStandardMaterial {
           // What is behind the glass: the covering's cell (kept off its edges, where the next cell starts).
           vec2 p = clamp(vec2(vLook.w < 0.0 ? 1.0 - vPane.x : vPane.x, vPane.y), 0.03, 0.97);
           float cellNo = vLook.x > 7.5 ? 0.0 : vLook.x; // a shutter or a plant: the bare glass's cell, then drawn below
-          vec3 cover = texture2D(coverings, (vec2(mod(cellNo, 4.0), floor(cellNo * 0.25)) + p) * vec2(0.25, 0.5)).rgb;
           // The room's own numbers (from its seed): walls, floor, depth, furniture, lamp; about one in ten has its curtains closed.
           float seed = vRoom.w;
           vec4 r = fract(seed * vec4(17.31, 31.7, 57.13, 91.9) + vec4(0.0, 0.13, 0.71, 0.37));
           vec3 wall = WALLS[int(r.x * 7.999)];
-          float through = abs(vLook.x - float(${COVER.venetian})) < 0.5 ? 0.2 : 1.0; // light through the covering at night
-          // The evening, house by house and room by room: about one house in seven has nobody in (all dark); downstairs
-          // more rooms light up as it gets dark, upstairs few at dusk and some more by full night.
-          float home = vHome.x;
-          float upper = mod(vHome.y, 2.0);
-          float share = upper > 0.5 ? mix(0.06, 0.3, windowNight * windowNight) : mix(0.3, 0.66, windowNight);
-          float on = windowNight * step(0.14, home) * step(fract(seed * 7.31 + home * 3.7), share * windowPower - 0.001);
-          // Its light: warm (most), a neutral white, a cool white; a few dim (a lamp in the next room); in about one
-          // lit room in twenty downstairs a television's blue flicker.
-          float tint = fract(seed * 13.7 + home * 1.3);
-          vec3 lamp = tint < 0.55 ? vec3(1.0, 0.55, 0.24) : tint < 0.85 ? vec3(1.0, 0.74, 0.47) : vec3(0.8, 0.86, 1.0);
-          lamp *= fract(seed * 23.1) < 0.2 ? 0.3 : 0.7 + 0.6 * fract(seed * 41.3);
-          float tv = (1.0 - upper) * step(fract(seed * 53.7 + home * 9.1), 0.05);
-          float flick = 0.55 + 0.45 * fract(sin(floor(windowTime * 6.0 + seed * 91.0) * 12.9898) * 43758.5453);
-          lamp = mix(lamp, vec3(0.3, 0.45, 1.0) * flick, tv * 0.8);
-          // Curtains: about one room in ten by day; at night most lit rooms upstairs and a third downstairs, glowing.
-          float drawn = step(fract(seed * 61.3 + home * 5.1), upper > 0.5 ? 0.7 : 0.3) * step(0.5, on);
-          if (r.w < 0.1 || drawn > 0.5) {
+          // The evening (world/evening.ts): this room's lamps, its television, its curtains.
+          float on = step(0.001, vEvening.x);
+          float over = step(0.4, vEvening.y); // a bright lamp at the ceiling, which lights all of the room; the others stand about
+          vec3 lamp = eveningLamp(vEvening.y) * vEvening.x;
+          vec3 screen = vEvening.z > 0.5 ? eveningScreen(seed, windowTime) : vec3(0.0);
+          float shut = r.w < 0.1 ? 1.0 : vEvening.w;
+          bool venetian = abs(vLook.x - float(${COVER.venetian})) < 0.5, roller = abs(vLook.x - float(${COVER.roller})) < 0.5;
+          // A roller blind comes down the rest of the way, slats turn shut; everywhere else two curtains slide to the middle.
+          vec3 cover = texture2D(coverings, (vec2(mod(cellNo, 4.0), floor(cellNo * 0.25)) + (roller ? vec2(p.x, min(p.y + 0.5 * shut, 0.97)) : p)) * vec2(0.25, 0.5)).rgb;
+          float through = venetian ? 0.2 : 1.0; // light through the covering at night
+          float slit = 0.0; // where they don't quite meet
+          if (venetian) cover.r = max(cover.r, shut);
+          else if (!roller && abs(p.x - 0.5) >= 0.5 * (1.0 - shut)) {
             cover = vec3(1.0, 0.0, 0.62 + 0.38 * (0.5 + 0.5 * cos(p.x * 50.0 + r.y * 6.0)));
-            through = 1.0;
+            float wide = max(0.012, frameWide.x);
+            slit = step(fract(seed * 7.7), 0.45) * step(0.99, shut) * max(0.0, 1.0 - abs(p.x - 0.5) * vRoom.x / wide) * 0.012 / wide;
           }
           float spot = 0.0; // a lamp seen in the room, brighter than the rest
+          vec3 picture = vec3(0.0); // a television's own
           vec3 albedo;
           float day;  // how much of the daylight through the window reaches that spot
-          float glow; // and of the lamp at night
+          float glow; // of the lamp at night
+          float beam; // and of the television
           #ifdef ROOMS
           {
             // A box behind the glass (metres; x along the wall, y up from the bottom of the glass, z into the room),
@@ -514,7 +513,14 @@ export function paneMaterial(): THREE.MeshStandardMaterial {
               vec2 shade = vec2(q.x - mix(lo.x + 0.4, hi.x - 0.4, fract(r.x * 5.3)), y - mix(1.0, 1.5, fract(r.y * 3.7))) / vec2(0.17, 0.12);
               if (dot(shade, shade) < 1.0) {
                 albedo = vec3(0.85, 0.8, 0.7);
-                spot = 1.0;
+                spot = 1.0 - over;
+              }
+              // A television that faces the street, over the cabinet: a picture in two tones that change with every shot.
+              vec2 tv = vec2(q.x - px, y - 1.06) / vec2(0.52, 0.29);
+              if (vEvening.z > 0.5 && r.y > 0.45 && max(abs(tv.x), abs(tv.y)) < 1.0) {
+                float cut = fract(screen.g * 37.0);
+                picture = mix(screen, screen.brg, 0.35 * cut) * mix(2.6, 0.7, step(tv.y, 1.2 * cut - 0.6 + 0.3 * sin(tv.x * 3.0 + cut * 9.0)));
+                albedo = vec3(0.02);
               }
             } else if (t == t3.x) {
               // A side wall, with a door in some rooms.
@@ -528,20 +534,23 @@ export function paneMaterial(): THREE.MeshStandardMaterial {
               albedo = vec3(0.78, 0.77, 0.75);
               corner = min(e.x, e.z);
               // The lamp's shade, in the middle of the ceiling.
-              if (length(vec2(q.x - mid, q.z - depth * 0.5)) < 0.18) albedo = mix(vec3(0.9), vec3(3.0), on);
+              if (length(vec2(q.x - mid, q.z - depth * 0.5)) < 0.18) albedo = mix(vec3(0.9), vec3(3.0), on * over);
             }
             float ao = 0.45 + 0.55 * smoothstep(0.0, 0.45, corner);
             day = (1.0 - 0.6 * q.z / depth) * ao;
-            vec3 toLamp = vec3(mid, hi.y - 0.35, depth * 0.5) - q;
-            glow = ao / (1.0 + 0.35 * dot(toLamp, toLamp));
+            // At the ceiling, or the one against the back wall: that one leaves the far corners dark.
+            vec3 toLamp = (over > 0.5 ? vec3(mid, hi.y - 0.35, depth * 0.5) : vec3(mix(lo.x + 0.4, hi.x - 0.4, fract(r.x * 5.3)), mix(1.0, 1.5, fract(r.y * 3.7)) - sill, depth - 0.3)) - q;
+            glow = ao * (over > 0.5 ? 1.0 / (1.0 + 0.35 * dot(toLamp, toLamp)) : 0.1 + 0.9 / (1.0 + 0.9 * dot(toLamp, toLamp)));
+            vec3 toScreen = vec3(mid + (r.y - 0.5) * 1.2, 1.06 - sill, depth * (r.y > 0.45 ? 0.75 : 0.3)) - q;
+            beam = ao / (1.0 + 0.5 * dot(toScreen, toScreen));
           }
           #else
           // Low and phones: a flat back wall in the room's colour, lighter towards the top, and the lamp's light in a patch.
           albedo = wall;
           day = 0.45 + 0.4 * vPane.y;
-          glow = 0.35 + 0.25 * vPane.y;
           vec2 spotAt = (vPane - vec2(mix(0.25, 0.75, fract(r.x * 5.3)), 0.45)) * vRoom.xy;
-          spot = 0.22 * exp(-4.0 * dot(spotAt, spotAt)); // soft: a lamp somewhere in the room, no shape
+          glow = over > 0.5 ? 0.4 + 0.2 * vPane.y : 0.12 + 0.75 / (1.0 + 2.0 * dot(spotAt, spotAt)); // a lamp somewhere in the room, no shape
+          beam = 0.4;
           #endif
           // By day the room is lit through the window and seen through two panes: dim. It is shaded here as if it lay on
           // the glass, in the sun that falls on the wall: at 0.3 a window in the sun came out a light grey panel, far
@@ -576,15 +585,19 @@ export function paneMaterial(): THREE.MeshStandardMaterial {
           #endif
           // At night the lamp lights the room, and shines through nets, curtains and roller blinds; venetian
           // blinds show only their dim outer side. Well under what half floats hold (65504).
-          // Drawn curtains glow most where the lamp stands behind them.
-          vec2 fromLamp = (p - vec2(mix(0.25, 0.75, fract(r.x * 5.3)), mix(0.3, 0.55, fract(r.y * 3.7)))) * vRoom.xy;
-          float behind = 0.25 + 1.1 * exp(-2.5 * dot(fromLamp, fromLamp));
-          vec3 lit = mix(mix(albedo * glow + spot * 2.5, vec3(0.5) * cover.b, cover.g), (vColor.rgb * 0.45 + 0.05) * cover.b * through * behind, cover.r);
+          // Nets hide a room by day; lit from behind they show most of it. Drawn curtains glow most where the lamp stands
+          // behind them, their folds dark where the cloth lies double, with a line of light where they don't quite meet.
+          vec2 fromLamp = (p - vec2(mix(0.25, 0.75, fract(r.x * 5.3)), over > 0.5 ? 0.9 : mix(0.3, 0.55, fract(r.y * 3.7)))) * vRoom.xy;
+          float behind = 0.35 + 1.1 * exp((over > 0.5 ? -0.8 : -2.5) * dot(fromLamp, fromLamp));
+          vec3 cloth2 = (mix(vColor.rgb, vec3(dot(vColor.rgb, vec3(0.3, 0.6, 0.1))), 0.3) * 0.75 + 0.05) * cover.b * cover.b * through;
+          vec3 lit = albedo * (lamp * glow + screen * beam) + lamp * spot * 2.5 + picture;
+          lit = mix(lit, (lamp + screen) * 0.3 * cover.b, cover.g * 0.6);
+          lit = mix(lit, cloth2 * (lamp * behind + screen * 0.6) + lamp * slit, cover.r);
           // A roller shutter outside, part way down (from a third to all the way) by the window's own number: aluminium
           // slats 4.5 cm high with a groove between them, a bottom rail; in front of the glass, so lit as a wall is, matt
           // and dark at night. On every preset (a few operations).
           if (abs(vLook.x - float(${COVER.shutter})) < 0.5) {
-            float down = fract(seed * 5.3) < 0.3 ? 1.02 : mix(0.3, 0.9, fract(seed * 17.9));
+            float down = mix(fract(seed * 5.3) < 0.3 ? 1.02 : mix(0.3, 0.9, fract(seed * 17.9)), 1.02, vEvening.w); // let down for the night
             float fromTop = (1.0 - vPane.y) * vRoom.y;
             if (fromTop < down * vRoom.y) {
               float sv = vPane.y * vRoom.y / 0.045;
@@ -597,7 +610,7 @@ export function paneMaterial(): THREE.MeshStandardMaterial {
               lit = vec3(0.0);
             }
           }
-          totalEmissiveRadiance += lamp * lit * on * reveal * 1.8 * (1.0 - leaf);
+          totalEmissiveRadiance += lit * reveal * ${EVENING_STRENGTH.toFixed(2)} * eveningGlow(windowNight) * (1.0 - leaf);
           // A wall lamp's glass by a front door: frosted by day, lit warm at night where its house has it on.
           if (vHome.y > 1.5) {
             diffuseColor.rgb = vec3(0.7, 0.69, 0.66);

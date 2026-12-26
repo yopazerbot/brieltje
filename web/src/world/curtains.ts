@@ -101,7 +101,7 @@ function clothMaterial(): THREE.MeshStandardMaterial {
       `#include <emissivemap_fragment>
       if ( curtainNight * vGlow > 0.0 ) {
         float up = fract( vMapUv.y * ${KINDS}.0 ) - 0.62;
-        totalEmissiveRadiance += diffuseColor.rgb * vec3( 1.0, 0.64, 0.32 ) * ( curtainNight * vGlow * ( 0.4 + 0.62 * exp( - up * up * 8.0 ) ) );
+        totalEmissiveRadiance += diffuseColor.rgb * vec3( 1.0, 0.5, 0.17 ) * ( curtainNight * vGlow * ( 0.4 + 0.62 * exp( - up * up * 8.0 ) ) );
       }`,
     );
   };
@@ -151,7 +151,7 @@ function glowOf(home: string, x: number, y: number, z: number): number {
   const look = HOME_LOOKS[home];
   if (look) return y > look.dark.from && look.dark.at.some(([a, b]) => Math.hypot(a - x, b - z) < 1.4) ? 0 : 1.15;
   const own = hash(Math.round(x / 1.5), Math.round(y / 1.5), Math.round(z / 1.5), 7);
-  return own < 0.45 ? 0 : 0.55 + own * 0.7;
+  return own < 0.45 ? 0 : 0.35 + 1.15 * hash(own, 9) ** 1.5; // one small lamp or a bright room, as in the other houses (world/evening.ts)
 }
 
 function ownless(mesh: THREE.Mesh): THREE.Mesh {

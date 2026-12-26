@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Pass } from 'three/addons/postprocessing/Pass.js';
+import { EVENING, eveningClock } from './evening';
 import { cardsBuilt } from './leafCards';
 import { mood } from './mood';
 import { paneRooms } from './paneRooms';
@@ -191,7 +192,8 @@ export function probeOn(shader: Shader): void {
 }
 
 /**
- * The room behind a window of a model with no inside, in place of its colour; at night a lamp in some rooms. Rooms are
+ * The room behind a window of a model with no inside, in place of its colour; at night a lamp in some rooms, and the
+ * curtains drawn in some, by the same rules as the other houses' (world/evening.ts). Rooms are
  * boxes of a grid along the wall, so neighbouring windows of one room agree. Stained glass (a colour map) keeps its
  * colours instead.
  */
@@ -229,14 +231,24 @@ float grShut = 0.0; // 1 where a roller shutter outside covers the glass: lit by
   #endif
   float grWall = floor( grIn.x * 4.0 + 0.5 ) * 7.0 + floor( grIn.z * 4.0 + 0.5 ) * 13.0; // the wall's side
   vec4 grH = vec4( glassHash( grCell + grWall * 1.31 ), glassHash( grCell * 1.7 + grWall + 4.1 ), glassHash( grCell + grWall + 8.3 ), glassHash( grCell * 0.7 + grWall + 2.9 ) );
-  bool grLit = grH.y < 0.4;
-  vec3 grLamp = mix( vec3( 1.0, 0.55, 0.24 ), vec3( 1.0, 0.82, 0.6 ), grH.z );
+  // Its evening: how its lamps burn, how white, a television, how far its curtains are drawn. One household for the windows round about.
+  float grHome = 0.5;
+  #ifdef GLASS_ROOMS
+    if ( grPane ) grHome = glassHash( floor( vPaneAt.xz / 14.0 ) + 3.3 );
+  #endif
+  vec4 grEve = eveningRoom( grH.y, grHome, 0.4, glassNight, glassPower, glassTime );
+  #ifdef GLASS_ROOMS
+    // Half of the rooms with a screen on the cupboard (glassFurnish) have it on, with little else.
+    float grKind = fract( grH.w * 23.7 );
+    if ( grPane && grEve.x > 0.0 && grKind > 0.62 && grKind < 0.82 && fract( grH.x * 41.7 ) < 0.5 ) grEve = vec4( 0.35, 0.0, 1.0, grEve.w );
+  #endif
+  vec3 grLamp = eveningLamp( grEve.y ) * grEve.x;
   #ifdef GLASS_STAINED
     // Stained glass: its own colours, dim by day (the nave behind is dark), softly lit from inside at night.
     vec3 grSeen = diffuseColor.rgb;
     diffuseColor.rgb = grSeen * 0.35;
-    glassRoomLight = grSeen * vec3( 1.0, 0.8, 0.55 ) * 0.3;
-    grLit = true; // the whole nave, softly
+    glassRoomLight = grSeen * 0.3;
+    grLamp = vec3( 1.0, 0.8, 0.55 ); // the whole nave, softly
   #elif defined( GLASS_DRAWN )
     // Every curtain drawn: linen in folds a hand behind the glass, and no room to look into. In a flat roof a milky dome.
     float gdX = grO.x + grD.x / grD.z * 0.16;
@@ -244,9 +256,10 @@ float grShut = 0.0; // 1 where a roller shutter outside covers the glass: lit by
     float gdFold = mix( 0.74 + 0.26 * cos( gdAt * 6.28318 ), 0.76, clamp( fwidth( gdAt ) * 1.6, 0.0, 1.0 ) );
     vec3 gdLinen = abs( grN.y ) > 0.5 ? vec3( 0.6 ) : vec3( 0.62, 0.57, 0.48 ) * gdFold;
     diffuseColor.rgb = gdLinen * 0.45;
-    glassRoomLight = gdLinen * 0.35;
-    grLit = true;
-    grLamp = vec3( 1.0, 0.7, 0.42 );
+    // Lit from behind by lamps standing about: brighter where one is near, softly, and the folds dark where the linen lies double.
+    float gdNear = 0.5 + 0.5 * sin( gdX * 0.9 + grWall ) * sin( gdX * 0.37 + 2.0 );
+    glassRoomLight = gdLinen * gdFold * ( 0.18 + 0.62 * gdNear * gdNear );
+    grLamp = eveningLamp( 0.35 );
   #else
     vec3 grWallC = mix( vec3( 0.72, 0.68, 0.6 ), vec3( 0.5, 0.52, 0.55 ), grH.x );
     vec3 grAlbedo;
@@ -379,9 +392,9 @@ float grShut = 0.0; // 1 where a roller shutter outside covers the glass: lit by
           grThrough = 0.15;
         }
       } else if ( grS > 0.38 && grS < 0.5 ) {
-        // A roller shutter outside the glass: aluminium slats 4.5 cm high, part way down or shut; nothing shows
-        // through it, and it mirrors nothing.
-        float bottom = 3.0 - mix( 0.9, 3.0, fract( grS * 17.9 ) );
+        // A roller shutter outside the glass: aluminium slats 4.5 cm high, part way down or shut (let down in the
+        // evening, where others draw the curtains); nothing shows through it, and it mirrors nothing.
+        float bottom = ( 3.0 - mix( 0.9, 3.0, fract( grS * 17.9 ) ) ) * ( 1.0 - grEve.w );
         if ( grUp > bottom ) {
           float k = fract( grS * 3.7 );
           vec3 alu = k < 0.4 ? vec3( 0.7, 0.69, 0.66 ) : k < 0.7 ? vec3( 0.42, 0.42, 0.41 ) : k < 0.9 ? vec3( 0.09, 0.1, 0.11 ) : vec3( 0.56, 0.5, 0.4 );
@@ -394,6 +407,19 @@ float grShut = 0.0; // 1 where a roller shutter outside covers the glass: lit by
           grShut = 1.0;
         }
       }
+      #ifdef GLASS_ROOMS
+      if ( grPane && grShut < 0.5 && abs( grO.x - grMid ) >= 0.5 * vPaneSize.x * ( 1.0 - grEve.w ) && grEve.w > 0.0 ) {
+        // Drawn for the evening: two curtains that slide to the middle, brightest where a lamp stands behind them.
+        float k = fract( grS * 29.7 );
+        vec3 cloth = k < 0.35 ? vec3( 0.62, 0.55, 0.44 ) : k < 0.55 ? vec3( 0.5, 0.48, 0.45 ) : k < 0.7 ? vec3( 0.42, 0.16, 0.12 ) : k < 0.85 ? vec3( 0.6, 0.46, 0.26 ) : vec3( 0.26, 0.32, 0.24 );
+        float g = grO.x / 0.12 + 0.3 * sin( grO.x * 5.1 );
+        float fold = mix( 0.72 + 0.28 * cos( g * 6.28318 ), 0.74, clamp( fwidth( g ) * 1.6, 0.0, 1.0 ) );
+        float from = ( grO.x - grMid ) / vPaneSize.x - 0.6 * ( fract( grS * 5.3 ) - 0.5 );
+        grCover = cloth * fold * 0.45;
+        grCoverA = 1.0;
+        grThrough = fold * ( 0.35 + 1.0 * exp( - 3.0 * from * from ) );
+      }
+      #endif
       if ( grDyedA > 0.5 ) {
         grCover = grDyed * 0.8;
         grCoverA = 1.0;
@@ -415,15 +441,21 @@ float grShut = 0.0; // 1 where a roller shutter outside covers the glass: lit by
       #endif
     }
   #endif
-  glassRoomLight *= grLamp * glassNight * ( grLit ? 1.0 : 0.0 );
+  if ( grEve.z > 0.5 ) grLamp += eveningScreen( grH.y, glassTime );
+  glassRoomLight *= grLamp * eveningGlow( glassNight );
+  #if ! defined( GLASS_STAINED ) && ! defined( GLASS_DRAWN )
+    glassRoomLight *= 0.6; // at full strength a room burnt out to one cream colour, its furniture gone
+  #endif
   #ifdef GLASS_ROOMS
-    glassRoomLight *= 0.4; // at full strength the room burnt out to one cream colour, its furniture gone
+    if ( grEve.z > 0.5 ) glassRoomLight += eveningScreen( grH.y, glassTime ) * 2.0 * glassScreenAt * eveningGlow( glassNight );
     glassRoomLight += glassFestive * mix( 0.35, 1.0, glassNight );
   #endif
   glassRoomLight *= glassPower; // dark on a horror night (power.ts)
 }
 `;
 const ROOM_PARS = /* glsl */ `
+uniform float glassTime;
+${EVENING}
 // How far a blind is down at this height of its storey (0 or 1): in about one room in four, down to a third to two thirds.
 float glassBlind( float y, float storey, float h ) {
   if ( h > 0.25 ) return 0.0;
@@ -439,6 +471,7 @@ uniform float glassXmas;
 flat varying vec3 vPaneAt;   // the window's middle at its foot, in the world
 flat varying vec2 vPaneSize; // its width (0: no window) and its height
 vec3 glassFestive = vec3( 0.0 ); // the Christmas lights' own light
+float glassScreenAt = 0.0; // 1 where a television stands
 // Against the back wall: m.x from the room's middle, m.y up from its floor; h the room's own numbers.
 void glassFurnish( vec2 m, float wide, vec4 h, inout vec3 c ) {
   float kind = fract( h.w * 23.7 );
@@ -473,7 +506,10 @@ void glassFurnish( vec2 m, float wide, vec4 h, inout vec3 c ) {
   } else if ( kind < 0.82 ) {
     // A low cupboard with a dark screen on it.
     if ( a < 0.85 && m.y < 0.55 && m.y > 0.08 ) c = mix( vec3( 0.34, 0.22, 0.13 ), vec3( 0.6, 0.6, 0.58 ), step( 0.5, fract( h.z * 3.3 ) ) ) * ( abs( fract( x / 0.57 + 0.5 ) - 0.5 ) < 0.012 ? 0.5 : 1.0 );
-    else if ( a < 0.53 && m.y > 0.62 && m.y < 1.24 ) c = vec3( 0.025 );
+    else if ( a < 0.53 && m.y > 0.62 && m.y < 1.24 ) {
+      c = vec3( 0.025 );
+      glassScreenAt = 1.0;
+    }
   } else if ( a < 0.46 && m.y < 2.08 ) {
     // A door in its frame.
     c = a > 0.4 || m.y > 2.02 ? vec3( 0.72, 0.71, 0.68 ) : ( abs( x - 0.33 ) < 0.03 && abs( m.y - 1.03 ) < 0.012 ? vec3( 0.2 ) : vec3( 0.58, 0.55, 0.5 ) );
@@ -569,7 +605,7 @@ export function usesProbe(m: THREE.Material): void {
 
 /**
  * A model's glass with no inside behind it: double glazing over a room (see ROOM), mirroring the street. A lamp is on at night
- * in two rooms in five. `userData.curtains`: the house has all its curtains drawn, so nothing of a room is made up behind them.
+ * in some rooms (world/evening.ts). `userData.curtains`: the house has all its curtains drawn, so nothing of a room is made up behind them.
  */
 export function roomGlass<T extends THREE.MeshStandardMaterial>(m: T): T {
   if (patched.has(m)) return m;
@@ -587,6 +623,7 @@ export function roomGlass<T extends THREE.MeshStandardMaterial>(m: T): T {
   m.onBeforeCompile = (shader, renderer) => {
     before.call(m, shader, renderer);
     probeOn(shader);
+    shader.uniforms.glassTime = eveningClock;
     if (drawn) shader.fragmentShader = `#define GLASS_DRAWN\n${shader.fragmentShader}`;
     if (stained) shader.fragmentShader = `#define GLASS_STAINED\n${shader.fragmentShader}`;
     if (rooms) {
