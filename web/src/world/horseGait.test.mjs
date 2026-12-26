@@ -27,7 +27,7 @@ function horse(seed = 1) {
   const group = new THREE.Group();
   for (const i of model.scenes[0].nodes) group.add(nodes[i]);
   const bones = Object.fromEntries(nodes.filter((o) => o.name.startsWith('horse_')).map((o) => [o.name.slice(6), o]));
-  const h = { group, bones, gait: new HorseGait((n) => bones[n], seed), x: 0, z: 0, yaw: 0, speed: 0, turn: 0, phase: 0, w: [1, 0, 0], grazing: 0, jump: 0, was: 0, ridden: false };
+  const h = { group, bones, gait: new HorseGait((n) => bones[n], seed), x: 0, z: 0, yaw: 0, speed: 0, turn: 0, phase: 0, w: [1, 0, 0], grazing: 0, jump: 0, was: 0, ridden: false, ground: () => 0 };
   h.step = () => {
     const v = Math.abs(h.speed), ramp = (a, c) => Math.min(1, Math.max(0, (v - a) / (c - a)));
     const trot = ramp(2.3, 2.9), run = ramp(5.7, 6.5);
@@ -37,11 +37,12 @@ function horse(seed = 1) {
     h.z += Math.cos(h.yaw) * h.speed * dt;
     h.phase += cadence(h.speed, h.turn, h.w) * Math.PI * 2 * dt * Math.sign(h.speed || 1);
     const moving = Math.min(1, paceOf(h.speed, h.turn) / 0.4), c = carriage(h.phase, h.w, moving);
-    group.position.set(h.x, h.jump + c.bounce - 0.03 * moving, h.z);
-    group.rotation.set(c.rock, h.yaw, c.sway, 'YXZ');
+    const g = h.ground, fx = Math.sin(h.yaw) * 0.62, fz = Math.cos(h.yaw) * 0.62;
+    group.position.set(h.x, g(h.x, h.z) + h.jump + c.bounce - 0.03 * moving, h.z);
+    group.rotation.set(c.rock + Math.atan2(g(h.x - fx, h.z - fz) - g(h.x + fx, h.z + fz), 1.24), h.yaw, c.sway, 'YXZ');
     const rising = h.jump >= h.was;
     h.was = h.jump;
-    h.gait.step(dt, group, h.yaw, 0, { speed: h.speed, turn: h.turn, gait: h.phase, weights: h.w, nod: c.nod, grazing: h.grazing, jump: h.jump, rising, ridden: h.ridden, shaking: false, look: null });
+    h.gait.step(dt, group, h.yaw, g, { speed: h.speed, turn: h.turn, gait: h.phase, weights: h.w, nod: c.nod, grazing: h.grazing, jump: h.jump, rising, ridden: h.ridden, shaking: false, look: null });
     group.updateMatrixWorld(true);
   };
   /** The tip of a toe, where its bone carries it. */
@@ -181,4 +182,26 @@ test('it rests a hind leg by itself after a while, never with someone on it', ()
     assert.ok(Math.max(ridden.bones.HHoofL.rotation.x, ridden.bones.HHoofR.rotation.x) < 0.2);
   }
   assert.ok(rests > 0.2, `the hoof tipped by ${rests.toFixed(2)}`);
+});
+
+test('on a bank each hoof stands on the ground under it, up, down and across, and stays there', () => {
+  for (const [name, ground] of [['up', (x, z) => 0.18 * z], ['down', (x, z) => -0.18 * z], ['across', (x) => 0.12 * x]]) for (const speed of [0, 1.4, 4.5, 9]) {
+    const h = horse();
+    h.ground = ground;
+    h.go(4, { speed });
+    let off = 0, slide = 0, short = 0, was = null;
+    for (let i = 0; i < 240; i++) {
+      h.step();
+      short = Math.max(short, h.gait.short);
+      h.gait.legs.forEach((l, k) => {
+        if (!l.carries) return;
+        const toe = h.toe(k);
+        off = Math.max(off, Math.abs(toe.y - ground(toe.x, toe.z)));
+        if (was?.[k]) slide = Math.max(slide, Math.hypot(l.spot.x - was[k].x, l.spot.z - was[k].z));
+      });
+      was = h.gait.legs.map((l) => (l.carries ? l.spot.clone() : null));
+    }
+    assert.ok(off < 0.045, `${name} at ${speed} m/s: a hoof is ${(off * 100).toFixed(1)} cm off the ground`);
+    assert.ok(slide < 0.001 && short < 0.05, `${name} at ${speed} m/s: slides ${(slide * 100).toFixed(1)} cm, ${(short * 100).toFixed(1)} cm short`);
+  }
 });

@@ -126,6 +126,7 @@ interface Horse {
   fine?: FineHorse; // and the finer one (world/horseFine.ts), once it is in: Medium and up
   fineReins?: LiveReins;
   wants?: number; // s until its files are asked for again; Infinity: on their way
+  slope: number; // how far its body goes with the ground's slope (rad, nose down)
   wore: number; // its yaw as it was last drawn
   turn: number; // rad/s, evened out a little
 }
@@ -213,7 +214,7 @@ export class Horses {
   private horses: Horse[] = HORSES.herd.map((_, i) => ({
     group: new THREE.Group(), joints: {}, state: { i, x: 0, z: 0, yaw: 0, speed: 0, rider: null, parked: false },
     x: 0, z: 0, y: 0, yaw: 0, speed: 0, gait: i, weights: [1, 0, 0], grazing: 0, lean: 0, bounce: 0, rock: 0, jump: 0, lastJump: 0,
-    footfall: [0, 0, 0, 0], fidget: 3 + i * 4, wore: NaN, turn: 0, track: new Track<null>([false, false, true, false, false], 10, [0, 1]),
+    footfall: [0, 0, 0, 0], fidget: 3 + i * 4, slope: 0, wore: NaN, turn: 0, track: new Track<null>([false, false, true, false, false], 10, [0, 1]),
   }));
   private drawn = [0, 0, 0, 0, 0];
   private offset = 0; // shared clock minus local clock, in seconds
@@ -588,8 +589,13 @@ export class Horses {
     h.wore = h.yaw;
     const c = f.carry(h.gait, dt, h.speed, h.turn, h.weights), air = h.jump > 0.05, rising = h.jump >= h.lastJump;
     [h.gait, h.bounce, h.rock, h.nod, h.lastJump] = [c.gait, c.bounce, c.rock, c.nod - c.moving * h.weights[2] * 0.18, h.jump];
+    // On a bank each hoof stands as high as the ground is there, and the body goes with the slope between them.
+    const near = Math.hypot(h.x - eye.x, h.z - eye.z) < 40, ground = near ? (x: number, z: number): number => this.world.groundAt(x, z, h.y + 0.5, 0.4).y : () => h.y;
+    const fx = Math.sin(h.yaw) * 0.62, fz = Math.cos(h.yaw) * 0.62;
+    const slope = near && !air ? Math.max(-0.3, Math.min(0.3, Math.atan2(ground(h.x - fx, h.z - fz) - ground(h.x + fx, h.z + fz), 1.24))) : 0;
+    h.slope += (slope - h.slope) * (1 - Math.exp(-dt * 7));
     h.group.position.set(h.x, h.y + h.jump + c.bounce - c.moving * 0.03, h.z);
-    h.group.rotation.set(c.rock + (air ? (rising ? -0.12 : 0.1) : 0), h.yaw, h.lean + c.sway, 'YXZ');
+    h.group.rotation.set(c.rock + h.slope + (air ? (rising ? -0.12 : 0.1) : 0), h.yaw, h.lean + c.sway, 'YXZ');
     const far = h.group.position.distanceTo(eye);
     h.fidget -= dt;
     if (h.fidget <= 0) {
@@ -599,12 +605,12 @@ export class Horses {
     const ridden = !!h.state.rider;
     Object.assign(way, { speed: h.speed, turn: h.turn, gait: h.gait, nod: c.nod, grazing: h.grazing, jump: h.jump, rising, ridden, shaking: v < 1 && h.fidget > 8.6, look: !ridden && far < 9 ? eye : null });
     way.weights = h.weights;
-    for (const { leg, at } of f.step(dt, h.group, h.yaw, h.y, way, far)) {
+    for (const { leg, at } of f.step(dt, h.group, h.yaw, ground, way, far)) {
       if (far > 35 || v < 0.3) continue;
       const hard = /pav|road|terrace|concrete|kerb/.test(this.world.groundAt(at.x, at.z, h.y + 0.5, 0.4).mat ?? '');
       hoof(at, hard, Math.min(1.2, 0.4 + v * 0.1));
-      this.onHoof?.(at.x, h.y, at.z, h.yaw + Math.PI);
-      if (leg === 2 && h.weights[2] > 0.5 && !hard) this.onDust(at.clone().setY(h.y + 0.05)); // behind a hind hoof at a gallop
+      this.onHoof?.(at.x, at.y, at.z, h.yaw + Math.PI);
+      if (leg === 2 && h.weights[2] > 0.5 && !hard) this.onDust(at.clone().setY(at.y + 0.05)); // behind a hind hoof at a gallop
     }
     h.reins?.draw(dt, c.nod, 1 - 0.7 * h.weights[2] * c.moving, far < REINS_FAR);
   }

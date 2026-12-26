@@ -4,7 +4,7 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { quick } from '../net/quickBones';
 import { hairs } from './fur';
 import { horseCoat, horseGeometry, type HorseLook, type HorsePictures, type HorseUniforms } from './horseCoat';
-import { cadence, carriage, HorseGait, paceOf, type HorseWay, type Landed } from './horseGait';
+import { cadence, carriage, type Ground, HorseGait, paceOf, type HorseWay, type Landed } from './horseGait';
 import { hairGeometry, horseHair, type HairUniforms } from './horseHair';
 import { horseTack, tackGeometry, type HorseTack } from './horseTack';
 import type { ReinFit } from './reins';
@@ -192,7 +192,7 @@ export class FineHorse {
   }
 
   /** Every joint for this frame; `group` stands where the herd has put it. Returns the hooves that came down. */
-  step(dt: number, group: THREE.Object3D, yaw: number, ground: number, way: HorseWay, far: number): readonly Landed[] {
+  step(dt: number, group: THREE.Object3D, yaw: number, ground: Ground, way: HorseWay, far: number): readonly Landed[] {
     this.gait.step(dt, group, yaw, ground, way);
     this.blown.uSwing.value.copy(this.gait.swing);
     // The wind as the horse has it, about its own upright.

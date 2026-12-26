@@ -21,6 +21,9 @@ const FORE = ['Blade', 'Arm', 'Fore', 'Knee', 'FCannon', 'FFet', 'FPast', 'FHoof
 const HIND = ['Thigh', 'Gaskin', 'Hock', 'HCannon', 'HFet', 'HPast', 'HHoof'] as const;
 
 /** What the herd says of a horse this frame. */
+/** How high the ground is at a place (m, in the world). */
+export type Ground = (x: number, z: number) => number;
+
 export interface HorseWay {
   /** m/s, less than 0 stepping back; and how fast it turns (rad/s) */
   speed: number;
@@ -187,6 +190,7 @@ interface Reach { bend: Float32Array; long: Float32Array }
 const GLIDE = 0.035; // m
 const BLADE = 0.45; // how much of the leg's swing the shoulder blade takes
 const HEEL = 0.8; // from this part of its stance on the heel comes up
+const SWING = 0.13; // s at the least from the ground to the ground
 const OFF = 0.95; // rad the hoof is tipped as the toe leaves the ground
 const STILL = 0.12; // m/s: slower than this it stands
 
@@ -270,19 +274,19 @@ export class HorseGait {
   }
 
   /** The feet under it as it stands, wherever it is (it was put somewhere). */
-  private place(group: THREE.Object3D, ground: number): void {
+  private place(group: THREE.Object3D, ground: Ground): void {
     for (const l of this.legs) {
       l.spot.set(l.footX, 0, l.toe.z).applyMatrix4(_m.makeRotationY(this.wasYaw)).add(_v.set(group.position.x, 0, group.position.z));
-      l.spot.y = ground;
+      l.spot.y = ground(l.spot.x, l.spot.z);
       Object.assign(l, { carries: true, p: 0.3, yaw: this.wasYaw, tip: 0, bend: 0, own: 0, late: 0, air: 0 });
     }
   }
 
   /**
    * One frame. `group` stands where the herd has put the horse (place, yaw, and how its back rises, tips and leans), over
-   * ground at `ground`; its joints are turned to go with that.
+   * ground as high as `ground` says at each hoof's own place; its joints are turned to go with that.
    */
-  step(dt: number, group: THREE.Object3D, yaw: number, ground: number, h: HorseWay): void {
+  step(dt: number, group: THREE.Object3D, yaw: number, ground: Ground, h: HorseWay): void {
     this.landed.length = 0;
     this.short = 0;
     this.t += dt;
@@ -318,7 +322,20 @@ export class HorseGait {
     const long = 1 / Math.max(cadence(h.speed, h.turn, w), 0.04); // s a stride takes
     for (const k of [0, 1]) this.ahead[k] = clamp((h.speed * table.duty[k] * long) / 2, -0.4, 0.66);
     for (let i = 0; i < 4; i++) this.foot(dt, i, group, yaw, ground, h, table, t, pace, long);
-    for (const l of this.legs) this.leg(l, h);
+    this.legs.forEach((l, i) => {
+      this.leg(l, h);
+      // Braking, the ground comes slower than reckoned: a hoof lands as far ahead as the leg reaches, no further.
+      for (let k = 0; k < 4 && l.carries && l.p < 0.12 && l.late > 0.002; k++) {
+        const c = Math.cos(yaw), s = Math.sin(yaw), root = l.fore ? this.rest.Chest.z + 0.1 : this.rest.Hips.z, z = s * (l.spot.x - at.x) + c * (l.spot.z - at.z) - root;
+        const by = -Math.sign(z) * Math.min(2 * l.late, Math.abs(z));
+        l.spot.x += s * by;
+        l.spot.z += c * by;
+        l.spot.y = ground(l.spot.x, l.spot.z);
+        for (const o of this.landed) if (o.leg === i) o.at.copy(l.spot);
+        this.leg(l, h);
+      }
+      this.short = Math.max(this.short, l.late);
+    });
     this.hairs(dt, h, yaw);
   }
 
@@ -449,7 +466,7 @@ export class HorseGait {
   }
 
   /** A hoof on its spot, or on its way to the next one. */
-  private foot(dt: number, i: number, group: THREE.Object3D, yaw: number, ground: number, h: HorseWay, table: Table, t: number, pace: number, long: number): void {
+  private foot(dt: number, i: number, group: THREE.Object3D, yaw: number, ground: Ground, h: HorseWay, table: Table, t: number, pace: number, long: number): void {
     const l = this.legs[i], end = l.fore ? 0 : 1;
     const duty = table.duty[end], since = part(t - table.land[i]);
     const stands = this.still > 0;
@@ -459,10 +476,11 @@ export class HorseGait {
     const rests = l.fore ? 0 : this.restW[l.side > 0 ? 0 : 1];
     const x = l.footX * close - 0.012 * l.side * rests, z = l.toe.z + (stands ? spread + 0.075 * rests : l.under * step(0.3, 1.4, pace) + l.behind * w[2]);
     const c = Math.cos(yaw), s = Math.sin(yaw), at = group.position;
-    const put = (px: number, pz: number): void => void l.spot.set(at.x + c * px + s * pz, ground, at.z - s * px + c * pz);
+    const put = (px: number, pz: number, y: number): void => void l.spot.set(at.x + c * px + s * pz, y, at.z - s * px + c * pz);
+    const under = (px: number, pz: number): number => ground(at.x + c * px + s * pz, at.z - s * px + c * pz);
     const lift = (): void => {
       const dx = l.spot.x - at.x, dz = l.spot.z - at.z;
-      l.from.set(c * dx - s * dz, 0, s * dx + c * dz);
+      l.from.set(c * dx - s * dz, l.spot.y, s * dx + c * dz); // (its height in the world)
       l.fromYaw = wrap(l.yaw - yaw);
       l.carries = false;
       l.p = 0;
@@ -476,7 +494,7 @@ export class HorseGait {
       l.p = 0.97;
       l.from.set(x, 0, z + 0.7 * this.ahead[end]);
       l.fromYaw = 0;
-      put(l.from.x, l.from.z);
+      put(l.from.x, l.from.z, (l.from.y = under(l.from.x, l.from.z)));
       l.yaw = yaw;
       return;
     }
@@ -492,7 +510,7 @@ export class HorseGait {
       } else {
         const left = since < duty ? (duty - since) * long : 0;
         l.p = left > dt ? l.p + ((1 - l.p) * dt) / left : 1;
-        if (l.p >= 1 || l.late > 0.15) lift();
+        if (l.p >= 1 || (l.p > 0.5 && l.late > 0.06)) lift(); // (braking hard it leaves the ground sooner)
       }
       if (l.carries) return;
     }
@@ -501,15 +519,16 @@ export class HorseGait {
     const own = l.own > 0;
     let left = own ? l.own : since < duty && l.p > 0.5 ? 0.03 : (1 - since) * long;
     if (stands && !own) left = Math.min(left, Math.max(0.03, 0.4 * (1 - l.p)));
-    left = Math.min(left, 0.9);
-    l.p = left > dt ? l.p + ((1 - l.p) * dt) / left : 1;
+    left = l.p > 0.98 && left < 0.05 ? 0 : Math.min(left, 0.9);
+    // (from one gait to the next its turn may come at once: a leg takes SWING seconds all the same)
+    l.p = Math.min(1, l.p + Math.min(left > dt ? ((1 - l.p) * dt) / left : 1, dt / SWING));
     if (own) l.own = Math.max(0, l.own - dt) || (l.p < 1 ? 1e-3 : 0);
     const carry = own || stands ? 0 : duty * long; // s
     const half = clamp((h.turn * carry) / 2, -0.5, 0.5), z1 = z + (own || stands ? 0 : this.ahead[end]);
     const tx = Math.cos(half) * x + Math.sin(half) * z1, tz = Math.cos(half) * z1 - Math.sin(half) * x;
     const gone = own || stands ? 0 : h.speed * (1 - duty) * long, pull = -gone * Math.min(1, 0.7 / Math.max(0.01, Math.abs(gone)));
     const p = l.p, q = 1 - p, e = p * p * (3 - 2 * p);
-    put(mix(l.from.x, tx, e), mix(l.from.z, tz, e) + pull * (p * q * q - 0.8 * p * p * q));
+    put(mix(l.from.x, tx, e), mix(l.from.z, tz, e) + pull * (p * q * q - 0.8 * p * p * q), p < 1 ? mix(l.from.y, under(tx, tz), step(0.05, 0.75, p)) : under(tx, tz));
     l.yaw = yaw + mix(l.fromYaw, half, e);
     if (p < 1) return;
     l.carries = true;
@@ -668,7 +687,6 @@ export class HorseGait {
 
   private miss(l: Leg, by: number): void {
     l.late = l.carries ? Math.max(0, by) : 0;
-    this.short = Math.max(this.short, l.late);
   }
 
   /** How the upper arm will be turned when the leg comes down straight on its spot. */
