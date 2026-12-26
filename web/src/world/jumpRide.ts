@@ -4,8 +4,9 @@ import { CANTER, FLAG, fromFence, latest, poleId, QUICK, riseAt, takeOff, timing
  * Riding in the jumping ring (shared/jumping.mjs has the course and what counts): the horse canters, and near a fence it
  * does the fine part itself. The jump key anywhere in the last two strides is heard and kept; it takes off where that
  * fence at that speed asks for it. A key too early makes the pole rock, a late one is a scramble that touches it or
- * knocks it down. Without a key it hops over a small one late and knocks the pole, and stops before a big one; too slow
- * or crooked it stops too. Nobody falls off. Plain numbers, no page: horses.ts moves the horse by it, the tests ride it.
+ * knocks it down. Without a key it hops over a small one late and knocks the pole, and stops before a big one (a key in
+ * the moment it begins to stop still sends it over, and down comes the pole); too slow or crooked it stops too. Nobody
+ * falls off. Plain numbers, no page: horses.ts moves the horse by it, the tests ride it.
  */
 
 /** Further than this from a fence it is not about it yet (m). */
@@ -74,6 +75,20 @@ export function ahead(course: Course, size: Size, down: ReadonlySet<string>, x: 
   return best;
 }
 
+/**
+ * Where a horse that meets a wing or the rail goes on: the nearest place beside (x, z), facing `yaw`, that is `free`, or
+ * null; `along`: a step to its side was enough, so it goes on along what it met. A turn on the spot can put its nose or
+ * its quarters into one, and then neither on nor back was free: wedged.
+ */
+export function beside(free: (x: number, z: number) => boolean, x: number, z: number, yaw: number): { x: number; z: number; along: boolean } | null {
+  const s = Math.sin(yaw), c = Math.cos(yaw);
+  for (const d of [0.05, 0.12, 0.25]) for (const [r, f] of [[d, 0], [-d, 0], [0, -d], [0, d]]) {
+    const px = x - c * r + s * f, pz = z + s * r + c * f;
+    if (free(px, pz)) return { x: px, z: pz, along: f === 0 };
+  }
+  return null;
+}
+
 export class JumpRide {
   size: Size = 0;
   /** The poles that are down, as this page has them (world/jumpRing.ts) */
@@ -113,6 +128,11 @@ export class JumpRide {
     if (!near) return out;
     const { f, d, jump } = near, crooked = Math.abs(near.crooked) > CROOKED;
     if (this.halt) {
+      // The key a moment too late: from its last canter stride it still goes, and takes the pole down.
+      if (input.jump && !crooked && v >= SLOW) {
+        this.halt = null;
+        return this.leave(near, v, 'fall', -1, out);
+      }
       // Before the poles: back or round, not on.
       out.want = Math.min(0, out.want);
       out.rate = Math.max(4.5, (v * v) / (2 * Math.max(0.05, d - HALT)));
@@ -159,6 +179,7 @@ export class JumpRide {
 
   private fly(dt: number, v: number, input: JumpInput, out: JumpStep): JumpStep {
     const a = this.air!;
+    this.near = null; // (looked for again once it is down)
     a.t += dt;
     out.want = v;
     out.rate = 0;

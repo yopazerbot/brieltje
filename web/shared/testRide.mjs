@@ -52,7 +52,8 @@ export function ridingLine(course, pose, next, R = 7, into = 9) {
     const f = F[i], g = F[i + 1];
     const line = i > next && Math.abs(around(Math.atan2(f.dz, f.dx) - Math.atan2(F[i - 1].dz, F[i - 1].dx))) < 0.01;
     if (!line) {
-      out.push(...lineTo(from, at(f, -into), R));
+      const to = at(f, -into);
+      if (Math.hypot(to.x - from.x, to.z - from.z) > 0.01) out.push(...lineTo(from, to, R)); // (there already: wayRound)
       straight(f, -into, 0);
     } else straight(f, -Math.hypot(f.x - from.x, f.z - from.z), 0);
     straight(f, 0, g ? 4 : 12);
@@ -60,22 +61,54 @@ export function ridingLine(course, pose, next, R = 7, into = 9) {
   return out;
 }
 
+/**
+ * After a stop: a way round to fence `next` that stays off the rail and comes over no other fence, and from there on as
+ * planned; null when there is none from here (a few steps back, then look again). The turns are tight: SLOWLY as far as `slow`.
+ */
+export function wayRound(course, pose, next, R = 7) {
+  const f = course.fences[next], a = Math.atan2(f.dz, f.dx);
+  let best = null, least = Infinity;
+  for (const into of [9, 7.5, 6, 11]) for (const r of [5, 3.5, 2.6]) {
+    const to = { x: f.x - f.dx * into, z: f.z - f.dz * into, a }, P = [[pose.x, pose.z], ...lineTo(pose, to, r)];
+    const bad = P.some(([x, z], i) => !course.inRing(x, z, -1.2) || (i > 0 && course.fences.some((g) => {
+      const at = (q) => (q[0] - g.x) * g.dx + (q[1] - g.z) * g.dz, side = (x - g.x) * g.rx + (z - g.z) * g.rz;
+      return at(P[i - 1]) < 0 !== at(P[i]) < 0 && Math.abs(side) < 3.2;
+    })));
+    if (!bad && P.length < least) [best, least] = [[P, into], P.length];
+  }
+  return best && Object.assign(new Follower([...best[0], ...ridingLine(course, { ...pose, x: f.x - f.dx * best[1], z: f.z - f.dz * best[1], a }, next, R, best[1])]), { slow: best[0].length });
+}
+const SLOWLY = 0.42; // of the forward key
+
+/** A key `late` seconds after the moment to take off, at every fence `at(fence)` says so; the rest in good time. (A horse that brakes makes its own moment move.) */
+export function latePress(late, at = () => true) {
+  let f = null, from = 0;
+  return (n, t) => {
+    if (!at(n.f)) return n.s < 0.35;
+    if (n.f !== f) {
+      if (n.s > 0.02) return false;
+      [f, from] = [n.f, t];
+    }
+    return t - from >= late;
+  };
+}
+
 /** Follows a line: how to steer from (x, z) facing `yaw` at `v` m/s (-1 left .. 1 right, as the game's keys). */
 export class Follower {
   constructor(points) {
     this.points = points;
-    this.i = 0;
+    this.i = this.slow = 0;
   }
 
   steer(x, z, yaw, v) {
     const P = this.points;
     let best = Infinity, k = this.i;
-    for (let i = this.i; i < Math.min(P.length, this.i + 14); i++) {
+    for (let i = this.i; i < Math.min(P.length, this.i + (this.i < this.slow ? 5 : 14)); i++) {
       const d = Math.hypot(P[i][0] - x, P[i][1] - z);
       if (d < best) [best, k] = [d, i];
     }
     this.i = k;
-    const q = P[Math.min(P.length - 1, k + Math.round(1.5 + v * 0.7))]; // some 3 m on
+    const q = P[Math.min(P.length - 1, k + Math.round(1.5 + v * (this.i < this.slow ? 0.3 : 0.7)))]; // some 3 m on, less in a tight turn
     const turn = around(Math.atan2(q[0] - x, q[1] - z) - yaw), long = Math.max(1, Math.hypot(q[0] - x, q[1] - z));
     const rate = (2 * Math.max(1, v) * Math.sin(turn)) / long; // rad/s that comes out on it
     return Math.max(-1, Math.min(1, -rate / (1.9 - 0.11 * Math.abs(v))));
@@ -102,10 +135,14 @@ export function ride(course, horse, { size = 0, down, next, tell, saw = () => {}
   let line = new Follower(ridingLine(course, pose(), 0, R)), sent = said(), since = 0, held = false, top = 0, back = 0;
   for (let t = 0; t < stopAt; t += dt) {
     if (horse.halt && h.speed < 0.3 && back <= 0) back = 3; // it stopped: a few steps back, then round and at it again
-    let want = { throttle: 1, brake: 0, steer: line.steer(h.x, h.z, h.yaw, h.speed) + wander * Math.sin(t * 2.1) };
+    let want = { throttle: line.i < line.slow ? SLOWLY : 1, brake: 0, steer: line.steer(h.x, h.z, h.yaw, h.speed) + wander * Math.sin(t * 2.1) };
     if (back > 0) {
       want = { throttle: 0, brake: 1, steer: 0 };
-      if ((back -= dt) <= 0) line = new Follower(ridingLine(course, pose(), Math.min(next(), F.length - 1), R));
+      if ((back -= dt) <= 0) {
+        const round = wayRound(course, pose(), Math.min(next(), F.length - 1), R);
+        if (round) line = round;
+        else back = 1;
+      }
     }
     const near = !horse.air && horse.near, key = !!near && press(near, t);
     const s = horse.step(dt, h.x, h.z, h.yaw, h.speed, { ...want, gallop, jump: key && !held });
@@ -115,6 +152,8 @@ export function ride(course, horse, { size = 0, down, next, tell, saw = () => {}
     h.yaw += (s.turn - (horse.air ? 0 : want.steer * (1.9 - 0.11 * Math.abs(h.speed)))) * dt;
     h.x += Math.sin(h.yaw) * h.speed * dt;
     h.z += Math.cos(h.yaw) * h.speed * dt;
+    const [u, v] = course.toRing(h.x, h.z); // the rail
+    if (Math.abs(u) < 40 && u > -35 && (u > 35.2 || Math.abs(v) > 19.2)) [h.x, h.z] = course.toWorld(Math.min(35.2, u), Math.max(-19.2, Math.min(19.2, v)));
     h.jump = s.height;
     top = Math.max(top, h.jump);
     if ((since += dt) < 1 / hz) continue;
@@ -124,4 +163,33 @@ export function ride(course, horse, { size = 0, down, next, tell, saw = () => {}
     sent = now;
   }
   return top;
+}
+
+/**
+ * The same rider in the game itself, through a dev page's own handle (`briel`): call it before each frame with the
+ * seconds since the last; it holds the keys (tools/dev/jumping.mjs). `press(near)`: when to jump; `gallop`; `wander`: how unsteady.
+ */
+export function pageRider(briel, course, { press = (n) => n.s < 0.35, gallop = false, wander = 0 } = {}) {
+  const H = briel.horses, R = gallop ? 8 : 7; // (a gallop turns in 7.8 m; much wider and the rail is in the way)
+  let line = null, held = false, back = 0, t = 0, stood = { x: 0, z: 0, t: 0 };
+  return (dt) => {
+    const h = H.body(H.mounted), ring = briel.jumping.ride;
+    if (!h) return briel.hold({});
+    const pose = { x: h.x, z: h.z, a: Math.PI / 2 - h.yaw }, next = Math.min(briel.jumping.state().next ?? 0, course.fences.length - 1);
+    t += dt;
+    line ??= new Follower(ridingLine(course, pose, next, R));
+    if (Math.hypot(h.x - stood.x, h.z - stood.z) > 0.5) stood = { x: h.x, z: h.z, t };
+    if (back <= 0 && ((ring.halt && h.speed < 0.3) || (!line.done && t - stood.t > 2))) (back = 3), (stood.t = t + 3); // stopped before a fence, or against a wing or the rail
+    if (back > 0) {
+      if ((back -= dt) <= 0) {
+        const round = wayRound(course, pose, next, R);
+        if (round) line = round;
+        else back = 1;
+      }
+      return briel.hold({ throttle: 0, brake: 1 });
+    }
+    const near = !ring.air && ring.near, key = !!near && press(near, t);
+    briel.hold({ throttle: line.done ? 0 : line.i < line.slow ? SLOWLY : 1, moveX: line.steer(h.x, h.z, h.yaw, h.speed) + wander * Math.sin(t * 2.1), sprint: gallop, jumpPressed: key && !held });
+    held = key;
+  };
 }

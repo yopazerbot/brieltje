@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import * as J from './jumping.mjs';
-import { JumpRide } from '../src/world/jumpRide.ts';
-import { ride } from './testRide.mjs';
+import { JumpRide, beside } from '../src/world/jumpRide.ts';
+import { latePress, ride } from './testRide.mjs';
 
 const course = J.makeCourse(JSON.parse(readFileSync(new URL('./jumping.json', import.meta.url), 'utf8')));
 /** A test rider round the course (shared/testRide.mjs), with the rules counting what it does. */
@@ -82,6 +82,46 @@ test('no key: small it hops over and every pole falls, big it stops before the f
   assert.equal(big.r.next, 0);
   assert.ok(count(big, 'stop') >= 2);
   assert.equal(big.r.points, count(big, 'stop') * 4);
+});
+
+test('a key a moment too late before a big fence: over it goes and the pole is down; much too late: it stops', () => {
+  const late = rideCourse({ size: 1, press: latePress(0.04) });
+  assert.equal(late.end?.type, 'end', `next ${late.r.next} ${JSON.stringify(late.events.slice(-3))}`);
+  assert.equal(count(late, 'stop'), 0);
+  assert.equal(late.r.points, 13 * 4);
+  assert.ok(late.top <= 1.45);
+  const never = rideCourse({ size: 1, press: latePress(0.4), stopAt: 60 });
+  assert.equal(never.r.next, 0);
+  assert.ok(count(never, 'stop') >= 2);
+});
+
+test('a stop at any fence: there is room to turn and come again, and the round is ridden home', () => {
+  for (const f of course.fences) {
+    let stopped = false, tried = Infinity;
+    const o = rideCourse({ size: 1, press: (n, t) => {
+      if (stopped) tried = Math.min(tried, t);
+      return n.f.i === f.i && t < tried + 1 ? false : n.s < 0.35; // (not in the moment it begins to stop: then it still goes)
+    }, saw: (e) => (stopped ||= e.type === 'refuse') });
+    assert.equal(o.end?.type, 'end', `fence ${f.i}: next ${o.r.next}`);
+    assert.equal(o.r.stops, 1);
+    assert.deepEqual([o.r.points, o.end.points], [4, 4 + o.end.time]);
+    assert.ok(o.end.time <= 12, `fence ${f.i}: ${o.end.time} for the time`);
+  }
+});
+
+test('against the rail or a wing a horse is never wedged: whichever way it turned, it gets away again', () => {
+  // A rail along x = 0; the horse is a box of 2.2 x 0.7 m, as world/horses.ts has it.
+  const reach = (yaw) => 1.1 * Math.abs(Math.sin(yaw)) + 0.35 * Math.abs(Math.cos(yaw));
+  for (const dt of [1 / 144, 1 / 60, 1 / 20]) for (let first = -3; first <= 3; first += 0.5) for (const way of [-1, 1]) {
+    const h = { x: -reach(first) - 0.01, z: 0, yaw: first, speed: 0 }, free = (x) => x + reach(h.yaw) <= 0;
+    for (let t = 0; t < 2.5; t += dt) {
+      h.yaw += way * 1.9 * dt; // it turns on the spot, right by the rail
+      if (free(h.x)) continue;
+      const at = beside(free, h.x, h.z, h.yaw);
+      assert.ok(at, `wedged at ${h.x} facing ${h.yaw}`);
+      [h.x, h.z] = [at.x, at.z];
+    }
+  }
 });
 
 test('the gallop key: quicker round, still an honest pace', () => {

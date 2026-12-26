@@ -10,7 +10,7 @@ import { paintJoints } from './paint';
 import type { FineHorse } from './horseFine';
 import type { HorseWay } from './horseGait';
 import { HorseLeap } from './horseLeap';
-import { ahead, type JumpRide } from './jumpRide';
+import { ahead, beside, type JumpRide } from './jumpRide';
 import { LiveReins, type ReinHold } from './reins';
 
 /**
@@ -523,8 +523,14 @@ export class Horses {
     this.atEdge = false;
     // The poles are no wall to a horse in the air over them (world/jumping.ts has which fall); the wings and the rail are.
     const mine = `horse-${h.state.i}`;
-    if (this.world.boxFree(x, z, h.yaw, 1.1, 0.35, h.y + 0.4 + h.jump, h.y + 1.7 + h.jump, (key) => key === mine || (flying && key.startsWith('jump-pole')))) [h.x, h.z] = [x, z];
-    else h.speed *= 0.3;
+    const free = (ax: number, az: number) => this.world.boxFree(ax, az, h.yaw, 1.1, 0.35, h.y + 0.4 + h.jump, h.y + 1.7 + h.jump, (key) => key === mine || (flying && key.startsWith('jump-pole')));
+    if (free(x, z)) [h.x, h.z] = [x, z];
+    else {
+      // It slides along a wing or the rail, slower.
+      const at = beside(free, x, z, h.yaw);
+      if (at) [h.x, h.z] = [at.x, at.z];
+      h.speed *= at?.along ? Math.exp(-dt * 3) : 0.3;
+    }
     h.y = this.world.groundAt(h.x, h.z, h.y + 0.5, 0.4).y;
     Object.assign(h.state, { x: h.x, z: h.z, yaw: h.yaw, speed: h.speed, jump: h.jump });
   }
@@ -553,6 +559,11 @@ export class Horses {
   }
 
   /** For the minimap. */
+  /** Those somebody rides, as they are drawn. */
+  riders(): { x: number; z: number }[] {
+    return this.horses.filter((h) => h.state.rider !== null || h.state.i === this.mounted);
+  }
+
   blips(): { x: number; y: number; z: number }[] {
     return this.horses.map((h) => ({ x: h.x, y: h.y, z: h.z }));
   }

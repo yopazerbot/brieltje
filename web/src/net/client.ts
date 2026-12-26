@@ -165,6 +165,7 @@ export type ServerMsg =
       /** The hearts to find that lie now, by their number in shared/hearts.json (server/hearts.mjs) */
       hearts?: number[];
       /** The candles that burn in the church, by number, with the ms each still has (server/churchLife.mjs) */
+      jumps?: unknown; // the rounds over the jumping course (world/jumping.ts checks them)
       candles?: [number, number][];
     }
   /** The admin changed the weather for everyone (`op`: set, skip or speed; `by`: who, a name for textContent only), with the cycle */
@@ -241,6 +242,7 @@ export type ServerMsg =
   | { t: 'race'; id: string; ms: number; best: boolean; place: number | null; tonight: boolean }
   /** The server noted a gnome you walked up to: `n` found on the board (a guest's: tonight) */
   | { t: 'gnome'; n: number; tonight: boolean }
+  | ({ t: 'jumps' } & Record<string, unknown>) // a round over the jumping course (world/jumping.ts checks it)
   /** `x`: what is left of what hearts gave on top of a whole health (server/hearts.mjs) */
   | { t: 'hurt'; hp: number; x?: number; by: string; from?: { x: number; z: number } }
   | { t: 'rally'; name: string; x: number; y: number; z: number }

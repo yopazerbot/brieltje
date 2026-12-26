@@ -77,6 +77,11 @@ export class Jumping {
     return true;
   }
 
+  /** For a page that joins: the rounds under way with their fallen poles, those of the rides without a round, how high the fences stand. */
+  view() {
+    return { size: this.size, down: [...this.free.keys()], rounds: [...this.rounds].map(([by, r]) => ({ by, size: r.size, down: [...r.down] })) };
+  }
+
   tell(name, msg) {
     const p = this.game.players.get(name);
     if (p) this.game.send(p.ws, msg);

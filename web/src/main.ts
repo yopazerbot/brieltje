@@ -151,6 +151,8 @@ import { GRENADE, Grenades } from './world/grenades';
 import { Pickups } from './world/pickups';
 import { powerLeft } from './world/power';
 import { Goals } from './world/goals';
+import { Jumping } from './world/jumping';
+import { jumpLamps, jumpSolids, worn as jumpWorn } from './world/jumpPlace';
 import { Cats } from './world/cats';
 import { Car, carWithin, placedSpec, PLACED_MAX, setCarDetail, type CarState } from './world/car';
 import { WheelFx } from './world/wheelFx';
@@ -856,6 +858,12 @@ const layRuts = (ruts: typeof ringRuts, all = ruts) => {
   }
 };
 layRuts(ringRuts);
+if (trackMod) {
+  // The jumping course's trodden grass, before and after each fence (world/jumpPlace.ts), in the same earth.
+  const lying = trackMod.rutMesh(trackMod.patchGeometry(jumpWorn(), (x, z) => house.ground + terrain.height(x, z)), groundShade, renderer);
+  tiles.group.add(lying);
+  tiles.track(lying, undefined, trackMod.SEEN);
+}
 scene.add(farTrees.mesh);
 groundShade.addGrass(aroundLawn(house.surroundings?.grass), ringPlots?.lawns); // the gardens' stripes and the meadows
 groundShade.addGrass({ lawns: FIELD_GARDEN.lawns, meadows: [] });
@@ -1724,6 +1732,14 @@ minimap.setGround((g, k, x, z, half) => bigMap.paintGroundGame(g, k, x, z, half)
 const goals = new Goals({ ground: groundY, floor: (x, z, y) => world.groundAt(x, z, y + 0.4, 0).y, particles: effects.particles, announce: (big, small) => hud.announce(big, small), count: (text) => bigMap.setGoals(text), low: () => quality === 'low' || phone });
 goals.enabled = !(import.meta.env.DEV && location.search.includes('nogoals'));
 if (goals.enabled) scene.add(goals.group);
+// The jumping course for horses, in the meadow past theirs (world/jumping.ts): the race key asks for a round at its way in.
+const jumpGround = (x: number, z: number) => house.ground + terrain.height(x, z);
+const jumping = new Jumping({
+  scene, world, horses, ground: jumpGround, prepare: precompile, low: () => phone || quality === 'low', life: (make) => new make(villagers, jumpGround),
+  send: () => (net.connected ? (m) => net.send(m) : null), me: () => me?.username ?? 'you', announce: (big, small) => hud.announce(big, small),
+});
+goals.first = jumping;
+world.addPrisms(jumpSolids(jumpGround));
 const mapBtn = document.getElementById('map-btn')!;
 
 // The furniture: shared through the server when logged in, kept in this browser otherwise. New pieces
@@ -2488,6 +2504,7 @@ function followAccount(account: Me | null): void {
     helis.apart(); // and the helicopters (src/heliPilot.ts)
     getOffBehind(false); // off from behind a rider who is gone now
     horses.reset(); // and the horses back on their walks
+    jumping.welcome(null);
     horseCall.forget(); // none called by anyone now
     bikes.reset(); // and the bikes nobody else rides now
     combat.me = '';
@@ -4131,6 +4148,7 @@ net.onMessage = (m: ServerMsg) => {
           horseCall.forget(); // the calls as the server has them now
           for (const h of w.horses ?? []) horseCall.heard(h);
           horses.setAll(w.horses ?? [], w.you);
+          jumping.welcome(w.jumps);
         }],
         ['bikes', () => bikes.setAll(w.bikes ?? [], w.you, true)],
         ['helis', () => helis.join((w.helis ?? []).map(heliView).filter((v) => v !== null), w.you)], // where the server has them, and who sits in them
@@ -4407,6 +4425,9 @@ net.onMessage = (m: ServerMsg) => {
     case 'race': // the server timed a route you finished together, or counted a gnome: a moment in the route's line (world/goals.ts checks it)
     case 'gnome':
       goals.server(m);
+      break;
+    case 'jumps': // a round over the jumping course: asked for, begun, a pole, a stop, its end (server/jumping.mjs)
+      jumping.server(m);
       break;
     case 'hurt':
       if (!finite(m.hp)) break;
@@ -6040,6 +6061,8 @@ renderer.setAnimationLoop((now: number) => {
   // The footballs: walked into on foot (alone here; together the server does it too, and leads).
   const onFoot = combat.alive && !driving && !riding && !bikes.mounted && horses.mounted < 0 && !helis.aboard && !player.flying && player.chute === null;
   hearts.update(dt, now, camera.position, weapon.enabled && (!menu.onStartScreen || warm.on), onFoot && !menu.onStartScreen);
+  jumping.enabled = !games.active && !solo && !watching;
+  jumping.update(dt, camera.position, combat.alive ? horses.body(horses.mounted) : null, horses.riders());
   if (frame.speedStep > 0) goals.press(); // the controller's race button: the D-pad's right, free while playing (K and a tap: world/goals.ts)
   goals.update(dt, camera, { x: player.x, z: player.z, feet: player.feet, yaw: player.yaw, by: driving ? 'car' : bikes.mounted ? 'bike' : onFoot ? 'foot' : null, on: goals.group.visible && !menu.open && !trip && combat.alive && !player.flying && player.chute === null && !toys?.play.busy });
   football.update(dt, camera.position, onFoot ? { x: player.x, z: player.z, feet: player.feet, name: me?.username ?? '' } : null, net.connected);
@@ -6139,6 +6162,7 @@ renderer.setAnimationLoop((now: number) => {
       ...downedMates().map((a) => ({ ...a, color: '#d43d34', kind: 'down' as const })),
       ...games.coinSpots().map((c) => ({ x: c.x, z: c.z, color: '#f2c14e', kind: 'coin' as const })),
       ...goals.marks(),
+      ...jumping.marks(),
       ...stallOnMap().map((s) => ({ ...s, color: '#d0382e', name: t('stall.map'), kind: 'stall' as const })),
       ...flagWorld.marks(flagCarrier).map((f) => ({ x: f.x, z: f.z, color: f.color, carried: f.carried, name: f.name, kind: 'flag' as const })), // Steal the flag's, the carrier named
       ...flagRacks.marks(flagTeam()).map((r) => ({ x: r.x, z: r.z, color: r.color, away: r.away, name: t(paintball.on ? 'fbz.mapPaint' : 'fbz.map'), kind: 'rack' as const })), // your team's bazooka
@@ -6340,6 +6364,7 @@ async function buildVillage(): Promise<void> {
   const between = soon; // in a hidden tab too: a timer there goes off once a second (src/pause.ts)
   const data = (await import('./data/village.json')).default as unknown as VillageData;
   if (!phone) await prepareClippedHedges(renderer);
+  if (!phone) (data.poles ??= []).push(...jumpLamps((x, z) => house.ground + terrain.height(x, z))); // the jumping course's lamps, with the street's
   breakage.village(data); // what a car breaks, numbered from the data as it came (world/breakage.ts)
   let land = data.area;
   if (!phone && !(import.meta.env.DEV && location.search.includes('nofarm'))) {
@@ -7234,6 +7259,7 @@ if (import.meta.env.DEV) {
       giveLaser: () => !net.connected && (weapon.giveLaser(), true),
       pickups,
       goals,
+      jumping, // the jumping course for horses (world/jumping.ts)
       hearts, // the hearts to find (src/hearts.ts): hearts.lying their numbers in shared/hearts.json
       snowPrints, // the prints in the snow (world/snowPrints.ts)
       cats,

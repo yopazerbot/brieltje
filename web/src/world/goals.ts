@@ -100,7 +100,16 @@ function whole(v: unknown, min: number, max: number): number | null {
   return typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max ? v : null;
 }
 
+/** Something else that takes the race key, the line and the prompt before the routes do (the jumping course: world/jumping.ts). */
+export interface First {
+  /** The race key: true when it was for this */
+  press(): boolean;
+  line(mode: Control): { clock: string; text: string; to: [number, number] | null; tap: boolean } | null;
+  prompt(text: string, mode: Control): string;
+}
+
 export class Goals {
+  first: First | null = null;
   readonly group = new THREE.Group();
   /** False with ?nogoals on the dev server (for the bench): update returns at once */
   enabled = true;
@@ -232,7 +241,7 @@ export class Goals {
       this.counted = this.group.visible;
       this.showCount();
     }
-    const pressed = this.hit && me.on && !this.warm;
+    const pressed = this.hit && me.on && !this.warm && !this.first?.press();
     const shownMs = this.shown ? dt * 1000 : 0;
     this.hit = this.shown = false;
     if (!this.group.visible) {
@@ -357,6 +366,7 @@ export class Goals {
    */
   prompt(text: string, mode: Control): string {
     this.mode = mode;
+    if (this.first && this.group.visible) text = this.first.prompt(text, mode);
     const route = this.race.offer ? ROUTE_LIST.find((r) => r.id === this.race.offer) : undefined;
     if (text || !route || !this.enabled || !this.group.visible) return text;
     this.shown = true;
@@ -455,6 +465,11 @@ export class Goals {
       const step = target.finish ? t('route.toFinish') : t('route.next', { n: target.n, total: target.total });
       const d = Math.hypot(target.x - me.x, target.z - me.z);
       this.hud.set(clock, `${step} · ${dist(d)}`, this.turn(camera, me, target.x, target.z), true);
+      return;
+    }
+    const first = this.first?.line(this.mode);
+    if (first) {
+      this.hud.set(first.clock, first.text, first.to && this.turn(camera, me, ...first.to), first.tap);
       return;
     }
     const armed = ROUTE_LIST.find((r) => r.id === this.race.armed);

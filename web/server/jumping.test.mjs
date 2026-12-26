@@ -115,6 +115,17 @@ test('two at once: each has their own poles and points', () => {
   assert.equal(J.rounds.get('bob').points, 4);
 });
 
+test('who joins in the middle is told of the rounds under way and of every pole that lies there', () => {
+  const s = setup(), p = s.rider('ann', 0, ...AT), J = s.game.jumping;
+  assert.deepEqual(J.view(), { size: 0, down: [], rounds: [] });
+  s.at(1000);
+  s.send(p, { t: 'jumps', op: 'go', size: 1 });
+  J.rounds.get('ann').down.add('3f');
+  J.free.set('1f', s.now() + UP_MS);
+  const view = JSON.parse(JSON.stringify(J.view())); // as it goes out
+  assert.deepEqual(view, { size: 1, down: ['1f'], rounds: [{ by: 'ann', size: 1, down: ['3f'] }] });
+});
+
 test('without a round a pole that is hit falls, and is back up after a while', () => {
   const s = setup(), p = s.rider('ann', 0, ...AT), f = course.fences[1];
   Object.assign(p.state, { x: f.x - f.dx * 3, z: f.z - f.dz * 3 });

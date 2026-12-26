@@ -934,6 +934,7 @@ export class Game {
       room: this.roomView(), vdmg: this.vehicleDamage.view(player), spirit: this.spirit?.view(now), smashed: this.carSmash.list(),
       baubles: this.baubles.list(), // the Christmas tree's broken baubles (server/baubles.mjs)
       hearts: this.hearts.up, // where a heart lies now (server/hearts.mjs)
+      jumps: this.jumping?.view(), // the rounds over the jumping course (server/jumping.mjs)
       candles: this.churchLife.list(now), // the candles that burn in the church, and how long still (server/churchLife.mjs)
     };
   }
