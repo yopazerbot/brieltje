@@ -10,6 +10,8 @@ import { mood } from './mood';
 import { rewardSign } from './rewards';
 import { reachAlong } from './reachAlong';
 import { ITEM_X, ITEM_Z, stallPick } from './stallAim';
+import type { GearView } from './gear';
+import type { StallDress } from './gear/stallDress';
 
 /**
  * The market stall at the Zombies place (shared/stall.mjs STALL_SPOTS) while a game runs there: a wooden table
@@ -163,12 +165,13 @@ const LAMP = new THREE.Color(1.0, 0.72, 0.42);
 const POOL_R = 3;
 /** The light's strength on the ground, the table's top and the awning */
 const GAIN = { ground: 0.6, table: 0.25, awning: 0.5 };
-const lampVertex = /* glsl */ `
+const lampVertex = (sway: string) => /* glsl */ `
   attribute float bright;
+  ${sway}
   varying float vBright;
   void main() {
     vBright = bright;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(${sway ? 'stallSway(position)' : 'position'}, 1.0);
   }`;
 const lampFragment = /* glsl */ `
   uniform vec3 color;
@@ -261,7 +264,7 @@ export class MarketStall {
   private goodsMat = new THREE.MeshBasicMaterial({ vertexColors: true });
   private lampMat = new THREE.ShaderMaterial({
     uniforms: { color: { value: LAMP.clone() }, strength: { value: 1 } },
-    vertexShader: lampVertex,
+    vertexShader: lampVertex(''),
     fragmentShader: lampFragment,
     side: THREE.DoubleSide,
     transparent: true,
@@ -381,7 +384,10 @@ export class MarketStall {
       const m = new THREE.Mesh(meshes[i]!.geometry, PAINTED.has(kind) ? paint : base);
       m.castShadow = m.receiveShadow = true;
       g.add(m);
-      if (kind === 'laser') g.add(this.laserOnCradle(i));
+      if (kind !== 'laser') return;
+      const gun = this.laserOnCradle(i);
+      m.userData.stays = gun.userData.stays = true; // with the real things round it too (dress)
+      g.add(gun);
     });
     const tray = scene.getObjectByName('Good_tray') as THREE.Mesh | undefined; // the grenades' tray: never painted
     if (tray?.isMesh) {
@@ -398,6 +404,45 @@ export class MarketStall {
     this.group.add(g);
     this.goods.geometry.dispose();
     this.goods.geometry = this.goodsGeo(false); // the bulb alone
+  }
+
+  /**
+   * Medium and up, once the Zombies game's gear is in (world/gear/stallDress.ts): the wind, the rain and the snow on its
+   * cloth, the lamp swinging, and the real things on the table in place of the model's goods. `fine` says whether it is
+   * in and wanted now (Rewards.view); without it all stays as it was.
+   */
+  fine: () => GearView | null = () => null;
+  private dress: StallDress | null = null;
+  private dressing = false;
+  private plainMats: [THREE.Material, THREE.Material] | null = null;
+  private worn: GearView | null = null;
+  private wear(view: GearView | null): void {
+    if (view === this.worn || this.dressing || this.model !== 'in') return;
+    const put = (d: StallDress | null) => {
+      this.worn = view;
+      if (view) view.more = (gear, eye) => void (this.group.visible && this.open && eye.distanceToSquared(this.group.position) < 6400 && d!.goods(gear, this.group, paintball.on));
+      this.plainMats ??= [this.frame.material as THREE.Material, this.lamp.material as THREE.Material];
+      this.frame.material = d?.material ?? this.plainMats[0];
+      this.lamp.material = d?.light ?? this.plainMats[1];
+      this.goods.position.set(0, 0, 0);
+      for (const o of this.goodsModel?.children ?? []) o.visible = !d || !!o.userData.stays;
+    };
+    if (!view) return put(null);
+    if (this.dress) return put(this.dress);
+    this.dressing = true;
+    void view.stall(this.frame.material as THREE.MeshStandardMaterial, this.lampMat, lampVertex).then(async (d) => {
+      await this.precompile(new THREE.Group().add(new THREE.Mesh(this.frame.geometry, d.material), new THREE.Mesh(this.lamp.geometry, d.light)));
+      this.dress = d;
+      this.dressing = false;
+      put(d);
+    });
+  }
+
+  /** Every frame it stands: its cloth and lamp in the wind. */
+  update(dt: number): void {
+    if (!this.spot || !this.group.visible) return;
+    this.wear(this.fine());
+    if (this.worn) this.dress?.update(dt, this.group, this.goods);
   }
 
   /** The goods paintball paints: bright paint pink all over (their texture is dark olive: a tint would stay dark), or as baked. */
@@ -483,7 +528,7 @@ export class MarketStall {
     // The lamp's light from dusk on, as the street lamps (mood.night); shut, the lamp is dark.
     const lit = open ? mood.night : 0;
     this.lamp.visible = lit > 0.01;
-    this.lampMat.uniforms.strength.value = lit;
+    for (const m of [this.lampMat, this.dress?.light]) if (m) m.uniforms.strength.value = lit;
     if (open) {
       // Lamp-lit: by day no brighter than a sunlit wall; at night brighter by the night's amount than the dark round it.
       const v = (0.45 + 0.55 * daylight()) * (1 + 0.5 * mood.night);
@@ -508,6 +553,12 @@ export class MarketStall {
   }
 
   /** The thing on the table you face from (x, feet, z) looking along `yaw` (the game's), 'shut' during a wave, or null. */
+  /** Where coins for `kind` are put down: on the table's edge before it. */
+  table(kind: StallKind): THREE.Vector3 | null {
+    const i = STALL.items.findIndex(([k]) => k === kind);
+    return i < 0 || !this.group.visible ? null : this.group.localToWorld(new THREE.Vector3(ITEM_X[i] + 0.1, TOP_Y, ITEM_Z - 0.24));
+  }
+
   aim(x: number, feet: number, z: number, yaw: number): StallKind | 'shut' | null {
     const s = this.spot;
     if (!s || (!this.group.visible && !this.mute)) return null; // hidden (muted for the checks: still there)

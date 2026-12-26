@@ -38,6 +38,8 @@ export class BlastLight {
   private readonly at = new THREE.Vector3();
   private was: { color: THREE.Color; distance: number } | null = null;
   private pool: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> | null = null;
+  private held = 0;
+  private readonly heldAt = new THREE.Vector3();
 
   constructor(private scene: THREE.Scene, private ground: (x: number, z: number, y: number) => number) {}
 
@@ -54,10 +56,16 @@ export class BlastLight {
     return share;
   }
 
+  /** A warm light that stays while something fires without a break (the turrets, world/gear/): each frame where, and how strong (0 to 1). A blast goes before it. */
+  hold(p: THREE.Vector3, k: number): void {
+    this.heldAt.copy(p);
+    this.held = k;
+  }
+
   /** Every frame, after the creature has set its lamp. */
   update(dt: number): void {
     this.since += dt;
-    if (this.t >= LASTS) return;
+    if (this.t >= LASTS) return this.stay();
     const lamp = spiritLamp(), glow = blastGlow(this.t), first = this.t === 0;
     this.t += dt;
     if (lamp) {
@@ -78,6 +86,23 @@ export class BlastLight {
     pool.visible = this.t < LASTS && this.at.y - pool.position.y < 2;
     pool.scale.setScalar(13 * this.k);
     pool.material.color.copy(WARM).multiplyScalar((0.55 + 0.35 * mood.night) * glow);
+  }
+
+  private stay(): void {
+    const lamp = spiritLamp();
+    if (!lamp || (this.held < 0.01 && !this.was)) return;
+    if (this.held < 0.01) {
+      lamp.color.copy(this.was!.color);
+      lamp.distance = this.was!.distance;
+      lamp.intensity = 0;
+      this.was = null;
+      return;
+    }
+    this.was ??= { color: lamp.color.clone(), distance: lamp.distance };
+    lamp.color.copy(WARM);
+    lamp.distance = 7;
+    lamp.position.copy(this.heldAt);
+    lamp.intensity = (1.5 + 7 * mood.night) * this.held;
   }
 
   private lay(): THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> {

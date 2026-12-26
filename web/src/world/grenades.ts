@@ -259,8 +259,11 @@ export class Grenades {
     }
   }
 
+  /** Medium and up, once a game with the Zombies' gear began: the grenade as it lies in the street there (world/gear/) */
+  look: (() => THREE.Group) | null = null;
+
   private add(from: THREE.Vector3, vel: THREE.Vector3, by: string | null, lob = false): void {
-    const mesh = paintball.on ? balloon() : lob ? shell() : model();
+    const mesh = paintball.on ? balloon() : lob ? shell() : this.look?.() ?? model();
     mesh.position.copy(from);
     this.group.add(mesh);
     // A launcher's grenade doesn't tumble: it keeps its nose along its flight (update).

@@ -1637,6 +1637,17 @@ export class Zombies {
     }));
   }
 
+  /** The feet of those up within `r` m of `at`, into `out` (what they push through: world/gear/stakesView.ts); how many. */
+  walkers(at: THREE.Vector3, r: number, out: THREE.Vector3[]): number {
+    let n = 0;
+    for (const z of this.zs.values()) {
+      if (z.downAt || Math.abs(z.x - at.x) > r || Math.abs(z.z - at.z) > r || Math.abs(z.y - at.y) > 2) continue;
+      (out[n] ??= new THREE.Vector3()).set(z.x, z.y, z.z);
+      n++;
+    }
+    return n;
+  }
+
   /** Where a shot at zombie `id` lands: its chest as drawn now (a turret's aim), or null when it isn't up here. */
   chest(id: number): THREE.Vector3 | null {
     const z = this.zs.get(id);

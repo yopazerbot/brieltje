@@ -640,6 +640,18 @@ export class Effects {
     });
   }
 
+  /** One thin wisp off something hot (a turret's barrel, world/gear/turretView.ts), or steam where rain falls on it. */
+  warmWisp(at: THREE.Vector3, steam: boolean, size: number): void {
+    const wind = windAt(at.x, at.z);
+    this.throw(at, UP, 1, 0.12, 0.5, (s) => {
+      s.vx += wind.x * 0.3;
+      s.vz += wind.z * 0.3;
+      Object.assign(s, { life: 1.1 + Math.random() * 0.7, size0: 0.035 * size, size1: 0.30 * size, alpha: steam ? 0.26 : 0.17, cell: PARTICLE.wisp, drag: 1.4, gravity: -0.42, spin: (Math.random() - 0.5) * 2 });
+      s.c0.set(steam ? '#e6eaee' : '#cfcac2');
+      s.c1.set(steam ? '#d4dade' : '#b9b5ae');
+    });
+  }
+
   /** A little smoke where a gun went off. */
   muzzleSmoke(at: THREE.Vector3): void {
     const wind = windAt(at.x, at.z);
@@ -840,6 +852,11 @@ export class Effects {
    * figure holds (`gun`: yours filmed from behind, someone else's), or out of the one in your own hands, to the right of
    * the camera; `aim` 0..1: aimed, that one sits in the middle of the view. `along`: how fast who fired it moves.
    */
+  /** A rifle's case thrown from `pos` at `vel`: a turret's (world/gear/turretView.ts). */
+  brass(pos: THREE.Vector3, vel: THREE.Vector3): void {
+    this.throwCase(pos.clone(), vel.clone(), { len: 0.045, r: 0.006 });
+  }
+
   casing(camera: THREE.Camera, w: string, aim: number, gun: THREE.Object3D | null = null, along?: { x: number; z: number }): void {
     const spec = CASING[w];
     if (!spec || paintball.on) return; // a paint gun throws nothing out
@@ -851,6 +868,10 @@ export class Effects {
       : camera.getWorldPosition(new THREE.Vector3()).addScaledVector(right, 0.13 - 0.1 * aim).addScaledVector(upv, -0.1 + 0.05 * aim).addScaledVector(fwd, 0.4);
     const vel = right.multiplyScalar(1.6 + Math.random() * 0.8).addScaledVector(upv, 1.4 + Math.random() * 0.6).addScaledVector(fwd, -0.3 + Math.random() * 0.4);
     if (along) vel.add(this.v.set(along.x, 0, along.z)); // it leaves a gun on the move with its speed
+    this.throwCase(pos, vel, spec);
+  }
+
+  private throwCase(pos: THREE.Vector3, vel: THREE.Vector3, spec: { len: number; r: number; shell?: boolean }): void {
     const i = this.nextCasing;
     this.nextCasing = (this.nextCasing + 1) % (this.particles.budget < 1 ? CASINGS_LOW : CASINGS);
     this.casings = this.casings.filter((c) => c.i !== i);

@@ -14,7 +14,7 @@ import { mood } from './world/mood';
 import { gunSurface, handFlash, noNearCut, setGunWear } from './world/gunSurface';
 import { ShotLight } from './world/shotLight';
 import { WIND_PUSH, windAt } from './world/wind';
-import { OWN_THROW, OwnThrow } from './ownThrow';
+import { OWN_PLANT, OWN_THROW, OwnThrow } from './ownThrow';
 import type { Pass } from './blows';
 import { Climb } from './camWeight';
 import { strideSide, strideUp } from './viewMotion';
@@ -1470,6 +1470,11 @@ export class Weapon {
     else this.raise = Math.min(this.raise, 0.1); // the block guns have no hand to throw with: out of the way for a moment
     this.cooldown = Math.max(this.cooldown, 0.45);
     this.sound('throw');
+  }
+
+  /** Your left hand sets something down before you, or drives it into the ground (ownThrow.ts). Only drawn: the gun fires as it did. */
+  planting(): void {
+    if (this.models[this.shown].handL && !this.toss.on) this.toss.begin(null, this.reloading > 0, OWN_PLANT);
   }
 
   /** One of yours just thrown is put where your own hand has it, which draws it itself (world/grenades.ts); false when you don't see that hand. */

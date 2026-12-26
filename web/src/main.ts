@@ -1363,6 +1363,27 @@ rewards.onBurst = (points) => {
 };
 rewards.onSpent = (at) => effects.puff(at);
 scene.add(rewards.group);
+// Medium and up: the Zombies game's gear as real things that move (world/gear/, fetched as a game with them begins).
+rewards.gear = {
+  fine: () => quality !== 'low' && !phone,
+  load: (colors) => import('./world/gear').then((m) => m.gearView(renderer, {
+    floor: (x, z, y) => world.groundAt(x, z, y + 0.35, 0),
+    roofed: (x, y, z) => blankets.roofed(x, y, z),
+    hand: (x, y, z) => {
+      if (combat.alive && Math.hypot(player.x - x, player.z - z) < 2.2 && Math.abs(player.feet - y) < 2) return new THREE.Vector3(0.16, -0.32, -0.45).applyMatrix4(camera.matrixWorld);
+      const e = avatars.nearestEyes(x, z, 2.4, () => true, new THREE.Vector3());
+      return e && e.setY(e.y - 0.45);
+    },
+    walkers: (at, r, out) => zombies.walkers(at, r, out),
+    dust: (at, mat, hard) => effects.landed(at, mat, hard),
+    wisp: (at, steam, size) => effects.warmWisp(at, steam, size),
+    eject: (at, speed) => effects.brass(at, speed),
+    splinters: (at) => effects.splinters(at),
+    puff: (at) => effects.puff(at),
+    friend: () => !games.assault || games.view.flag?.assault?.def === games.team, // only the defenders set turrets up there (server/assaultSupply.mjs)
+    paint: () => paintball.on,
+  }, (root, shadow) => (shadow ? precompileShadows(root) : precompile(root)), camera.position, colors)).catch(() => null),
+};
 const cats = new Cats((x, z) => world.groundAt(x, z, 0.5, 0).y);
 scene.add(cats.group);
 // Clowns (our own model): a few from the start; more spawned with /clown or /strongman.
@@ -2632,6 +2653,7 @@ document.getElementById('ammo')!.addEventListener('click', () => {
 /** What you just took: on your gun or in your pocket, said in a banner and the chat. `hp`: your health after a first-aid kit. */
 function gift(kind: string, w: string | undefined, k: Kit, hp?: number): void {
   applyKit(k, kind === 'ammo' ? w : undefined);
+  if (bought === kind) paid(kind);
   const here = new THREE.Vector3(player.x, player.feet, player.z);
   if (kind === 'medkit' && hp !== undefined) {
     const n = Math.max(0, hp - combat.hp);
@@ -2679,7 +2701,7 @@ function placeClaymore(): void {
   if (net.connected) net.send({ t: 'claymore', ...at, yaw: player.yaw });
   else if (solo) {
     const r = solo.loot.place(SOLO_ME, { x: player.x, y: player.feet, z: player.z }, { ...at, yaw: player.yaw }, performance.now());
-    if (r.mine) applyKit(solo.loot.kit(SOLO_ME));
+    if (r.mine) weapon.planting(), applyKit(solo.loot.kit(SOLO_ME));
     else chat.system(() => serverText(r.why === 'max' ? 'zMineMax' : r.why === 'none' ? 'zMineNone' : 'zMineSpot', {}, ''));
   }
 }
@@ -2693,7 +2715,7 @@ function setUpTurret(): void {
   if (net.connected) net.send({ t: 'turret', ...at, yaw: player.yaw });
   else if (solo) {
     const r = solo.loot.placeTurret(SOLO_ME, { x: player.x, y: player.feet, z: player.z }, { ...at, yaw: player.yaw }, performance.now());
-    if (r.turret) applyKit(solo.loot.kit(SOLO_ME));
+    if (r.turret) weapon.planting(), applyKit(solo.loot.kit(SOLO_ME));
     else chat.system(() => serverText({ none: 'zTurretNone', max: 'zTurretMax', all: 'zTurretAll', spot: 'zMineSpot' }[r.why ?? 'spot'], {}, ''));
   }
 }
@@ -2721,7 +2743,7 @@ function plantStakes(): void {
   if (net.connected) net.send({ t: 'stakes', ...at, yaw: player.yaw });
   else if (solo) {
     const r = solo.loot.placeStakes(SOLO_ME, { x: player.x, y: player.feet, z: player.z }, { ...at, yaw: player.yaw });
-    if (r.row) applyKit(solo.loot.kit(SOLO_ME));
+    if (r.row) weapon.planting(), applyKit(solo.loot.kit(SOLO_ME));
     else chat.system(() => serverText(r.why === 'max' ? 'zStakesMax' : r.why === 'none' ? 'zStakesNone' : 'zStakesSpot', {}, ''));
   }
 }
@@ -2922,10 +2944,16 @@ weapon.onZombieHit = (hits, paint, w) => {
   }
   if (downs > 1 && (spec as { pierce?: number }).pierce) combat.double(''); // one sniper's bullet, two zombies
 };
+/** A zombie you beat: a few coins hop out of it, on Medium and up (world/gear/coins.ts). */
+function coinsOut(id: number): void {
+  const at = rewards.view && zombies.chest(id);
+  if (at) rewards.view!.coins.drop(at.setY(at.y - (zombies.isBig(id) ? 1.6 : 1.1)), zombies.isBig(id) ? 6 : 3, camera.position);
+}
 /** Alone: what a hit did. Beaten: it falls (or vanishes in paint) and the kill feed says so. */
 function zombieResult(id: number, res: 'down' | 'hurt' | null, w: string, head = false): void {
   if (!res) return;
   if (res !== 'down') return w === 'turret' ? undefined : combat.hitMarker(false, head); // a turret's hits aren't yours to see
+  coinsOut(id);
   zombies.beaten(id, { x: player.x, z: player.z, w });
   // Maybe a reward where it fell (the wave's last leaves one when none fell yet).
   const z = solo?.horde.zombies.get(id);
@@ -3385,7 +3413,16 @@ try {
 const stallChip = new StallChip();
 const marketStall = new MarketStall(world, (x, z) => house.ground + terrain.height(x, z), (root) => precompile(root));
 scene.add(marketStall.group);
+marketStall.fine = () => rewards.view;
+rewards.onView = (view) => (grenades.look = view && (() => view.nade()));
 let stallWait = 0;
+/** What you asked the stall for just now: as it comes, your coins go onto the table (world/gear/coins.ts). */
+let bought: StallKind | null = null;
+function paid(kind: StallKind): void {
+  bought = null;
+  const at = marketStall.table(kind);
+  if (at) rewards.view?.coins.pay(at, Math.min(5, 2 + Math.round(stallChip.price(kind) / 40)), camera.position);
+}
 /** Where the stall stands, for the minimap and the big map: during the Zombies game you play in, armed (as its rewards), else none. */
 const stallOnMap = (): { x: number; z: number }[] => {
   const s = weapon.enabled && games.zombies ? stallSpot(games.view.zombies?.place) : null;
@@ -3399,6 +3436,7 @@ function buyAtStall(kind: StallKind): boolean {
   const now = performance.now();
   if (now < stallWait || stallChip.coins < stallChip.price(kind)) return false;
   stallWait = now + 350;
+  bought = kind;
   if (net.connected) {
     net.send({ t: 'zbuy', k: kind }); // the kind only: the server has the coins, the price, where you stand and the rest
     return true;
@@ -4436,6 +4474,7 @@ net.onMessage = (m: ServerMsg) => {
       break;
     case 'zdown': { // a zombie beaten (server/zombies.mjs): it falls (away from whoever beat it), or vanishes in paint
       const by = m.by === me?.username ? player : avatars.position(m.by);
+      if (m.by === me?.username) coinsOut(m.id);
       zombies.beaten(m.id, by && { x: by.x, z: by.z, w: m.w });
       // In the kill feed: your own, and the big ones (sixteen players beat over a hundred in a wave: a flood otherwise).
       if (m.by && (m.by === me?.username || zombies.isBig(m.id))) combat.zombie(m.by, zombieName(zombies.isBig(m.id)), weaponName(m.w));
@@ -4450,6 +4489,7 @@ net.onMessage = (m: ServerMsg) => {
       if (m.by) helpedBy = m.op === 'start' ? m.by : null;
       break;
     case 'zgift': // a reward you took, or what you have now (placed a claymore, back after a dropped connection)
+      if (m.kind === 'placed') weapon.planting();
       if (m.kind === 'placed' || m.kind === 'kit') applyKit(m.kit);
       else if (m.kind === 'whole') combat.hurt(m.hp ?? combat.hp); // a special wave beaten: whole again, as the server has it (the banner says so)
       else gift(m.kind, m.w, m.kit, m.hp);
@@ -5887,7 +5927,8 @@ renderer.setAnimationLoop((now: number) => {
   effects.update(dt);
   grenades.update(dt);
   pickups.update(dt, alone());
-  rewards.update(dt);
+  marketStall.update(dt);
+  rewards.update(dt, camera.position);
   const placing = !menu.open && combat.alive && (games.zombies || games.traps)
     ? holdT > 0 ? 'claymore' : stakeT > 0 ? 'stakes' : useT > 0 ? 'turret' : null
     : null;
@@ -5934,6 +5975,7 @@ renderer.setAnimationLoop((now: number) => {
   clowns.update(camera.position);
   const afoot = !driving && !riding && !helis.aboard && horses.mounted < 0 && !bikes.mounted && !player.flying && player.chute === null;
   spiritFight.update(dt, camera, { x: player.x, feet: player.feet, z: player.z, fighter: combat.alive && weapon.enabled && afoot && !games.peaceful, armed: weapon.enabled, flying: player.flying, connected: !alone(), game: games.active || !!solo, control: menu.mode ?? 'kbm', low: phone || quality === 'low' });
+  if (rewards.view) blastLight.hold(rewards.view.fireAt, rewards.view.fire(camera.position)); // the turrets' fire
   blastLight.update(dt); // after the creature, whose lamp it borrows
   // The Zombies game: alone its horde steps here; together the server's ticks move them. Then they're drawn.
   if (alone()) soloTick(dt);

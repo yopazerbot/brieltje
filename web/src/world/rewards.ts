@@ -7,6 +7,7 @@ import { sound } from '../sound';
 import { gunModel, gunsReady } from '../weapon';
 import { itemMesh, itemParts, itemsIn, loadItemModels } from './rewardModels';
 import type { Ring } from './houseData';
+import type { GearView } from './gear';
 import { hangSpares } from './warmShaders';
 
 /**
@@ -22,7 +23,7 @@ import { hangSpares } from './warmShaders';
  * The turrets: a tripod whose head unfolds, turns to the zombie it shoots (the server says which, in
  * each shot) and flashes; its eye goes from green to amber to blinking red as its rounds run out, and
  * when they are out it is gone in a puff. Four draws a turret, five as it flashes.
- * The five newer rewards' signs: a white first-aid kit with a red cross, a dark blue vest with two
+ * The five newer rewards' signs: a green first-aid kit with a white cross, a dark blue vest with two
  * straps, three grenades, a little wooden music box with a crank, a big crate with two white bands; and the
  * assault rifle, the game's own rifle model as the guns lying on the map are drawn (world/pickups.ts); the laser
  * rifle the same way, its own model (lasergun.glb), in an aqua of its own.
@@ -34,9 +35,9 @@ import { hangSpares } from './warmShaders';
  */
 
 const COLORS: Record<LootKind, string> = {
-  ammo: '#f2c14e', scope: '#5fd3f3', claymore: '#ff7a45', stakes: '#9be36b', turret: '#c58cff',
-  nades: '#d7e05a', medkit: '#ff5d73', armor: '#4f8dff', lull: '#ff8ad8', gun: '#ffffff', rifle: '#ff3a2e',
-  laser: '#22f0c8',
+  ammo: '#f2c14e', scope: '#9ed6ff', claymore: '#ff7a45', stakes: '#cfa877', turret: '#c58cff',
+  nades: '#d7e05a', medkit: '#3fc24d', armor: '#4f8dff', lull: '#ff8ad8', gun: '#ffffff', rifle: '#ff3a2e',
+  laser: '#19e3d6', // first aid is the only green one
 };
 const REACH = 1.0; // m: the page asks for one this close (the server allows LOOT.reach)
 /** Whether the guns' models are in (weapon.ts): until then a rifle's sign is the built one, and swaps when they come. */
@@ -227,7 +228,7 @@ const mats = {
   led: new THREE.MeshBasicMaterial({ color: '#ff2a1a' }),
   ledOff: new THREE.MeshBasicMaterial({ color: '#3a0d0a' }),
   white: lit('#f2f2f0', '#ffffff', 0.35),
-  cross: lit('#e0263c', '#e0263c', 0.6),
+  aid: lit('#1f8a4c', '#1f8a4c', 0.35), // first aid: a white cross on green
   vest: lit('#1f3a6b', '#0c1a33', 0.35),
   strap: lit('#9aa3ad', '#2a2f35', 0.2),
   musicWood: lit('#8a5a32', '#2a1608', 0.3),
@@ -393,7 +394,7 @@ function sign(kind: LootKind): THREE.Group {
     t.g.position.y = -0.3;
     g.add(t.g);
   } else if (kind === 'medkit') {
-    g.add(new THREE.Mesh(boxGeo, mats.white), new THREE.Mesh(crossGeo, mats.cross));
+    g.add(new THREE.Mesh(boxGeo, mats.aid), new THREE.Mesh(crossGeo, mats.white));
   } else if (kind === 'armor') {
     g.add(new THREE.Mesh(vestGeo, mats.vest), new THREE.Mesh(strapGeo, mats.strap));
   } else if (kind === 'nades') {
@@ -463,8 +464,21 @@ export class Rewards {
   /** The music boxes playing: the open box on the ground, when its tune plays next (this clock). */
   /** Whether the Blender models were asked for (wantModels) */
   private modelsAsked = false;
-  private lulls = new Map<number, { g: THREE.Group; at: THREE.Vector3; next: number }>();
+  private lulls = new Map<number, { g: THREE.Group | null; at: THREE.Vector3; next: number }>();
   private dotMesh = new THREE.InstancedMesh(dotGeo, dotMat, LULL_DOTS * LOOT.lullsAll);
+  /**
+   * Medium and up: everything here is drawn and moved by world/gear/ once that is in (`gear.fine` says whether it should
+   * be, `gear.load` fetches it); this keeps what is out, the stakes' barriers and what plays. Low and phones: as below.
+   */
+  gear: { fine(): boolean; load(colors: Record<LootKind, string>): Promise<GearView | null> } | null = null;
+  view: GearView | null = null;
+  /** It came in, or the graphics level put it away */
+  onView: (view: GearView | null) => void = () => {};
+  private gearAsked = false;
+  private readonly eye = new THREE.Vector3();
+  /** What was last said to be out, for the other way of drawing it to begin with */
+  private last: { items: Parameters<Rewards['setItems']>[0]; mines: Parameters<Rewards['setMines']>[0]; stakes: Parameters<Rewards['setStakes']>[0]; turrets: Parameters<Rewards['setTurrets']>[0]; lulls: Parameters<Rewards['setLulls']>[0] } =
+    { items: [], mines: [], stakes: [], turrets: [], lulls: [] };
 
   /** `ground`: the floor's height at (x, z) near height y, for each stake's foot. */
   constructor(private ground: (x: number, z: number, y: number) => number,
@@ -492,24 +506,28 @@ export class Rewards {
    */
   setLulls(list: [number, number, number, number][]): void {
     if (list.length) this.wantModels();
+    this.last.lulls = list;
+    this.view?.drops.setLulls(list);
     const ids = new Set(list.map((l) => l[0]));
     let changed = false;
     for (const [id, l] of this.lulls) {
       if (ids.has(id)) continue;
-      l.g.removeFromParent();
+      l.g?.removeFromParent();
       this.lulls.delete(id);
       changed = true;
     }
     for (const [id, x, y, z] of list) {
       if (this.lulls.has(id)) continue;
-      const g = musicBox(true);
-      g.position.set(x, this.ground(x, z, y), z);
-      g.scale.setScalar(1.6);
-      this.group.add(g);
+      const g = this.view ? null : musicBox(true);
+      if (g) {
+        g.position.set(x, this.ground(x, z, y), z);
+        g.scale.setScalar(1.6);
+        this.group.add(g);
+      }
       this.lulls.set(id, { g, at: new THREE.Vector3(x, y, z), next: this.clock });
       changed = true;
     }
-    if (!changed) return;
+    if (!changed || this.view) return;
     const m = new THREE.Matrix4();
     let n = 0;
     for (const l of this.lulls.values()) {
@@ -571,6 +589,8 @@ export class Rewards {
    */
   setStakes(list: [number, number, number, number, number, number, number, number, string][]): void {
     if (list.length) this.wantModels();
+    this.last.stakes = list;
+    this.view?.stakes.set(list);
     let changed = false;
     const ids = new Set(list.map((r) => r[0]));
     for (const id of this.rows.keys()) {
@@ -583,7 +603,7 @@ export class Rewards {
       const row = this.rows.get(id);
       if (row) {
         if (row.up !== up) {
-          if (up < row.up) woodSound(new THREE.Vector3(x, y, z), 'tip');
+          if (up < row.up && !this.view) woodSound(new THREE.Vector3(x, y, z), 'tip');
           row.up = up;
           changed = true;
         }
@@ -609,7 +629,7 @@ export class Rewards {
         ([u, back]) => [x + cos * u + sin * back, z - sin * u + cos * back]);
       const floors = ring.map(([px, pz]) => this.ground(px, pz, y));
       this.stakeBarrier(id, ring, Math.min(...floors), Math.max(...floors) + (POLE + 0.2) * Math.cos(LEAN));
-      woodSound(new THREE.Vector3(x, y, z), 'knock');
+      if (!this.view) woodSound(new THREE.Vector3(x, y, z), 'knock');
       changed = true;
     }
     if (changed) this.layStakes();
@@ -621,6 +641,8 @@ export class Rewards {
    */
   setTurrets(list: [number, number, number, number, number, string][], quiet = false): void {
     if (list.length) this.wantModels();
+    this.last.turrets = list;
+    if (this.view) return this.view.turrets.set(list, quiet);
     const ids = new Set(list.map((t) => t[0]));
     for (const [id, t] of this.turrets) {
       if (ids.has(id) && t.paint === paintball.on) continue;
@@ -644,6 +666,7 @@ export class Rewards {
    * there, flashes, and its eye shows the `rounds` left. Where its muzzle is, or null with no such turret.
    */
   fire(id: number, at: THREE.Vector3 | null, rounds: number): THREE.Vector3 | null {
+    if (this.view) return this.view.turrets.fire(id, at, rounds);
     const t = this.turrets.get(id);
     if (!t) return null;
     const base = t.m.g.position;
@@ -668,6 +691,7 @@ export class Rewards {
     const points = row.stakes.map((s) => new THREE.Vector3(row.x + ux * s.u, 0, row.z + uz * s.u));
     for (const p of points) p.y = this.ground(p.x, p.z, row.y) + 0.35;
     woodSound(new THREE.Vector3(row.x, row.y, row.z), 'burst');
+    this.view?.stakes.burst(id);
     this.onBurst(points);
     this.stakeBarrier(id, null);
     this.rows.delete(id);
@@ -676,6 +700,7 @@ export class Rewards {
 
   /** Every stake and rail where it is now (a tipping stake part of the way down). */
   private layStakes(): void {
+    if (this.view) return;
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const e = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -727,6 +752,8 @@ export class Rewards {
   /** The items lying now ([id, kind, x, y, z]): new ones come, taken or gone ones go. */
   setItems(list: [number, LootKind, number, number, number][]): void {
     if (list.length) this.wantModels();
+    this.last.items = list;
+    this.view?.drops.setItems(list, this.eye);
     const ids = new Set(list.map((i) => i[0]));
     for (const [id, s] of this.items) {
       if (ids.has(id)) continue;
@@ -735,23 +762,25 @@ export class Rewards {
     }
     for (const [id, kind, x, y, z] of list) {
       if (this.items.has(id) || !COLORS[kind]) continue;
-      const g = new THREE.Group();
+      const g = new THREE.Group(), icon = this.view ? g : sign(kind);
+      this.items.set(id, { kind, g, icon, x, y, z, born: this.clock });
+      if (this.view) continue;
       g.position.set(x, y, z);
       const ring = new THREE.Mesh(ringGeo, ringMats[kind]);
       ring.position.y = 0.03;
       const beam = new THREE.Mesh(beamGeo, beamMats[kind]);
-      const icon = sign(kind);
       icon.position.y = 0.75;
       for (const o of [ring, beam]) o.userData.ignoreRay = true;
       g.add(ring, beam, icon);
       this.group.add(g);
-      this.items.set(id, { kind, g, icon, x, y, z, born: this.clock });
     }
   }
 
   /** The claymores down now ([id, x, y, z, yaw, owner]). */
   setMines(list: [number, number, number, number, number, string][]): void {
     if (list.length) this.wantModels();
+    this.last.mines = list;
+    if (this.view) return this.view.drops.setMines(list);
     const ids = new Set(list.map((m) => m[0]));
     for (const [id, m] of this.mines) {
       if (ids.has(id) && m.paint === paintball.on) continue;
@@ -771,6 +800,7 @@ export class Rewards {
 
   /** Mine `id` went off: it's gone (the blast is drawn by the caller). */
   boom(id: number): void {
+    this.view?.drops.boom(id);
     const m = this.mines.get(id);
     if (!m) return;
     m.g.removeFromParent();
@@ -782,6 +812,15 @@ export class Rewards {
    * something is out. Once their shaders are built, all that is out is made again with them.
    */
   wantModels(): void {
+    if (this.gear?.fine() && !this.gearAsked) {
+      this.gearAsked = true;
+      void this.gear.load(COLORS).then((view) => {
+        this.fineView = view;
+        if (view) this.group.add(view.group);
+        else this.wantModels(); // it couldn't be fetched: as on Low
+      });
+    }
+    if (this.gear?.fine() && this.fineView !== null) return;
     if (this.modelsAsked) return;
     this.modelsAsked = true;
     void loadItemModels().then(async (ok) => {
@@ -809,6 +848,7 @@ export class Rewards {
       for (const m of this.mines.values()) m.paint = !m.paint;
       for (const t of this.turrets.values()) t.paint = !t.paint;
       for (const l of this.lulls.values()) {
+        if (!l.g) continue;
         const g = musicBox(true);
         g.position.copy(l.g.position);
         g.scale.copy(l.g.scale);
@@ -817,6 +857,26 @@ export class Rewards {
         l.g = g;
       }
     });
+  }
+
+  /** The detailed view as it came in: `undefined` while it is on its way, null when it couldn't be fetched */
+  private fineView: GearView | null | undefined = undefined;
+  /** Drawn by the detailed view, or as on Low: from the next frame on, by the graphics level. What is out goes over. */
+  private swap(): void {
+    const want = this.gear?.fine() ? this.fineView ?? null : null;
+    if (want === this.view) return;
+    const { items, mines, stakes, turrets, lulls } = this.last;
+    this.clear();
+    this.stakeMesh.count = this.railMesh.count = this.dotMesh.count = 0;
+    this.view?.clear();
+    this.view = want;
+    this.onView(want);
+    if (!want) this.fineView?.update(0, this.eye);
+    this.setItems(items);
+    this.setMines(mines);
+    this.setStakes(stakes);
+    this.setTurrets(turrets);
+    this.setLulls(lulls);
   }
 
   clear(): void {
@@ -843,9 +903,12 @@ export class Rewards {
     return [...this.items.values()].map((s) => ({ x: s.x, y: s.y, z: s.z, color: COLORS[s.kind] }));
   }
 
-  /** Every frame: the signs turn and bob, the beams breathe, an armed claymore blinks, a worn stake tips over, a turret unfolds, aims and flashes. */
-  update(dt: number): void {
+  /** Every frame, seen from `eye`: the signs turn and bob, the beams breathe, an armed claymore blinks, a worn stake tips over, a turret unfolds, aims and flashes. */
+  update(dt: number, eye: THREE.Vector3): void {
     this.clock += dt;
+    this.eye.copy(eye);
+    this.swap();
+    this.view?.update(dt, eye);
     // The music boxes play their tune again and again; their dots glow with it.
     for (const l of this.lulls.values()) {
       if (this.clock < l.next) continue;
@@ -883,6 +946,7 @@ export class Rewards {
       }
       this.layStakes();
     }
+    if (this.view) return;
     beamNow.value = 0.5 + 0.12 * Math.sin(this.clock * 3);
     let k = 0;
     for (const s of this.items.values()) {

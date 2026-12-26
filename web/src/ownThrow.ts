@@ -42,6 +42,19 @@ export const OWN_THROW = {
   fore: 0.27,
 } as const;
 
+/** The same hand sets something down or drives it into the ground (main.ts: a turret, a claymore, a row of stakes): off the gun, out before you, pressed down twice, back. */
+export const OWN_PLANT = {
+  time: 0.98,
+  way: [
+    [0.15, [-0.18, -0.36, -0.58, -0.28, -0.55, -0.36, 0.1, -0.6, -0.8]],
+    [0.28, [-0.07, -0.17, -0.76, -0.2, -0.35, -0.58, 0.1, -0.75, -0.65]],
+    [0.37, [-0.06, -0.31, -0.74, -0.19, -0.48, -0.55, 0.1, -0.9, -0.42]],
+    [0.49, [-0.06, -0.21, -0.75, -0.19, -0.39, -0.56, 0.1, -0.8, -0.58]],
+    [0.59, [-0.06, -0.34, -0.73, -0.18, -0.51, -0.53, 0.1, -0.92, -0.38]],
+    [0.76, [-0.1, -0.44, -0.6, -0.22, -0.62, -0.4, 0.2, -0.5, -0.5]],
+  ] as Key<Pose>[],
+} as const;
+
 const T = OWN_THROW;
 const smooth = (a: number, b: number, x: number): number => {
   const u = Math.max(0, Math.min(1, (x - a) / (b - a)));
@@ -87,6 +100,8 @@ function armOf(hand: THREE.Object3D, thumb: THREE.Vector3): Arm {
 export class OwnThrow {
   /** s since you threw */
   private t: number = T.time;
+  /** What the hand does: a throw, or setting something down */
+  private act: { time: number; way: Key<Pose>[] } = T;
   /** You were busy with the gun (a reload): then it goes out of the way below, as it always did, and its loading with it */
   busy = false;
   private held: THREE.Object3D | null = null;
@@ -95,8 +110,9 @@ export class OwnThrow {
   private from: Pose | null = null;
 
   /** You throw `what` (the grenade as it flies: a copy of it lies in your hand). */
-  begin(what: THREE.Object3D | null, busy: boolean): void {
+  begin(what: THREE.Object3D | null, busy: boolean, act: { time: number; way: Key<Pose>[] } = T): void {
     this.from = this.on ? this.last : null;
+    this.act = act;
     this.t = 0;
     this.busy = busy;
     this.drop();
@@ -108,14 +124,14 @@ export class OwnThrow {
   }
 
   step(dt: number): void {
-    if (this.t >= T.time) return;
-    this.t = Math.min(T.time, this.t + dt);
+    if (this.t >= this.act.time) return;
+    this.t = Math.min(this.act.time, this.t + dt);
     if (this.t >= HAND.goes) this.drop();
   }
 
   /** The hand is at the gun, whatever it was doing (the guns are put away). */
   stop(): void {
-    this.t = T.time;
+    this.t = this.act.time;
     this.drop();
   }
 
@@ -125,12 +141,12 @@ export class OwnThrow {
   }
 
   get on(): boolean {
-    return this.t < T.time;
+    return this.t < this.act.time;
   }
 
   /** How far the gun is lowered into the one hand, 0 to 1. */
   get low(): number {
-    return this.on ? smooth(0, T.gun.off, this.t) * (1 - smooth(T.time - T.gun.back, T.time, this.t)) : 0;
+    return this.on ? smooth(0, T.gun.off, this.t) * (1 - smooth(this.act.time - T.gun.back, this.act.time, this.t)) : 0;
   }
 
   /** The hand on its way, from and to where it holds now; `view`: what the gun hangs in before the camera; `thumb`: along what it holds, to its thumb. */
@@ -147,7 +163,7 @@ export class OwnThrow {
     _e.copy(arm.elbow).applyQuaternion(_r).multiplyScalar(T.fore).add(_w);
     _p.copy(arm.palm).applyQuaternion(_r).normalize();
     const here = [..._w.toArray(), ..._e.toArray(), ..._p.toArray()] as unknown as Pose;
-    const [x, y, z, ex, ey, ez, px, py, pz] = (this.last = along<Pose>([[0, this.from ?? here], ...T.way, [T.time, here]], this.t) as unknown as Pose);
+    const [x, y, z, ex, ey, ez, px, py, pz] = (this.last = along<Pose>([[0, this.from ?? here], ...this.act.way, [this.act.time, here]], this.t) as unknown as Pose);
     frame(_e.set(x - ex, y - ey, z - ez), _s.set(px, py, pz), _r).multiply(arm.turned);
     hand.quaternion.copy(_q.invert()).multiply(_r);
     hand.position.set(x, y, z).multiplyScalar(size).applyMatrix4(_to.invert());
