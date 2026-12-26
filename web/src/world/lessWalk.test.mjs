@@ -1,8 +1,18 @@
 // The scene's shorter walk (world/lessWalk.ts): what is shown stands where three.js would have it, every frame.
 import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { lessWalk, TURNS } from './lessWalk.ts';
+
+// The modules import each other without extensions, as Vite has them: add .ts here.
+registerHooks({
+  resolve(specifier, context, next) {
+    if (/^\.\.?\//.test(specifier) && !/\.(m?js|ts|json)$/.test(specifier)) specifier += '.ts';
+    return next(specifier, context);
+  },
+});
+const { lessWalk, TURNS } = await import('./lessWalk.ts');
+const { quick } = await import('../net/quickBones.ts');
 
 /** A number between 0 and 1, the same each run. */
 const dice = (seed) => () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
@@ -166,6 +176,46 @@ test('the lights: the same ones, in the same order, as three.js finds by going t
     assert.deepEqual(moving(few), moving(every), `frame ${frame}: in order`);
   }
   assert.equal(scene.traverseVisible, THREE.Object3D.prototype.traverseVisible);
+});
+
+/** A figure as net/swat.ts makes one: groups over a row of bones, a skinned body, a hat on one bone, guns under the root. */
+function person(scene) {
+  const root = new THREE.Group(), model = new THREE.Group(), body = new THREE.SkinnedMesh(new THREE.BufferGeometry()), gun = new THREE.Group();
+  const spine = [0, 1, 2, 3].map(() => new THREE.Bone()), arm = [0, 1, 2].map(() => new THREE.Bone()), end = new THREE.Object3D();
+  scene.add(root.add(model.add(spine[0], body), gun.add(new THREE.Mesh())));
+  for (const row of [spine, arm]) for (let i = 1; i < row.length; i++) row[i - 1].add(row[i]), (row[i].position.y = 0.3);
+  spine[2].add(arm[0]);
+  arm[2].add(end);
+  const hat = new THREE.Mesh();
+  hat.position.y = 0.1;
+  spine[3].add(hat);
+  quick(root, model, ...spine, ...arm, end);
+  return { root, model, body, gun, spine, arm, end, hat, all: [root, model, body, gun, gun.children[0], ...spine, ...arm, end, hat] };
+}
+
+test('a figure of quick bones stands right too; bones with nothing to draw are passed over by what draws', () => {
+  const rnd = dice(5), scene = new THREE.Scene(), one = person(scene), other = person(scene);
+  lessWalk(scene);
+  for (let frame = 0; frame < 80; frame++) {
+    for (const p of [one, other]) {
+      if (p === one || frame % 4 === 0) p.root.position.x += rnd();
+      for (const b of [...p.spine, ...p.arm]) if (rnd() < 0.4) b.rotation.set(rnd(), rnd(), rnd()), b.quaternion.setFromEuler(b.rotation);
+      if (rnd() < 0.3) p.arm[1].updateWorldMatrix(true, false); // asked for halfway
+    }
+    if (frame === 40) other.root.visible = false;
+    if (frame === 60) other.root.visible = true;
+    scene.updateMatrixWorld();
+    for (const p of [one, other]) if (p.root.visible) for (const o of p.all) assert.ok(off(o) < 1e-9, `frame ${frame}: ${o.type} is ${off(o)} off`);
+    assert.deepEqual(one.spine.map((b) => b.visible), [true, true, true, true], 'the row down to the hat');
+    assert.deepEqual(one.arm.map((b) => b.visible), [false, false, false]);
+  }
+  const mug = new THREE.Mesh();
+  one.arm[2].add(mug);
+  scene.updateMatrixWorld();
+  assert.ok(shown(mug) && off(mug) < 1e-9, 'something in the hand is shown at once');
+  mug.removeFromParent();
+  scene.updateMatrixWorld();
+  assert.deepEqual(one.arm.map((b) => b.visible), [false, false, false]);
 });
 
 test('it goes past what is hidden and what stands still', () => {

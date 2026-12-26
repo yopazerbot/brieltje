@@ -20,6 +20,7 @@ import { handsUp } from './handsUp';
 import { scopeOnYou } from './scopeGlint';
 import { signShare, solid, view } from './seeThrough';
 import type { Blow } from './limp';
+import { quick } from './quickBones';
 import { standApart } from './apart';
 import { bodyReady, buildSwat, figureRenderer, figuresPlain, hasBody, hasSwat, restSkeleton, SEAT_HIP, swatReady, type Body, type Clothes, type Outfit as SwatOutfit, type Pose, type TeamLook } from './swat';
 import { FLAG_COLORS } from '../../shared/flagFields.mjs';
@@ -777,6 +778,7 @@ export class Avatars {
     if (this.avatars.has(name)) return;
     const body = this.figure(name, color);
     const root = new THREE.Group();
+    quick(root);
     root.userData.figure = true; // paintball's paint sticks on the body inside the hit boxes (weapon.ts)
     const tag = nameTag(playerName(name), color); // a guard's in the page's language (src/i18n.ts)
     tag.position.y = 2.0;

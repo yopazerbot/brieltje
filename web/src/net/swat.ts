@@ -13,6 +13,7 @@ import { CLEAR, clears } from './clear';
 import { BOB, bobOf, FACE, Facing, Gait, phaseFor, strideAt, WARP_BY, type Way } from './gait';
 import { brought, Level, foothold, footOver, onGround, STAIR, Stairs, swungOn, swungUp } from './stairs';
 import { Jolt, limping, type Blow } from './limp';
+import { posing, quick, type Quick } from './quickBones';
 import { Pivot, PIVOT } from './pivot';
 import { Recoil } from './recoil';
 import { evenArms } from './armSwing';
@@ -1430,6 +1431,12 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   const inv = _m.copy(figure.matrixWorld).invert();
   figure.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0).applyMatrix4(inv), 1.9 / figure.matrixWorld.getMaxScaleOnAxis());
   figure.frustumCulled = true;
+
+  // Worked out only when something about them changed; most fingers wait until the pose is done (net/quickBones.ts).
+  const parts: Quick[] = [root];
+  model.traverse((o) => void (!(o as THREE.Mesh).isMesh && o.matrixAutoUpdate && o.matrixWorldAutoUpdate && parts.push(o)));
+  quick(...parts);
+  for (const o of parts) o.later = /^(Thumb1|Index1|Middle3|Ring1|Pinky1)/.test(o.name);
   // A ray is tried against the body (for paintball's paint) only when it passes through one of
   // the hit boxes: everything else that passes near costs nothing.
   const skinnedRaycast = THREE.SkinnedMesh.prototype.raycast;
@@ -2309,8 +2316,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         s.p.copy(s.b.position);
       }
 
-      // Everything from here on works in the world: bring the bones' matrices up to date once.
-      root.updateWorldMatrix(true, true);
+      // Everything from here on works in the world: bring the bones' matrices up to date once (not the guns': all eight hang from the root).
+      root.updateWorldMatrix(true, false);
+      model.updateWorldMatrix(false, true);
       root.getWorldQuaternion(rootQ);
       const legsQ = model.getWorldQuaternion(_q);
       fwd.set(0, 0, 1).applyQuaternion(legsQ).setY(0).normalize(); // the model's forward is +z
@@ -3964,5 +3972,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       plant();
     },
   };
+  const pose = body.animate;
+  body.animate = (dt, p) => posing(pose, dt, p);
   return limping(body, figure, () => lowDetail, () => shownGun);
 }

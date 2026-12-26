@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { bring, type Quick } from '../net/quickBones';
 
 /**
  * Before each picture three.js works out where every thing in the scene stands: some 8,000 of them here. Two in three
@@ -10,6 +11,10 @@ import * as THREE from 'three';
  *   worked out as soon as it is shown.
  * - What stands still (`still`: the houses and streets laid out in tiles, world/tiles.ts) has its turn the same way,
  *   thing by thing. Something added to it is worked out at once, with everything in it.
+ *
+ * - A figure's bones (net/quickBones.ts) are worked out only where something changed. And a bone nothing hangs from that
+ *   could be drawn isn't shown: three.js goes through all that is shown once for the picture and once for each shadow map,
+ *   the 54 bones of every player too, and draws none of them.
  *
  * The lights it meets on its way are kept: three.js goes through all of the scene for them each time they are counted.
  *
@@ -59,12 +64,31 @@ export function lessWalk(scene: THREE.Scene): LessWalk {
     return false;
   };
 
+  /** A bone, or a group over it, and what hangs from it. Whether there is something in it to draw. */
+  const bones = (o: Quick): boolean => {
+    bring(o);
+    const { children } = o;
+    let some = false;
+    for (let i = 0, n = children.length; i < n; i++) {
+      const c = children[i] as Quick;
+      if (c.quick && ((c as THREE.Bone & Quick).isBone || c.children.length === 0)) {
+        if (bones(c)) some = true;
+      } else {
+        walk(c, true); // a hat, a hit box: always, as three.js does
+        some = true;
+      }
+    }
+    if ((o as THREE.Bone & Quick).isBone && o.visible !== some) o.visible = some;
+    return some;
+  };
+
   const walk = (o: THREE.Object3D, force: boolean): void => {
     if (!o.visible) {
       if (!waits(o)) o.updateMatrixWorld(force); // with everything in it
       else if (force) o.matrixWorldNeedsUpdate = true; // for when it is shown, or its turn
       return;
     }
+    if ((o as Quick).quick) return void bones(o);
     if (isLight(o)) lights.push(o);
     const { children } = o;
     if (o.updateMatrixWorld !== plain) {
