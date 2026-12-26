@@ -209,7 +209,7 @@ export class ChurchSwitch extends PartyLever<ChurchParty> {
     moves.jesus(jesus, ms, d, this.greeted(), calm);
     jesus.draw(d, camera.distanceTo(_v.copy(jesus.group.position).setY(jesus.group.position.y + 1.4)));
     where.jesus = jesus.group.position;
-    this.crowd?.step(ms, dt, show.people, still, where.jesus);
+    this.crowd?.step(ms, dt, show.people, still, where.jesus, [...(this.deps.players?.() ?? []), camera]); // (nor do they stand in the picture)
     // The two hands meet: heard once.
     const { clapped, at } = moves;
     if (clapped < 3.9) return;

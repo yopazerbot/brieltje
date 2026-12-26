@@ -66,6 +66,8 @@ export interface PlayDeps {
   night?: () => number;
   renderer?: () => THREE.WebGLRenderer;
   who?: (name: string) => { x: number; y: number; z: number } | null;
+  /** Where everybody stands who plays, you too */
+  players?: () => readonly { x: number; z: number }[];
   /** The village's people, for a dozen more of them */
   villagers?: import('../world/villagers').Villagers | null;
 }
@@ -254,6 +256,7 @@ export class Play {
   night: () => number = () => 0;
   renderer: NonNullable<PlayDeps['renderer']> | null = null;
   who: NonNullable<PlayDeps['who']> = () => null;
+  players: NonNullable<PlayDeps['players']> = () => [];
   villagers: PlayDeps['villagers'] = null;
   /** Your own figure, which a game films, is made */
   ready: () => void = () => {};
@@ -404,7 +407,7 @@ export class Play {
       group: this.group, me: () => this.me(), together: () => this.together(), send: (m) => this.send(m), scene: () => this.scene(),
       free: (x, z, floor) => this.world.boxFree(x, z, 0, 0.27, 0.27, floor + 0.35, floor + 1.7), compile: (root) => this.compile(root), low: () => this.low(), inverted: () => this.inverted(),
       lamps: (...a) => this.lamps(...a), dye: (...a) => this.dye(...a), music: () => this.music(), eyes: () => this.eyes(), sway: () => this.sway(), guest: (...a) => this.guest(...a),
-      night: () => this.night(), renderer: this.renderer ?? undefined, who: (name) => this.who(name), villagers: this.villagers,
+      night: () => this.night(), renderer: this.renderer ?? undefined, who: (name) => this.who(name), players: () => this.players(), villagers: this.villagers,
     };
     const t = await s.make(deps).catch(() => null);
     if (!t) return void this.tables.delete(s.id); // no net just now: again the next time round

@@ -6513,7 +6513,10 @@ async function buildVillage(): Promise<void> {
     toys.play.low = () => quality === 'low';
     toys.play.inverted = () => player.invertY;
     toys.play.lamps = (...a) => keetLife.lend(...a);
-    toys.play.dye = (...a) => indoorLight.dye(...a);
+    toys.play.dye = (colour, much, air = 1) => {
+      indoorLight.dye(colour, much, air);
+      if (quality === 'low') sun.intensity *= air; // (without its shadows it shines on people indoors; the weather says it anew each frame)
+    };
     toys.play.music = () => music.level;
     toys.play.eyes = () => footCam.behind < 0.5;
     toys.play.sway = () => player.motion.strength;
@@ -6524,6 +6527,7 @@ async function buildVillage(): Promise<void> {
       const p = name && name !== me?.username ? avatars.position(name) : new THREE.Vector3(player.x, player.feet, player.z);
       return p && { x: p.x, y: p.y + 1.7, z: p.z };
     };
+    toys.play.players = () => [player, ...avatars.names().flatMap((n) => avatars.position(n) ?? [])];
     toys.play.ready = () => footCam.ready();
     villagers.seatBusy = (x, z) => !!toys?.rest.sitAt(x, z);
     toys.onBounce = (speed) => rumble(Math.min(0.5, speed / 14), Math.min(0.5, speed / 12), 90);

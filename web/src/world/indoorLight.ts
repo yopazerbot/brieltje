@@ -39,6 +39,8 @@ export class IndoorLight {
   private placeWanted = 0;
   private placeColor = new THREE.Color();
   private placeScale = 1;
+  /** What is left of the sky photo's own light indoors (0 to 1), for a frame */
+  private air = 1;
   private readonly skyIn = new THREE.Color();
   private readonly groundIn = new THREE.Color();
 
@@ -69,13 +71,16 @@ export class IndoorLight {
       this.placeColor.copy(color);
       this.placeScale = scale;
     }
+    this.air = 1;
   }
 
   /**
    * The place's own light `much` of the way (0 to 1) to `color` times it, until `setPlace` has it back the next frame: a
-   * party in the café's hall (toys/hallLight.ts).
+   * party in the café's hall (toys/hallLight.ts). `air`: how much is left of the light that comes in from the sky, where the
+   * lamps have gone out (toys/churchLight.ts).
    */
-  dye(color: THREE.Color, much: number): void {
+  dye(color: THREE.Color, much: number, air = 1): void {
+    this.air = air;
     this.placeColor.lerp(_dyed.copy(this.placeColor).multiply(color), much);
   }
 
@@ -93,7 +98,7 @@ export class IndoorLight {
     this.hemi.color.lerpColors(this.sky, skyIn, t);
     this.hemi.groundColor.lerpColors(this.ground, groundIn, t);
     this.hemi.intensity = (HEMI[0] * this.hemiOut + (inHemi * this.inScale - HEMI[0] * this.hemiOut) * t) * fill;
-    this.scene.environmentIntensity = (ENV[0] * this.envOut * this.fillOut + (ENV[1] * this.envOut * this.wholeIn - ENV[0] * this.envOut * this.fillOut) * t) * fill;
+    this.scene.environmentIntensity = (ENV[0] * this.envOut * this.fillOut + (ENV[1] * this.envOut * this.wholeIn - ENV[0] * this.envOut * this.fillOut) * t) * fill * (1 + (this.air - 1) * t);
   }
 }
 

@@ -1,8 +1,9 @@
-import { BAR_MS, CHURCH_GUESTS, DROP_MS, type ChurchGuest } from '../../shared/churchParty.mjs';
+import { BAR_MS, CHURCH_AT, CHURCH_GUESTS, DROP_MS, floorAt, toMap, toPlan, type ChurchGuest } from '../../shared/churchParty.mjs';
 import { DanceCrowd } from './danceCrowd';
 import { Body, type Dances } from './dances';
 import { Steps } from './danceSteps';
 import { lot } from './fright';
+import { givesWay, KEEPS } from './giveWay';
 import type { Extra, Villagers } from './villagers';
 
 /**
@@ -10,7 +11,7 @@ import type { Extra, Villagers } from './villagers';
  * the choir, the aisle and between the first chairs. They aren't anybody of the village: they come with the dark and go with
  * it, drawn with the villagers' own figures (world/villagers.ts Extra), and dance the same recorded dances as the guests in
  * the Sparrenhof (world/dances.ts), each with a few of their own, a little behind the beat, all of it from the beat alone. When
- * Jesus dances past they turn to him. On Low half of them come.
+ * Jesus dances past they turn to him, and from players they keep a step away (world/giveWay.ts). On Low half of them come.
  */
 
 /** Their dances in turn, the bar at which they change, s behind the beat; what they wear on top and below */
@@ -46,6 +47,8 @@ interface Dancer {
   key: string;
   /** How far it has gone over from standing there to dancing */
   w: number;
+  /** m they stand aside for a player, along the church and across it */
+  off: [number, number];
 }
 
 /** Those who are drawn now: the villagers ask for them once a frame, and are asked to only once. */
@@ -65,7 +68,7 @@ export class ChurchCrowd extends DanceCrowd {
       const kind = KINDS[g.kind], dress = villagers.dressRow(kind, { 2: OWN[g.id][3], 3: OWN[g.id][4] });
       if (!dress) continue;
       const e: Extra = { kind, x: g.x, y: g.y, z: g.z, yaw: g.yaw, scale: 0.96 + 0.07 * lot(g.id, 21), clip: 'Idle', time: 7 * lot(g.id, 22), pal: dress.pal, fade: 0, flags: dress.flags };
-      const q: Dancer = { g, e, steps: new Steps(), key: '', w: 0 };
+      const q: Dancer = { g, e, steps: new Steps(), key: '', w: 0, off: [0, 0] };
       e.own = (_, rA, rB, mix) => this.dance(q, rA, rB, mix);
       this.who.push(q);
     }
@@ -79,26 +82,38 @@ export class ChurchCrowd extends DanceCrowd {
     return got && new ChurchCrowd(dances, villagers, got, low);
   }
 
-  /** A frame, `ms` after the lever: how far they are there (0 to 1), and Jesus' place; `still`: the record is held. */
-  step(ms: number, dt: number, fade: number, still: boolean, him: { x: number; z: number } | null): void {
+  /** A frame, `ms` after the lever: how far they are there (0 to 1), and Jesus' place; `still`: the record is held; `players`: where those are who play. */
+  step(ms: number, dt: number, fade: number, still: boolean, him: { x: number; z: number } | null, players: readonly { x: number; z: number }[] = []): void {
     this.now = performance.now() / 1000;
     this.dt = dt;
     this.beat = (ms - DROP_MS) / 1000;
     here = [];
     if (fade <= 0.01) return;
+    const at = players.map((p) => toPlan(p.x, p.z));
     for (const q of this.who) {
       const { e, g } = q;
+      this.aside(q, dt, at);
       e.fade = fade;
       if (!still) e.time += dt;
       let yaw = g.yaw;
       if (him && !still) {
-        const far = Math.hypot(him.x - g.x, him.z - g.z), k = Math.max(0, Math.min(1, (SEES - far) / 0.8)) * TURNS;
-        yaw += Math.atan2(Math.sin(Math.atan2(him.x - g.x, him.z - g.z) - yaw), Math.cos(Math.atan2(him.x - g.x, him.z - g.z) - yaw)) * k;
+        const far = Math.hypot(him.x - e.x, him.z - e.z), k = Math.max(0, Math.min(1, (SEES - far) / 0.8)) * TURNS;
+        yaw += Math.atan2(Math.sin(Math.atan2(him.x - e.x, him.z - e.z) - yaw), Math.cos(Math.atan2(him.x - e.x, him.z - e.z) - yaw)) * k;
       }
       e.yaw += Math.atan2(Math.sin(yaw - e.yaw), Math.cos(yaw - e.yaw)) * (1 - Math.exp(-dt * 3));
       e.glad = this.beat > -1.5 ? 0.6 + 0.35 * lot(g.id, 6) : 0.1;
       here.push(e);
     }
+  }
+
+  /** Out of a player's way: a quick step, and at once for one who is put where they stand. */
+  private aside({ g, e, off }: Dancer, dt: number, players: readonly (readonly [number, number])[]): void {
+    const near = players.filter(([u, n]) => Math.hypot(u - g.u, n - g.n) < 3 * KEEPS), to = givesWay(g.u, g.n, near, _to);
+    const inside = near.some(([u, n]) => Math.hypot(u - g.u - off[0], n - g.n - off[1]) < 0.5 * KEEPS), k = inside ? 1 : 1 - Math.exp(-dt * 6);
+    off[0] += (to[0] - g.u - off[0]) * k;
+    off[1] += (to[1] - g.n - off[1]) * k;
+    [e.x, e.z] = toMap(g.u + off[0], g.n + off[1]);
+    e.y = CHURCH_AT.ground + floorAt(g.u + off[0]);
   }
 
   /** The row they are drawn from, over their own clip's; -1: they stand there still. */
@@ -126,3 +141,5 @@ export class ChurchCrowd extends DanceCrowd {
     this.who.length = 0;
   }
 }
+
+const _to: [number, number] = [0, 0];
