@@ -54,6 +54,8 @@ LOOK = {
 }
 FLOORS = {"octagon": "floor_octagon", "boards": "floor_pub", "quarry": "floor_quarry", "tiles": "floor_small"}
 CASED = corner.Rooms.CASING[-1][0]                                            # how wide the wood round a door or a window is
+STILL = -1                                                                  # stands by a door, not in its leaf (web/src/world/cafeRoomsPack.ts)
+THREADS = {"fringe"}                                                        # a lamp's light comes through between them (tools/sparrenhof_pack.py)
 FRONT, EDGE = corner.FRONT, 0.2                                              # how far the boards stand before the wall; the floor's red border
 # Where a wall has no boards, by the wall and the side of it: something stands before it from the floor up.
 STOVE = W - plan.spots.STOVE
@@ -130,9 +132,13 @@ class Rooms(corner.Rooms):
             x0, x1 = s.span(s.a0, s.a1)
             with s.place(k):
                 self.along(k, s, look, holes)
-                if look["frieze"]:                                            # the rail pictures once hung from
+                if look["frieze"]:                                            # the rail pictures once hung from: it stops at the wood round the window and the light over the door
                     y = look["frieze"][0]
-                    run(k, x0, x1, [(0, y - 0.03), (0.012, y - 0.026), (0.022, y - 0.01), (0.03, y + 0.004), (0.028, y + 0.014), (0.012, y + 0.018), (0, y + 0.02)], PUB, ends=False, mitre=e)
+                    tall = sorted(o for o in s.holes if o[2] < y < o[3])
+                    cuts = [s.a0, *[c for a, b, *_ in tall for c in (a - CASED, b + CASED)], s.a1]
+                    for a, b in zip(cuts[::2], cuts[1::2]):
+                        if b - a > 0.01:
+                            run(k, *s.span(a, b), [(0, y - 0.03), (0.012, y - 0.026), (0.022, y - 0.01), (0.03, y + 0.004), (0.028, y + 0.014), (0.012, y + 0.018), (0, y + 0.02)], PUB, ends=len(cuts) > 2, mitre=self.ends(s, a, b))
                 if look["panel"]:                                             # a board and a cove under the ceiling
                     run(k, x0, x1, [(0, top - 0.07), (0.016, top - 0.068), (0.018, top - 0.04), (0.03, top - 0.02), (0.036, top)], PUB, ends=False, mitre=e)
 
@@ -180,26 +186,38 @@ class Rooms(corner.Rooms):
                     if lo > 0.4:
                         self.window(k, look, x0, x1, lo, hi, 2)
                     elif w.outer:
-                        self.outer_door(k, look, x0, x1, hi, plan.FAN[3] if w.name == "front" else hi, plan.SILL if w.name == "yard" else 0.05)
+                        still = self.own("doorstep", key)
+                        self.places[-1]["door"] = [next(d for d, q in plan.IN_WALL.items() if q == w.name), STILL]
+                        with s.place(still):
+                            self.outer_door(k, still, look, x0, x1, hi, plan.FAN[3] if w.name == "front" else hi, plan.SILL if w.name == "yard" else 0.05)
                     else:
                         self.doorway(k, s, look, x0, x1, hi, thick)
 
-    def outer_door(self, k, look, x0, x1, leaf, top, foot):
-        """A door to the street or the yard from inside: casing, reveals up to its leaf, what it shuts against, the light over it."""
+    def outer_door(self, k, still, look, x0, x1, leaf, top, foot):
+        """A door to the street or the yard from inside: casing, reveals up to its leaf, what it shuts against, the light over it.
+        `still`: what of it lies before the leaf, in the street's own light."""
         wood = look["wood"]
         around(k, x0, x1, 0, top, self.CASING, wood, sides="lrt")
         z0, z1 = 0.152, 0.17                                                   # behind the leaf (tools/keet.py: its middle .125 in the wall)
         for x, way in ((x0, 1), (x1, -1)):
             k.quad((x, 0, 0), (0, top, 0), (0, 0, z1), (way, 0, 0), wood)
-            k.box(*sorted((x, x + way * 0.03)), foot, leaf, z0, z1, wood, r=0, color=things.shade(wood, 0.6))
+            still.box(*sorted((x, x + way * 0.03)), foot, leaf, z0, z1, wood, r=0, color=things.shade(wood, 0.6))
         k.quad((x0, top, 0), (x1 - x0, 0, 0), (0, 0, z1), (0, -1, 0), wood)
-        k.box(x0, x1, leaf - 0.016, leaf + 0.004, z0 - 0.004, z1, wood, r=0, color=things.shade(wood, 0.6))
+        still.box(x0, x1, leaf - 0.016, leaf + 0.004, z0 - 0.004, z1, wood, r=0, color=things.shade(wood, 0.6))
         if top - leaf > 0.1:                                                    # the bar under the light, and its frame
             k.box(x0, x1, leaf - 0.004, leaf + 0.055, 0.085, 0.165, wood, r=0.004)
             for box in ((x0, x0 + 0.07, leaf + 0.055, top), (x1 - 0.07, x1, leaf + 0.055, top), (x0 + 0.07, x1 - 0.07, top - 0.07, top)):
                 k.box(*box, 0.104, 0.12, wood, r=0.003)
-        for a, b in ((0.0, 0.115), (0.115, 0.3)):                                # the step, parted under the leaf: the day outside ends there
-            k.box(x0, x1, -0.03, foot + 0.001, a, b, "sill_stone", r=0.004 if a == 0 else 0)
+            if not k.low:                                                       # its bars fan out as they do from the street (tools/town/town.py door)
+                cx, cy, wide, high = (x0 + x1) / 2, leaf + 0.06, (x1 - x0) / 2, top - leaf - 0.13
+                for a in (math.pi * i / 6 for i in range(1, 6)):
+                    x, y = max(0.07 - wide, min(wide - 0.07, -math.cos(a) * wide)), math.sin(a) * high
+                    far = min((wide - 0.07) / max(abs(x), 0.001), high / y)      # on to the frame, where the street's stop short
+                    with k.at(cx, cy, roll=math.degrees(math.atan2(y, x))):
+                        k.box(0, math.hypot(x, y) * far + 0.008, -0.009, 0.009, 0.108, 0.118, wood, r=0)
+                k.box(cx - 0.093, cx + 0.093, cy - 0.006, cy + 0.076, 0.106, 0.122, wood, r=0.003)
+        for piece, a, b in ((k, 0.0, 0.115), (still, 0.115, 0.3)):                # the step, parted under the leaf: the day outside ends there
+            piece.box(x0, x1, -0.03, foot + 0.001, a, b, "sill_stone", r=0.004 if a == 0 else 0, color=None if a == 0 else things.shade("sill_stone", 0.55))
 
     def roof_timber(self):
         """The beams across both rooms: those over the bar run on to the yard's wall, the others end on the partition."""

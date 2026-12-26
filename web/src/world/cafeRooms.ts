@@ -147,6 +147,8 @@ interface Leaf {
   mesh: THREE.Mesh;
   light: THREE.Mesh | null;
   outer: boolean;
+  /** It stands by the door and doesn't swing (cafeRoomsPack.ts STILL) */
+  still: boolean;
   room: number;
 }
 
@@ -463,7 +465,7 @@ export class CafeRooms {
         m.raycast = () => {}; // the leaf's own block is found (world/doors.ts)
         return m;
       };
-      return { mesh: leaf(l.bunch, true), light: l.street && leaf(l.street, outer), outer, room: l.room, key: `${l.door}/${l.panel}` };
+      return { mesh: leaf(l.bunch, true), light: l.street && leaf(l.street, outer), outer, still: l.panel < 0, room: l.room, key: `${l.door}/${l.panel}` };
     });
     group.updateMatrixWorld(true);
     glassware.updateMatrixWorld(true);
@@ -488,7 +490,7 @@ export class CafeRooms {
     await house?.ready;
     if (!this.installed) house ? this.moveIn(house) : this.open();
     const old = this.drawn;
-    for (const l of leaves) this.panels.get(l.key)?.add(l.mesh, ...(l.light ? [l.light] : []));
+    for (const l of leaves) (l.still ? group : this.panels.get(l.key))?.add(l.mesh, ...(l.light ? [l.light] : []));
     this.drawn = { fine, look, group, glassware, rooms, leaves, head };
     const { clock, stove, tables, balls, talk } = this.spec.sounds;
     const spot = ([u, h, d]: Spot) => new THREE.Vector3(cx + u * head.u[0] + d * head.d[0], this.cafe.floor + h, cz + u * head.u[1] + d * head.d[1]);
@@ -600,7 +602,7 @@ export class CafeRooms {
       const street = !!l.light && d.rooms[l.room].street;
       l.mesh.visible = !street;
       if (l.light) l.light.visible = street;
-      if (l.outer) for (const m of [l.mesh, l.light]) if (m) m.material = d.look.material(this.inside ? 'things' : 'outdoors');
+      if (l.outer) for (const m of [l.mesh, l.light]) if (m) m.material = d.look.material(this.inside && !l.still ? 'things' : 'outdoors');
     }
     const { sun } = this.deps;
     const way = this.at.copy(sun.position).sub(sun.target.position).normalize();

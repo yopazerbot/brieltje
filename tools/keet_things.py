@@ -747,6 +747,27 @@ def pool_table(k, t=None):
 MATS.setdefault("gloss_ball", ("#d9d2c2", "gloss", 0.06, 0))
 
 
+THREAD = 0.0055                                                               # from one thread of a fringe to the next
+
+
+def threads(k, at, n, long, color=None, round=False):
+    """A fringe: `n` threads side by side and a second row behind their gaps, so nobody looks between them at the bulb. `at(q)`:
+    where thread q hangs, which way it looks and which way the next one is. `round`: it closes on itself."""
+    P, N, T, F = [], [], [], []
+    for half, back, m in ((0.0, 0.0, n), (0.5, 0.0035, n if round else n - 1)):
+        for i in range(m):
+            q = i + half
+            p, out, way = at(q)
+            p, h, lean = p - out * back, long * (1 + 0.1 * math.sin(q * 5.1) + 0.05 * math.sin(q * 1.3)), 0.0018 * math.sin(q * 2.7)
+            s, down = len(P), np.array([0, h, 0])
+            P += [p - way * 0.0024, p + way * 0.0024, p + way * (0.0017 + lean) - down, p + way * (lean - 0.0017) - down]
+            N += [out] * 4
+            T += [(q * THREAD, 0), (q * THREAD + 0.0048, 0), (q * THREAD + 0.0048, h), (q * THREAD, h)]
+            F += [(s, s + 1, s + 2), (s, s + 2, s + 3)]
+    for w in (1, -1):
+        k.add(P, [tuple(w * v) for v in N], T, F, "fringe", color)
+
+
 def pool_lamp(k, t):
     """The long lamp over the pool table (along x, y 0 its rim): green enamel with a gold fringe, brass at its edge, two chains."""
     a, b, up = 0.7, 0.175, t["up"]
@@ -770,17 +791,8 @@ def pool_lamp(k, t):
             k.quad((x0, -0.05, z0), tuple(way * ln), (0, 0.05, 0), tuple(out), "fringe")
             k.quad((x0, -0.05, z0), tuple(way * ln), (0, 0.05, 0), tuple(-out), "fringe")
             continue
-        P, N, T, F = [], [], [], []
-        for i in range(int(ln / 0.0085)):
-            p = np.array([x0, 0, z0]) + way * (i + 0.5) * 0.0085 + out * 0.003
-            h, lean = 0.047 + 0.006 * math.sin(i * 5.1), 0.002 * math.sin(i * 2.7)
-            s = len(P)
-            P += [p - way * 0.003, p + way * 0.003, p + way * (0.0022 + lean) - np.array([0, h, 0]), p + way * (-0.0022 + lean) - np.array([0, h, 0])]
-            N += [out] * 4
-            T += [(i * 0.0085, 0), (i * 0.0085 + 0.006, 0), (i * 0.0085 + 0.006, h), (i * 0.0085, h)]
-            F += [(s, s + 1, s + 2), (s, s + 2, s + 3)]
-        for q in (1, -1):
-            k.add(P, [tuple(q * v) for v in N], T, F, "fringe")
+        n = int(ln / THREAD)
+        threads(k, lambda q: (np.array([x0, 0, z0]) + way * (q + 0.5) * ln / n + out * 0.004, out, way), n, 0.047)
     for s in (-1, 1):
         x = s * 0.44
         k.lathe([(0.03, 0.136), (0.03, 0.142), (0.012, 0.15), (0.01, 0.17), (0, 0.172)], BRASS, 12, x)
@@ -1033,6 +1045,7 @@ def pub_coat(k, color, long, seed, scarf=None):
     them, the front buttoned over, a collar and lapels, pockets with flaps, sleeves creased at the elbow."""
     rnd = np.random.default_rng(seed)
     p = rnd.uniform(0, 6.28, 8)
+    falls = [(s * (a + float(rnd.uniform(-0.09, 0.09))), y0, d) for s in (-1, 1) for a, y0, d in ((1.5, 0.12, 0.028), (2.08, 0.2, 0.036), (2.6, 0.53, 0.028))]   # where the cloth falls in
     mat, dark = "wool_grey", "#" + "".join(f"{round(int(color[i:i + 2], 16) * 0.72):02x}" for i in (1, 3, 5))
 
     def ease(x):
@@ -1041,7 +1054,8 @@ def pub_coat(k, color, long, seed, scarf=None):
 
     def fold(a, y):                                                             # they start at the shoulders and open towards the hem
         s = ease((y - 0.1) / 0.45)
-        return s * (0.013 * math.sin(a * 4 + p[0] + 0.5 * y) + 0.009 * math.sin(a * 7 + p[1] - 1.1 * y)) + (0.35 + 0.65 * s) * 0.0045 * math.sin(a * 15 + p[2] + 4 * y) \
+        deep = sum(d * ease((y - y0) / 0.32) * math.exp(-((a - at * (1 + 0.05 * (y - y0))) / 0.13) ** 2) for at, y0, d in falls)
+        return -deep + s * (0.013 * math.sin(a * 4 + p[0] + 0.5 * y) + 0.009 * math.sin(a * 7 + p[1] - 1.1 * y)) + (0.35 + 0.65 * s) * 0.0045 * math.sin(a * 15 + p[2] + 4 * y) \
             + 0.004 * math.sin(y * 21 + a * 3 + p[3]) * ease((y - 0.05) / 0.1) * (1 - ease((y - 0.3) / 0.3))
 
     def body(u, v):
@@ -1056,25 +1070,31 @@ def pub_coat(k, color, long, seed, scarf=None):
         x = math.sin(a) * (w + f) - side * near * 0.016 * ease((y - 0.2) / 0.06)
         q = -0.054 - 0.7 * f + math.cos(a) * z * (0.45 if math.cos(a) > 0 else 1.0) - near * (0.008 if side > 0 else 0.0)
         return x, -0.018 - y - fall + 0.009 * math.sin(a * 3 + p[4]) * v, min(-0.008, q)
-    k.sheet(body, 34, 16, mat, out=(0, -long / 2, 0.6), both=not k.low, color=color)
+    k.sheet(body, 34 if k.low else 54, 16, mat, out=(0, -long / 2, 0.6), both=not k.low, color=color)
 
     def on(a, y, off):                                                          # a point on its cloth, `off` before it
         x, h, z = body(a / (2 * math.pi * 0.97) + 0.5, y / long)
         return x, h, z - off
     for s in (-1, 1):
-        # a sleeve: straight down before its side, creased in the bend, flat at the cuff
-        path = np.array(curve([(s * 0.108, -0.098, -0.056), (s * 0.166, -0.2, -0.072), (s * 0.199, -0.36, -0.09), (s * 0.197, -0.52, -0.108), (s * 0.188, -0.67, -0.106)], 5))
+        # a sleeve: out of the shoulder and down along its slope, then straight down before the side, creased in the bend
+        # (Low's few corners must not lie in the shoulder, where it is dark: there it begins on it)
+        first = [(0.082, -0.125, -0.05), (0.136, -0.2, -0.066), (0.174, -0.31, -0.08)] if k.low else [(0.058, -0.15, -0.048), (0.112, -0.228, -0.058), (0.158, -0.33, -0.074)]
+        path = np.array(curve([(s * x, y, z) for x, y, z in [*first, (0.185, -0.45, -0.096), (0.19, -0.57, -0.108), (0.184, -0.69, -0.106)]], 5))
         at = lambda v: np.array([np.interp(v * (len(path) - 1), range(len(path)), path[:, c]) for c in range(3)])
 
         def sleeve(u, v, s=s):
-            v = v ** 1.4                                                         # more rows in its head than below
+            v = v ** 1.25                                                        # more rows in its head than below
             a, c = (u + 0.25) * 2 * math.pi, at(v)                              # its seam to the wall
-            bend, head = math.exp(-((v - 0.5) / 0.2) ** 2), math.sqrt(max(0.0, 1 - max(0.0, 1 - v / 0.085) ** 2))
-            r = (0.054 - 0.013 * v) * head
-            r *= 1 + 0.1 * math.sin(a * 2 + p[5] + s) + bend * 0.085 * math.sin(v * 31 + 2.1 * math.sin(a + s)) + 0.05 * math.sin(a * 3 + v * 7 + p[6]) - 0.12 * bend \
-                + 0.03 * math.sin(a * 5 - v * 9 + p[7]) * ease(v / 0.2)
-            return c[0] + r * 0.88 * math.cos(a), c[1] + 0.014 * math.sin(a) * bend, c[2] + r * 1.05 * math.sin(a)
-        k.sheet(sleeve, 20, 26, mat, out=tuple(at(0.5)), color=color)
+            way = at(min(1.0, v + 0.03)) - at(max(0.0, v - 0.03))
+            way = way / np.linalg.norm(way)
+            bend, head = math.exp(-((v - 0.52) / 0.17) ** 2), math.sqrt(max(0.0, 1 - max(0.0, 1 - v / 0.12) ** 2))
+            r = (0.054 - 0.012 * v) * head
+            r *= 1 + 0.08 * math.sin(a * 2 + p[5] + s) + 0.04 * math.sin(a * 3 + v * 7 + p[6]) - 0.1 * bend + bend * 0.13 * math.sin(v * 36 + 2.3 * math.sin(a + s + p[7]))
+            for a0, turn, d in ((2.7 + 0.3 * s, 1.7, 0.16), (4.3 + 0.2 * p[5] / 6, -1.3, 0.2), (6.0, 1.2, 0.17)):   # folds that wind down it
+                r *= 1 - d * ease((v - 0.04) / 0.16) * (1 - 0.6 * ease((v - 0.75) / 0.2)) * math.exp(9 * (math.cos(a - a0 - turn * v) - 1))
+            x, z = r * 0.9 * math.cos(a), r * 1.05 * math.sin(a)                 # across it: out of its side and to the wall
+            return c[0] - s * way[1] * x, c[1] + s * way[0] * x + 0.014 * math.sin(a) * bend, c[2] + z
+        k.sheet(sleeve, 20 if k.low else 26, 26 if k.low else 32, mat, out=tuple(at(0.5)), color=color)
         if k.low:
             continue
         e = at(1.0)
@@ -1095,22 +1115,26 @@ def pub_coat(k, color, long, seed, scarf=None):
         k.sheet(lambda u, v, s=s: on(s * (math.pi - 0.3 - 0.5 * u), 0.44 + 0.05 * v + 0.012 * u, 0.004 + 0.006 * v), 6, 2, mat, out=(0, -0.4, 0.4), both=True, color=color)
     if k.low:
         return
-    k.sheet(lambda u, v: ((u - 0.5) * 0.09 * (1 - v), -0.03 - 0.2 * v, -0.096 - 0.018 * v), 2, 3, mat, out=(0, -0.1, 0.4), color="#1c1a1a")
+    k.quad((-0.044, -0.25, -0.062), (0, 0.238, 0), (0.088, 0, 0), (0, 0, -1), mat, "#1c1a1a")    # its lining, dark in the neck
     for i in range(3):
         with k.at(0.008, -0.33 - i * 0.12, on(0.955 * math.pi, 0.31 + i * 0.12, 0.003)[2], tilt=-90):
             k.lathe([(0, 0), (0.0105, 0), (0.0115, 0.002), (0.0095, 0.004), (0, 0.003)], "plastic_black", 10, hard=1)
     if scarf:
         for s in (-1, 1):
             hang = 0.62 if s > 0 else 0.5
-            k.sheet(lambda u, v, s=s, hang=hang: (s * (0.05 + 0.02 * v) + (u - 0.5) * (0.08 + 0.02 * v) + 0.006 * math.sin(v * 9 + s), 0.02 - hang * v - 0.012 * (u - 0.5) ** 2,
-                                                -0.122 - 0.02 * min(1, v * 3) - 0.009 * math.sin(u * 7 + v * 6)), 8, 16, "wool_red", out=(0, -0.3, 0.4), both=True, color=scarf)
+
+            def over(u, v, s=s, hang=hang):                                     # it lies on the coat and its lapels
+                x, y = s * (0.05 + 0.02 * v) + (u - 0.5) * (0.08 + 0.02 * v) + 0.006 * math.sin(v * 9 + s), hang * v
+                there = on(math.copysign(math.pi - math.asin(min(0.9, abs(x) / (0.05 + 0.115 * ease(y / 0.13)))), x), max(0.02, y - 0.03), 0.02)[2]
+                return x, 0.02 - y - 0.012 * (u - 0.5) ** 2, min(-0.122 - 0.02 * min(1, v * 3), there) - 0.009 * math.sin(u * 7 + v * 6)
+            k.sheet(over, 8, 16, "wool_red", out=(0, -0.3, 0.4), both=True, color=scarf)
             for i in range(9):                                                  # its fringe
                 x = s * 0.07 + (i / 8 - 0.5) * 0.098 + 0.006 * math.sin(9 + s)
                 k.sweep([(x, 0.022 - hang, -0.142), (x + 0.004 * math.sin(i * 3), -0.03 - hang, -0.14)], 0.0022, "wool_red", sides=4, color=scarf)
 
 
 def coat_rail(k, t=None):
-    """A board of brass hooks with a shelf on top: four coats that are not alike, a scarf, a cap and a hat."""
+    """A board of brass hooks with a shelf on top: three coats that are not alike, a scarf, a cap and a hat."""
     w = 0.6
     k.box(-w, w, -0.055, 0.055, -0.022, 0, PUB, r=0.006)
     k.box(-w - 0.02, w + 0.02, 0.42, 0.442, -0.21, 0, PUB, r=0.005)            # over the camera behind a player who walks past
@@ -1121,10 +1145,10 @@ def coat_rail(k, t=None):
         k.sweep(curve([(x, -0.02, -0.022), (x, -0.045, -0.055), (x, -0.025, -0.09), (x, 0.005, -0.092)], 1 if k.low else 3), 0.0055, BRASS, sides=6)
         if not k.low:
             k.ball(0.0095, BRASS, x, 0.01, -0.092, 8, 5)
-    for i, (x, c, long, scarf) in enumerate(((xs[0], "#8a6a45", 0.86, None), (xs[1], "#34465e", 0.78, "#8e372b"), (xs[3], "#4d5b41", 0.92, None), (xs[4], "#a08a68", 0.72, None))):
-        if k.low and i in (1, 3):
+    for i, x, turn, c, long, scarf in ((0, xs[0], -7, "#4d5b41", 0.86, None), (1, xs[2], 5, "#34465e", 0.78, "#8e372b"), (2, xs[4], 8, "#8a6a45", 0.92, None)):
+        if k.low and i == 1:
             continue
-        with k.at(x, -0.01, -0.035):
+        with k.at(x, -0.01, -0.035, turn=turn):
             pub_coat(k, c, long, 40 + i, scarf)
     if k.low:
         return
@@ -1254,19 +1278,12 @@ def fringe_lamp(k, t):
         k.lathe([(r * 0.99, 0.0), (r, y0 - 0.006)], "fringe", 24, color=trim)
         k.lathe([(r, y0 - 0.006), (r * 0.99, 0.0)], "fringe", 24, color=trim)
     else:
-        P, N, T, F = [], [], [], []
-        n = int(2 * math.pi * r / 0.0085)
-        for i in range(n):
-            a, h = i / n * 2 * math.pi, 0.036 + 0.005 * math.sin(i * 5.1)
-            e, f = np.array([math.cos(a), 0, math.sin(a)]), np.array([-math.sin(a), 0, math.cos(a)])
-            s = len(P)
-            p = e * r + np.array([0, y0 - 0.004, 0])
-            P += [p - f * 0.003, p + f * 0.003, p + f * 0.0022 - np.array([0, h, 0]), p - f * 0.0022 - np.array([0, h, 0])]
-            N += [e] * 4
-            T += [(i * 0.0085, 0), (i * 0.0085 + 0.006, 0), (i * 0.0085 + 0.006, h), (i * 0.0085, h)]
-            F += [(s, s + 1, s + 2), (s, s + 2, s + 3)]
-        for q in (1, -1):
-            k.add(P, [tuple(q * v) for v in N], T, F, "fringe", trim)
+        n = int(2 * math.pi * r / THREAD)
+
+        def at(q):
+            a = q / n * 2 * math.pi
+            return np.array([r * math.cos(a), y0 - 0.004, r * math.sin(a)]), np.array([math.cos(a), 0, math.sin(a)]), np.array([-math.sin(a), 0, math.cos(a)])
+        threads(k, at, n, 0.036, trim, round=True)
         k.lathe([(r * 0.44, y1 - 0.01), (r * 0.44 + 0.003, y1 - 0.004), (r * 0.42, y1 + 0.003)], "fringe", 22, color=trim, hard=2)
     k.ball(0.028, "bulb", 0, y0 + 0.045, 0, 12, 7)
     k.lathe([(0.015, y0 + 0.065), (0.015, y1 + 0.012), (0.006, y1 + 0.03)], BRASS, 10)

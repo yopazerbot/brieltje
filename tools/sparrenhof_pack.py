@@ -51,6 +51,7 @@ BIG = ("chair", "stool", "high_chair", "armchair", "bench", "table", "high_table
        "speaker", "amp", "keyboard", "tree", "range", "work_table", "sink_line", "fridges", "shelf_line", "frames", "woodwork", "roof", "radiator", "door_leaf", "wc", "basin", "coat_rack", "pot_plant")
 BIG = getattr(own, "BIG", BIG)
 THIN = getattr(own, "THIN", set())                          # cloth the light comes through: each of its sides takes part of the other's
+THREADS = getattr(own, "THREADS", set())                    # a lamp's fringe: a little of the light behind it comes through
 LOW_LIGHT = getattr(own, "LOW_LIGHT", 1)                    # Low's pictures of the light this many times smaller yet, for a café a phone has around it from the start
 
 
@@ -167,18 +168,33 @@ def shone_through(rows, pts, n, thin):
     spot on the other side, the less the more it is turned aside (there the light goes a longer way through the cloth): the
     sides of its folds stay dark. `n`: as the piece was built, the window behind it along z. The lamps' light counts for more
     on both sides, most towards the street: at night a café's curtains are a warm red from within and glow from without."""
-    i = np.flatnonzero(thin)
+    here, there = both_sides(pts, n, thin)
+    out = rows.copy()
+    out[here] = rows[here] * 0.75 + rows[there] * (0.1 + 0.55 * np.abs(n[here, 2:3]) ** 1.5)
+    out[here, :3] += rows[here, :3] * 0.65 + rows[there, :3] * np.where(n[here, 2:3] > 0, 1.0, 0.0) * np.abs(n[here, 2:3]) ** 1.5
+    return out
+
+
+def through_threads(rows, pts, n, which):
+    """A fringe before a lamp: a little of the light on the back of its threads comes round them, and right beside the bulb
+    they stay gold (as bright as they are there, they would be a white band)."""
+    here, there = both_sides(pts, n, which)
+    out = rows.copy()
+    out[here] = rows[here] * 0.85 + rows[there] * 0.12
+    out[here, :3] /= 1 + out[here, :3].mean(axis=1, keepdims=True) / 1.8
+    return out
+
+
+def both_sides(pts, n, which):
+    """Of the corners `which`: those with a twin in the same spot on the other side, and their twins."""
+    i = np.flatnonzero(which)
     side = (n[i] @ np.array([0.36, 0.48, 0.8]) > 0).astype(np.int64)[:, None]
     here, there = (np.concatenate([np.round(pts[i] / 1e-4).astype(np.int64), s], 1) for s in (side, 1 - side))
     names, k = np.unique(np.concatenate([here, there]), axis=0, return_inverse=True)
     at = np.full(len(names), -1)
     at[k.ravel()[:len(i)]] = i
     twin = at[k.ravel()[len(i):]]
-    out = rows.copy()
-    here, there = i[twin >= 0], twin[twin >= 0]
-    out[here] = rows[here] * 0.75 + rows[there] * (0.1 + 0.55 * np.abs(n[here, 2:3]) ** 1.5)
-    out[here, :3] += rows[here, :3] * 0.65 + rows[there, :3] * np.where(n[here, 2:3] > 0, 1.0, 0.0) * np.abs(n[here, 2:3]) ** 1.5
-    return out
+    return i[twin >= 0], twin[twin >= 0]
 
 
 def leaf_light(rows, z, n):
@@ -199,6 +215,7 @@ def lit(work, low):
     rooms = Rooms(low)
     light, at = light_of(work, "light" if low else "full"), {s: 0 for s in SEASONS}
     glows, thin = np.array([r["kind"] in GLOWS for r in rooms.palette.rows]), np.array([r["mat"] in THIN for r in rooms.palette.rows])
+    threads = np.array([r["mat"] in THREADS for r in rooms.palette.rows])
     colours = np.array([f"{r['mat']} {r['color']}" for r in rooms.palette.rows])
     places, twins, every, near = {}, {}, [], wall_lamps(rooms)
     for p in rooms.places:                                      # told by what stands where: Low may leave pieces out, so their number won't do
@@ -211,10 +228,12 @@ def lit(work, low):
         at[p["season"]] += n
         faces, normals, made = np.concatenate(g["F"]), np.concatenate(g["N"]), np.concatenate(g["M"])
         rows = evened(eased(rows, faces), pts, normals, faces)
-        if "door" in p:
+        if p.get("door", (0, -1))[1] >= 0:                      # not what only stands by one
             rows = leaf_light(rows, np.concatenate(g["P"])[:, 2], normals)
         if thin[made].any():
             rows = shone_through(rows, pts, normals, thin[made])
+        if threads[made].any():
+            rows = through_threads(rows, pts, normals, threads[made])
         rows[:, :3] += on_wall(near, p["room"], pts, ways)
         rows[glows[made]] = 0
         name = next(k for k, v in rooms.pieces[p["piece"]].groups.items() if v is g).partition(":")[2]

@@ -197,6 +197,9 @@ function surface(groups: Group[]): number {
 const SKETCH = 0.5;
 const DEAR = 4000;
 
+/** In the place of a panel's number: what stands by an outside door before its leaf (the outer half of its step). It doesn't swing, and it is lit as the street is. */
+export const STILL = -1;
+
 /** One group of a piece where it stands: the place's number, and the group's first row in the light. */
 interface Item { file: File; place: number; g: Group; row: number; as: Turned | null }
 
@@ -214,11 +217,12 @@ function gather(items: Item[]): Bunch | null {
   };
   let first = 0, corner = 0;
   items.forEach(({ file: { head, pieces, light }, place, g, row, as }, item) => {
-    const [piece, room, u, y, d, turn, , door, , back, front] = head.places[place];
-    const sides = door ? [back ?? room, front ?? room] : null; // each side of a leaf has the light of its own room
+    const [piece, room, u, y, d, turn, , door, panel, back, front] = head.places[place];
+    const swings = !!door && panel !== STILL;
+    const sides = swings ? [back ?? room, front ?? room] : null; // each side of a leaf has the light of its own room
     const a = (turn * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
     const [ux, uz] = head.u, [dx, dz] = head.d;
-    const put = door
+    const put = swings
       ? (px: number, py: number, pz: number, out: number[]) => {
           out[0] = px;
           out[1] = py;
