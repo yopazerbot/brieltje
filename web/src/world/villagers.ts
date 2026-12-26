@@ -15,6 +15,8 @@ import { LimpCrowd, limpRig, type Fallen, type LimpRig } from './limpCrowd';
 import { marketNow } from './season';
 import { STALL_LIGHT, stands } from './marketStands';
 import type { MarketPeople } from './marketPeople';
+import type { PartyCrowd } from './partyCrowd';
+import { partyPeople, type AtParty } from './partyPeople';
 import { phone } from '../device';
 import { dressHead, UNDER } from './villagerHead';
 import { carrier, carry, carrying, heldBone, intoHand, type Carrier } from './villagerHold';
@@ -22,6 +24,7 @@ import { shoulderBag } from './villagerBag';
 import { evenSteps, PASSING, toPassing, type Feet } from './villagerSteps';
 import { behindMarket, inMarket } from '../../shared/christmasMarket.mjs';
 import { MARKET_PEOPLE } from '../../shared/marketPeople.mjs';
+import { GUESTS } from '../../shared/partyGuests.mjs';
 import { noShoot } from '../../shared/zones.mjs';
 import { buildVillagers, dice, rebuildHub, villagerPose, VILLAGER_DOWN_S, type VillagerDef, type VillagerPaths, type VillagerPose, type VillagerSet } from '../../shared/villagers.mjs';
 
@@ -192,6 +195,10 @@ const LIMP_FALLING = 6;
 const LIMP_LIE = 3.2;
 /** Rows of the bones' picture for the Christmas market's people, whose hands are at work (world/marketPeople.ts): one each. */
 const HAND_ROWS = 16;
+/** And for the café's guests who dance at a party in the Sparrenhof (world/partyCrowd.ts) */
+const PARTY_ROWS = GUESTS.length;
+/** m a dancer keeps from you: closer by they give way */
+const YOURS_M = 0.95;
 
 const UMB = 1, BAG = 2, HAT = 4, SCARF = 8, SPECS = 16, HAIR_A = 32, HAIR_B = 64, BEARD = 128;
 /** In a dog's flags: dark over its back and tan below, a shepherd's coat, rather than with white (world/dogCoat.ts) */
@@ -294,6 +301,9 @@ interface V {
   /** On a round of the Christmas market: the stop it came to last, and how long ago (s) */
   stop: number;
   since: number;
+  /** Up from table for a party in the Sparrenhof (world/partyPeople.ts); null: as ever */
+  party: AtParty | null;
+  glad: number;
 }
 
 // ---- Colours (sRGB; the picture holds them linear). Slots as in tools/villagers.py.
@@ -554,7 +564,10 @@ export class Villagers {
   /** The Christmas market's people at work (world/marketPeople.ts), fetched before play or as the first of them is near; what it takes to make them */
   private market: MarketPeople | null = null;
   private marketJob: Promise<void> | null = null;
-  private forHands: { lines: number[]; at: (row: number) => number; skins: Pick<THREE.SkinnedMesh, 'skeleton' | 'bindMatrix'>[] } | null = null;
+  /** The guests of a party at it (world/partyCrowd.ts), fetched when there is one near */
+  private party: PartyCrowd | null = null;
+  private partyJob: Promise<void> | null = null;
+  private forHands: { lines: number[]; party: number[]; sat: number[]; at: (row: number) => number; skins: Pick<THREE.SkinnedMesh, 'skeleton' | 'bindMatrix'>[] } | null = null;
   private me: Me | null = null;
   private frame = 0;
   private palFree: number[] = [];
@@ -679,6 +692,7 @@ export class Villagers {
       await frame();
       this.data = (data.default ?? data) as unknown as VillagerPaths;
       this.set = buildVillagers(this.data);
+      partyPeople.know(this.set);
       // Who was down or painted before the villagers were in (the server's welcome comes first): only real numbers stay.
       for (const id of [...this.downs.keys()]) if (id >= this.set.list.length) this.downs.delete(id);
       for (const id of [...this.paints.keys()]) if (id >= this.set.list.length) this.paints.delete(id);
@@ -797,7 +811,7 @@ export class Villagers {
     }
     // Several frames to a line of the picture when there are many (the walks, the standing loops): WebGL 2 only
     // promises pictures 2048 high.
-    const all = rows.length + LIMP_ROWS + HAND_ROWS; // and a row for each limp one, and for each whose hands are at work
+    const all = rows.length + LIMP_ROWS + HAND_ROWS + PARTY_ROWS; // and a row for each limp one, for each whose hands are at work and for each who dances
     const wrap = Math.ceil(all / 2048);
     const lines = Math.ceil(all / wrap);
     const rowFloats = width * 4 * wrap;
@@ -831,7 +845,7 @@ export class Villagers {
       return hand;
     });
     this.limp = new LimpCrowd({ tex: this.boneTex, at: place }, Array.from({ length: LIMP_ROWS }, (_, i) => rows.length + i), this.world, LIMP_FALLING);
-    this.forHands = { lines: Array.from({ length: HAND_ROWS }, (_, i) => rows.length + LIMP_ROWS + i), at: place, skins: found.map((f) => f.mesh) };
+    this.forHands = { lines: Array.from({ length: HAND_ROWS }, (_, i) => rows.length + LIMP_ROWS + i), party: Array.from({ length: PARTY_ROWS }, (_, i) => rows.length + LIMP_ROWS + HAND_ROWS + i), sat: found.map((f) => f.clips.get('Sit')?.row ?? 0), at: place, skins: found.map((f) => f.mesh) };
     this.limpRigs = found.map((f, k) => (k === BIKE || k === DOG ? null : limpRig(f.mesh, `${KINDS[k]}_`, TALL[k])));
     const material = villagerMaterial(this.boneTex, this.palTex, wrap, width);
     this.crowdBase = {
@@ -934,6 +948,18 @@ export class Villagers {
     }
   }
 
+  /** The movement of a party's guests (world/dances.ts), for whom one starts near. */
+  private async bringParty(): Promise<void> {
+    const f = this.forHands;
+    if (!f || !this.boneTex) return;
+    try {
+      const [{ PartyCrowd }, { Dances }] = await Promise.all([import('./partyCrowd'), import('./dances')]);
+      this.party = new PartyCrowd(await Dances.load(), { tex: this.boneTex, at: f.at }, f.party, f.sat, f.skins, KINDS, TALL);
+    } catch (e) {
+      console.warn('villagers: the dancing not loaded', e);
+    }
+  }
+
   /** What the traffic stops for: villagers on a carriageway (crossing, cycling on the road). */
   obstacles(): Obstacle[] {
     const out: Obstacle[] = [];
@@ -990,6 +1016,7 @@ export class Villagers {
     const T = this.now;
     return this.order.map((v) => {
       villagerPose(this.set!, v.id, T, _p);
+      partyPeople.place(v.id, _p);
       return {
         id: v.id, kind: KINDS[v.kind], what: v.def.what, x: +v.x.toFixed(2), y: +v.y.toFixed(2), z: +v.z.toFixed(2), mode: this.modeOf(v), clip: v.clip, fade: +v.fade.toFixed(2),
         flags: v.flags, canHit: this.canHit(v), off: +Math.hypot(_p.x - v.x, _p.z - v.z).toFixed(2), // `off`: how far from where the shared clock has it (m)
@@ -1026,7 +1053,7 @@ export class Villagers {
    * place the place's own middle counts too, so the page never shows a fall the server would refuse.
    */
   private canHit(v: V): boolean {
-    if (v.def.role === 'hub' && noShoot(v.def.cx, v.def.cz)) return false;
+    if (v.party || (v.def.role === 'hub' && noShoot(v.def.cx, v.def.cz))) return false;
     return v.def.shootable && v.drawn && v.fade > 0.6 && this.shown > 0.6 && v.downAt < 0 && !v.away && !this.downs.has(v.id) && !noShoot(v.x, v.z);
   }
 
@@ -1217,6 +1244,7 @@ export class Villagers {
     const v = this.active.get(id);
     if (!v || !this.set) return 0;
     villagerPose(this.set, id, this.now, _p);
+    partyPeople.place(id, _p);
     return Math.hypot(_p.x - v.x, _p.z - v.z);
   }
 
@@ -1306,8 +1334,9 @@ export class Villagers {
     p.yaw = d.face;
   }
 
-  /** Whether one of them sits at (x, z): a player finds that seat taken (toys/rest.ts). */
+  /** Whether one of them sits at (x, z), or is up from there to dance: a player finds that seat taken (toys/rest.ts). */
   satAt(x: number, z: number): boolean {
+    if (partyPeople.keeps(x, z)) return true;
     for (const v of this.active.values()) if (v.sit && !v.away && Math.hypot(v.x - x, v.z - z) < 0.42) return true;
     return false;
   }
@@ -1330,7 +1359,7 @@ export class Villagers {
       id: def.id, def, kind, x: p.x, y: 0, z: p.z, yaw: p.yaw, scale: kind === DOG ? 0.72 + r() * 0.36 : kind === CHILD ? 0.9 + r() * 0.18 : 0.95 + r() * 0.1, ground: 0, gx: p.x, gz: p.z,
       speed: p.speed, sit: p.sit, talk: p.talk, road: p.road, placed: false, still: 0, groundAt: this.clock + (def.id % 20) * 0.1,
       clip: kind === BIKE ? 'Ride' : p.sit ? 'Sit' : 'Idle', time: r() * START_S, from: '', fromTime: 0, fromGo: 0, blend: 1, once: '', onceEnd: 0, fade: 0, pal, flags: 0, waved: -1e9,
-      holdUntil: 0, avoid: 0, roomX: 0, roomZ: 0, dodgeUntil: 0, dodgeX: 0, dodgeZ: 0, downAt: -1, fallX: 0, fallZ: 1, limp: null, rowA: 0, rowB: 0, rowMix: 0, away: false, fright: null, backAt: -1, cried: -1e9, hopAt: -1e9, topWas: null, stop: 0, since: 0, drawn: false, dist: 0, pk: false,
+      holdUntil: 0, avoid: 0, roomX: 0, roomZ: 0, dodgeUntil: 0, dodgeX: 0, dodgeZ: 0, downAt: -1, fallX: 0, fallZ: 1, limp: null, rowA: 0, rowB: 0, rowMix: 0, away: false, fright: null, backAt: -1, cried: -1e9, hopAt: -1e9, topWas: null, stop: 0, since: 0, party: null, glad: 0, drawn: false, dist: 0, pk: false,
     };
     const stall = sellsAt(def);
     this.dress(v, def.cook ? COOK : SELLERS[stall]);
@@ -1466,6 +1495,7 @@ export class Villagers {
         if (d.kind === DOG && this.downs.has(d.leader)) continue;
         if (Math.hypot(d.cx - eye.x, d.cz - eye.z) > R + d.r) continue;
         villagerPose(set, d.id, T, _p);
+        partyPeople.place(d.id, _p);
         if (!_p.here || Math.hypot(_p.x - eye.x, _p.z - eye.z) > R) continue;
         if (_p.sit && this.seatBusy(_p.x, _p.z)) continue;
         if (!this.make(d, _p)) break;
@@ -1507,8 +1537,10 @@ export class Villagers {
     const near = this.cheap() ? 30 : 45;
     let gone = false;
     this.makeRoom(real);
+    partyPeople.step(eye.x, eye.z);
     for (const v of this.order) {
       villagerPose(this.set, v.id, T, _p);
+      v.party = partyPeople.place(v.id, _p);
       v.dist = Math.hypot(v.x - eye.x, v.z - eye.z);
       this.step(v, _p, dt, real, T, eye, look, me, cars, v.dist < near);
       if (!this.active.has(v.id)) gone = true;
@@ -1670,13 +1702,13 @@ export class Villagers {
     // On its way back after a bang: it walks there, however far (for half a minute; then as anyone too far off, below).
     const back = v.backAt >= 0;
     if (back && (Math.hypot(p.x - v.x, p.z - v.z) < 0.4 || this.clock - v.backAt > 30)) v.backAt = -1;
-    v.sit = p.sit && v.backAt < 0;
+    v.sit = p.sit && v.backAt < 0 && !(v.party && !v.sit && Math.hypot(p.x - v.x, p.z - v.z) > 0.3); // (late for their chair: they walk up to it first)
     v.talk = p.talk && v.backAt < 0;
     v.road = p.road && p.speed > 0;
     if (v.sit) {
       v.x = p.x;
       v.z = p.z;
-      v.yaw = p.yaw;
+      v.yaw += wrapAngle(p.yaw - v.yaw) * (v.party ? Math.min(1, dt * 8) : 1);
       v.speed = 0;
       v.placed = true;
       this.animate(v, dt, 0, false);
@@ -1710,6 +1742,7 @@ export class Villagers {
       }
     }
     v.avoid += (aside - v.avoid) * Math.min(1, dt * 2.5);
+    if (v.party && me && meNear < YOURS_M && p.speed === 0) push(v, ((v.x - me.x) / (meNear || 1)) * (YOURS_M - meNear) * Math.min(1, dt * 7), ((v.z - me.z) / (meNear || 1)) * (YOURS_M - meNear) * Math.min(1, dt * 7));
     tx += -p.hz * v.avoid + v.roomX;
     tz += p.hx * v.avoid + v.roomZ;
     // A car coming at it: step out of its way, quickly.
@@ -1768,7 +1801,7 @@ export class Villagers {
       else if (p.speed === 0 || hold) {
         // Standing: it looks at the player when close (friends keep to each other unless you come right up).
         // At the market the head does that (world/marketPeople.ts): the body stays to the counter or the table.
-        if (meNear < (p.talk ? 3.5 : 7) && me && d.what !== 'market') want = Math.atan2(me.x - v.x, me.z - v.z);
+        if (meNear < (p.talk ? 3.5 : 7) && me && d.what !== 'market' && !v.party) want = Math.atan2(me.x - v.x, me.z - v.z);
         if (!this.cheap() && this.crowd?.[v.kind][0]?.near.life) want -= THREE.MathUtils.clamp(wrapAngle(want - p.yaw), -0.9, 0.9); // its head turns (world/crowdLife.ts): the body does what that leaves
       }
       v.yaw += wrapAngle(want - v.yaw) * Math.min(1, dt * 5);
@@ -1866,13 +1899,13 @@ export class Villagers {
       v.groundAt = this.clock;
     }
     // A sitter is on its seat: the Sit clip sits on 45 cm, so it goes up or down by the seat's own height.
-    const want = v.sit ? v.ground + ((this.set!.seats[v.def.seat]?.[3] ?? 0.45) - 0.45) : v.ground;
+    const want = v.sit ? v.ground + ((this.set!.seats[v.def.seat]?.[3] ?? 0.45) - 0.45) * (1 - Math.max(0, v.party?.rise ?? 0)) : v.ground;
     v.y = Math.abs(want - v.y) > 1.2 ? want : v.y + (want - v.y) * Math.min(1, dt * 12);
   }
 
   /** Close to the player and looked at: it may wave (now and then), and stops for it. */
   private lookAndWave(v: V, me: Me | null, moving: boolean): void {
-    if (!me || v.def.what === 'market' || v.kind === DOG || v.kind === BIKE || v.def.jog || v.sit || v.once || v.fade < 1) return;
+    if (!me || v.def.what === 'market' || v.party || v.kind === DOG || v.kind === BIKE || v.def.jog || v.sit || v.once || v.fade < 1) return;
     const d = Math.hypot(me.x - v.x, me.z - v.z);
     if (d > 9 || d < 1.5 || this.clock - v.waved < 60) return;
     v.waved = this.clock;
@@ -1891,7 +1924,7 @@ export class Villagers {
     let want: string;
     if (v.kind === BIKE) want = 'Ride';
     else if (v.once && !moving) want = v.once;
-    else if (v.sit) want = this.goOn(v, k, 'Sit');
+    else if (v.sit && !(v.party && v.party.rise > 0.5)) want = this.goOn(v, k, 'Sit'); // (half up from their chair for a party they stand)
     else if (moving) {
       if (v.kind === DOG || v.kind === CHILD || v.kind === ELDER) want = v.kind === CHILD && speed > 2 ? this.runOf(v, k, speed) : this.walkOf(v, k, '', speed);
       else if (v.def.jog || speed > 2.3) want = this.runOf(v, k, speed);
@@ -2054,6 +2087,9 @@ export class Villagers {
     this.leads.begin();
     const market = this.market;
     market?.begin(this.now, this.frame, this.me && _eyes.set(this.me.x, this.me.feet + 1.62, this.me.z));
+    const { party } = this;
+    if (!party && (partyPeople.on || partyPeople.soon)) this.partyJob ??= this.bringParty();
+    party?.begin(this.frame);
     const [lampX, , lampA, lampB] = stands.lamps.value;
     /** How far the market's lamps are on for someone at (x, z): none further than 7 m from its fronts. */
     const lampAt = (x: number, z: number) => (stands.on && Math.abs(x - lampX) < 7 && z > lampA - 5 && z < lampB + 5 ? stands.glow : 0);
@@ -2094,12 +2130,18 @@ export class Villagers {
         const row = market?.person(v, !!(v.flags & UMB), !down && v.fade > 0.5 && (!v.fright || v.fright.way === 'look' || this.clock < v.fright.at), rA, rB, mix, _m, v.dist, k.mesh.name.startsWith('crowd-')) ?? -1;
         if (row >= 0) (rA = rB = row), (mix = 0);
       }
+      v.glad = 0;
+      if (v.party) {
+        const row = party?.person(v, v.party, rA, rB, mix, !down && (!v.fright || this.clock < v.fright.at)) ?? -1;
+        if (row >= 0) (rA = rB = row), (mix = 0);
+        if (v.party.there && !v.party.sit) v.glad = v.party.dances || v.party.thanks >= 0 ? 0.55 + 0.4 * lot(v.id, 6) : 0.3;
+      }
       if (v.limp) rA = rB = v.limp.row;
       else if (!down) (v.rowA = rA), (v.rowB = rB), (v.rowMix = mix);
       k.anim.setXYZW(i, rA, rB, mix, v.pal);
       const d = Math.hypot(v.x - eye.x, v.z - eye.z);
       k.look.setXYZW(i, d < 6 && v.kind !== DOG ? Math.min(fade, solid(eye, view.you, v)) : fade, v.flags, lampAt(v.x, v.z), 0);
-      k.life?.put(i, v, now, v.def.what === 'market');
+      k.life?.put(i, v, now, v.def.what === 'market' || !!v.party?.dances || (v.party?.rise ?? -1) >= 0);
       if (d < 140 && patches < 96 && !down) {
         const r = (v.kind === DOG ? 0.55 : v.kind === BIKE ? 0.9 : v.kind === CHILD ? 0.6 : 0.75) * v.scale * Math.min(1, fade * 1.4);
         const ground = v.sit ? v.ground : v.y;
@@ -2148,5 +2190,6 @@ export class Villagers {
     this.patches.instanceMatrix.needsUpdate = true;
     this.leads.end();
     market?.end();
+    party?.end();
   }
 }

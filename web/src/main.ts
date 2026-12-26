@@ -40,6 +40,7 @@ import { CLOWN_DEFAULTS, Clowns, KINDS, type Kind } from './world/clowns';
 import { bruteDamage, hurtBy } from '../shared/brutes.mjs';
 import { prepareShotRaycasts } from './world/shotRaycast';
 import { PUSH, Zombies } from './world/zombies';
+import { partyPeople } from './world/partyPeople';
 import { Villagers } from './world/villagers';
 import { FootballGround } from './world/footballGround';
 import { FootballLife } from './world/footballLife';
@@ -1392,6 +1393,7 @@ prepareZombies();
 // Villagers walking and cycling round the village, in every mode but Zombies (world/villagers.ts); loaded the first time they are needed.
 const villagers = new Villagers(world, () => quality === 'low' || phone, (root) => precompile(root), renderer);
 villagers.onTread = (...step) => snowPrints.tread(...step);
+partyPeople.door = (id) => void (doors.isOpen(id) || doors.set(id, true)); // for the guests who come to dance, alone; together the server does
 const villagerLook = new THREE.Vector3();
 scene.add(villagers.group);
 // FC Smetlede's football ground (world/footballGround.ts) and its training and watchers (world/footballLife.ts).
@@ -4162,6 +4164,7 @@ net.onMessage = (m: ServerMsg) => {
       football.fromServer(m, me?.username ?? null);
       break;
     case 'toy': // how the darts in a café stand (server/toyTables.mjs)
+      partyPeople.hear(m);
       toys?.play.hear(m);
       break;
     case 'ballgoal':

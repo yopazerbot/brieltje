@@ -187,6 +187,14 @@ function underneath(n: number, chord: readonly number[]): number {
 
 /** Bars of it. */
 export const barsIn = (winter: boolean): number => evening(winter).reduce((n, s) => n + s.bars, 0);
+/** From which beat to which the people clap along: on every second one, the second and the fourth of a bar. */
+export function clapped(winter: boolean): [number, number][] {
+  let bar = 0;
+  return evening(winter).flatMap((s) => {
+    bar += s.bars;
+    return s.claps ? [[(bar - s.bars) * 4, bar * 4] as [number, number]] : [];
+  });
+}
 /** s from one stretch to the next: where they begin. */
 export function starts(winter: boolean): number[] {
   let e = 0;

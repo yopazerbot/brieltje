@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Party, PARTY_MS, PULL_MS } from '../../shared/party.mjs';
 import type { SwitchPlace } from '../../shared/toyPlaces.mjs';
+import { partyPeople } from '../world/partyPeople';
 import { band } from './bandSound';
 import { audience } from './crowd';
 import { hallLight } from './hallLight';
@@ -16,7 +17,8 @@ import { puff, ring } from './tones';
 /**
  * A party in the Sparrenhof's hall: a switch on the wall by the stage. Its lever down, the hall goes over to the party's
  * light (toys/partyShade.ts), the mirror ball turns and the band's evening comes out of the loudspeakers (partyMusic.ts);
- * up again, or after four and a half minutes by itself, and the hall is as it was. Everybody near sees and hears the same:
+ * up again, or after four and a half minutes by itself, and the hall is as it was. The café's guests come and dance
+ * (world/partyPeople.ts). Everybody near sees and hears the same:
  * all of it follows from how long the party has been on. Alone the page keeps that itself; together the server does
  * (shared/party.mjs, server/toyTables.mjs), and a page only says "on" or "off" to it.
  */
@@ -115,6 +117,7 @@ export class PartySwitch implements Table {
 
   ready(): void {
     this.music.ready();
+    partyPeople.soon = true;
   }
 
   line(): string {
@@ -168,7 +171,7 @@ export class PartySwitch implements Table {
     this.pulled = secs();
     this.clack(me.on);
     if (this.local) {
-      if (this.rules.pull(me.on, secs() * 1000)) this.set(me.on ? 0 : -1);
+      if (this.rules.pull(me.on, performance.now())) this.set(me.on ? 0 : -1);
     } else this.deps.send({ t: 'toy', at: this.b.id, do: 'party', on: me.on ? 1 : 0 });
   }
 
@@ -191,6 +194,7 @@ export class PartySwitch implements Table {
   /** On since `ms` ago, or off (-1). */
   private set(ms: number): void {
     const was = this.since;
+    if (this.local) partyPeople.hear({ at: this.b.id, s: this.rules.state() }, false); // (together the server's word goes there as it comes: main.ts)
     this.since = ms >= 0 ? secs() - ms / 1000 : null;
     if (this.since !== null) {
       if (was !== null) {
@@ -202,13 +206,17 @@ export class PartySwitch implements Table {
     } else if (was !== null) {
       // By itself, the band has played its last; by hand, or for a team game, in the middle of it.
       const played = secs() - was;
-      this.music.stop(played < PARTY_MS / 1000 - THANKS);
+      const early = played < PARTY_MS / 1000 - THANKS;
+      this.music.stop(early);
+      if (early && partyPeople.on) audience.applaud(true);
     }
   }
 
   quiet(): void {
-    this.rules.stop();
+    this.rules.stop(performance.now());
     this.set(-1);
+    this.rules.guests.clear();
+    if (this.local || !this.deps.together()) partyPeople.clear();
   }
 
   // ---- Figures --------------------------------------------------------------------------------------------------
@@ -301,7 +309,7 @@ export class PartySwitch implements Table {
     }
     if (this.on && (this.idle += dt) > 0.4) this.leave(); // put elsewhere
     if (this.local) {
-      if (this.rules.step(now * 1000)) this.set(-1);
+      if (this.rules.step(performance.now())) this.set(-1);
     } else if (this.since !== null && (far > GONE || now - this.since > PARTY_MS / 1000 + 2)) this.set(-1); // nothing is said of it here any more
     this.swap(far);
 

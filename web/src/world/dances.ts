@@ -33,6 +33,8 @@ export const PLAYER: Record<(typeof BODY)[number], string> = {
   UpperLegL: 'UpperLegL', UpperLegR: 'UpperLegR', LowerLegL: 'LowerLegL', LowerLegR: 'LowerLegR',
 };
 const TURNS = 17;
+/** What `blend` keeps from one picture to the next */
+export const KEPT = TURNS * 8;
 const [HIPS, CHEST, HEAD, CLAV, UPPER, LOWER, HAND, FOOT, TOE, THIGH, SHIN] = [0, 2, 4, 5, 7, 9, 11, 13, 15, 17, 19];
 const PARENT = [-1, 0, 1, 2, 3, 2, 2, 5, 6, 7, 8, 9, 10, 19, 20, 13, 14, 0, 0, 17, 18];
 /** Each after the one it hangs from */
@@ -57,11 +59,59 @@ export class Moment {
   wide = 0.1;
 }
 
+/**
+ * From `a` to `b`, `w` of the way, into `out` (may be either): from one dance into the next with the feet still on the floor.
+ * `last` (`KEPT` long, all 0 as it begins): both as they were a picture ago, kept here. They go on meanwhile, and an arm
+ * stays on the way round it set out on: where the two ways come to be equally long, the shorter one would throw it to its
+ * other side.
+ */
+export function blend(a: Moment, b: Moment, w: number, out: Moment, last?: F): Moment {
+  for (let j = 0; j < TURNS * 4; j += 4) {
+    nlerp(a.turns, j, b.turns, j, w, out.turns, j, last ? same(last, j, a.turns, j, null) * same(last, TURNS * 4 + j, b.turns, j, a.turns) : 0);
+  }
+  const s = a.leg / b.leg; // both at the size of the first one
+  for (const k of ['hips', 'ankles', 'gap', 'face'] as const) for (let i = 0; i < out[k].length; i++) out[k][i] = a[k][i] + (b[k][i] * s - a[k][i]) * w;
+  for (const k of ['knees', 'long'] as const) for (let i = 0; i < out[k].length; i++) out[k][i] = a[k][i] + (b[k][i] - a[k][i]) * w;
+  out.wide = a.wide + (b.wide * s - a.wide) * w;
+  out.leg = a.leg;
+  return out;
+}
+
+/** Whether turn `j` of `t` is written as it was kept at `o` of `last` (1), or with its other sign (-1), and kept so; the first time as `first` has it. */
+function same(last: F, o: number, t: F, j: number, first: F | null): number {
+  const [x, y, z, w] = [t[j], t[j + 1], t[j + 2], t[j + 3]];
+  let dot = last[o] * x + last[o + 1] * y + last[o + 2] * z + last[o + 3] * w;
+  if (!dot && first) dot = first[j] * x + first[j + 1] * y + first[j + 2] * z + first[j + 3] * w;
+  const s = dot < 0 ? -1 : 1;
+  (last[o] = x * s), (last[o + 1] = y * s), (last[o + 2] = z * s), (last[o + 3] = w * s);
+  return s;
+}
+
+/** `m` with the arms and the hands of `hands` (somebody who claps) on its own body, `w` of the way. */
+export function withHands(m: Moment, hands: Moment, w: number): Moment {
+  const t = m.turns, h = hands.turns;
+  // From their chest to this one.
+  for (let i = 0; i < 3; i++) _q[i] = -h[CHEST * 4 + i];
+  _q[3] = h[CHEST * 4 + 3];
+  mul(t, CHEST * 4, _q, 0, _q, 4);
+  for (const b of [UPPER, UPPER + 1, LOWER, LOWER + 1, HAND, HAND + 1]) {
+    mul(_q, 4, h, b * 4, _q, 8);
+    nlerp(t, b * 4, _q, 8, w, t, b * 4);
+  }
+  for (const b of [CLAV, CLAV + 1]) nlerp(t, b * 4, h, b * 4, w, t, b * 4); // (these go by the chest already)
+  turn(_q, 4, hands.gap[0], hands.gap[1], hands.gap[2], _v, 0);
+  for (let i = 0; i < 3; i++) m.gap[i] += ((_v[i] * m.leg) / hands.leg - m.gap[i]) * w;
+  for (let i = 0; i < 6; i++) m.face[i] += ((i % 3 === 1 ? -0.6 : 0) - m.face[i]) * w; // away from the head
+  return m;
+}
+
 /** A figure posed: each bone's turn from rest, and where its joint is. In BODY's order. */
 export class Body {
   readonly turn = new Float32Array(BODY.length * 4);
   readonly at = new Float32Array(BODY.length * 3);
 }
+
+let loading: Promise<Dances> | null = null;
 
 export class Dances {
   readonly per: number;
@@ -82,10 +132,15 @@ export class Dances {
     this.data = new DataView(file, 8 + n);
   }
 
-  static async load(url = DANCES_URL): Promise<Dances> {
-    const r = await fetch(url);
-    if (!r.ok) throw new Error(`dances: ${r.status}`);
-    return new Dances(await r.arrayBuffer());
+  /** The file, fetched once for everybody. */
+  static load(): Promise<Dances> {
+    return (loading ??= fetch(DANCES_URL).then(async (r) => {
+      if (!r.ok) throw new Error(`dances: ${r.status}`);
+      return new Dances(await r.arrayBuffer());
+    }).catch((e) => {
+      loading = null; // no net just now: again the next time
+      throw e;
+    }));
   }
 
   clip(name: string): DanceClip {
@@ -265,12 +320,15 @@ export class Rig {
     }
   }
 
-  /** From `a` to `b`, `w` of the way: into `out` (may be either). */
-  mix(a: Body, b: Body, w: number, out: Body): Body {
-    for (let k = 0; k < BODY.length; k++) nlerp(a.turn, k * 4, b.turn, k * 4, w, out.turn, k * 4);
-    for (let i = 0; i < 3; i++) out.at[i] = a.at[i] + (b.at[i] - a.at[i]) * w;
-    this.joints(out);
-    return out;
+  /** All of it `yaw` further to its left, with what was at (x, z) at its middle now. */
+  place(b: Body, yaw: number, x: number, z: number): Body {
+    const [s, c] = [Math.sin(yaw / 2), Math.cos(yaw / 2)];
+    (_q[0] = 0), (_q[1] = s), (_q[2] = 0), (_q[3] = c);
+    for (let k = 0; k < BODY.length; k++) {
+      mul(_q, 0, b.turn, k * 4, b.turn, k * 4);
+      turn(_q, 0, b.at[k * 3] - x, b.at[k * 3 + 1], b.at[k * 3 + 2] - z, b.at, k * 3);
+    }
+    return b;
   }
 
   /** One leg to its foot: the ankle at (x, y, z), the knee towards `k`. */
@@ -303,10 +361,14 @@ export class Rig {
     const long = Math.hypot(dx, dy, dz) || 1e-6;
     (dx /= long), (dy /= long), (dz /= long);
     const d = Math.max(Math.abs(la - lb) + 0.001, Math.min(long, (la + lb) * 0.998));
-    const dot = ax * dx + ay * dy + az * dz;
-    let [px, py, pz] = [ax - dx * dot, ay - dy * dot, az - dz * dot];
-    const pl = Math.hypot(px, py, pz) || 1e-6;
-    (px /= pl), (py /= pl), (pz /= pl);
+    // The elbow's side of the line from the shoulder to the hand as they had it, turned along with that line.
+    let [qx, qy, qz] = [ax + bx, ay + by, az + bz];
+    const ql = Math.hypot(qx, qy, qz) || 1e-6;
+    (qx /= ql), (qy /= ql), (qz /= ql);
+    const dot = ax * qx + ay * qy + az * qz;
+    arc(qx, qy, qz, dx, dy, dz, _q, 0);
+    turn(_q, 0, ax - qx * dot, ay - qy * dot, az - qz * dot, _v, 0);
+    const pl = Math.hypot(_v[0], _v[1], _v[2]) || 1e-6, [px, py, pz] = [_v[0] / pl, _v[1] / pl, _v[2] / pl];
     const cos = Math.max(-1, Math.min(1, (la * la + d * d - lb * lb) / (2 * la * d))), sin = Math.sqrt(1 - cos * cos);
     const [ex, ey, ez] = [(dx * cos + px * sin) * la, (dy * cos + py * sin) * la, (dz * cos + pz * sin) * la];
     arc(ax, ay, az, ex, ey, ez, _q, 0);
@@ -352,8 +414,9 @@ export function mul(a: F, i: number, b: F, j: number, out: F, o: number): void {
   out[o + 3] = w * s - x * p - y * q - z * r;
 }
 
-export function nlerp(a: F, i: number, b: F, j: number, w: number, out: F, o: number): void {
-  const k = a[i] * b[j] + a[i + 1] * b[j + 1] + a[i + 2] * b[j + 2] + a[i + 3] * b[j + 3] < 0 ? -w : w, l = 1 - w;
+/** From one turn to another, the shorter way round; `way`: not 0, then as they are (+) or the other way (-). */
+export function nlerp(a: F, i: number, b: F, j: number, w: number, out: F, o: number, way = 0): void {
+  const k = (way || a[i] * b[j] + a[i + 1] * b[j + 1] + a[i + 2] * b[j + 2] + a[i + 3] * b[j + 3]) < 0 ? -w : w, l = 1 - w;
   const [x, y, z, s] = [a[i] * l + b[j] * k, a[i + 1] * l + b[j + 1] * k, a[i + 2] * l + b[j + 2] * k, a[i + 3] * l + b[j + 3] * k];
   const n = Math.sqrt(x * x + y * y + z * z + s * s) || 1;
   (out[o] = x / n), (out[o + 1] = y / n), (out[o + 2] = z / n), (out[o + 3] = s / n);

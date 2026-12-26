@@ -29,6 +29,8 @@ export interface Someone {
   speed?: number;
   away?: boolean;
   downAt?: number;
+  /** How glad they look, 0 to 1, when what they do says so (dancing) */
+  glad?: number;
 }
 /** The moment they are drawn in: the villagers' clock (s), you, and who is out. */
 export interface Around {
@@ -143,7 +145,7 @@ export class Faces {
     const t = now.clock + v.pal * 7.3;
     m.loud += ((says && !down ? smooth(0.2, 0.36, wander(t * 0.55)) : 0) - m.loud) * (1 - Math.exp(-dt * 14));
     const jaw = m.loud * (0.3 + 0.7 * wander(t * 2.2 + 40)) * (0.5 - 0.5 * Math.cos(2 * Math.PI * (t * 4.3 + 0.4 * wander(t * 1.3))));
-    const glad = v.clip === 'Wave' ? 0.9 : m.who === 'you' && !talks ? 0.4 : 0.05 + 0.3 * wander(t * 0.07 + 9);
+    const glad = v.glad ? v.glad : v.clip === 'Wave' ? 0.9 : m.who === 'you' && !talks ? 0.4 : 0.05 + 0.3 * wander(t * 0.07 + 9);
     m.smile += ((down ? 0 : glad) - m.smile) * (1 - Math.exp(-dt * 3));
     const smile = m.smile * (1 - 0.5 * m.loud) + m.loud * 0.7 * (wander(t * 3.1 + 80) - 0.5);
     m.brow += (m.smile * 0.25 + m.loud * smooth(0.62, 0.85, wander(t * 0.8 + 120)) - m.brow) * (1 - Math.exp(-dt * 9));
