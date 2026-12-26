@@ -29,6 +29,8 @@ export interface ToyInput {
   sprint: boolean;
   fireHeld: boolean;
   aimHeld: boolean;
+  /** R, or Square: at a game, the café's regular comes or goes */
+  reloadPressed: boolean;
   /** The number keys, a bit each: down now, and gone down since the last frame */
   digits: number;
   digitsPressed: number;

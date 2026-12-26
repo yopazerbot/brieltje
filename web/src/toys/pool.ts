@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { ahead as aheadOf, BALLS, DT, HOLES, R, Shot, type Lying, type Stroke } from '../../shared/pool.mjs';
 import { FULL, Pool, rolled, SEATS, shotOf, shown, TOP, WAY, WIN } from '../../shared/poolGame.mjs';
-import { POOL_EDGE, toTable, type PoolPlace } from '../../shared/toyPlaces.mjs';
+import { Regular, shotAt } from '../../shared/regular.mjs';
+import { POOL_EDGE, REGULAR, toTable, type PoolPlace } from '../../shared/toyPlaces.mjs';
 import { t } from '../i18n';
 import { mood } from '../world/mood';
 import { keyName } from '../keys';
@@ -9,6 +10,7 @@ import { key, type Control } from '../shortcuts';
 import type { AtPlay, Held, Rider, ToyInput } from './held';
 import { Room } from './own';
 import type { Film, PlayDeps, Score, Table } from './play';
+import { company, HOMES, LATE, nameOf, RegularFigure, type Post } from './regular';
 import { Aids, ballSet, cueStick, lit, tableTop } from './poolLook';
 import { CuePlayer, slopeFor, standFor, toCushion, type Aim } from './poolPose';
 import { click, cushion, pocket, put, racked, strike } from './poolSound';
@@ -58,6 +60,8 @@ const VIEW: [number, number, number, number, number][] = [
   [0.65, 0.66, 0.8, 0.12, 50],
   [1, 0.92, 0.93, 0.22, 52],
 ];
+/** What a place to watch from costs, `d` m from the café's regular as they strike: not in their neck, nor so far that the lamp hides their face */
+const off = (d: number): number => 2 * Math.max(0, 1.05 - d) + 0.5 * Math.max(0, d - 1.9);
 /** Above this your own figure would be in the way */
 const OVER = 0.4;
 
@@ -88,6 +92,8 @@ interface Under {
   then: Pool | null;
   mine: boolean;
   still: boolean;
+  /** s it has waited for whoever strikes to be there and bent over it (the café's regular) */
+  wait?: number;
 }
 interface Seat {
   body: CuePlayer;
@@ -139,6 +145,14 @@ export class PoolTable implements Table {
   private coming = true;
   private said: Said = null;
   private best = 0;
+  /** The café's regular: who plays them when you play without the server, and their figure (toys/regular.ts); the shot they see, for which balls, and where they wait */
+  private readonly brain = new Regular('pool');
+  private readonly guest: RegularFigure | null;
+  private sees: { of: Pool; x: number; y: number } | null = null;
+  private waits: [number, number] | null = null;
+  /** Where they are on their way to for their shot, on the table's plan: out of the camera's way */
+  private strikesAt: [number, number] | null = null;
+  private hush = false;
   private watch: THREE.Vector3 | null = null;
   private readonly cam = { p: new THREE.Vector3(), at: new THREE.Vector3(), fov: 50, set: false };
   private readonly room: Room;
@@ -154,6 +168,7 @@ export class PoolTable implements Table {
     const by: [number, number][] = [];
     for (let i = -4; i <= 4; i++) for (const s of [-1, 1]) by.push(offPlan(this.round, (hx * i) / 4, s * (hz + 0.06)), offPlan(this.round, s * (hx + 0.06), (hz * i) / 4));
     this.ways = new Ways(b.x, b.z, 2.9, (x, z) => deps.free(x, z, b.floor), by);
+    this.guest = HOMES[b.id] ? new RegularFigure(b.id, HOMES[b.id], b.floor, b.x, b.z, this.ways, deps) : null;
     this.root.position.set(b.x, b.floor + b.cloth, b.z);
     this.root.rotation.y = b.yaw;
     this.meshes = ballSet(this.u);
@@ -181,7 +196,7 @@ export class PoolTable implements Table {
   // ---- Who plays ------------------------------------------------------------------------------------------------
 
   offer(): 'play' | 'join' | 'full' {
-    const n = this.game.players.filter((p) => p.name !== this.deps.me()).length;
+    const n = this.game.players.filter((p) => p.name !== this.deps.me() && p.name !== REGULAR).length; // (the café's regular makes room)
     return !this.deps.together() || !n ? 'play' : n > 1 ? 'full' : 'join';
   }
 
@@ -228,10 +243,14 @@ export class PoolTable implements Table {
   }
 
   /** To whoever counts: the server, or this page. */
-  private out(m: { do: 'join' | 'leave' } | { do: 'shot'; x: number; y: number; v: number; top: number }): void {
-    if (!this.local) return this.deps.send({ t: 'toy', at: this.b.id, ...m });
+  private out(m: { do: 'join' | 'leave' } | { do: 'regular'; on: 0 | 1 } | { do: 'shot'; x: number; y: number; v: number; top: number }): void {
+    if (!this.local) return this.deps.send({ t: 'toy', at: this.b.id, ...m, ...(m.do === 'join' && company.on ? { regular: 1 } : {}) });
     const g = this.local;
-    if (m.do === 'join' && !g.again(this.name, performance.now())) g.join(this.name);
+    if (m.do === 'join') {
+      if (!g.again(this.name, performance.now())) g.join(this.name);
+      if (company.on) this.brain.meet(g);
+    }
+    if (m.do === 'regular' && !(m.on ? this.brain.meet(g) : this.brain.part(g))) return;
     if (m.do === 'leave') return;
     if (m.do === 'shot' && !g.shoot(this.name, shotOf(m), performance.now())) return;
     this.hear({ s: g.state(), ...(m.do === 'shot' ? { e: [this.name, m.x, m.y, m.v, m.top] } : {}) });
@@ -261,6 +280,7 @@ export class PoolTable implements Table {
     const was = this.game;
     this.game = s;
     if (was.over && !s.over) this.said = null;
+    if (this.on && s.find(this.name) && !!s.find(REGULAR) !== !!was.find(REGULAR)) this.guest?.say(s.find(REGULAR) ? 'hello' : 'bye');
     for (const [name, seat] of this.seats) if (!s.find(name)) {
       seat.cue.visible = false;
       this.seats.delete(name);
@@ -298,11 +318,12 @@ export class PoolTable implements Table {
     const s = this.game;
     if (!this.on || !s.find(this.name)) return '';
     const use = key('use', control), shoot = key('shoot', control);
-    if (s.over && !this.under) return t('play.again', { use });
+    const other = control === 'touch' ? '' : key('reload', control);
+    if (s.over && !this.under) return other && s.find(REGULAR) ? t('play.againRegular', { use, other }) : t('play.again', { use });
     const who = s.players[s.turn]?.name ?? '';
-    if (who !== this.name) return t('play.wait', { name: who, use });
+    if (who !== this.name) return who === REGULAR && other ? t('play.waitRegular', { use, other }) : t('play.wait', { name: nameOf(who), use });
     if (!this.tried) return t('pool.how', { shoot, use });
-    if (this.tried > 2) return t('pool.short', { shoot, use });
+    if (this.tried > 2) return t('pool.short', { shoot, use }) + (s.players.length < 2 && other && this.guest ? ` · ${t('play.invite', { other })}` : '');
     return control === 'kbm' ? t('pool.how2.kbm', { left: keyName('KeyA'), right: keyName('KeyD'), up: keyName('KeyW'), down: keyName('KeyS'), use }) : t('pool.how2.stick', { use });
   }
 
@@ -314,9 +335,9 @@ export class PoolTable implements Table {
     const said = this.said && this.clock < this.said.until ? this.said.text() : '';
     const two = s.players.length > 1;
     const seats = two
-      ? s.players.map((p, i) => ({ name: p.name === this.name ? t('play.you') : p.name, n: String(p.balls), up: i === s.turn && !s.over, won: p.won, best: s.over && s.winner === p.name }))
+      ? s.players.map((p, i) => ({ name: p.name === this.name ? t('play.you') : nameOf(p.name), n: String(p.balls), up: i === s.turn && !s.over, won: p.won, best: s.over && s.winner === p.name }))
       : [{ name: t('pool.balls'), n: String(s.left) }, { name: t('pool.shots'), n: String(me.shots) }];
-    return { seats, note: said || (two ? t('pool.aimTwo', { n: WIN }) : this.tried < 3 ? t('pool.aim') : this.best ? t('play.best', { n: this.best }) : ''), fresh: !!said };
+    return { seats, note: said || (two ? t('pool.aimTwo', { n: WIN }) : this.tried < 3 ? t('pool.aim') : this.best ? t('play.best', { n: this.best }) : ''), fresh: !!said, says: this.guest?.says };
   }
 
   // ---- You ------------------------------------------------------------------------------------------------------
@@ -360,6 +381,7 @@ export class PoolTable implements Table {
       this.leave();
       return { ...base, x: p.x, z: p.z, vx: 0, vz: 0, done: true };
     }
+    if (input.reloadPressed) this.withRegular();
     if (this.first) this.yaw = p.yaw; // the way you looked as you came up to it, not the way your figure faced
     const up = this.up;
     if (up && !this.chosen) {
@@ -391,7 +413,8 @@ export class PoolTable implements Table {
     const [ax, az] = [-Math.sin(this.yaw), -Math.cos(this.yaw)];
     const slope = slopeFor(this.game.balls, dx, dy, this.top);
     if (up) this.place = standFor(this.round, white, ax, az, slope, [p.x, p.z]);
-    else if (this.game.shooter && this.game.shooter !== this.name) this.place = this.aside(p);
+    else if (this.game.shooter && this.game.shooter !== this.name) this.place = this.aside([p.x, p.z], this.game.shooter, this.there ? this.place : null, this.place);
+    this.others.set(this.name, [p.x, p.z]);
     // From where you came from round the chairs, up to the table; from there on round the table.
     this.coming &&= this.far(p.x, p.z) > 0.2;
     const [nx, nz] = (this.coming && this.ways.next(p.x, p.z)) || wayRound(this.round, [p.x, p.z], this.place);
@@ -485,7 +508,7 @@ export class PoolTable implements Table {
 
   /** A shot, seen from now on. */
   private strikes(by: string, s: Stroke, mine: boolean, then: Pool | null): void {
-    this.under = { by, s, shot: new Shot(this.game.balls, s), t: mine ? -HIT : -SWING, struck: false, then, mine, still: false };
+    this.under = { by, s, shot: new Shot(this.game.balls, s), t: mine ? -HIT : -SWING, struck: false, then, mine, still: false, wait: by === REGULAR ? 0 : undefined };
     const seat = this.seats.get(by);
     if (seat) seat.since = -(mine ? HIT : SWING);
     for (const d of this.balls) Object.assign(d, { from: null, lift: 0 });
@@ -503,30 +526,87 @@ export class PoolTable implements Table {
       const [px, py] = [Math.cos(back + a) * r, Math.sin(back + a) * r * 0.92];
       const [x, z] = this.world(px, py);
       if (Math.abs(px) < 1.3 && Math.abs(py) < 0.85) continue;
-      const cost = Math.abs(Math.abs(a) - 0.62) + (1.95 - r) * 0.6 + (this.deps.free(this.b.x + x, this.b.z + z, this.b.floor) ? 0 : 5);
+      const cost = Math.abs(Math.abs(a) - 0.62) + (1.95 - r) * 0.6 + (this.deps.free(this.b.x + x, this.b.z + z, this.b.floor) ? 0 : 5)
+        + (this.strikesAt ? off(Math.hypot(px - this.strikesAt[0], py - this.strikesAt[1])) : 0);
       if (cost < least) [least, best] = [cost, [x, z]];
     }
     return new THREE.Vector3(this.b.x + best[0], this.b.floor + this.b.cloth + 1.2, this.b.z + best[1]);
   }
 
-  /** Out of the other one's way: your nearest place by the table that is well off theirs. */
-  private aside(p: Rider): [number, number] {
+  /** Out of the way of `whose` turn it is: the nearest place by the table that is well off theirs; `now`: where someone waits already, unless that is in the way. */
+  private aside(p: readonly [number, number], whose: string, now: [number, number] | null, or: [number, number]): [number, number] {
     const [hx, hz] = this.round.half;
-    const him = this.others.get(this.game.shooter ?? '') ?? null;
-    let best: [number, number] = this.place;
+    const him = this.others.get(whose) ?? null;
+    let best = or;
     let least = Infinity;
     for (const [x, y] of [[hx, 0], [-hx, 0], [0, hz], [0, -hz], [hx * 0.6, hz], [-hx * 0.6, hz], [hx * 0.6, -hz], [-hx * 0.6, -hz]]) {
       const [ox, oz] = this.world(x * 1.06, y * 1.1);
       const [wx, wz] = [this.b.x + ox, this.b.z + oz];
       const near = him ? Math.hypot(him[0] - wx, him[1] - wz) : 9;
-      const cost = Math.hypot(p.x - wx, p.z - wz) + (near < 1.5 ? (1.5 - near) * 6 : 0) + (this.deps.free(wx, wz, this.b.floor) ? 0 : 4);
+      const cost = Math.hypot(p[0] - wx, p[1] - wz) + (near < 1.5 ? (1.5 - near) * 6 : 0) + (this.deps.free(wx, wz, this.b.floor) ? 0 : 4);
       if (cost < least) [least, best] = [cost, [wx, wz]];
     }
-    // Where they stand already, unless that is in the way.
-    const now = him ? Math.hypot(him[0] - this.place[0], him[1] - this.place[1]) : 9;
-    return now > 1.35 && this.there ? this.place : best;
+    return now && (!him || Math.hypot(him[0] - now[0], him[1] - now[1]) > 1.35) ? now : best;
   }
   private readonly others = new Map<string, [number, number]>();
+
+  /** The reload key: the café's regular goes and you play on alone, or comes after all. Not while somebody else plays with you. */
+  private withRegular(): void {
+    const s = this.game;
+    const two = s.players.length > 1;
+    if (!this.guest || this.under || !s.find(this.name) || (two && !s.find(REGULAR))) return;
+    company.on = !two;
+    this.out({ do: 'regular', on: two ? 0 : 1 });
+  }
+
+  /** The way the café's regular strikes: the shot under way, or the one they see (everybody's page the same). */
+  private get theirs(): [number, number] {
+    if (this.under?.by === REGULAR) return this.world(this.under.s.x, this.under.s.y);
+    if (this.sees?.of !== this.game) this.sees = { of: this.game, ...shotAt(this.game.balls) };
+    return this.world(this.sees!.x, this.sees!.y);
+  }
+
+  /** One frame of the café's regular: round the table to where their shot asks them to stand, out of your way, or back to where they were. */
+  private regular(dt: number, near: number): void {
+    const r = this.guest;
+    if (!r) return;
+    const s = this.game, b = this.b, at: [number, number] = [r.at.x, r.at.z];
+    if (!s.find(REGULAR)) return r.update(dt, near, null, (_, to) => to);
+    let post: Post;
+    if (!s.over && (this.under ? this.under.by : s.players[s.turn]?.name) === REGULAR) {
+      const [x, z] = this.theirs, l = Math.hypot(x, z) || 1, [ax, az] = [x / l, z / l];
+      const w = s.balls[0], [wx, wz] = this.world(w.x, w.y);
+      const [px, pz] = standFor(this.round, { x: b.x + wx, z: b.z + wz }, ax, az, slopeFor(s.balls, ...this.plan(ax, az), 0), at);
+      this.waits = null;
+      this.strikesAt = this.plan(px - b.x, pz - b.z);
+      post = { x: px, z: pz, face: Math.atan2(-ax, -az), eyes: [b.x + wx + ax * 0.4, b.floor + b.cloth, b.z + wz + az * 0.4] };
+    } else {
+      const you = s.players.find((p) => p.name !== REGULAR)?.name ?? '';
+      this.strikesAt = null;
+      this.waits = this.aside(at, you, this.waits, this.waits ?? offPlan(this.round, this.round.half[0], 0));
+      const [x, z] = this.waits, [ex, ey] = this.world(...this.busiest());
+      const on = s.over ? this.others.get(you) : null;
+      post = { x, z, face: Math.atan2(x - b.x, z - b.z), eyes: on ? [on[0], b.floor + 1.6, on[1]] : [b.x + ex, b.floor + b.cloth, b.z + ey] };
+    }
+    r.update(dt, near, post, (from, to) => wayRound(this.round, from, to));
+  }
+
+  /** What they make of a shot that is over: whose, and how the game stands now. */
+  private regularThinks(by: string, s: Pool): void {
+    const r = this.guest;
+    if (!r || !s.find(REGULAR)) return;
+    const theirs = by === REGULAR;
+    if (s.over) {
+      if (s.winner) r.react(s.winner === REGULAR ? 'cheer' : 'clap');
+      r.say(s.winner === REGULAR ? 'won' : 'lost');
+    } else if (theirs && (s.scratch || !s.potted)) {
+      r.react('shake');
+      r.say('miss');
+    } else if (!theirs && s.potted && !s.scratch) {
+      if (s.potted > 1) r.react('clap', 1.9);
+      r.say('good');
+    }
+  }
 
   /** The aim goes to the ball that is easiest to pot, to its middle: the rest is up to you. */
   private easiest(): void {
@@ -590,8 +670,12 @@ export class PoolTable implements Table {
       _at.set(b.x + wx + ax * look, cloth + 0.02, b.z + wz + az * look);
       fov = wide * (1 - 0.3 * this.eyeing);
     } else {
-      // Your own shot from where you struck it; else from your side, turned as you look round.
-      if (!this.watch || !this.under?.mine) {
+      // Your own shot from where you struck it; else from your side, turned as you look round; and once it is over, the café's regular from across the table.
+      const glad = this.game.over && !this.under && this.guest && this.game.find(REGULAR) ? this.guest.at : null;
+      if (glad) {
+        const [x, y] = this.plan(glad.x - b.x, glad.z - b.z);
+        this.watch = this.stand({ x, y }).setY(b.floor + 1.3); // (under the lamp's shade)
+      } else if (!this.watch || !this.under?.mine) {
         const [x, y] = this.aim;
         this.watch = this.stand({ x, y });
       }
@@ -599,7 +683,8 @@ export class PoolTable implements Table {
       const w = this.busiest();
       const [wx, wz] = this.world(w[0] * 0.55, w[1] * 0.45);
       _at.set(b.x + wx, cloth - 0.05, b.z + wz);
-      fov = 52;
+      if (glad) _at.set(b.x + (glad.x - b.x) * 0.8, b.floor + 1.12, b.z + (glad.z - b.z) * 0.8);
+      fov = glad ? 44 : 52;
     }
     // As you turn the aim it goes along at once; from one view to another it glides.
     const swift = up && this.steady > 0.5 ? 1 : 1 - Math.exp(-dt * (up ? 6 : 3.2));
@@ -660,8 +745,17 @@ export class PoolTable implements Table {
       return null;
     }
     this.others.set(name, [x, z]);
+    const them = name === REGULAR ? this.guest : null;
+    if (them && them.gesture !== null) {
+      // Both hands to clap with: the cue lies over the table meanwhile.
+      seat.cue.position.copy(seat.body.tip);
+      seat.cue.quaternion.copy(seat.body.turn);
+      this.lies(seat.cue, smooth(them.free));
+      return them.gesture ?? null;
+    }
     const under = this.under?.by === name ? this.under : null;
-    const shoots = (this.game.shooter === name && !this.under && this.racking <= 0) || (!!under && seat.since < 0.35);
+    const shoots = (this.game.shooter === name && !this.under && this.racking <= 0 && (!them || them.there)) || (!!under && seat.since < 0.35 && (!them || them.there));
+    if (them && shoots) yaw = Math.atan2(-this.theirs[0], -this.theirs[1]);
     let aim: Aim | null = null;
     if (shoots) {
       const s = under?.s;
@@ -717,11 +811,10 @@ export class PoolTable implements Table {
   private ours = false;
 
   /** Nobody plays: a cue lies ready, over the table from one long rail to the other between the white and the rack. */
-  private lies(): void {
-    const c = this.cues[0];
+  private lies(c = this.cues[0], k = 1): void {
     c.visible = true;
-    c.position.set(-0.24, 0.0585, -0.7).applyMatrix4(this.root.matrixWorld);
-    c.quaternion.setFromEuler(_e.set(-0.006, 0.15, 0, 'YXZ')).premultiply(this.root.quaternion);
+    c.position.lerp(_v.set(-0.24, 0.0585, -0.7).applyMatrix4(this.root.matrixWorld), k);
+    c.quaternion.slerp(_q.setFromEuler(_e.set(-0.006, 0.15, 0, 'YXZ')).premultiply(this.root.quaternion), k);
   }
 
   /** The end of a shot under way, at once. */
@@ -741,6 +834,11 @@ export class PoolTable implements Table {
     this.people.visible = this.root.visible;
     if (!this.game.players.length) this.lies();
     if (this.local?.step(performance.now())) this.hear({ s: this.local.state() });
+    // Without the server this page has the café's regular strike, by the same rules.
+    const theirs = this.local && !this.under && this.brain.act(this.local, performance.now());
+    if (theirs && this.local!.shoot(REGULAR, shotOf({ ...theirs }), performance.now())) this.hear({ s: this.local!.state(), e: [REGULAR, theirs.x, theirs.y, theirs.v, theirs.top] });
+    if (this.hush) this.hush = false;
+    else this.regular(dt, Math.hypot(camera.x - this.b.x, camera.z - this.b.z));
     if (!this.on) {
       this.film.w = Math.max(0, this.film.w - dt / 0.45);
       if (this.game.players.length && Math.hypot(camera.x - this.b.x, camera.z - this.b.z) > GONE) {
@@ -763,6 +861,12 @@ export class PoolTable implements Table {
     const u = this.under;
     if (!u || u.t + dt < 0) this.rumble.set(this.ear(0, 0), 0, dt);
     if (!u) return;
+    if (u.wait !== undefined) {
+      u.wait += dt;
+      const seat = this.seats.get(u.by);
+      if (seat && this.guest && u.wait < LATE && !(this.guest.there && seat.body.down > 0.85)) return void (seat.since = -SWING);
+      u.wait = undefined;
+    }
     u.t += dt;
     if (u.t < 0) return;
     const at = this.ear(u.shot.balls[0].x, u.shot.balls[0].y);
@@ -827,6 +931,7 @@ export class PoolTable implements Table {
     const s = this.game;
     const ear = this.ear(0, 0);
     ear.y += 0.6;
+    this.regularThinks(u.by, s);
     if (s.over) applause(ear, 8, 3.2);
     else if (s.potted > 1 && !s.scratch) applause(ear, 3, 1.1);
     if (!this.on) return;
@@ -837,7 +942,7 @@ export class PoolTable implements Table {
     if (s.over) {
       const other = s.players.find((p) => p.name !== this.name);
       if (other && me) {
-        this.say(() => (s.winner === this.name ? t('pool.won', { a: me.balls, b: other.balls }) : s.winner ? t('pool.lost', { name: other.name, a: me.balls, b: other.balls }) : t('pool.draw', { a: me.balls })), Infinity);
+        this.say(() => (s.winner === this.name ? t('pool.won', { a: me.balls, b: other.balls }) : s.winner ? t('pool.lost', { name: nameOf(other.name), a: me.balls, b: other.balls }) : t('pool.draw', { a: me.balls })), Infinity);
         return;
       }
       if (!me) return;
@@ -850,7 +955,7 @@ export class PoolTable implements Table {
         } catch {} // kept for this visit only
       }
       this.say(() => t(better ? 'pool.clearedBest' : 'pool.cleared', { s: me.shots }), Infinity);
-    } else if (s.scratch && mine) this.say(() => (s.players.length > 1 ? t('pool.scratchTwo', { name: next }) : t('pool.scratch')), 3);
+    } else if (s.scratch && mine) this.say(() => (s.players.length > 1 ? t('pool.scratchTwo', { name: nameOf(next) }) : t('pool.scratch')), 3);
     else if (mine && s.potted) this.say(() => (s.potted > 1 ? t('pool.more', { k: s.potted }) : t('pool.in')));
     else if (!mine && next === this.name && was.players.length > 1) this.say(() => t('pool.yours'));
   }
@@ -891,8 +996,14 @@ export class PoolTable implements Table {
     });
   }
 
+  quiet(): void {
+    this.guest?.gone();
+    this.hush = true;
+  }
+
   dispose(): void {
     this.leave();
+    this.guest?.gone();
     this.gone = true;
     this.rumble.stop();
     this.room.out(false);

@@ -27,6 +27,8 @@ import { FLAG_COLORS } from '../../shared/flagFields.mjs';
 import type { RiderFeel } from '../world/horses';
 import type { LadderHold } from '../world/playground';
 import type { AtPlay, Holding, OnBench, OnSwing } from '../toys/held';
+import type { Guest } from '../toys/regular';
+import { GuestTrack } from './guestTrack';
 import { RopeTip, turnOver } from '../toys/turnOver';
 import { throwingHand } from '../world/inHand';
 import { ROLL } from '../../shared/falls.mjs';
@@ -471,6 +473,8 @@ interface Avatar {
   roll: { k: number; yaw: number } | null;
   /** The gun last seen in their hands ('' none yet) */
   held: string;
+  /** No player: somebody of the café (`guest`). No name over their head, on no list */
+  guest?: boolean;
   /** Out of sight (inside a home this page has no right to, the server says): not drawn, not hit, until a state comes */
   away?: boolean;
   /** Their part in a party game, its ring and its word (see Role) */
@@ -793,13 +797,33 @@ export class Avatars {
     });
   }
 
+  /**
+   * Somebody who is no player, drawn as one: where and how `at` has them each frame (toys/regular.ts); null: gone. `name`:
+   * one no player can have. Nobody hits them, and they are in none of the lists here.
+   */
+  guest(name: string, look: string, at: Guest | null): void {
+    if (!at) return this.remove(name);
+    if (this.avatars.has(name)) return;
+    this.setLook(name, look);
+    this.add(name, '#c9b48a');
+    const a = this.avatars.get(name)!;
+    Object.assign(a, { guest: true, track: new GuestTrack(name, at, ANGLES, JUMP) });
+    this.spare(a);
+  }
+
+  /** A guest is never a target: shots go past them. */
+  private spare(a: Avatar): void {
+    for (const box of a.body.hits) Object.assign(box.userData, { player: undefined, ignoreRay: true });
+  }
+
   /** A new figure for a player (their colour changed, or the models came in), keeping where they are. */
   private rebuild(name: string, a: Avatar, color: string): void {
     this.remove(name);
     this.add(name, color);
     const b = this.avatars.get(name)!;
-    Object.assign(b, { track: a.track, latest: a.latest, killed: a.killed, hiddenWarp: a.hiddenWarp, hiddenAt: a.hiddenAt, ride: a.ride });
+    Object.assign(b, { track: a.track, guest: a.guest, latest: a.latest, killed: a.killed, hiddenWarp: a.hiddenWarp, hiddenAt: a.hiddenAt, ride: a.ride });
     b.root.visible = a.root.visible;
+    if (b.guest) this.spare(b);
     this.setRole(name, a.role);
   }
 
@@ -815,7 +839,7 @@ export class Avatars {
    */
   hitBoxes(out: THREE.Object3D[]): void {
     if (!this.group.visible) return;
-    this.boxes ??= [...this.avatars.values()].flatMap((a) => a.body.hits.map((box) => ({ box, root: a.root, body: a.body.root })));
+    this.boxes ??= [...this.avatars.values()].filter((a) => !a.guest).flatMap((a) => a.body.hits.map((box) => ({ box, root: a.root, body: a.body.root })));
     for (const { box, root, body } of this.boxes) if (root.visible && body.visible && box.visible) out.push(box);
   }
 
@@ -1089,7 +1113,7 @@ export class Avatars {
       // its full model shows, else only their name, above it.
       a.body.root.visible = (!t.d || !!sitting) && (!(t.safe && alive && !t.chute) || Math.floor(now / 120) % 2 === 0) && name !== this.hidden;
       // Not at a game with you: right by you, and the line says who.
-      a.tag.visible = alive && this.showNames && name !== this.hidden && name !== this.tagless && !(play && this.toy?.play.busy);
+      a.tag.visible = alive && !a.guest && this.showNames && name !== this.hidden && name !== this.tagless && !(play && this.toy?.play.busy);
       this.fade(a, eye ? signShare(Math.hypot(x - eye.x, y + 2 - eye.y, z - eye.z)) : 1);
       a.body.see?.(eye && far < 6 && !seat ? solid(eye, view.you, a.root.position) : 1); // between the camera and you: a thin screen
       // A sniper rifle aimed your way: its scope catches the light, a fair warning from 12 m out. It
@@ -1243,12 +1267,12 @@ export class Avatars {
 
   /** Everyone visible, for the minimap; `shown`: who may be on it. */
   blips(shown: (name: string) => boolean = () => true): { name: string; x: number; y: number; z: number; color: string }[] {
-    return [...this.avatars.entries()].filter(([name, a]) => a.root.visible && a.latest?.alive !== false && shown(name)).map(([name, a]) => ({ name, ...a.root.position, color: a.color }));
+    return [...this.avatars.entries()].filter(([name, a]) => a.root.visible && !a.guest && a.latest?.alive !== false && shown(name)).map(([name, a]) => ({ name, ...a.root.position, color: a.color }));
   }
 
   /** The other players you can see, by name: the big map; `shown`: who may be on it. */
   marks(shown: (name: string) => boolean = () => true): { name: string; x: number; z: number; color: string }[] {
-    return [...this.avatars.entries()].filter(([name, a]) => a.root.visible && a.latest?.alive !== false && shown(name)).map(([name, a]) => ({ name, x: a.root.position.x, z: a.root.position.z, color: a.color }));
+    return [...this.avatars.entries()].filter(([name, a]) => a.root.visible && !a.guest && a.latest?.alive !== false && shown(name)).map(([name, a]) => ({ name, x: a.root.position.x, z: a.root.position.z, color: a.color }));
   }
 
   /** Where a player is and looks, as drawn this frame (a camera following them); null before their first state. */
@@ -1259,7 +1283,7 @@ export class Avatars {
 
   /** Everyone drawn here, by name (the watch view's choice when it follows nobody yet). */
   names(): string[] {
-    return [...this.avatars.keys()];
+    return [...this.avatars].filter(([, a]) => !a.guest).map(([name]) => name);
   }
 
   position(name: string): THREE.Vector3 | null {

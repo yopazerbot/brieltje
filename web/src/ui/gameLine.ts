@@ -44,9 +44,10 @@ export class GameLine {
       }
       return seat;
     });
-    const note = el('span', `note${s.fresh ? ' fresh' : ''}`, s.note);
-    note.hidden = !s.note;
-    if (s.fresh && !was.includes(JSON.stringify(s.note))) note.classList.add('now');
+    const note = el('span', `note${s.fresh ? ' fresh' : ''}`);
+    note.hidden = !s.note && !s.says;
+    if (s.note) note.append(el('span', s.fresh && !was.includes(JSON.stringify(s.note)) ? 'now' : '', s.note));
+    if (s.says) note.append(el('span', `says${was.includes(JSON.stringify(s.says)) ? '' : ' now'}`, `“${s.says}”`));
     this.root.replaceChildren(...seats, note);
   }
 }

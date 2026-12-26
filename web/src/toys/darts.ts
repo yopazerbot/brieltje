@@ -1,16 +1,18 @@
 import * as THREE from 'three';
 import { DARTS, Darts, FAR, scoreAt, START } from '../../shared/darts.mjs';
-import { ahead, LINE, right, STAND, throwSpot, type BoardPlace } from '../../shared/toyPlaces.mjs';
+import { Regular } from '../../shared/regular.mjs';
+import { ahead, LINE, REGULAR, right, STAND, throwSpot, type BoardPlace } from '../../shared/toyPlaces.mjs';
 import { t } from '../i18n';
 import { mood } from '../world/mood';
 import { key, type Control } from '../shortcuts';
 import { Chalk } from './chalk';
 import { AimMark, boardFace, BoardLamp, DART_LONG, DartSet, FLIGHTS } from './dartLook';
-import { OUT, SIDE, Thrower } from './dartPose';
+import { AGAIN, OUT, SIDE, Thrower } from './dartPose';
 import { chalk as chalkSound, clatter, knock, thok, tug, whoosh } from './dartSound';
 import type { AtPlay, Held, Rider, ToyInput } from './held';
 import { Room } from './own';
 import type { Film, PlayDeps, Score, Table } from './play';
+import { company, HOMES, LATE, nameOf, RegularFigure } from './regular';
 import { applause } from './tones';
 import { Ways } from './ways';
 
@@ -46,6 +48,8 @@ const PACE = 2.5;
 const BY = 0.6;
 /** Where the other one waits: m behind the line and to the right, the first that is free */
 const ASIDE: [number, number][] = [[0.4, -0.95], [1.05, -0.8], [1.0, 0.95], [1.5, 0.3]];
+/** Where the café's regular does: further back, out of your camera */
+const BEHIND: [number, number][] = [[1.35, -0.95], [1.5, -0.35], [1.75, 0.9], [1.0, 0.95], [0.4, -0.95]];
 /** s a result shows */
 const SAY = 2.2;
 const KEEP = 'briel.darts';
@@ -70,6 +74,8 @@ interface Flying {
   /** How it stands once it is in (heard meanwhile) */
   then: Darts | null;
   mine: boolean;
+  /** s it has waited for whoever throws it to be at the line (the café's regular) */
+  wait?: number;
 }
 interface Stuck {
   m: THREE.Matrix4;
@@ -113,6 +119,12 @@ export class DartCorner implements Table {
   private clock = 0;
   private looked = 0;
   private aside: [number, number];
+  /** The café's regular: who plays them when you play without the server, and their figure (toys/regular.ts); where they wait, and where everybody else in the game is */
+  private readonly brain = new Regular('darts');
+  private readonly guest: RegularFigure | null;
+  private readonly behind: [number, number];
+  private readonly stands = new Map<string, [number, number]>();
+  private hush = false;
   /** You: the way your figure faces, your aim (mm), your hand, whether the fire key was down */
   private turn = 0;
   private aim: [number, number] = [0, 0];
@@ -140,6 +152,9 @@ export class DartCorner implements Table {
   private lit = 0;
   private gone = false;
   private best = 0;
+  /** Until when the camera looks back from beside the board: at the café's regular, who comes up to you; and it does so now, from which side */
+  private greet = 0;
+  private front = 0;
   /** The camera: where it is on its way to */
   private shot = { side: 0.42, up: 1.72, back: 0.7, fov: 18, x: 0, y: 0 };
 
@@ -149,6 +164,8 @@ export class DartCorner implements Table {
     this.aside = ASIDE.find(([back, side]) => deps.free(...throwSpot(b, back, side), b.floor)) ?? ASIDE[0];
     const line = throwSpot(b);
     this.ways = new Ways(...line, 3.4, (x, z) => deps.free(x, z, b.floor), [line]);
+    this.behind = BEHIND.find((p) => Math.hypot(p[0] - this.aside[0], p[1] - this.aside[1]) > 0.7 && deps.free(...throwSpot(b, ...p), b.floor)) ?? this.aside;
+    this.guest = HOMES[b.id] ? new RegularFigure(b.id, HOMES[b.id], b.floor, ...line, this.ways, deps) : null;
     // The board's own place in the world: x to the right as you look at it, y up, z to you.
     this.face.position.set(b.x, b.y, b.z);
     this.face.rotation.y = b.yaw;
@@ -180,7 +197,7 @@ export class DartCorner implements Table {
   // ---- Who plays ------------------------------------------------------------------------------------------------
 
   offer(): 'play' | 'join' | 'full' {
-    const n = this.game.players.filter((p) => p.name !== this.deps.me()).length;
+    const n = this.game.players.filter((p) => p.name !== this.deps.me() && p.name !== REGULAR).length; // (the café's regular makes room)
     return !this.deps.together() || !n ? 'play' : n > 1 ? 'full' : 'join';
   }
 
@@ -210,6 +227,7 @@ export class DartCorner implements Table {
     this.on = false;
     this.mine = null;
     this.mark.group.visible = false;
+    if (this.front) this.film.w = this.front = 0; // (no swing round from there)
     if (this.local) {
       this.local = null;
       this.show(new Darts());
@@ -224,10 +242,14 @@ export class DartCorner implements Table {
   }
 
   /** To whoever counts: the server, or this page. */
-  private out(m: { do: 'join' | 'leave' } | { do: 'dart'; x: number; y: number }): void {
-    if (!this.local) return this.deps.send({ t: 'toy', at: this.b.id, ...m });
+  private out(m: { do: 'join' | 'leave' } | { do: 'regular'; on: 0 | 1 } | { do: 'dart'; x: number; y: number }): void {
+    if (!this.local) return this.deps.send({ t: 'toy', at: this.b.id, ...m, ...(m.do === 'join' && company.on ? { regular: 1 } : {}) });
     const g = this.local;
-    if (m.do === 'join' && !g.again(this.name, performance.now())) g.join(this.name);
+    if (m.do === 'join') {
+      if (!g.again(this.name, performance.now())) g.join(this.name);
+      if (company.on) this.brain.meet(g);
+    }
+    if (m.do === 'regular' && !(m.on ? this.brain.meet(g) : this.brain.part(g))) return;
     if (m.do === 'leave' || (m.do === 'dart' && !g.throw(this.name, m.x, m.y, performance.now()))) return;
     this.hear({ s: g.state(), ...(m.do === 'dart' ? { e: [this.name, m.x, m.y] } : {}) });
   }
@@ -243,9 +265,9 @@ export class DartCorner implements Table {
       if (mine) mine.then = s;
       else if (by === this.name && this.on) this.show(s);
       else {
-        const seat = this.seats.get(by);
-        if (seat) seat.pose.since = 0;
-        this.flying.push({ by, x, y, to: this.at(x, y), from: null, t: 0, then: s, mine: false });
+        const seat = this.seats.get(by), regular = by === REGULAR && this.guest?.there === false;
+        if (seat && !regular) seat.pose.since = 0;
+        this.flying.push({ by, x, y, to: this.at(x, y), from: null, t: 0, then: s, mine: false, wait: regular ? 0 : undefined });
       }
       return;
     }
@@ -259,6 +281,10 @@ export class DartCorner implements Table {
     const was = this.game;
     this.game = s;
     if (was.winner && !s.winner) this.said = null;
+    if (this.on && s.find(this.name) && !!s.find(REGULAR) !== !!was.find(REGULAR)) {
+      this.guest?.say(s.find(REGULAR) ? 'hello' : 'bye');
+      if (s.find(REGULAR)) this.greet = this.clock + 2.3;
+    }
     for (const name of this.seats.keys()) if (!s.find(name)) this.seats.delete(name);
     s.players.forEach((p, i) => {
       if (!this.seats.has(p.name)) this.seats.set(p.name, { pose: new Thrower(this.b), colour: i });
@@ -288,6 +314,7 @@ export class DartCorner implements Table {
     const mine = p.name === this.name && this.on;
     const ear = { x: this.b.x - this.A[0] * 3, y: this.b.y, z: this.b.z - this.A[1] * 3 };
     const got = s.stuck.reduce((sum, [x, y]) => sum + scoreAt(x, y).points, 0);
+    this.regularThinks(s, p.name, got);
     if (s.winner) {
       this.over = this.clock + 1.2;
       applause(ear, 9, 3.4);
@@ -300,12 +327,30 @@ export class DartCorner implements Table {
           localStorage.setItem(KEEP, String(d));
         } catch {} // kept for this visit only
       }
-      this.say(() => (mine ? t(better ? 'darts.wonBest' : two ? 'darts.wonTwo' : 'darts.won', { d }) : t('darts.lost', { name })), Infinity);
+      this.say(() => (mine ? t(better ? 'darts.wonBest' : two ? 'darts.wonTwo' : 'darts.won', { d }) : t('darts.lost', { name: nameOf(name) })), Infinity);
     } else if (this.on && !mine) this.say(() => (s.bust ? t('darts.bust', { n: p.left }) : t('darts.turn', { p: got })), 3);
     else if (this.on) {
       if (got >= 100 && !s.bust) applause(ear, got === 180 ? 8 : 3, got === 180 ? 2.4 : 1.1);
       const left = p.left;
       this.say(() => (s.bust ? t('darts.bust', { n: left }) : got === 180 ? t('darts.top') : t('darts.turn', { p: got })), 3);
+    }
+  }
+
+  /** What the café's regular makes of a turn that is over: whose, and its points. */
+  private regularThinks(s: Darts, by: string, got: number): void {
+    const r = this.guest;
+    if (!r || !s.find(REGULAR)) return;
+    const theirs = by === REGULAR;
+    if (s.winner) {
+      r.react(theirs ? 'cheer' : 'clap');
+      r.say(theirs ? 'won' : 'lost');
+    } else if (theirs) {
+      if (!s.bust && got >= 26) return;
+      r.react('shake');
+      r.say('miss');
+    } else if (!s.bust && got >= 60) {
+      if (got >= 100) r.react('clap', 1.9);
+      r.say('good');
     }
   }
 
@@ -318,9 +363,12 @@ export class DartCorner implements Table {
     const s = this.game;
     if (!this.on || !s.find(this.name)) return '';
     const use = key('use', control);
-    if (s.winner) return t('play.again', { use });
+    const other = control === 'touch' ? '' : key('reload', control), theirs = !!other && !!s.find(REGULAR);
+    if (s.winner) return theirs ? t('play.againRegular', { use, other }) : t('play.again', { use });
     const who = s.players[s.turn]?.name ?? '';
-    return who === this.name ? t('darts.how', { shoot: key('shoot', control), use }) : t('play.wait', { name: who, use });
+    if (who !== this.name) return who === REGULAR && other ? t('play.waitRegular', { use, other }) : t('play.wait', { name: nameOf(who), use });
+    const how = t('darts.how', { shoot: key('shoot', control), use });
+    return s.players.length < 2 && other && this.guest ? `${how} · ${t('play.invite', { other })}` : how;
   }
 
   /** What each has left and whose throw it is; beside it what the last dart did, and which one would finish it. */
@@ -333,11 +381,12 @@ export class DartCorner implements Table {
     const two = s.players.length > 1;
     return {
       seats: s.players.map((p, i) => ({
-        name: p.name === this.name ? t(two ? 'play.you' : 'darts.left') : p.name, n: String(p.left), up: two && i === s.turn && !s.winner, won: two ? p.won : 0, best: s.winner === p.name,
+        name: p.name === this.name ? t(two ? 'play.you' : 'darts.left') : nameOf(p.name), n: String(p.left), up: two && i === s.turn && !s.winner, won: two ? p.won : 0, best: s.winner === p.name,
         darts: i === s.turn && !s.winner ? (s.until ? 0 : DARTS - s.stuck.length) : undefined,
       })),
       note: said || (one ? t('darts.finish', { what: whatIs(...one) }) : two ? t('darts.aimTwo') : this.best && me.thrown >= DARTS ? t('play.best', { n: this.best }) : t('darts.aim')),
       fresh: !!said,
+      says: this.guest?.says,
     };
   }
 
@@ -367,11 +416,10 @@ export class DartCorner implements Table {
       this.leave();
       return { ...base, x: p.x, z: p.z, vx: 0, vz: 0, done: true };
     }
-    // Where you belong now: at the line, by the board to pull your darts out, or aside while the other one throws.
-    const mine = !me || s.players[s.turn]?.name === this.name;
-    const pull = this.pull?.by === this.name ? this.pull : null;
-    const next = s.until && !s.winner ? s.players[(s.turn + 1) % s.players.length]?.name === this.name : mine;
-    const spot = pull && !s.winner && pull.t > PULL.look && pull.t < PULL.out ? throwSpot(b, BY - LINE - STAND) : pull && pull.t <= PULL.look ? throwSpot(b) : next ? throwSpot(b) : throwSpot(b, ...this.aside);
+    if (input.reloadPressed) this.withRegular();
+    if (input.fireHeld || input.aimHeld) this.greet = 0; // you'd rather throw
+    const { spot, mine, pull, next, at } = this.belongs(this.name, this.aside);
+    this.stands.set(this.name, [p.x, p.z]);
     // From where you came from round the chairs and tables; from there on it is a step this way or that.
     const afoot = this.coming ? this.ways.far(p.x, p.z) : 0;
     this.coming &&= afoot > (next ? 0.3 : 1.1);
@@ -385,7 +433,6 @@ export class DartCorner implements Table {
     const [ux, uz] = l > 1e-4 ? [dx / l, dz / l] : [0, 0];
     const moving = left > 0.03;
     // The way your figure faces: where it walks, the board as you stand at it, side-on at the line.
-    const at = pull && pull.t > PULL.look && pull.t < PULL.out;
     const want = left > 0.45 ? Math.atan2(-ux, -uz) : at ? b.yaw : b.yaw + (next ? SIDE : SIDE * 0.5);
     this.turn += turnTo(this.turn, want) * (1 - Math.exp(-dt * (left > 0.45 ? 9 : 7)));
 
@@ -414,6 +461,39 @@ export class DartCorner implements Table {
     }
     this.camera(dt, mine && !(pull && pull.t > 0.75), pull);
     return { ...base, x: p.x + ux * go, z: p.z + uz * go, vx: dt > 0 ? (ux * go) / dt : 0, vz: dt > 0 ? (uz * go) / dt : 0, turn: -turned, nod: -tipped };
+  }
+
+  /** Where a player belongs now: at the line, by the board (`at`) to pull their darts out, or aside while the other one throws. */
+  private belongs(name: string, aside: [number, number]): { spot: [number, number]; mine: boolean; next: boolean; at: boolean; pull: { t: number } | null } {
+    const [b, s] = [this.b, this.game];
+    const mine = !this.seats.has(name) || s.players[s.turn]?.name === name;
+    const pull = this.pull?.by === name ? this.pull : null;
+    const next = s.until && !s.winner ? s.players[(s.turn + 1) % s.players.length]?.name === name : mine;
+    const at = !!pull && pull.t > PULL.look && pull.t < PULL.out;
+    const spot = at && !s.winner ? throwSpot(b, BY - LINE - STAND) : next || (pull && pull.t <= PULL.look) ? throwSpot(b) : throwSpot(b, ...aside);
+    return { spot, mine, next, at, pull };
+  }
+
+  /** The reload key: the café's regular goes and you play on alone, or comes after all. Not while somebody else plays with you. */
+  private withRegular(): void {
+    const s = this.game;
+    const two = s.players.length > 1;
+    if (!this.guest || !s.find(this.name) || (two && !s.find(REGULAR))) return;
+    company.on = !two;
+    this.out({ do: 'regular', on: two ? 0 : 1 });
+  }
+
+  /** One frame of the café's regular: to where they belong in the game, or back to where they were. */
+  private regular(dt: number, near: number): void {
+    const r = this.guest;
+    if (!r) return;
+    const s = this.game, b = this.b;
+    if (!s.find(REGULAR)) return r.update(dt, near, null, (_, to) => to);
+    const { spot, next, at } = this.belongs(REGULAR, this.behind);
+    // Their eyes on the board as they throw and as a dart flies there, else on you.
+    const you = s.players.find((p) => p.name !== REGULAR)?.name ?? '';
+    const on = this.stands.get(you), look = next || at || this.flying.length || !on;
+    r.update(dt, near, { x: spot[0], z: spot[1], face: at ? b.yaw : b.yaw + (next ? SIDE : SIDE * 0.5), eyes: look ? [b.x, b.y, b.z] : [on[0], b.floor + 1.6, on[1]] }, (_, to) => to);
   }
 
   /** Your hand: how far it is steadied, and where the dart points now (mm). */
@@ -445,14 +525,18 @@ export class DartCorner implements Table {
   /** Where your camera is: over the shoulder as you aim; back a little for the walk to the board and while the other one throws. */
   private camera(dt: number, aiming: boolean, pull: { t: number } | null): void {
     const f = this.film;
-    f.w = Math.min(1, f.w + dt / 0.7);
     const s = this.shot;
+    if (this.game.players.length > 1 && (this.game.winner ? this.clock > this.over - 0.5 : this.clock < this.greet)) return this.facing(dt);
+    // Back from there at once, as a film cuts.
+    const cut = this.front !== 0;
+    this.front = 0;
+    f.w = cut ? 1 : Math.min(1, f.w + dt / 0.7);
     const look = !!pull && pull.t <= 0.75 && !this.game.winner;
     const to = aiming ? (look ? CLOSE : AIM) : WAIT;
-    const k = 1 - Math.exp(-dt * (aiming && !look ? 4.5 : 3.6));
+    const k = cut ? 1 : 1 - Math.exp(-dt * (aiming && !look ? 4.5 : 3.6));
     for (const c of ['side', 'up', 'back'] as const) s[c] += (to[c] - s[c]) * k;
     const near = aiming && !look ? 1 - 0.2 * this.hand.w : 1;
-    s.fov += (to.fov * near - s.fov) * (1 - Math.exp(-dt * 5));
+    s.fov += (to.fov * near - s.fov) * (cut ? 1 : 1 - Math.exp(-dt * 5));
     // It looks at the board, a little after your aim; aside, at the board and the slate.
     const [lx, ly] = aiming ? (look ? this.middle() : [this.aim[0] / 4000, this.aim[1] / 4000]) : [this.b.slate[0] * 0.42, this.b.slate[1] - 0.16];
     s.x += (lx - s.x) * k;
@@ -464,6 +548,26 @@ export class DartCorner implements Table {
     f.q.setFromRotationMatrix(_m);
     f.fov = s.fov;
   }
+
+  /** From beside the board at the two of you: as the café's regular comes up to it, and once somebody has won. */
+  private facing(dt: number): void {
+    const f = this.film, b = this.b;
+    const first = !this.front;
+    if (first) this.front = this.deps.free(...throwSpot(b, FRONT.back - LINE - STAND, FRONT.side), b.floor) ? 0.001 : -0.001;
+    this.front += Math.sign(this.front) * dt;
+    const side = Math.sign(this.front) * FRONT.side, back = FRONT.back + 0.06 * Math.min(4, Math.abs(this.front));
+    f.w = 1;
+    f.fov = FRONT.fov;
+    f.p.set(b.x - this.A[0] * back + this.R[0] * side, b.floor + FRONT.up, b.z - this.A[1] * back + this.R[1] * side);
+    // Between the line and whoever stands behind it.
+    const [lx, lz] = throwSpot(b), other = this.stands.get(this.game.players.find((p) => p.name !== this.name)?.name ?? '');
+    const [x, z] = other && Math.hypot(other[0] - lx, other[1] - lz) < 2.6 ? [(lx + other[0]) / 2, (lz + other[1]) / 2] : [lx, lz];
+    _v.set(x, b.floor + 1.42, z);
+    this.seen.lerp(_v, first ? 1 : 1 - Math.exp(-dt * 2.5));
+    _m.lookAt(f.p, this.seen, _up);
+    f.q.setFromRotationMatrix(_m);
+  }
+  private readonly seen = new THREE.Vector3();
 
   /** The middle of this turn's darts (m from the bull). */
   private middle(): [number, number] {
@@ -477,6 +581,14 @@ export class DartCorner implements Table {
     if (name === this.name && this.on) return null;
     const seat = this.seats.get(name);
     const [lx, lz] = throwSpot(this.b);
+    this.stands.set(name, [x, z]);
+    if (seat && name === REGULAR) {
+      const glad = this.guest!.gesture;
+      if (glad !== null) return glad ?? null;
+      // Their arm goes back before the throw; whoever counts says when it comes.
+      const p = seat.pose;
+      p.draw += ((this.guest!.there && p.ready && p.since > AGAIN + 0.35 ? 1 : 0) - p.draw) * (1 - Math.exp(-dt * 7));
+    }
     if (!seat || Math.hypot(x - lx, z - lz) > 4 || Math.abs(y - this.b.floor) > 1) return null;
     this.grab(seat.pose, name);
     return seat.pose.step(dt, x, z, y, this.game.players[this.game.turn]?.name === name && Math.hypot(x - lx, z - lz) < 0.3 && !(this.pull && this.pull.t > PULL.look), this.at(0, 60));
@@ -558,6 +670,11 @@ export class DartCorner implements Table {
     if (Math.hypot(camera.x - this.b.x, camera.z - this.b.z) < 9) this.ways.update(dt);
     if (this.off && this.clock - this.looked > 1.5 && Math.hypot(camera.x - this.b.x, camera.z - this.b.z) < 12) this.find();
     if (this.local?.step(performance.now())) this.hear({ s: this.local.state() });
+    // Without the server this page has the café's regular throw, by the same rules.
+    const theirs = this.local && this.brain.act(this.local, performance.now());
+    if (theirs && this.local!.throw(REGULAR, ...theirs, performance.now())) this.hear({ s: this.local!.state(), e: [REGULAR, ...theirs] });
+    if (this.hush) this.hush = false;
+    else this.regular(dt, Math.hypot(camera.x - this.b.x, camera.z - this.b.z));
     if (!this.on) {
       this.film.w = Math.max(0, this.film.w - dt / 0.45);
       // Too far to be told how a game stands: forgotten.
@@ -588,6 +705,13 @@ export class DartCorner implements Table {
 
   private throws(dt: number): void {
     for (const f of [...this.flying]) {
+      if (f.wait !== undefined) {
+        f.wait += dt;
+        const seat = this.seats.get(f.by);
+        if (f.wait < LATE && !(this.guest?.there && seat?.pose.ready)) continue;
+        if (seat) seat.pose.since = 0;
+        f.wait = undefined;
+      }
       const was = f.t;
       f.t += dt;
       if (was < OUT && f.t >= OUT) {
@@ -725,8 +849,14 @@ export class DartCorner implements Table {
     d.m.compose(d.at, _q, _one);
   }
 
+  quiet(): void {
+    this.guest?.gone();
+    this.hush = true;
+  }
+
   dispose(): void {
     this.gone = true;
+    this.guest?.gone();
     this.face.removeFromParent();
     this.set.group.removeFromParent();
     for (const o of [this.face, this.set.group]) o.traverse((m) => {
@@ -744,7 +874,9 @@ export class DartCorner implements Table {
 /** The cameras: m to the right of the thrower, over the floor and behind them, and the view (degrees). As you aim it is close by your shoulder: your head stays out of the picture. */
 const AIM = { side: 0.4, up: 1.72, back: 0.42, fov: 18.5 };
 const CLOSE = { side: 0.36, up: 1.74, back: 0.35, fov: 12 };
-const WAIT = { side: 0.85, up: 1.6, back: 0.95, fov: 36 };
+const WAIT = { side: 1, up: 1.6, back: 1.3, fov: 39 };
+/** From beside the board back at the players: m from its face, to its side */
+const FRONT = { side: 0.55, up: 1.6, back: 0.75, fov: 42 };
 /** Where the café's own darts stand while nobody plays (m from the bull) */
 const HOUSE: [number, number][] = [[-0.012, 0.104], [0.046, 0.061], [-0.07, -0.032]];
 

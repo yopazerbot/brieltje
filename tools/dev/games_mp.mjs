@@ -3,7 +3,8 @@
 // and the other sees it, then takes part. And what the server must not take: a move out of turn, one from far away, and
 // one that isn't a move at all.
 // (pool in December: ?day=2027-04-20 behind the address, as for tools/dev/cafe_mp.mjs)
-//   node tools/dev/games_mp.mjs --url http://localhost:5742/ --ports 9926,9927 [--game darts|pool|kicker|drums|keys|party|dance] [--quality medium] [--out <folder>]
+// (the café's regular, who plays against whoever is alone: --game regular at the dart board, regularpool at the table)
+//   node tools/dev/games_mp.mjs --url http://localhost:5742/ --ports 9926,9927 [--game darts|pool|regular|regularpool|kicker|drums|keys|party|dance] [--quality medium] [--out <folder>]
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { arrived, landed, launch, localOnly, options } from './cdp.mjs';
@@ -750,7 +751,96 @@ const DANCE = {
   },
 };
 
-const GAMES = { darts: DARTS, pool: POOL, kicker: KICKER, drums: DRUMS, keys: KEYS, party: PARTY, dance: DANCE };
+/**
+ * The café's regular (shared/regular.mjs), who comes to play against whoever is alone: the server plays them, both pages
+ * see the same, and nobody else has a say in it. `id`: the game's; `kind`: darts or pool.
+ */
+const regular = (kind, id, spawn, cafe) => ({
+  spawn,
+  cafe,
+  async run(alice, bob) {
+    const darts = kind === 'darts', table = `briel.toys().play.tables.get('${id}')`;
+    const { b, spot, by } = await alice.evaluate(`import('/shared/toyPlaces.mjs').then((m) => { const d = ${darts}, b = (d ? m.BOARDS : m.POOLS).find((e) => e.id === '${id}'), c = Math.cos(b.yaw), s = Math.sin(b.yaw), at = (x, y) => [b.x + x * c + y * s, b.z - x * s + y * c];
+      return { b, spot: d ? m.throwSpot(b) : at(0.4, 1.2), by: d ? m.throwSpot(b, 1.6, 0.4) : at(-1.75, 0.5) }; })`, true);
+    const state = (page) => page.evaluate(`(() => { const t = ${table}, g = t?.game, r = t?.guest; return g && { players: g.players.map((p) => [p.name, ...(${darts} ? [p.left, p.thrown] : [p.shots, p.balls])]), turn: g.players[g.turn]?.name, until: !!g.until, under: ${darts} ? t.flying.length > 0 : !!t.under,
+      lies: JSON.stringify(${darts} ? g.stuck : g.balls.map((q) => (q.on ? [Math.round(q.x * 1e4), Math.round(q.y * 1e4)] : 0))), on: t.on, at: r && [r.at.x, r.at.z], home: r && r.home.at, there: r?.there, shown: r?.shown,
+      drawn: briel.avatars.position('*${id}')?.toArray() ?? null, listed: briel.avatars.names().filter((n) => n[0] === '*').length + briel.avatars.blips().filter((n) => n.name[0] === '*').length + briel.avatars.marks().filter((n) => n.name[0] === '*').length,
+      bar: document.getElementById('game-line')?.innerText.replace(/\\s+/g, ' '), line: document.getElementById('prompt')?.textContent }; })()`);
+    const send = async (page, m) => {
+      await page.evaluate(`briel.toys().play.send({ t: 'toy', at: '${id}', ...${JSON.stringify(m)} })`, false);
+      await page.sleep(650); // (longer than between two of a player's messages, and two of these)
+    };
+    const both = async () => [await state(alice), await state(bob)];
+    const until = async (what, most = 30000) => {
+      for (const t0 = Date.now(); Date.now() - t0 < most; await alice.sleep(150)) {
+        const s = await both();
+        if (what(...s)) return s;
+      }
+      return both();
+    };
+    const theirs = (s) => s.players.find(([n]) => n === '*');
+    const off = (s) => Math.hypot(s.at[0] - s.home[0], s.at[1] - s.home[1]);
+    await walk(alice, ...spot, b.floor, darts ? b.yaw : b.yaw + Math.PI, -0.1);
+    await walk(bob, ...by, b.floor, b.yaw);
+    await alice.waitFor('!!briel.toys().play.near', 20000).catch(() => {});
+    let [a, c] = await until((x, y) => x?.shown && y?.shown);
+    ok('the regular stands in the café, on both pages, on no list', a.shown && c.shown && !!a.drawn && !!c.drawn && !a.listed && !c.listed && off(a) < 0.05, JSON.stringify([a.at, a.listed]));
+    await use(alice);
+    [a, c] = await until((x, y) => theirs(x) && theirs(y));
+    ok('Alice is alone at it: they come to play, both are told', a.players[0][0] === A && !!theirs(a) && !!theirs(c) && a.turn === A, JSON.stringify(a.players));
+    [a, c] = await until((x, y) => off(x) > 0.8 && off(y) > 0.8, 9000);
+    await shot(bob, `${kind}-regular-comes`);
+    ok('they walk up to it, on both pages', off(a) > 0.8 && off(c) > 0.8, `${off(a).toFixed(1)} and ${off(c).toFixed(1)} m from where they stood`);
+    // Nobody but the player at it says whether they play, and nobody plays for them.
+    await send(bob, { do: 'regular', on: 0 });
+    for (const m of [{ on: 2 }, { on: '0' }, { on: null }, {}]) await send(alice, { do: 'regular', ...m });
+    ok('who does not play has no say in it, nor has what is no choice', !!theirs((await both())[0]));
+    // Alice's turn, by the messages alone.
+    const mine = darts ? [{ do: 'dart', x: 0, y: 0 }, { do: 'dart', x: 40, y: 60 }, { do: 'dart', x: -30, y: 20 }] : [{ do: 'shot', x: -9000, y: 3000, v: 120, top: 0 }];
+    for (const m of mine) await send(alice, m);
+    [a, c] = await until((x, y) => x.turn === '*' && y.turn === '*' && !x.until && !y.until, 20000);
+    ok('then it is theirs', a.turn === '*' && c.turn === '*', JSON.stringify(a.players));
+    ok('the line says so', /regular/i.test(a.line ?? '') && /regular/i.test(a.bar ?? ''), JSON.stringify([a.bar, a.line]));
+    const lay = a.lies;
+    for (const page of [alice, bob]) await send(page, mine[0]);
+    ok('nobody else plays their turn', (await both()).every((s) => s.lies === lay || s.players.find(([n]) => n === A)[darts ? 2 : 1] === a.players[0][darts ? 2 : 1]));
+    [a, c] = await until((x, y) => x.there && y.there, 9000);
+    await alice.sleep(darts ? 300 : 900);
+    await shot(alice, `${kind}-regular-ready`);
+    [a, c] = await until((x, y) => (theirs(x)?.[darts ? 2 : 1] ?? 0) > 0 && (theirs(y)?.[darts ? 2 : 1] ?? 0) > 0, 15000);
+    await shot(bob, `${kind}-regular-played`);
+    ok(darts ? 'they throw, on both pages' : 'they strike, on both pages', theirs(a)[darts ? 2 : 1] > 0 && theirs(c)[darts ? 2 : 1] > 0, JSON.stringify([a.players, c.players]));
+    [a, c] = await until((x, y) => x.turn === A && y.turn === A && !x.until && !y.until && !x.under && !y.under, 60000);
+    ok('it ends the same for both, and Alice is on again', a.turn === A && a.lies === c.lies && JSON.stringify(a.players) === JSON.stringify(c.players), JSON.stringify(a.players));
+    await shot(alice, `${kind}-alice-again`);
+    // Rather alone; and back.
+    await key(alice, 'KeyR', 'r', 82);
+    [a, c] = await until((x, y) => !theirs(x) && !theirs(y), 5000);
+    ok('R: Alice plays on alone', a.on && a.players.length === 1 && c.players.length === 1, JSON.stringify([a.players, a.line]));
+    [a, c] = await until((x, y) => off(x) < 0.1 && off(y) < 0.1, 15000);
+    ok('they go back to where they stood', off(a) < 0.1 && off(c) < 0.1, `${off(a).toFixed(2)} and ${off(c).toFixed(2)} m off`);
+    for (let i = 0; i < 12; i++) await alice.evaluate(`briel.toys().play.send({ t: 'toy', at: '${id}', do: 'regular', on: ${(i + 1) % 2} })`, false);
+    await alice.sleep(700);
+    a = await state(alice);
+    ok('a flood of it is one choice', !!theirs(a), JSON.stringify(a.players));
+    if (!theirs(a)) await key(alice, 'KeyR', 'r', 82);
+    // Another player: they make room.
+    await bob.evaluate(`briel.player.place(briel.player.x, briel.player.z, briel.player.feet, Math.atan2(briel.player.x - ${b.x}, briel.player.z - ${b.z}), 0)`, false);
+    await bob.waitFor('!!briel.toys().play.near', 9000).catch(() => {});
+    const offer = await bob.evaluate('briel.toys().play.offer?.how');
+    await use(bob);
+    [a, c] = await until((x, y) => y.on && x.players.length === 2 && !theirs(x) && y.players.length === 2 && !theirs(y), 9000);
+    ok('Bob takes their place, from the start', offer === 'join' && c.on && a.players.map(([n]) => n).join() === `${A},${B}`, JSON.stringify([offer, a.players]));
+    await send(bob, { do: 'regular', on: 1 });
+    ok('and with two there is no room for them', !theirs(await state(alice)));
+    await use(alice);
+    await use(bob);
+    [a, c] = await until((x, y) => !x.players.length && !y.players.length, 6000);
+    ok('it is free again', !a.players.length && !c.players.length);
+  },
+});
+
+const GAMES = { regular: regular('darts', 'sparrenhof', 'sparrenhof', 'briel.sparrenhof()'), regularpool: regular('pool', 'keet-pool', 'church', KEET), darts: DARTS, pool: POOL, kicker: KICKER, drums: DRUMS, keys: KEYS, party: PARTY, dance: DANCE };
 const game = GAMES[o.game];
 if (!game) throw new Error(`--game is one of ${Object.keys(GAMES).join(', ')}`);
 const [alice, bob] = await Promise.all([player(pa, A, game.spawn), new Promise((r) => setTimeout(r, 4000)).then(() => player(pb, B, game.spawn))]);

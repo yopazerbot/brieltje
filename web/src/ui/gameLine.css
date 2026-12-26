@@ -19,12 +19,14 @@
 /* Games won here. */
 #game-line .won { display: flex; gap: 3px; }
 #game-line .won i { width: 6px; height: 6px; border-radius: 50%; background: var(--lamp); }
-#game-line .note { margin: 0; line-height: 1.2; display: flex; align-items: center; padding: 0 16px; font-size: 15px; border-left: 1px solid rgba(255, 255, 255, 0.16); }
+#game-line .note { margin: 0; line-height: 1.2; display: flex; flex-direction: column; justify-content: center; padding: 0 16px; font-size: 15px; border-left: 1px solid rgba(255, 255, 255, 0.16); }
 #game-line .note.fresh { color: var(--lamp); }
-#game-line .note.now { animation: game-note 0.28s ease-out; }
+#game-line .note .now { animation: game-note 0.28s ease-out; }
+/* What the café's regular says, while they play against you. */
+#game-line .says { font-size: 13px; font-weight: 500; color: var(--ink); }
 @keyframes game-note { from { opacity: 0; transform: translateY(-5px); } }
-@media (prefers-reduced-motion: reduce) { #game-line .note.now { animation: none; } }
-@media (max-width: 1100px) { #game-line .note { font-size: 13px; padding: 0 10px; } #game-line .seat { padding: 5px 10px 6px; } }
+@media (prefers-reduced-motion: reduce) { #game-line .note .now { animation: none; } }
+@media (max-width: 1100px) { #game-line .note { font-size: 13px; padding: 0 10px; } #game-line .says { font-size: 12px; } #game-line .seat { padding: 5px 10px 6px; } }
 /* A split-screen seat: smaller, between its name and its map. */
 body.compact #game-line { top: 8px; left: 200px; transform: none; max-width: calc(100% - 350px); }
 body.compact #game-line b { font-size: 16px; }

@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import { DanceFloor } from '../../shared/danceFloor.mjs';
 import { FLOOR } from '../../shared/partyGuests.mjs';
-import { ahead, BOARDS, DRUMS, DRUMS_EDGE, KEYBOARDS, KEYS_EDGE, KICKER_EDGE, KICKERS, LINE, POOL_EDGE, POOLS, right, STAND, SWITCHES, throwSpot, toTable, type BoardPlace } from '../../shared/toyPlaces.mjs';
+import { ahead, BOARDS, DRUMS, DRUMS_EDGE, KEYBOARDS, KEYS_EDGE, KICKER_EDGE, KICKERS, LINE, POOL_EDGE, POOLS, REGULAR, right, STAND, SWITCHES, throwSpot, toTable, type BoardPlace } from '../../shared/toyPlaces.mjs';
 import type { Control } from '../shortcuts';
 import { GameLine } from '../ui/gameLine';
 import type { GameKind, GameMark } from '../ui/gameMarks';
 import { partyPeople } from '../world/partyPeople';
 import type { AtPlay, Held, Rider, ToyInput } from './held';
 import type { Floors } from './perch';
+import type { Guest } from './regular';
 
 /**
  * The games with a place of their own (Yoshi, 24 Dec 2026: "fun but in-theme things to include in the game for people to
@@ -50,6 +51,8 @@ export interface PlayDeps {
   lamps?: Lend;
   /** The light from everywhere in the room you are in, for this frame `much` of the way (0 to 1) to `colour` times it (world/indoorLight.ts dye) */
   dye?: Dye;
+  /** The café's regular (toys/regular.ts), drawn as a player is, each frame; null: gone (net/avatars.ts guest) */
+  guest?: (name: string, look: string, at: Guest | null) => void;
   /** The Music setting (0 to 1), and whether you look out of your own eyes, not from behind your figure */
   music?: () => number;
   eyes?: () => boolean;
@@ -71,6 +74,8 @@ export interface Score {
     /** They have won this one */
     best?: boolean;
   }[];
+  /** What the café's regular says, while they play against you */
+  says?: string;
   /** What just happened, or what it is about; '' for nothing */
   note: string;
   /** It just happened */
@@ -227,6 +232,7 @@ export class Play {
   music: () => number = () => 0.5;
   eyes: () => boolean = () => false;
   sway: () => number = () => 1;
+  guest: NonNullable<PlayDeps['guest']> = () => {};
   /** Your own figure, which a game films, is made */
   ready: () => void = () => {};
   private made = new Set<Table>();
@@ -312,6 +318,7 @@ export class Play {
   }
 
   other(name: string, x: number, z: number, y: number, yaw: number, dt: number): AtPlay | null {
+    if (name.startsWith(REGULAR)) return this.tables.get(name.slice(REGULAR.length))?.other(REGULAR, x, z, y, yaw, dt) ?? null;
     for (const t of this.tables.values()) {
       const a = t?.other(name, x, z, y, yaw, dt);
       if (a) return a;
@@ -374,7 +381,7 @@ export class Play {
     const deps: PlayDeps = {
       group: this.group, me: () => this.me(), together: () => this.together(), send: (m) => this.send(m), scene: () => this.scene(),
       free: (x, z, floor) => this.world.boxFree(x, z, 0, 0.27, 0.27, floor + 0.35, floor + 1.7), compile: (root) => this.compile(root), low: () => this.low(), inverted: () => this.inverted(),
-      lamps: (...a) => this.lamps(...a), dye: (...a) => this.dye(...a), music: () => this.music(), eyes: () => this.eyes(), sway: () => this.sway(),
+      lamps: (...a) => this.lamps(...a), dye: (...a) => this.dye(...a), music: () => this.music(), eyes: () => this.eyes(), sway: () => this.sway(), guest: (...a) => this.guest(...a),
     };
     const t = await s.make(deps).catch(() => null);
     if (!t) return void this.tables.delete(s.id); // no net just now: again the next time round

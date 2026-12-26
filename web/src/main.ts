@@ -6509,6 +6509,7 @@ async function buildVillage(): Promise<void> {
     toys.play.send = (m) => net.send(m);
     toys.play.scene = () => scene;
     toys.play.compile = (root) => precompile(root);
+    toys.play.guest = (name, look, at) => avatars.guest(name, look, at);
     toys.play.low = () => quality === 'low';
     toys.play.inverted = () => player.invertY;
     toys.play.lamps = (...a) => keetLife.lend(...a);
