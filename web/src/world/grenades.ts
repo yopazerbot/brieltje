@@ -29,7 +29,7 @@ const BOUNCE = 0.32; // share of the speed into a surface that comes back
 const SLIDE = 0.72; // share of the speed along a surface kept on each bounce
 
 const body = new THREE.MeshStandardMaterial({ color: '#434a36', roughness: 0.55, metalness: 0.2 });
-const steel = new THREE.MeshStandardMaterial({ color: '#8b8f92', roughness: 0.35, metalness: 0.85 });
+const steel = new THREE.MeshStandardMaterial({ color: '#5f6366', roughness: 0.6, metalness: 0.7 }); // dull: close by in your hand its cap was a white dot
 let template: THREE.Group | null = null;
 
 /** Olive egg with a steel fuse cap and lever, 11 cm tall. */
@@ -41,8 +41,8 @@ function model(): THREE.Group {
     const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.016, 0.022, 8), steel);
     cap.position.y = R * 1.2 + 0.006;
     const lever = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.075, 0.006), steel);
-    lever.position.set(0, R * 0.55, R + 0.003);
-    lever.rotation.x = -0.15;
+    lever.position.set(0, R * 0.73, R * 0.82); // from the cap down along the shell
+    lever.rotation.x = -0.45;
     template.add(shell, cap, lever);
     template.traverse((o) => {
       o.castShadow = true;
@@ -110,6 +110,8 @@ interface Live {
   hit: boolean;
   /** Just thrown: from where it is to the hand it is still drawn in (world/inHand.ts) */
   hold: THREE.Vector3 | null;
+  /** How large it was in your own hand (1: as it flies) */
+  size: number;
 }
 
 export class Grenades {
@@ -122,6 +124,8 @@ export class Grenades {
   onWater: (at: THREE.Vector3, speed: number) => void = () => {};
   /** Where the hand is of who throws one (null: you), false when that isn't in the picture. */
   hand: (by: string | null, out: THREE.Vector3) => boolean = () => false;
+  /** From your own eyes: one of yours is put where you see your hand have it, which draws it itself (weapon.ts inHand); false when you don't. */
+  mine: (one: THREE.Object3D) => boolean = () => false;
   private live: Live[] = [];
   /** When each of your grenades is back, on this clock (seconds); in your pocket once passed */
   private back: number[] = Array(GRENADE.carry).fill(0);
@@ -164,6 +168,11 @@ export class Grenades {
     this.lastThrow = this.clock;
     this.add(from, vel, null);
     return i >= 0 ? 'own' : 'spare';
+  }
+
+  /** The one thrown last, as it is drawn. */
+  get last(): THREE.Object3D | null {
+    return this.live.at(-1)?.mesh ?? null;
   }
 
   /** Someone else threw one. */
@@ -233,8 +242,17 @@ export class Grenades {
       if (!g.hold) continue;
       const left = inHand(g.age);
       if (left === 1) {
-        if (this.hand(g.by, this.t)) g.hold.copy(this.t).sub(g.pos);
-        else g.hold = null; // through your own eyes, or nobody there to see
+        g.mesh.visible = true;
+        if (!g.by && this.mine(g.mesh)) {
+          g.mesh.visible = false;
+          g.hold.copy(g.mesh.position).sub(g.pos);
+          g.size = g.mesh.scale.x;
+          g.mesh.position.copy(g.pos);
+        } else if (this.hand(g.by, this.t)) g.hold.copy(this.t).sub(g.pos);
+        else g.hold = null; // nobody there to see
+      } else {
+        g.mesh.visible = true;
+        g.mesh.scale.setScalar(1 + (g.size - 1) * left);
       }
       if (left === 0) g.hold = null;
       if (g.hold) g.mesh.position.addScaledVector(g.hold, left);
@@ -247,7 +265,7 @@ export class Grenades {
     this.group.add(mesh);
     // A launcher's grenade doesn't tumble: it keeps its nose along its flight (update).
     const spin = lob ? new THREE.Vector3() : new THREE.Vector3(-8 - Math.random() * 4, (Math.random() - 0.5) * 4, (Math.random() - 0.5) * 3);
-    this.live.push({ mesh, pos: from.clone(), vel: vel.clone(), spin, age: 0, by, still: false, wet: false, lob: lob ? from.clone() : null, hit: false, hold: lob ? null : new THREE.Vector3() });
+    this.live.push({ mesh, pos: from.clone(), vel: vel.clone(), spin, age: 0, by, still: false, wet: false, lob: lob ? from.clone() : null, hit: false, hold: lob ? null : new THREE.Vector3(), size: 1 });
   }
 
   private remove(i: number): void {

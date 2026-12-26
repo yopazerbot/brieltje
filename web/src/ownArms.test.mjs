@@ -111,3 +111,83 @@ test('aimed it stays on the sights, and at 25 frames a second it goes the same w
   for (let k = 0; k < 3; k++) assert.ok(slow.every((r) => Number.isFinite(r.p[k])));
   assert.ok(range(slow, UP, UP + 48, (r) => r.p[1]) < 2.6, `slow: ${range(slow, UP, UP + 48, (r) => r.p[1]).toFixed(2)} cm`);
 });
+
+// A grenade out of your own eyes (ownThrow.ts). (26 Dec 2026: the gun dropped out of the view and a grenade came out of nowhere.)
+const { Grenades } = await import('./world/grenades.ts');
+const GOES = 0.23, BACK = 0.66; // s: the others' arm lets go, and is back at the gun (net/swat.ts THROW)
+const GUNS = ['pistol', 'rifle', 'shotgun', 'sniper', 'bazooka', 'launcher', 'laser'];
+/** A throw in every frame: `before(w, t)` does something else with the gun meanwhile; `again`: s after which you throw another. */
+async function thrown({ gun = 'rifle', fps = 60, aspect = 16 / 9, aiming = false, again = 0, before = () => {} } = {}) {
+  const camera = new THREE.PerspectiveCamera(72, aspect, 0.05, 1000), scene = new THREE.Scene().add(camera), w = new Weapon(camera, scene);
+  for (let i = 0; i < 1500 && !GUNS.every((g) => w.models[g].handL); i++) await new Promise((r) => setTimeout(r, 10)); // the models are in
+  camera.position.set(3, 1.7, -2), camera.rotation.set(-0.1, 0.7, 0, 'YXZ');
+  w.setEnabled(true);
+  for (const g of GUNS) w.give(g);
+  w.select(gun);
+  const world = { blocked: () => false, collide: () => null }, seen = new Grenades(world), alone = new Grenades(world), dt = 1 / fps;
+  scene.add(seen.group), (seen.mine = (one) => w.inHand?.(one) ?? false);
+  const at = (o, x = 0, y = 0, z = 0) => o.localToWorld(new THREE.Vector3(x, y, z)), inView = (v) => camera.worldToLocal(v.clone());
+  const screen = (v) => ((v = v.clone().project(camera)), [v.x * aspect, v.y]);
+  let end = null; // the far end of the sleeve, on the hand's own axes
+  const rows = [];
+  for (let i = -120, t = -121 * dt; i < fps; i++) {
+    t += dt;
+    if (i === 0 || (again && Math.abs(t - again) < dt / 2)) {
+      const eye = camera.getWorldPosition(new THREE.Vector3()), ahead = camera.getWorldDirection(new THREE.Vector3());
+      const from = eye.addScaledVector(ahead, 0.35).add(new THREE.Vector3(0.1, -0.12, 0)), vel = ahead.clone().multiplyScalar(14).add(new THREE.Vector3(0, 2.2, 0));
+      seen.throw(from, vel), alone.throw(from, vel), w.throwing(seen.last ?? null);
+    }
+    before(w, t);
+    w.update(dt, 0, aiming, { yaw: 0, pitch: 0, side: 0, sprint: false, air: false, stride: 0, speed: { x: 0, z: 0 }, vy: 0 });
+    seen.update(dt), alone.update(dt), scene.updateMatrixWorld(true), seen.inHands(), scene.updateMatrixWorld(true);
+    if (i < -2) continue;
+    const m = w.models[w.shown], hand = m.handL, one = seen.live[0], held = hand.children.find((c) => c.isGroup && c.visible && !/shell/.test(c.name) && c.children.length > 1 && c.children[0].geometry?.type === 'SphereGeometry');
+    if (!end || end.hand !== hand) {
+      end = Object.assign(new THREE.Vector3(), { hand });
+      hand.traverseVisible((o) => { const p = o.geometry?.attributes.position; if (p) for (let k = 0; k < p.count; k++) { const v = hand.worldToLocal(at(o, p.getX(k), p.getY(k), p.getZ(k))); if (v.length() > end.length()) end.copy(v); } });
+    }
+    const wrist = inView(at(hand)).multiplyScalar(4), z = w.root.scale.z; // at the size of life, the view not squeezed
+    rows.push({
+      t: t + dt, hand: wrist.setZ(wrist.z / z), off: hand.position.distanceTo(hand.userData.rest) + hand.quaternion.angleTo(hand.userData.restQ), sleeve: screen(at(hand, ...end.toArray())), behind: inView(at(hand, ...end.toArray())).z > 0,
+      muzzle: screen(at(m.muzzle)), held: held && { at: screen(at(held)), near: -inView(at(held)).z, big: held.getWorldScale(new THREE.Vector3()).x / -inView(at(held)).z },
+      flies: one && { drawn: one.mesh.visible, at: screen(one.mesh.position), big: one.mesh.scale.x / -inView(one.mesh.position).z, true: one.pos.distanceTo(alone.live[0].pos) },
+    });
+  }
+  return rows;
+}
+const steps = (rows) => rows.slice(1).map((r, i) => r.hand.distanceTo(rows[i].hand) / (r.t - rows[i].t));
+const seenIn = ([x, y], aspect = 16 / 9) => Math.abs(x) < aspect && Math.abs(y) < 1;
+
+test('you throw a grenade with your own left hand: it leaves the gun, has the grenade in it, lets go when the others do and holds the gun again', async () => {
+  for (const gun of GUNS) for (const fps of [60, 30]) {
+    const rows = await thrown({ gun, fps }), say = `${gun} at ${fps} a second`, dt = 1 / fps;
+    const had = rows.filter((r) => r.held && seenIn(r.held.at)), let_go = rows.findIndex((r) => r.flies?.drawn), go = rows[let_go], was = rows[let_go - 1];
+    assert.ok(had.length * dt > 0.07, `${say}: the grenade is seen in the hand for ${(had.length * dt).toFixed(2)} s`);
+    assert.ok(had.every((r) => r.held.near > 0.056), `${say}: and never cut open by the camera's near edge`);
+    assert.ok(go.t >= GOES - 1e-6 && go.t < GOES + dt + 1e-6, `${say}: it goes at ${go.t.toFixed(3)} s`);
+    assert.ok(rows.slice(let_go).every((r) => !r.held && r.flies.drawn), `${say}: one grenade at a time`);
+    const jump = Math.hypot(go.flies.at[0] - was.held.at[0], go.flies.at[1] - was.held.at[1]), grown = go.flies.big / was.held.big;
+    assert.ok(jump < 25 * dt && grown > 0.35 && grown < 1.05, `${say}: from the hand on: ${jump.toFixed(2)} of half the view's height further, ${grown.toFixed(2)} times as large`);
+    assert.ok(rows.every((r) => !(r.flies?.true > 0)), `${say}: it flies as ever`);
+    assert.ok(Math.max(...steps(rows)) < 13, `${say}: the hand at most ${Math.max(...steps(rows)).toFixed(1)} m/s`);
+    const back = rows.filter((r) => r.t > BACK + dt || r.t < dt / 2);
+    assert.ok(back.every((r) => r.off < 1e-3), `${say}: at the gun before and after`);
+    assert.ok(rows.every((r) => seenIn(r.muzzle)), `${say}: the gun stays in the picture`);
+  }
+});
+
+test('the open end of the throwing sleeve stays out of the picture, on a wide screen too', async () => {
+  for (const gun of GUNS) for (const aspect of [16 / 9, 21 / 9]) for (const aiming of [false, true]) {
+    const bad = (await thrown({ gun, aspect, aiming })).find((r) => r.t >= 0 && r.t < BACK && !r.behind && seenIn(r.sleeve, aspect));
+    assert.ok(!bad, `${gun}, ${aspect.toFixed(2)}, ${aiming ? 'aimed' : 'from the hip'}: at ${bad?.t.toFixed(2)} s at ${bad?.sleeve.map((v) => v.toFixed(2))}`);
+  }
+});
+
+test('a throw while you load, change guns or have just thrown another: the hand never jumps', async () => {
+  const load = (w, t) => Math.abs(t + 0.6) < 1e-3 && ((w.ammo[w.current] = 0), w.reload()), change = (w, t) => Math.abs(t - 0.1) < 1e-3 && w.select('laser');
+  for (const [name, o] of [['loading', { before: load }], ['changing', { before: change }], ['again', { again: 0.3 }], ['at once again', { again: 0.1 }]]) {
+    const rows = await thrown(o), v = steps(rows), most = Math.max(...v);
+    assert.ok(rows.some((r) => r.held && seenIn(r.held.at)), `${name}: a grenade in the hand`);
+    assert.ok(most < 16, `${name}: ${most.toFixed(1)} m/s at ${rows[v.indexOf(most) + 1].t.toFixed(2)} s`);
+  }
+});

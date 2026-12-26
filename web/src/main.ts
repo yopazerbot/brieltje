@@ -1276,6 +1276,7 @@ const tyreSpray = new TyreSpray(effects.particles, world); // behind the wheels 
 const grenades = new Grenades(world);
 scene.add(grenades.group);
 grenades.hand = (by, out) => (by === null ? footCam.handAt(out) : avatars.handAt(by, out)); // drawn in the hand until the arm lets go of it
+grenades.mine = (one) => weapon.inHand(one);
 const pickups = new Pickups((x, z, y) => world.groundAt(x, z, y + 0.3, 0).y);
 scene.add(pickups.group);
 // The hearts to find all over the map (src/hearts.ts): the server's together, this page's own alone; none while you explore.
@@ -3243,7 +3244,7 @@ function throwGrenade(): void {
     solo.loot.spare(SOLO_ME); // alone the page counts the spares (together the server does, and says)
     applyKit(solo.loot.kit(SOLO_ME));
   }
-  weapon.throwing();
+  weapon.throwing(grenades.last);
   footCam.throwNade();
   net.send({ t: 'nade', x: from.x, y: from.y, z: from.z, vx: vel.x, vy: vel.y, vz: vel.z });
 }

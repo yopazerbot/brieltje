@@ -14,6 +14,7 @@ import { mood } from './world/mood';
 import { gunSurface, handFlash, noNearCut, setGunWear } from './world/gunSurface';
 import { ShotLight } from './world/shotLight';
 import { WIND_PUSH, windAt } from './world/wind';
+import { OWN_THROW, OwnThrow } from './ownThrow';
 import type { Pass } from './blows';
 import { Climb } from './camWeight';
 import { strideSide, strideUp } from './viewMotion';
@@ -681,6 +682,10 @@ export function gunModel(id: WeaponId): THREE.Group {
   return gun;
 }
 
+/** Guns whose left hand holds something upright (the pistol's grip, a fore grip); the others' lies along the barrel. */
+const UPRIGHT: Partial<Record<WeaponId, true>> = { pistol: true, bazooka: true, launcher: true };
+const AHEAD = new THREE.Vector3(0, 0, -1);
+
 /** 0 before a, 1 after b, a smooth step between. */
 function smooth(a: number, b: number, x: number): number {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -714,6 +719,7 @@ const OPEN = 0.85;
 const ROUND_BACK = 0.13;
 const ROUND_HOLD = new THREE.Vector3(0, -0.03, 0);
 const X_AXIS = new THREE.Vector3(1, 0, 0);
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const _q = new THREE.Quaternion();
 const _r = new THREE.Quaternion();
 const _eye = new THREE.Vector3();
@@ -1330,6 +1336,7 @@ export class Weapon {
    */
   private settle(): void {
     this.stopWork();
+    this.toss.stop();
     this.bullets.length = 0;
     this.kickDebt = this.recover = this.selfPitch = 0;
     this.climb.clear();
@@ -1456,11 +1463,19 @@ export class Weapon {
     if (!paintball.on) this.sound('shot', 1, at, 'bazooka', BOOM);
   }
 
-  /** You throw a grenade: the gun drops out of the way for a moment and comes back up. */
-  throwing(): void {
-    this.raise = Math.min(this.raise, 0.1);
+  /** Your left hand throws a grenade (`what`, as it flies): off the gun and back (ownThrow.ts). */
+  private readonly toss = new OwnThrow();
+  throwing(what: THREE.Object3D | null = null): void {
+    if (this.models[this.shown].handL) this.toss.begin(what, this.reloading > 0);
+    else this.raise = Math.min(this.raise, 0.1); // the block guns have no hand to throw with: out of the way for a moment
     this.cooldown = Math.max(this.cooldown, 0.45);
     this.sound('throw');
+  }
+
+  /** One of yours just thrown is put where your own hand has it, which draws it itself (world/grenades.ts); false when you don't see that hand. */
+  inHand(one: THREE.Object3D): boolean {
+    const m = this.models[this.shown];
+    return this.enabled && m.root.visible && this.toss.put(one, this.camera.getWorldPosition(_eye), m.root.scale.x, this.root.scale.x);
   }
 
   /** Someone else throws a grenade, from where they stand. */
@@ -2112,6 +2127,16 @@ export class Weapon {
       this.recoil[2] * 2 - this.tilt * 0.06 + this.sprint * 0.22 - across * 0.025 * bob,
     );
     m.gun.rotation.z = hold * (tube ? -0.1 : lob ? 0.35 : 0.4);
+    // Throwing a grenade: the gun in the right hand alone, a little lower (ownThrow.ts); out of the way below if it was being loaded.
+    this.toss.step(dt);
+    const low = this.toss.low;
+    if (low > 0) {
+      const { down, dips, turns, rolls } = OWN_THROW.gun;
+      m.root.position.y -= low * (this.toss.busy ? 0.08 : down);
+      m.root.rotation.x -= low * (this.toss.busy ? 0.6 : dips);
+      m.root.rotation.y += low * turns;
+      m.root.rotation.z += low * rolls;
+    }
     // The laser rifle venting: tipped up and turned over a little, its glowing fins towards you, then back.
     const vent = this.current === 'laser' && this.venting > 0 ? smooth(0, 0.18, SPECS.laser.beam!.vent - this.venting) * smooth(0, 0.3, this.venting) : 0;
     if (vent > 0) {
@@ -2121,7 +2146,7 @@ export class Weapon {
       m.root.position.y += 0.004 * vent;
     }
     // Standing still with nothing to do, you turn the gun over in your hands now and then and look at it.
-    const idle = moving < 0.05 && !aiming && this.reloading <= 0 && this.sinceShot > 6 && this.shown === this.current && !look?.air;
+    const idle = moving < 0.05 && !aiming && this.reloading <= 0 && this.sinceShot > 6 && !this.toss.on && this.shown === this.current && !look?.air;
     this.idle = idle ? this.idle + dt : 0;
     const turn = (this.idle + 6) % 11; // first after five seconds, then every eleven
     this.look += ((idle && turn < 3.2 ? 1 : 0) - this.look) * ease(3);
@@ -2133,6 +2158,7 @@ export class Weapon {
       m.root.position.y += 0.012 * this.look;
     }
     this.animateParts(m, p);
+    if (m.handL) this.toss.pose(m.handL, this.root, UPRIGHT[this.shown] ? Y_AXIS : AHEAD);
     if (this.shown === 'laser') this.lightLaser(m);
     // Pump or bolt back: the spent case comes out.
     if ((this.current === 'shotgun' || this.current === 'sniper') && cycleBefore > spec.delay * 0.64 && this.cycleTime <= spec.delay * 0.64) this.onEject(this.current);
