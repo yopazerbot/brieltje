@@ -154,24 +154,56 @@ test('ridden: a rein in each fist from the bit on in every gait, the feet in the
   }
 });
 
+// How deep a place (in the horse's frame) is in its skin as it is posed now, looked at from its left (1) or its right (-1), in m; `anew`: it has moved.
+const solids = new WeakMap(), ray = new THREE.Raycaster();
+function inSkin(h, q, sign, anew) {
+  if (anew || !solids.has(h)) {
+    const skin = mesh(h, 'mid'), P = skin.geometry.attributes.position, inside = h.group.matrixWorld.clone().invert(), p = new THREE.Vector3();
+    const now = new THREE.BufferGeometry(), at = new Float32Array(P.count * 3);
+    for (let i = 0; i < P.count; i++) skin.getVertexPosition(i, p).applyMatrix4(skin.matrixWorld).applyMatrix4(inside).toArray(at, i * 3);
+    now.setAttribute('position', new THREE.BufferAttribute(at, 3)).setIndex(skin.geometry.index);
+    solids.set(h, new THREE.Mesh(now, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })));
+  }
+  ray.set(new THREE.Vector3(sign * 0.8, q.y, q.z), new THREE.Vector3(-sign, 0, 0));
+  const hit = ray.intersectObject(solids.get(h))[0];
+  return hit ? hit.point.x * sign - q.x * sign : -1;
+}
+
+test('ridden: the reins go round the neck and not through it, however it holds or turns it', async () => {
+  const { horses, h, step, eye } = await herd();
+  horses.mount(0, 'me');
+  const worst = {};
+  for (const [name, keys] of Object.entries({ halt: {}, walk: { throttle: 0.35 }, trot: { throttle: 1 }, 'a turn': { throttle: 0.6, steer: 1 }, 'the other way': { throttle: 0.6, steer: -1 }, gallop: { throttle: 1, gallop: true } })) {
+    for (let i = 0; i < 170; i++) {
+      // The fists as a rider at rest has them: over the withers, a hand's width apart.
+      const hold = h.reins.hold;
+      for (const s of [0, 1]) hold.at[s].set(s ? -0.055 : 0.055, 1.79, 0.34).applyMatrix4(h.group.matrixWorld), hold.up[s].set(0, 1, 0);
+      hold.said = 3;
+      horses.ride(dt, { throttle: 0, brake: 0, steer: 0, gallop: false, jump: false, ...keys });
+      eye.set(h.x + 3, 1.7, h.z);
+      step(3);
+      if (i < 90 || i % 10) continue;
+      h.group.updateMatrixWorld(true);
+      for (const s of [0, 1]) for (let k = 1; k < 9; k++) {
+        const deep = inSkin(h, h.reins.way[s * 13 + k], s ? -1 : 1, k === 1 && !s);
+        if (deep > (worst[name]?.[0] ?? -Infinity)) worst[name] = [deep, `${s ? 'right' : 'left'} ${k}`];
+      }
+    }
+  }
+  // (a winter coat stands about a centimetre off the skin)
+  for (const [name, [deep, where]] of Object.entries(worst)) assert.ok(deep < -0.006, `${name}: ${where} is ${cm(-deep)} off the skin`);
+});
+
 test('nobody on it: the reins lie over its neck in front of the saddle, the two joined, in the skin nowhere, grazing too', async () => {
   const { h, stay } = await herd();
-  const skin = mesh(h, 'mid'), P = skin.geometry.attributes.position, I = skin.geometry.index, ray = new THREE.Raycaster();
   for (const grazing of [0, 1]) {
     stay(!!grazing);
     h.group.updateMatrixWorld(true);
-    const way = h.reins.way, inside = h.group.matrixWorld.clone().invert();
+    const way = h.reins.way;
     assert.ok(h.reins.mesh.visible);
     assert.ok(way[12].distanceTo(way[25]) < 0.004 && Math.abs(way[12].x) < 0.05, `the two are one (${cm(way[12].distanceTo(way[25]))})`);
-    // The skin as it is now, in the horse's frame.
-    const now = new THREE.BufferGeometry(), at = new Float32Array(P.count * 3), p = new THREE.Vector3();
-    for (let i = 0; i < P.count; i++) skin.getVertexPosition(i, p).applyMatrix4(skin.matrixWorld).applyMatrix4(inside).toArray(at, i * 3);
-    now.setAttribute('position', new THREE.BufferAttribute(at, 3)).setIndex(I);
-    const solid = new THREE.Mesh(now, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
     for (let s = 0; s < 2; s++) for (let k = 1; k < 12; k++) {
-      const q = way[s * 13 + k], sign = s ? -1 : 1;
-      ray.set(new THREE.Vector3(sign * 0.8, q.y, q.z), new THREE.Vector3(-sign, 0, 0));
-      const hit = ray.intersectObject(solid)[0], deep = hit ? hit.point.x * sign - q.x * sign : -1;
+      const deep = inSkin(h, way[s * 13 + k], s ? -1 : 1, k === 1 && !s);
       assert.ok(deep < 0.012, `${grazing ? 'grazing' : 'standing'}: place ${k} is ${cm(deep)} in`);
     }
   }

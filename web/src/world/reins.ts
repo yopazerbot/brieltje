@@ -13,13 +13,12 @@ import * as THREE from 'three';
  * its neck and its head go while nobody holds them.
  */
 export interface ReinFit {
-  /** Its neck, as NECK below has the plain one's */
-  neck: NeckShape;
+  /** How far out its neck is at a height and a distance ahead (m, in its own frame), on its left (1) or its right (-1); null: over or under it */
+  side(s: number, y: number, z: number): number | null;
   /** Where the slack reins lie as it stands now, in its own frame: the left one's places from the bit on, then the right one's */
   lie(i: number): THREE.Vector3;
   leather: THREE.Material;
 }
-export type NeckShape = readonly (readonly [number, number, number, number])[];
 export interface ReinHold {
   /** The left and the right rein: the middle of what the hand on it is closed round, and the way through it, from the little finger to the thumb */
   at: [THREE.Vector3, THREE.Vector3];
@@ -46,21 +45,21 @@ const NECK = [[0.25, 0.04, 0.158, 0.3], [0.4, 0.09, 0.14, 0.255], [0.55, 0.09, 0
 const FULL = 2.2;
 /** The neck's joint and its axis, up and ahead (m) */
 const JOINT = { y: 1.2, z: 0.54, long: 0.926, up: 0.779, ahead: 0.627 };
-/** Half the strap's width and thickness, how far off the neck its middle runs, half a hand's height, and how far it hangs through (m) */
-const STRAP = { wide: 0.009, thick: 0.0025, off: 0.008, hand: 0.045, sag: 0.03 };
+/** Half the strap's width and thickness, how far off the neck its middle runs (`coat`: over a winter coat), half a hand's height, and how far it hangs through (m) */
+const STRAP = { wide: 0.009, thick: 0.0025, off: 0.008, coat: 0.012, hand: 0.045, sag: 0.03 };
 /** Taking them up, letting them go, and from one hand to the other: how quick (1/s); let go: no word of the hands for so long (s) */
 const EASE = 10;
 const GONE = 0.2;
 
 /** Half the neck's width (m) at a height and a distance ahead in the horse's frame, its neck turned down by `nod` (rad); 0: over or under it. */
-export function neckHalf(y: number, z: number, nod: number, neck: NeckShape = NECK): number {
+export function neckHalf(y: number, z: number, nod: number): number {
   const dy = y - JOINT.y, dz = z - JOINT.z, c = Math.cos(nod), s = Math.sin(nod);
   const v = dy * c + dz * s, u = dz * c - dy * s; // as it is with the neck up
   const a = (v * JOINT.up + u * JOINT.ahead) / JOINT.long, b = v * JOINT.ahead - u * JOINT.up;
   if (a > 1) return 0;
   let i = 0;
-  while (i < neck.length - 2 && a > neck[i + 1][0]) i++;
-  const p = neck[i], q = neck[i + 1], t = Math.min(1, Math.max(0, (a - p[0]) / (q[0] - p[0])));
+  while (i < NECK.length - 2 && a > NECK[i + 1][0]) i++;
+  const p = NECK[i], q = NECK[i + 1], t = Math.min(1, Math.max(0, (a - p[0]) / (q[0] - p[0])));
   const d = Math.abs(b - p[1] - (q[1] - p[1]) * t) / (p[3] + (q[3] - p[3]) * t);
   return d < 1 ? (p[2] + (q[2] - p[2]) * t) * (1 - d ** FULL) ** (1 / FULL) : 0;
 }
@@ -168,9 +167,9 @@ export class LiveReins {
     // From above: a string round the neck (the hull over how far out the neck is at each place).
     let n = 0;
     for (let k = 0; k <= LOW; k++) {
-      const p = way[o + k], half = k > 0 && k < LOW ? neckHalf(p.y, p.z, nod, this.fit?.neck) : 0;
-      if (k > 0 && k < LOW && half === 0) continue;
-      wide[k] = half > 0 ? half + STRAP.off : p.x * s;
+      const p = way[o + k], over = k === 0 || k === LOW ? null : fit ? fit.side(s, p.y, p.z) : neckHalf(p.y, p.z, nod) || null;
+      if (k > 0 && k < LOW && over === null) continue;
+      wide[k] = over === null ? p.x * s : over + (fit ? STRAP.coat : STRAP.off);
       while (n > 1 && (wide[chain[n - 1]] - wide[chain[n - 2]]) * (k - chain[n - 2]) <= (wide[k] - wide[chain[n - 2]]) * (chain[n - 1] - chain[n - 2])) n--;
       chain[n++] = k;
     }

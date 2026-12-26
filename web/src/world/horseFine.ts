@@ -46,8 +46,11 @@ const SMALL_SHADOWS = 30;
 /** Where the bit's ring lies between the two sides of its mouth, standing (world/reins.ts hangs the reins on it) */
 const BIT = new THREE.Vector3(0, 1.467, 1.3604);
 
-/** Its neck's section, measured on horse_fine.glb as world/reins.ts has the plain horse's. */
-const NECK = [[0.25, 0.1, 0.168, 0.334], [0.4, 0.09, 0.134, 0.251], [0.55, 0.094, 0.118, 0.209], [0.7, 0.092, 0.103, 0.169], [0.85, 0.088, 0.093, 0.145]] as const;
+/**
+ * Its neck, standing: at eight places along its axis (from its foot at the breast on) how far the middle lies over the axis and
+ * half its depth (m), and at which parts of that depth the skin of its sides is looked up. The held reins go round that.
+ */
+const NECK = { from: [1.2, 0.54], way: [0.779, 0.627], rows: [[0.05, 0.1, 0.36], [0.16, 0.1, 0.36], [0.28, 0.1, 0.325], [0.4, 0.09, 0.251], [0.54, 0.094, 0.211], [0.68, 0.092, 0.173], [0.82, 0.089, 0.149], [0.94, 0.088, 0.14]], parts: [-0.95, -0.7, -0.35, 0, 0.35, 0.65, 0.85, 0.96] } as const;
 /** The slack reins, from the bit's ring back along the neck and over it in front of the withers, where the two are one (m). */
 const SLACK = { ring: [0.066, 1.485, 1.3394], over: [1.777, 0.6], sag: 0.035, off: 0.010, mane: 0.024, at: [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.88, 0.94, 0.98, 1] } as const;
 /** A place on it: where it is on the standing horse, and which bones carry the skin under it */
@@ -85,12 +88,11 @@ export function horseFiles(renderer: THREE.WebGLRenderer): Promise<Files> {
   }));
 }
 
-/** The slack reins laid on the standing horse's skin, its coarser body: each place goes along with what it lies on. */
-export function layReins(skin: THREE.SkinnedMesh): Lying[] {
-  const { position: P, skinIndex: J, skinWeight: W } = skin.geometry.attributes, I = skin.geometry.index!, [ry, rz] = [SLACK.ring[1], SLACK.ring[2]], [oy, oz] = SLACK.over;
+/** On the standing horse, its coarser body: the outermost skin on a side (1 its left, -1 its right) at a height and a distance ahead, and its bones. */
+function sideOf(skin: THREE.SkinnedMesh): (s: number, y: number, z: number) => Lying | null {
+  const { position: P, skinIndex: J, skinWeight: W } = skin.geometry.attributes, I = skin.geometry.index!;
   const name = (j: number) => skin.skeleton.bones[j].name.slice(6);
-  /** The outermost skin on a side at a height and a distance ahead, and its bones. */
-  const under = (s: number, y: number, z: number): Lying | null => {
+  return (s, y, z) => {
     let best: Lying | null = null;
     for (let t = 0; t < I.count; t += 3) {
       const v = [I.getX(t), I.getX(t + 1), I.getX(t + 2)], [y0, y1, y2] = v.map((i) => P.getY(i) - y), [z0, z1, z2] = v.map((i) => P.getZ(i) - z);
@@ -104,6 +106,17 @@ export function layReins(skin: THREE.SkinnedMesh): Lying[] {
     }
     return best;
   };
+}
+
+/** The sides of its neck, the left one's places and then the right one's, row by row; null where there is no skin. */
+export function neckSides(skin: THREE.SkinnedMesh): (Lying | null)[] {
+  const under = sideOf(skin), { from, way, rows, parts } = NECK, long = 0.926;
+  return [1, -1].flatMap((s) => rows.flatMap(([a, mid, half]) => parts.map((b) => under(s, from[0] + way[0] * a * long + way[1] * (mid + half * b), from[1] + way[1] * a * long - way[0] * (mid + half * b)))));
+}
+
+/** The slack reins laid on the standing horse's skin: each place goes along with what it lies on. */
+export function layReins(skin: THREE.SkinnedMesh): Lying[] {
+  const under = sideOf(skin), [ry, rz] = [SLACK.ring[1], SLACK.ring[2]], [oy, oz] = SLACK.over;
   const out: Lying[] = [];
   for (const s of [1, -1]) {
     const row = SLACK.at.map((t, k): Lying | null => {
@@ -125,6 +138,7 @@ export function layReins(skin: THREE.SkinnedMesh): Lying[] {
   return out;
 }
 let lying: Lying[] | null = null; // the same for every one of them
+let sides: (Lying | null)[] | null = null;
 
 const _wind = new THREE.Vector3();
 const _a = new THREE.Vector3();
@@ -141,6 +155,8 @@ export class FineHorse {
   readonly gait: HorseGait;
   readonly reins: ReinFit;
   private bones: Record<string, THREE.Object3D> = {};
+  private neck = new Float32Array(2 * NECK.rows.length * NECK.parts.length * 3); // its sides as it holds it now, in its own frame
+  private fresh = false;
   private near: THREE.SkinnedMesh;
   private mid: THREE.SkinnedMesh;
   private fur: THREE.SkinnedMesh;
@@ -185,8 +201,9 @@ export class FineHorse {
     this.nose.rotation.x = 0.75; // ahead and down
     bones.Head.add(this.nose);
     quick(...Object.values(bones));
-    this.reins = { neck: NECK, leather: new THREE.MeshStandardMaterial({ color: tack.leather, roughness: 0.55 }), lie: (i) => this.lie(i) };
+    this.reins = { side: (s, y, z) => this.side(s, y, z), leather: new THREE.MeshStandardMaterial({ color: tack.leather, roughness: 0.55 }), lie: (i) => this.lie(i) };
     lying ??= layReins(this.mid);
+    sides ??= neckSides(this.mid);
     this.dress(0);
   }
 
@@ -199,6 +216,7 @@ export class FineHorse {
   /** Every joint for this frame; `group` stands where the herd has put it. Returns the hooves that came down. */
   step(dt: number, group: THREE.Object3D, yaw: number, ground: Ground, way: HorseWay, far: number): readonly Landed[] {
     this.gait.step(dt, group, yaw, ground, way);
+    this.fresh = false;
     this.blown.uSwing.value.copy(this.gait.swing);
     // The wind as the horse has it, about its own upright.
     const w = windAt(group.position.x, group.position.z), c = Math.cos(yaw), s = Math.sin(yaw), k = 0.011;
@@ -209,14 +227,44 @@ export class FineHorse {
 
   /** A place of the slack reins, gone along with the bones under it (in the horse's frame, once `step` has moved them). */
   private lie(i: number): THREE.Vector3 {
-    const { at, on } = lying![i];
+    return this.now(lying![i], _back.copy(this.model.parent!.matrixWorld).invert());
+  }
+
+  /** How far out its neck is at a height and a distance ahead (m, in its own frame), on its left (1) or its right (-1); null: over or under it. */
+  private side(s: number, y: number, z: number): number | null {
+    const at = this.neck, across = NECK.parts.length, rows = NECK.rows.length;
+    if (!this.fresh) {
+      this.fresh = true;
+      _back.copy(this.model.parent!.matrixWorld).invert();
+      sides!.forEach((l, i) => (l ? this.now(l, _back).toArray(at, i * 3) : (at[i * 3] = NaN)));
+    }
+    const o = s < 0 ? rows * across : 0;
+    let out: number | null = null;
+    // The three corners of each half of a field between four of them, as seen from the side.
+    const half = (a: number, b: number, c: number): void => {
+      const [ax, ay, az, bx, by, bz, cx, cy, cz] = [at[a], at[a + 1] - y, at[a + 2] - z, at[b], at[b + 1] - y, at[b + 2] - z, at[c], at[c + 1] - y, at[c + 2] - z];
+      const p = by * cz - cy * bz, q = cy * az - ay * cz, r = ay * bz - by * az, all = p + q + r;
+      if (Math.abs(all) < 1e-9 || p / all < 0 || q / all < 0 || r / all < 0) return;
+      const x = ((ax * p + bx * q + cx * r) / all) * s;
+      if (x === x && (out === null || x > out)) out = x; // (NaN: no skin there)
+    };
+    for (let k = 0; k < rows - 1; k++) for (let i = 0; i < across - 1; i++) {
+      const a = (o + k * across + i) * 3, b = a + 3, c = a + across * 3, d = c + 3;
+      half(a, b, c);
+      half(b, d, c);
+    }
+    return out;
+  }
+
+  /** Where a place on its skin is now, by its bones, seen from `back` (what the world is in the horse's frame). */
+  private now({ at, on }: Lying, back: THREE.Matrix4): THREE.Vector3 {
     _a.set(0, 0, 0);
     let all = 0;
     for (const [bone, share] of on) {
       _a.addScaledVector(_b.copy(at).sub(this.gait.standing(bone)).applyMatrix4(this.bones[bone].matrixWorld), share);
       all += share;
     }
-    return _a.divideScalar(all).applyMatrix4(_back.copy(this.model.parent!.matrixWorld).invert());
+    return _a.divideScalar(all).applyMatrix4(back);
   }
 
   /** As fine as `far` (m from the eye) asks. */
