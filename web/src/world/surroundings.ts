@@ -1265,7 +1265,7 @@ function buildLamps(poles: Pole[], ids: number[], wires: [number, number][], gro
     const at = own.map((id) => {
       const p = poles[id];
       const q = new THREE.Quaternion().setFromAxisAngle(up, Math.atan2(-p.arm[1], p.arm[0]));
-      return new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y ?? ground, p.z), q, one);
+      return new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y ?? ground, p.z), q, p.tall ? new THREE.Vector3(1, p.tall, 1) : one);
     });
     out.push({ material: lampMat, geometry: (centreLamps[kind] ??= centreLamp(kind)), tag: 'steel', shadow: true, at, small: true });
   }

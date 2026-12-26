@@ -155,6 +155,35 @@ export function bySquare(ruts: P[][]): P[][][] {
   return [...squares.values()];
 }
 
+/**
+ * Trodden spots in the same earth as the ruts (the jumping course's, before and after its fences: world/jumpPlace.ts worn):
+ * ovals of [x, z, way (rad), half its length, half its width, how bare (0..1)], bare in the middle and ragged at the edge,
+ * without a wheel's tread.
+ */
+export function patchGeometry(spots: readonly (readonly [number, number, number, number, number, number])[], height: (x: number, z: number) => number): THREE.BufferGeometry {
+  const pos: number[] = [], uv: number[] = [], rut: number[] = [], idx: number[] = [], N = 18, R = [0, 0.4, 0.72, 1];
+  spots.forEach(([x, z, way, long, wide, bare], s) => {
+    const first = pos.length / 3, [sin, cos] = [Math.sin(way), Math.cos(way)];
+    R.forEach((r, k) => {
+      for (let i = 0; i < (k ? N : 1); i++) {
+        // No two the same: the edge goes in and out a little.
+        const a = (i / N) * Math.PI * 2, off = r * (1 + 0.13 * Math.sin(a * 2 + s * 1.7) + 0.08 * Math.sin(a * 5 + s * 2.9));
+        const f = Math.cos(a) * long * off, q = Math.sin(a) * wide * off, px = x + sin * f - cos * q, pz = z + cos * f + sin * q;
+        const into = (EDGE + HALF) * (1 - r) * 1.15;
+        pos.push(px, height(px, pz) + LIFT, pz);
+        uv.push(px, pz);
+        rut.push(into, -(EDGE + HALF - into) * 1.2, bare * (1 - 0.45 * r * r)); // (along so that the shader's tread bars come out flat)
+      }
+    });
+    const at = (k: number, i: number) => first + (k ? 1 + (k - 1) * N + (i % N) : 0);
+    for (let i = 0; i < N; i++) {
+      idx.push(at(0, 0), at(1, i), at(1, i + 1));
+      for (let k = 1; k < R.length - 1; k++) idx.push(at(k, i), at(k + 1, i), at(k + 1, i + 1), at(k, i), at(k + 1, i + 1), at(k, i + 1));
+    }
+  });
+  return finish(pos, uv, rut, idx);
+}
+
 /** `ruts` as one shape. `height` the ground's; `paved`: whether a road or a drive lies at a spot (the track ends in it); `all`: every rut there is, for where one goes on in another. */
 export function rutGeometry(ruts: P[][], height: (x: number, z: number) => number, paved: (x: number, z: number) => boolean, all = ruts): THREE.BufferGeometry {
   const pos: number[] = [];
@@ -204,6 +233,10 @@ export function rutGeometry(ruts: P[][], height: (x: number, z: number) => numbe
       });
     }
   });
+  return finish(pos, uv, rut, idx);
+}
+
+function finish(pos: number[], uv: number[], rut: number[], idx: number[]): THREE.BufferGeometry {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));

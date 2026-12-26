@@ -4,7 +4,7 @@ import { groundNoise } from './groundNoise';
 import { alsoTracks, grassWinter, type GroundShade } from './groundShade';
 import { blockMaterial } from './houseMeshes';
 
-export { bySquare, rutGeometry, takeRuts } from './farmRuts';
+export { bySquare, patchGeometry, rutGeometry, takeRuts } from './farmRuts';
 
 /** Metres from which a square of them is no longer drawn: two strips half a metre wide in the haze. */
 export const SEEN = 320;

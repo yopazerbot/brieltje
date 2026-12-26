@@ -228,7 +228,8 @@ export interface Surroundings {
    * In Smetlede's centre `k`: a street lamp on a steel post (post), the striped one at the school's gate, or
    * a dark green lantern by the church tower; no cables to those.
    */
-  poles?: { x: number; z: number; y?: number; arm: [number, number]; k?: 'post' | 'striped' | 'lantern' }[];
+  /** (`tall`: a post so many times its usual height, lighting as much further: the jumping course's masts) */
+  poles?: { x: number; z: number; y?: number; arm: [number, number]; k?: 'post' | 'striped' | 'lantern'; tall?: number }[];
   /** Cables between poles: pairs of indices into `poles` */
   wires?: [number, number][];
   /** Solar panel arrays: corners (x, y, z) and how many panels across and up */

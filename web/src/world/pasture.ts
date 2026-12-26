@@ -6,6 +6,7 @@ import FOOTBALL from '../../shared/football.json';
 import HELI_DATA from '../../shared/heli.json';
 import { PORTALS } from '../../shared/portals.mjs';
 import { groundNoise } from './groundNoise';
+import { GROUNDS } from './jumpPlace';
 import { leafLight } from './leaves';
 import { areaOf, CELL, clearRound, Kind, plan, STRIDE, type Area, type Ring } from './pasturePlan';
 import { reflectionSkips } from './reflections';
@@ -211,6 +212,7 @@ export function growPasture(pieces: MeadowGround[], height: (x: number, z: numbe
     if (p.car) made.keepClear(p.car[0], p.car[1], 3.5);
   }
   made.keepOff([FOOTBALL.plot as Ring], 1);
+  made.keepOff([GROUNDS as Ring], 1); // the jumping course's ring is mown
   for (const p of HELI_DATA.pads) made.keepClear(p.x, p.z, 9);
   for (const f of Object.values(FIELDS)) {
     for (const b of Object.values(f.bases)) {

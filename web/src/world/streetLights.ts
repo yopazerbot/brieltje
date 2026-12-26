@@ -63,7 +63,7 @@ function headOf(p: Pole, ground: number): THREE.Vector3 {
   const along = (d: number, y: number) => new THREE.Vector3(p.x + ax * d, foot + y, p.z + az * d);
   if (p.k === 'lantern') return new THREE.Vector3(p.x, foot + 3.6, p.z);
   if (p.k === 'striped') return along(3.88, 6.32);
-  if (p.k === 'post') return along(0.86, 5.9);
+  if (p.k === 'post') return along(0.86, 5.9 * (p.tall ?? 1));
   return along(1.86, 7.48); // the concrete poles: a lamp on a rising arm at 7.4 m
 }
 
