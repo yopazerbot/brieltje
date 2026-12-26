@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { along, findWay, Flight, type FreeAt, heading, type Spot, type TopAt } from './airWay';
+import { BIRD_FORMS } from './birdKinds';
+import { BIRD_POSE, birdShape, type Joints } from './birdShape';
 import { house } from './houseData';
 import { mood } from './mood';
 import { atRoost } from './outNow';
-import { painted } from './yard';
 
 /**
  * Birds round the main house and the bungalow: sparrows in the hedges, blackbirds and a robin on
@@ -16,10 +17,11 @@ import { painted } from './yard';
  * As it gets dark they go to roost, one after the other: the small ones slip into a hedge, the
  * others leave for the trees further off. By night there is none; they come out as it gets light.
  *
- * One small model (tools/garden_life.py) painted per species, one instanced mesh per species
- * (six draw calls in all, no shadows). The wings are folded and flapped in the vertex shader, so
- * the CPU only places each bird: about 30 matrices a frame, and nothing at all when you are far
- * from both gardens. This is decoration that only you see: every player has their own birds.
+ * Each species has its own shape and colours (world/birdShape.ts, world/birdKinds.ts), one instanced mesh each (six draw
+ * calls in all, no shadows). They beat their wings in bursts and rest in between: the pigeons, starlings and magpies glide,
+ * the small ones shut their wings and bound along. Before they land they flare; sitting, they look about in quick turns of
+ * the head and bow to peck. The vertex shader poses them, so the CPU only places each bird: about 30 matrices a frame, and
+ * nothing at all when you are far from both gardens. This is decoration that only you see: every player has their own birds.
  */
 
 type V3 = THREE.Vector3;
@@ -33,45 +35,28 @@ const v3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 type Perch = { line: [V3, V3]; sag?: number; hedge?: true } | { area: [number, number, number, number] } | { point: V3; tree?: true };
 
 interface Species {
-  /** Size against the model (a sparrow, 15 cm) */
+  /** How big its hops and steps are, against a sparrow's */
   scale: number;
-  /** Tail length against the model's */
-  tail: number;
-  /** Wing beats a second, and how much it glides between bursts (0..1) */
+  /** Wing beats a second; s of beating and of resting by turns (0: it beats all the way), on open wings or (`bounds`) with them shut */
   flap: number;
-  glide: number;
+  burst: number;
+  rest: number;
+  bounds?: true;
   /** Flying speed, m/s */
   speed: number;
   /** Walks on the ground instead of hopping */
   walks?: boolean;
-  colors: Record<string, string>;
+  /** Its feathers' shine */
+  rough: number;
 }
 
 const SPECIES = {
-  sparrow: {
-    scale: 1, tail: 1, flap: 11, glide: 0, speed: 7,
-    colors: { BirdBody: '#7c5b3b', BirdBelly: '#c4b8a4', BirdHead: '#77706a', BirdWingL: '#6a4b30', BirdWingR: '#6a4b30', BirdTail: '#54402d', BirdLegs: '#8a7663' },
-  },
-  blackbird: {
-    scale: 1.6, tail: 1.35, flap: 9, glide: 0.2, speed: 8,
-    colors: { BirdBody: '#1b1a19', BirdBelly: '#232120', BirdHead: '#1b1a19', BirdBeak: '#e2a019', BirdWingL: '#181716', BirdWingR: '#181716', BirdTail: '#141312', BirdLegs: '#3a3128' },
-  },
-  robin: {
-    scale: 0.95, tail: 0.9, flap: 12, glide: 0, speed: 7,
-    colors: { BirdBody: '#7a6650', BirdBelly: '#d2662c', BirdHead: '#b4643a', BirdWingL: '#6e5a44', BirdWingR: '#6e5a44', BirdTail: '#655240', BirdLegs: '#6d5a48' },
-  },
-  pigeon: {
-    scale: 2.6, tail: 1.25, flap: 6, glide: 0.5, speed: 11, walks: true,
-    colors: { BirdBody: '#8b9099', BirdBelly: '#a3959a', BirdHead: '#7c8190', BirdBeak: '#d6b04c', BirdWingL: '#858a93', BirdWingR: '#858a93', BirdTail: '#5b5e66', BirdLegs: '#b45e6c' },
-  },
-  starling: {
-    scale: 1.35, tail: 0.75, flap: 10, glide: 0.35, speed: 10, walks: true,
-    colors: { BirdBody: '#20242a', BirdBelly: '#2a2d33', BirdHead: '#1c2229', BirdBeak: '#d8b23a', BirdWingL: '#262a2f', BirdWingR: '#262a2f', BirdTail: '#1c1f23', BirdLegs: '#9a6a5a' },
-  },
-  magpie: {
-    scale: 2.2, tail: 2.7, flap: 8, glide: 0.3, speed: 9, walks: true,
-    colors: { BirdBody: '#111214', BirdBelly: '#ebeae5', BirdHead: '#0e0f11', BirdBeak: '#121212', BirdWingL: '#1a2130', BirdWingR: '#1a2130', BirdTail: '#18232b', BirdLegs: '#1a1a1a' },
-  },
+  sparrow: { scale: 1, flap: 13, burst: 0.5, rest: 0.16, bounds: true, speed: 7, rough: 0.9 },
+  blackbird: { scale: 1.6, flap: 9, burst: 0.8, rest: 0.18, bounds: true, speed: 8, rough: 0.6 },
+  robin: { scale: 0.95, flap: 13, burst: 0.45, rest: 0.15, bounds: true, speed: 7, rough: 0.9 },
+  pigeon: { scale: 2.6, flap: 4.6, burst: 1.6, rest: 0.7, speed: 11, walks: true, rough: 0.75 },
+  starling: { scale: 1.35, flap: 11, burst: 0.7, rest: 0.4, speed: 10, walks: true, rough: 0.5 },
+  magpie: { scale: 2.2, flap: 6, burst: 1, rest: 0.35, speed: 9, walks: true, rough: 0.45 },
 } satisfies Record<string, Species>;
 type Kind = keyof typeof SPECIES;
 
@@ -215,14 +200,22 @@ interface Bird {
   yaw: number;
   pitch: number;
   scale: number;
-  phase: number;
   perch: Perch;
   /** In the air: its way, when it took off and how long it flies */
   flight: Flight | null;
   t0: number;
   dur: number;
-  /** Wings out (0 folded .. 1 out) */
+  /** Wings out (0 folded .. 1 out), where their beat is (in turns), and until when it beats or rests */
   wings: number;
+  beat: number;
+  resting: boolean;
+  turnAt: number;
+  /** How hard it brakes (0 to 1), how far it bows (radians), and which way it looks and is about to look */
+  flare: number;
+  bow: number;
+  look: number;
+  lookTo: number;
+  nextLook: number;
   /** A hop, peck or turn under way, or slipping into a hedge or out of it: what, since when, how long, from and to */
   act: 'hop' | 'peck' | 'turn' | 'in' | 'out' | null;
   a0: number;
@@ -253,7 +246,10 @@ export class Birds {
   readonly group = new THREE.Group();
   private birds: Bird[] = [];
   private meshes: THREE.InstancedMesh[] = [];
-  private wingAttrs: THREE.InstancedBufferAttribute[] = [];
+  /** Wings out, their beat, the flare and the bow of each; and which way it looks */
+  private poses: THREE.InstancedBufferAttribute[] = [];
+  private looks: THREE.InstancedBufferAttribute[] = [];
+  private joints: Joints[] = [];
   private time = { value: 0 };
   private awake = [false, false];
   private m = new THREE.Matrix4();
@@ -264,7 +260,7 @@ export class Birds {
   private readonly top: TopAt;
 
   /** `top`: the top of what stands highest at a place; `free`: whether nothing stands in a box (world/airWay.ts) */
-  constructor(model: THREE.Object3D, private groundY: (x: number, z: number) => number, top: TopAt, private free: FreeAt) {
+  constructor(private groundY: (x: number, z: number) => number, top: TopAt, private free: FreeAt) {
     const bungalow = bungalowRoof();
     const own = bungalow ? gableTop(bungalow) : () => -Infinity;
     this.top = (x, z) => Math.max(top(x, z), own(x, z));
@@ -275,22 +271,19 @@ export class Birds {
     for (const kind of kinds) {
       const sp: Species = SPECIES[kind];
       const count = specs.filter((f) => f.kind === kind).reduce((n, f) => n + f.count, 0);
-      const geo = painted(model, sp.colors, (name, g) => {
-        const wing = name === 'BirdWingL' ? -1 : name === 'BirdWingR' ? 1 : 0;
-        g.setAttribute('aWing', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(wing), 1));
-        if (name === 'BirdTail') {
-          const p = g.attributes.position;
-          for (let i = 0; i < p.count; i++) p.setZ(i, -0.045 + (p.getZ(i) + 0.045) * sp.tail);
-        }
-      });
-      const wings = new THREE.InstancedBufferAttribute(new Float32Array(count * 2), 2);
-      geo.setAttribute('aFly', wings);
-      const mesh = new THREE.InstancedMesh(geo, this.material(sp), count);
+      const { geometry: geo, joints } = birdShape(BIRD_FORMS[kind], true);
+      const [pose, look] = [4, 1].map((n) => new THREE.InstancedBufferAttribute(new Float32Array(count * n), n).setUsage(THREE.DynamicDrawUsage) as THREE.InstancedBufferAttribute);
+      geo.setAttribute('aFly', pose);
+      geo.setAttribute('aLook', look);
+      const mesh = new THREE.InstancedMesh(geo, this.material(sp, joints), count);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      for (let i = 0; i < count; i++) mesh.setColorAt(i, new THREE.Color().setScalar(0.88 + 0.24 * Math.random())); // no two quite alike
       mesh.frustumCulled = false; // they move about: the box of all of them isn't kept up to date
       mesh.userData.ignoreRay = true;
       this.meshes.push(mesh);
-      this.wingAttrs.push(wings);
+      this.poses.push(pose);
+      this.looks.push(look);
+      this.joints.push(joints);
       this.group.add(mesh);
     }
     const used = kinds.map(() => 0);
@@ -302,13 +295,12 @@ export class Birds {
         const pos = this.spot(perch) ?? v3(SITES[spec.site].x, -50, SITES[spec.site].z);
         const b: Bird = {
           spec, flock, mesh: k, slot: used[k]++, pos, yaw: Math.random() * Math.PI * 2, pitch: 0,
-          scale: SPECIES[spec.kind].scale * (0.92 + Math.random() * 0.16), phase: Math.random() * 6.28, perch,
-          flight: null, t0: 0, dur: 0, wings: 0, act: null, a0: 0, aDur: 0, from: pos.clone(), to: pos.clone(), yaw0: 0, yaw1: 0,
+          scale: SPECIES[spec.kind].scale * (0.92 + Math.random() * 0.16), perch,
+          flight: null, t0: 0, dur: 0, wings: 0, beat: Math.random(), resting: false, turnAt: 0, flare: 0, bow: 0, look: 0, lookTo: 0, nextLook: Math.random() * 2, act: null, a0: 0, aDur: 0, from: pos.clone(), to: pos.clone(), yaw0: 0, yaw1: 0,
           nextAct: Math.random() * 2, nextMove: 5 + Math.random() * spec.restless * 2, fleeAt: Infinity, threat: v3(0, 0, 0), join: null,
           stuck: 0, bed: Math.random(), retiring: false, asleep: false,
         };
         if ('line' in perch) b.yaw = this.across(perch.line, b.yaw);
-        this.wingAttrs[k].setY(b.slot, b.phase);
         flock.push(b);
         this.birds.push(b);
       }
@@ -316,38 +308,20 @@ export class Birds {
     for (const b of this.birds) this.place(b);
   }
 
-  /** The species' material: lit like everything else, the wings folded or flapping in the vertex shader. */
-  private material(sp: Species): THREE.Material {
-    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
+  /** The species' material: lit like everything else, posed in the vertex shader (world/birdShape.ts). */
+  private material(sp: Species, joints: Joints): THREE.Material {
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: sp.rough, side: THREE.DoubleSide });
     mat.onBeforeCompile = (shader) => {
-      shader.uniforms.uTime = this.time;
-      shader.uniforms.uFlap = { value: sp.flap };
-      shader.uniforms.uGlide = { value: sp.glide };
+      shader.uniforms.birdWing = { value: new THREE.Vector4(...joints.wing) };
+      shader.uniforms.birdTurns = { value: new THREE.Vector4(...joints.turns) };
+      shader.uniforms.birdUpright = { value: joints.upright };
+      const pose = (what: string, way: number) => `birdPose(${what}, aOpen, birdWing, birdTurns, birdUpright, aFly, 1.0, aLook, ${way.toFixed(1)})`;
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute float aWing;\nattribute vec2 aFly;\nuniform float uTime;\nuniform float uFlap;\nuniform float uGlide;')
-        .replace(
-          '#include <beginnormal_vertex>',
-          `#include <beginnormal_vertex>
-          if (aWing != 0.0) objectNormal = normalize(mix(vec3(aWing, 0.4, 0.0), objectNormal, aFly.x));`,
-        )
-        .replace(
-          '#include <begin_vertex>',
-          `#include <begin_vertex>
-          if (aWing != 0.0) {
-            // The shoulder; the wing's span runs out along x from it, its chord along z.
-            vec3 sh = vec3(aWing * 0.018, 0.076, 0.0);
-            vec3 w = transformed - sh;
-            float span = abs(w.x);
-            // Folded: the span swung back along the flank, the chord upright.
-            vec3 folded = sh + vec3(aWing * (0.012 + span * 0.06), -0.004 - w.z * 0.35, 0.012 - span * 0.8);
-            // Flying: beating about the body's axis, now and then a glide with the wings held out.
-            float glide = uGlide * smoothstep(0.5, 0.8, sin(uTime * 0.8 + aFly.y * 3.0));
-            float a = mix(sin(uTime * uFlap * 6.2832 + aFly.y) * 0.95 + 0.2, 0.1, glide);
-            vec3 spread = sh + vec3(w.x * cos(a), span * sin(a) + w.y, w.z);
-            transformed = mix(folded, spread, aFly.x);
-          }`,
-        );
+        .replace('#include <common>', `#include <common>\nattribute vec4 aOpen;\nattribute vec4 aFly;\nattribute float aLook;\nuniform vec4 birdWing;\nuniform vec4 birdTurns;\nuniform float birdUpright;\n${BIRD_POSE}`)
+        .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\nobjectNormal = ${pose('objectNormal', 0)};`)
+        .replace('#include <begin_vertex>', `vec3 transformed = ${pose('position', 1)};`);
     };
+    mat.customProgramCacheKey = () => 'gardenBird';
     return mat;
   }
 
@@ -410,6 +384,7 @@ export class Birds {
     b.dur = Math.max(0.7, b.flight.long / SPECIES[b.spec.kind].speed);
     b.perch = perch;
     b.act = null;
+    Object.assign(b, { resting: false, turnAt: b.t0 + 0.8, bow: 0, beat: 0, lookTo: 0 }); // off with a few deep beats, from the wings up
     return true;
   }
 
@@ -471,7 +446,7 @@ export class Birds {
     this.group.visible = any;
     if (!any) return;
     for (const m of this.meshes) m.instanceMatrix.needsUpdate = true;
-    for (const w of this.wingAttrs) w.needsUpdate = true;
+    for (const a of [...this.poses, ...this.looks]) a.needsUpdate = true;
   }
 
   /** Put it where it is by night (`asleep`), or on a perch by day, without a flight. */
@@ -486,7 +461,7 @@ export class Birds {
       }
       this.vanish(b);
     } else if (b.asleep || b.retiring) {
-      Object.assign(b, { asleep: false, retiring: false, flight: null, act: null, wings: 0, pitch: 0 });
+      Object.assign(b, { asleep: false, retiring: false, flight: null, act: null, wings: 0, pitch: 0, flare: 0, bow: 0 });
       b.perch = b.spec.perches[Math.floor(Math.random() * b.spec.perches.length)];
       b.pos.copy(this.spot(b.perch) ?? b.pos);
       b.nextMove = this.time.value + 5 + Math.random() * b.spec.restless;
@@ -555,8 +530,21 @@ export class Birds {
     heading(way, t, _way);
     const flat = Math.hypot(_way.x, _way.z);
     if (flat > 1e-3 * Math.abs(_way.y)) b.yaw = Math.atan2(_way.x, _way.z); // straight up it keeps the way it looks
-    b.pitch = THREE.MathUtils.clamp(-Math.atan2(_way.y, flat) * 0.6, -0.5, 0.5) - (s > 0.85 ? (s - 0.85) * 4 : 0);
-    b.wings = Math.min(1, b.wings + dt * 14);
+    b.pitch = THREE.MathUtils.clamp(-Math.atan2(_way.y, flat) * 0.6, -0.5, 0.5);
+    const left = b.dur - (now - b.t0);
+    const sp: Species = SPECIES[b.spec.kind];
+    // Up in front, tail spread, deep beats: to push off, and to brake over the last half second.
+    b.flare = Math.max(THREE.MathUtils.smoothstep(-left, -0.5, -0.12), 0.45 * (1 - THREE.MathUtils.smoothstep(now - b.t0, 0.1, 0.45)));
+    if (sp.rest && now > b.turnAt) {
+      b.resting = !b.resting && left > 0.8 + sp.rest;
+      b.turnAt = now + (b.resting ? sp.rest : sp.burst) * (0.7 + 0.6 * Math.random());
+    }
+    const shut = b.resting && !!sp.bounds;
+    b.wings = THREE.MathUtils.clamp(b.wings + dt * (shut ? -22 : 16), shut ? 0.12 : 0, 1);
+    // A glide holds the wings where they are level, a quarter into the beat; it beats on to there first.
+    const on = Math.min(0.3, dt * sp.flap * (1 + 0.25 * b.flare));
+    const to = b.resting && !shut ? (1.2501 - b.beat) % 1 : 1; // (a hair past it, or rounding would start another beat)
+    b.beat = (b.beat + Math.min(to, on)) % 1;
     if (s < 1) return;
     // Landed: face across a line, otherwise on as it flew; settle before doing anything.
     b.flight = null;
@@ -571,7 +559,13 @@ export class Birds {
   }
 
   private perched(b: Bird, now: number, dt: number, eye: V3): void {
-    b.wings = Math.max(0, b.wings - dt * 9);
+    b.wings = Math.max(0, b.wings - dt * 6);
+    b.flare = Math.max(0, b.flare - dt * 5);
+    if (now > b.nextLook) {
+      b.lookTo = (Math.random() - 0.5) * 2.2;
+      b.nextLook = now + 0.35 + Math.random() ** 2 * 3;
+    }
+    b.look += THREE.MathUtils.clamp((b.act === 'peck' ? 0 : b.lookTo) - b.look, -dt * 13, dt * 13); // in quick turns, then still
     if (b.act === 'in' || b.act === 'out') {
       const f = Math.min(1, (now - b.a0) / b.aDur);
       b.pos.lerpVectors(b.from, b.to, f * f * (3 - 2 * f));
@@ -620,9 +614,13 @@ export class Birds {
       if (b.act === 'hop') {
         b.pos.lerpVectors(b.from, b.to, f);
         if (!(SPECIES[b.spec.kind] as Species).walks) b.pos.y += Math.sin(f * Math.PI) * 0.045 * b.scale;
-      } else if (b.act === 'peck') b.pitch = Math.sin(f * Math.PI) * 0.75;
+        else b.bow = Math.sin(f * Math.PI) * 0.14; // its head nods with each step
+      } else if (b.act === 'peck') b.bow = Math.sin(f * Math.PI) ** 0.6 * this.joints[b.mesh].bow * ('area' in b.perch ? 1 : 0.55);
       else b.yaw = b.yaw0 + (b.yaw1 - b.yaw0) * f;
-      if (f >= 1) b.act = null;
+      if (f >= 1) {
+        b.act = null;
+        b.bow = 0;
+      }
       return;
     }
     if (now < b.nextAct) return;
@@ -655,14 +653,15 @@ export class Birds {
     b.yaw1 = b.yaw + by;
   }
 
-  /** Its matrix and wing state into its species' mesh. */
+  /** Its matrix and pose into its species' mesh. */
   private place(b: Bird): void {
     this.e.set(b.pitch, b.yaw, 0);
     this.q.setFromEuler(this.e);
-    this.s.setScalar(b.asleep ? 0 : b.scale);
+    this.s.setScalar(b.asleep ? 0 : b.scale / SPECIES[b.spec.kind].scale);
     this.m.compose(b.pos, this.q, this.s);
     this.meshes[b.mesh].setMatrixAt(b.slot, this.m);
-    this.wingAttrs[b.mesh].setX(b.slot, b.wings);
+    this.poses[b.mesh].setXYZW(b.slot, b.wings, b.beat, b.flare, b.bow);
+    this.looks[b.mesh].setX(b.slot, b.look);
   }
 
   /** Birds that are sitting near a point, for their songs: where, and which kind. */

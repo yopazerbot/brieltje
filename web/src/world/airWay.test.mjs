@@ -7,6 +7,8 @@ import { stripTypeScriptTypes } from 'node:module';
 import * as THREE from 'three';
 import { makeTerrain } from '../../shared/terrain.mjs';
 import { along, bow, clear, findWay, Flight, heading } from './airWay.ts';
+import { BIRD_FORMS } from './birdKinds.ts';
+import { BIRD_POSE, birdShape } from './birdShape.ts';
 import { atRoost } from './outNow.ts';
 
 function load(file, deps, names) {
@@ -19,9 +21,7 @@ const house = read('../data/house_shell.json');
 const { RoofField, climb } = load('./roofField.ts', {}, ['RoofField', 'climb']);
 const { World } = load('./collision.ts', { terrain, RoofField, climb }, ['World']);
 const mood = { night: 0 };
-/** A body with nothing on it, for the birds' one little model */
-const painted = () => new THREE.BoxGeometry(0.1, 0.1, 0.1).toNonIndexed();
-const { Birds, bungalowRoof, gableTop } = load('./birds.ts', { THREE, along, findWay, Flight, heading, house, mood, atRoost, painted }, ['Birds', 'bungalowRoof', 'gableTop']);
+const { Birds, bungalowRoof, gableTop } = load('./birds.ts', { THREE, along, findWay, Flight, heading, BIRD_FORMS, BIRD_POSE, birdShape, house, mood, atRoost }, ['Birds', 'bungalowRoof', 'gableTop']);
 
 /** The real gardens: the houses' blocks, and the neighbours' pitched roofs as two slopes each. */
 const roofs = new RoofField();
@@ -43,7 +43,7 @@ const stands = (x, z) => world.groundAt(x, z, 1e4, 0).y;
 const top = (x, z) => Math.max(stands(x, z), own(x, z));
 const ground = (x, z) => house.ground + terrain.height(x, z);
 const free = (...box) => world.boxFree(...box);
-const newBirds = () => new Birds(null, ground, stands, free);
+const newBirds = () => new Birds(ground, stands, free);
 
 let seed = 5;
 const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
@@ -150,6 +150,33 @@ test('as it gets dark they all go to roost, by night none is seen, and with the 
   late.update(1 / 60, eye);
   assert.equal(late.birds.filter((b) => !b.asleep).length, 0);
   mood.night = 0;
+});
+
+test('in the air they beat in bursts: a pigeon glides in between, a small one shuts its wings; those that sit have theirs closed', () => {
+  const birds = newBirds();
+  mood.night = 0;
+  const eye = new THREE.Vector3(40, 1.6, 90);
+  const seen = { glides: 0, bounds: 0, beats: 0, flares: 0 };
+  for (let t = 0; t < 150; t += 1 / 60) {
+    const was = birds.birds.map((b) => [b.beat, b.flight]);
+    birds.update(1 / 60, eye);
+    birds.birds.forEach((b, i) => {
+      assert.ok(b.wings >= 0 && b.wings <= 1 && b.beat >= 0 && b.beat < 1 && b.flare >= 0 && b.flare <= 1);
+      if (b.flight && b.flight === was[i][1]) {
+        assert.equal(b.bow, 0, 'none pecks in the air');
+        const still = Math.abs(b.beat - was[i][0]) < 2e-4;
+        if (still && b.wings === 1) {
+          assert.ok(Math.abs(b.beat - 0.25) < 0.01, 'it glides on level wings');
+          seen.glides++;
+        }
+        if (b.wings < 0.5 && b.resting) seen.bounds++;
+        if (!still) seen.beats++;
+        if (b.flare > 0.9) seen.flares++;
+      } else if (!b.flight && b.act !== 'in' && b.act !== 'out' && b.nextAct - birds.time.value < 0) assert.ok(b.wings < 1);
+    });
+  }
+  assert.ok(Object.values(seen).every((n) => n > 20), JSON.stringify(seen));
+  assert.ok(seen.beats > 2 * (seen.glides + seen.bounds), JSON.stringify(seen));
 });
 
 test('from hedge to hedge past the house: round it or over it', () => {

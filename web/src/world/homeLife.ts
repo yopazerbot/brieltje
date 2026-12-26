@@ -69,12 +69,9 @@ export class HomeLife {
         this.mower = new Mower(painted(models.get('Mower')!), this.groundY);
         fresh.add(this.mower.mesh);
       }
-      if (models.has('Bird')) {
-        this.birds = new Birds(models.get('Bird')!, this.groundY, (x, z) => this.world.groundAt(x, z, 1e4, 0).y, (...box) => this.world.boxFree(...box));
-        fresh.add(this.birds.group);
-        const birds = this.birds;
-        this.song = new Birdsong((at, radius) => birds.sitting(at, radius), [HOUSE, BUNGALOW]);
-      }
+      const birds = (this.birds = new Birds(this.groundY, (x, z) => this.world.groundAt(x, z, 1e4, 0).y, (...box) => this.world.boxFree(...box)));
+      fresh.add(birds.group);
+      this.song = new Birdsong((at, radius) => birds.sitting(at, radius), [HOUSE, BUNGALOW]);
       this.butterflies = new Butterflies(this.groundY);
       this.smoke = new Smoke([new THREE.Vector3(17.38, 11.23, 23.76), new THREE.Vector3(85.85, 6.92, 186.91)]);
       fresh.add(this.butterflies.mesh, this.smoke.mesh);
