@@ -38,7 +38,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import WebSocket from '../../web/node_modules/ws/wrapper.mjs';
 import { PORTALS } from '../../web/shared/portals.mjs';
-import { launch, localOnly, options } from './cdp.mjs';
+import { launch, localOnly, options, ownEyes } from './cdp.mjs';
 
 const o = options({ url: 'http://localhost:5737/', api: 'http://localhost:8613', ports: '9731,9732,9733,9734,9735,9736,9737', phases: '1,2,3', out: '' });
 localOnly(o.url, '--url');
@@ -96,6 +96,7 @@ async function page(port, name, { spawn = 'house', phone = false, quality = 'low
   b.who = name;
   b.phone = phone;
   pages.push(b);
+  await ownEyes(b);
   await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('briel.graphics','${quality}');localStorage.setItem('briel.lang','en');localStorage.setItem('briel.look','b0s3o0c4');localStorage.setItem('briel.spawn','${spawn}');localStorage.setItem('briel.playMode','explore');localStorage.setItem('briel.feedback','later');` });
   if (phone) {
     await b.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });

@@ -3,7 +3,7 @@
 // down (a start is a drop by parachute, and the server passes no shot on from one) Alice fires in the air, and on Bob's
 // page people run or duck too. Then all are back at their places on both pages.
 //   node tools/dev/scare_mp.mjs --url http://localhost:5461/ --ports 9725,9726
-import { LANDED, landed, launch, localOnly, options } from './cdp.mjs';
+import { LANDED, landed, launch, localOnly, options, ownEyes } from './cdp.mjs';
 
 const o = options({ url: 'http://localhost:5461/', ports: '9725,9726' });
 localOnly(o.url, '--url'); // two players join: a throwaway server on this computer only
@@ -16,6 +16,7 @@ const pages = [];
 async function player(port, name) {
   const b = await launch({ port, width: 900, height: 520 });
   pages.push(b);
+  await ownEyes(b);
   await b.send('Page.addScriptToEvaluateOnNewDocument', { source: "localStorage.setItem('briel.graphics','low');localStorage.setItem('briel.lang','en');localStorage.setItem('briel.playMode','action');localStorage.setItem('briel.look','b0s3o0c4');localStorage.setItem('briel.feedback','later');" });
   await b.send('Page.navigate', { url: o.url });
   await b.waitFor("!!document.querySelector('#choose-kbm')");

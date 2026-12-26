@@ -9,7 +9,7 @@
 //   node tools/dev/police_mp.mjs --url http://localhost:5461/ --ports 9725,9726 [--out <folder>] [--quality high] [--part 2 (only the shoot-out)]
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { landed, launch, localOnly, options } from './cdp.mjs';
+import { landed, launch, localOnly, options, ownEyes } from './cdp.mjs';
 
 const o = options({ url: 'http://localhost:5461/', ports: '9725,9726', out: '', quality: 'low', debug: false, part: 1 });
 localOnly(o.url, '--url'); // two players join: a throwaway server on this computer only
@@ -25,6 +25,7 @@ const ok = (name, pass, extra = '') => {
 async function player(port, name) {
   const b = await launch({ port, width: 1000, height: 560 });
   console.log(name, 'browser PID:', b.pid);
+  await ownEyes(b);
   await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('briel.graphics','${o.quality}');localStorage.setItem('briel.look','b0s3o0c4');localStorage.setItem('briel.feedback','later');localStorage.setItem('briel.lang','en');localStorage.setItem('briel.spawn','house');localStorage.setItem('briel.playMode','action');
     window.__got = [];
     const send = WebSocket.prototype.send;

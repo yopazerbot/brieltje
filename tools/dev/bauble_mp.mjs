@@ -10,7 +10,7 @@
 // --paint 1: the same with the pages playing paintball: paint pellets break them too.
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { launch, localOnly, options } from './cdp.mjs';
+import { launch, localOnly, options, ownEyes } from './cdp.mjs';
 
 const o = options({ url: 'http://localhost:5417/', api: 'http://localhost:8417', ports: '9417,9418,9419', out: '', paint: '' });
 localOnly(o.url, '--url');
@@ -45,6 +45,7 @@ async function page(port, name, mobile = false) {
   const b = await launch({ port, width: 1000, height: 562 });
   console.log(`${name}: browser PID ${b.pid}`);
   pages.push(b);
+  await ownEyes(b);
   await b.send('Page.addScriptToEvaluateOnNewDocument', { source: "localStorage.setItem('briel.graphics','high');localStorage.setItem('briel.lang','en');localStorage.setItem('briel.look','b0s3o0c4');localStorage.setItem('briel.spawn','house');localStorage.setItem('briel.playMode','explore');localStorage.setItem('briel.feedback','later');" });
   const url = new URL(o.url);
   url.searchParams.set('nobake', '');

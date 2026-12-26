@@ -229,6 +229,15 @@ export async function intoPlay(b, press = (sel) => b.evaluate(`document.querySel
   throw new Error(`play never began${pressed.length ? ` (after ${pressed.join(', ')})` : ''}`);
 }
 
+/**
+ * The player looks out of their own eyes on this page (before it loads): for a check that aims from there, or looks for the gun
+ * in the hand. Since 18 December 2026 a new player is filmed from behind (src/settings.ts), where the middle of the view is
+ * not where the eyes look.
+ */
+export const ownEyes = (b) => b.send('Page.addScriptToEvaluateOnNewDocument', {
+  source: "try { localStorage.setItem('briel.settings', JSON.stringify({ ...JSON.parse(localStorage.getItem('briel.settings') || '{}'), thirdPerson: false, views: 2 })); } catch {}",
+});
+
 /** Said by a player's page: he stands on the ground. */
 export const LANDED = '!briel.player.chute && briel.player.feet - briel.world.groundAt(briel.player.x, briel.player.z, briel.player.feet, 0.8).y < 0.1';
 /**
