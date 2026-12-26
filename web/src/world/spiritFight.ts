@@ -15,7 +15,7 @@ import { chipDone, type ChipQueue } from '../startWarm';
 import { gunModel, gunsReady, SPECS, type WeaponId } from '../weapon';
 import { BrookSpirit, loadBrookSpirit, prepareSpiritLight, spiritLightFits, type SpiritTell, type SpiritThud } from './brookSpirit';
 import { daylight } from './daylight';
-import { asFloats, drawAhead } from './drawAhead';
+import { drawAhead } from './drawAhead';
 import { hitBoxMaterial } from './hitBox';
 import type { Prism } from './houseData';
 import { snowCover } from './snowCover';
@@ -862,11 +862,6 @@ export class SpiritFight {
     look.group.visible = false;
     look.group.position.set(SPIRIT.rest.x, SPIRIT.rest.y + SPIRIT.up, SPIRIT.rest.z);
     this.host.scene.add(look.group);
-    // A bone's number as a float: read from a byte, the chip makes one more version of the shader in the first picture.
-    look.group.traverse((o) => {
-      const geo = (o as THREE.Mesh).geometry;
-      if (geo) asFloats(geo);
-    });
     // Its shaders and the fight's, made while all of it stays hidden (three compiles hidden things too): shown for it,
     // the game's own pictures drew it meanwhile and stood still. As the game draws them: straight to the screen, and into
     // the effects' target (linear colour; a throwaway one of 1 x 1 stands for it).

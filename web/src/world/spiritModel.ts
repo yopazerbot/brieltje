@@ -73,7 +73,8 @@ function mapsOf(half: boolean, renderer?: THREE.WebGLRenderer): { maps: Record<S
 function bones(g: THREE.BufferGeometry): THREE.BufferGeometry {
   const uv1 = g.getAttribute('uv1');
   const n = uv1.count;
-  const index = new Uint8Array(n * 4);
+  // Floats: a bone's number read from a byte takes one more version of the shader, made in the first picture (world/drawAhead.ts).
+  const index = new Float32Array(n * 4);
   const weight = new Uint8Array(n * 4);
   for (let i = 0; i < n; i++) {
     const a = uv1.getX(i);
