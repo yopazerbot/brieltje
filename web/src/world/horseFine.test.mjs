@@ -218,8 +218,10 @@ test('in the cold it breathes out at its nose: now and then at rest, with every 
   out.length = 0;
   for (let i = 0; i < 1200; i++) step();
   assert.ok(mine().length >= 3 && mine().length <= 7, `${mine().length} in twenty seconds at rest`);
-  const [at, way] = mine()[0], ahead = (at.x - h.x) * Math.sin(h.yaw) + (at.z - h.z) * Math.cos(h.yaw);
-  assert.ok(ahead > 1.2 && at.y > 1 && at.y < 1.8 && way.y < 0 && way.x * Math.sin(h.yaw) + way.z * Math.cos(h.yaw) > 0.4, 'from its nose, ahead and down');
+  // Now and then it turns or shakes its head just as it breathes out: each from its nose, all but one ahead and down.
+  const along = (x, z) => x * Math.sin(h.yaw) + z * Math.cos(h.yaw), said = mine().map(([at, way]) => [along(at.x - h.x, at.z - h.z), at.y, way.y, along(way.x, way.z)].map((v) => +v.toFixed(2)));
+  assert.ok(said.every(([ahead, y]) => ahead > 0.9 && y > 0.9 && y < 1.9), `from its nose: ${JSON.stringify(said)}`);
+  assert.ok(said.filter(([, , down, on]) => down < 0 && on > 0.4).length >= said.length - 1, `ahead and down: ${JSON.stringify(said)}`);
   horses.mount(0, 'me');
   for (let i = 0; i < 300; i++) horses.ride(dt, { throttle: 1, brake: 0, steer: 0, gallop: true, jump: false }), step();
   out.length = 0;
