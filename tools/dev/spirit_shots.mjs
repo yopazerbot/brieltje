@@ -2,6 +2,8 @@
 //
 //   node tools/dev/spirit_shots.mjs [--url http://localhost:5200/] [--port 9500] [--out <folder>] [--night]
 //        [--quality high] [--phone] [--swiftshader] [--size 1600x900] [--quick] [--minutes 20]
+//   node tools/dev/spirit_shots.mjs --show --out <folder> [--quality high,medium,low] [--moods sunny,night] [--what wake,roots]
+//                                                                  each state and attack at its clearest, in each weather
 //   node tools/dev/spirit_shots.mjs --together [--out <folder>]     the page against a fake server feed
 //   node tools/dev/spirit_shots.mjs --sound                        every sound by numbers (no ears needed)
 //   node tools/dev/spirit_shots.mjs --bench [--quality high,low]   what the fight's drawing costs, A/B alternating
@@ -17,8 +19,9 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { launch, options, startGame } from './cdp.mjs';
+import { ALL, show } from './spirit_show.mjs';
 
-const o = options({ url: 'http://localhost:5200/', port: '9500', out: '', night: false, quality: 'high', phone: false, swiftshader: false, size: '1600x900', quick: false, minutes: '20', together: false, sound: false, hits: false, tells: false, moods: '', appear: false, bench: false, frames: '120', runs: '4' });
+const o = options({ url: 'http://localhost:5200/', port: '9500', out: '', night: false, quality: 'high', phone: false, swiftshader: false, size: '1600x900', quick: false, minutes: '20', together: false, sound: false, hits: false, show: false, what: '', moods: '', appear: false, bench: false, frames: '120', runs: '4' });
 const [width, height] = o.size.split('x').map(Number);
 if (o.out) mkdirSync(o.out, { recursive: true });
 const b = await launch({ port: Number(o.port), width, height, swiftshader: o.swiftshader });
@@ -469,38 +472,25 @@ async function sounds() {
   }
 }
 
-/** What the fight's drawing costs: a shell up with its lights, its tells showing; with and without, alternating. */
-/**
- * Its tells together, held still: the club's lane, a clod on its way and where it falls, two pools, the shell's lights; pictures of them from two spots in each weather of --moods (a mood takes 9 s to blend in).
- */
-async function tells() {
-  await startGame(b, o.url, { noAsk: true });
-  await b.evaluate(`briel.three.applyQuality(${JSON.stringify(o.quality.split(',')[0])}); briel.three.holdQuality(true)`, false);
-  await b.evaluate('briel.teleport(-60, 466, -8.6, 0, 0)', false);
-  await b.waitFor('briel.spirit.state().look', 60000);
-  await b.evaluate(`(() => { const f = briel.spirit.fight, s = f.sim, now = f.clock, up = s.d.up;
-    const g = (x, z) => briel.world.groundAt(x, z, -4, 0).y;
-    briel.spirit.hold(true);
-    for (const i of [1, 3, 6]) Object.assign(s.lights[i], { lit: true, used: true, hp: 300 });
-    Object.assign(s, { mode: 'fight', phase: 2, shell: 0, act: 'slam', len: 1.7, node: 0, x: -68, z: 486, y: g(-68, 486) + up, since: now - 1000, until: now + 700,
-      aim: { fx: -68, fz: 486, y: g(-68, 486), x: -57, z: 486 }, tx: -57, tz: 486,
-      pools: [{ x: -73, y: g(-73, 476), z: 476, from: now - 2000, until: now + 4000 }, { x: -76, y: g(-76, 481), z: 481, from: now - 2000, until: now + 4000 }] });
-    f.fx.thrown(f.heart, { x: -62, y: g(-62, 476), z: 476 }, 5000, now / 1000 - 3); })()`, false);
-  const views = [['wide', -61, 469, -67, -7.6, 482], ['close', -67, 470, -68, -8.3, 478], ['side', -63, 471.5, -63, -6.8, 486]];
-  for (const mood of (o.moods || 'sunny,dusk,night,rain').split(',')) {
-    await b.evaluate(`briel.three.weather.setSolo(${JSON.stringify(mood)})`, false);
-    await b.sleep(9500);
-    for (const [name, x, z, lx, ly, lz] of views) {
-      await b.evaluate(`(() => { const f = briel.world.groundAt(${x}, ${z}, -4, 0).y, dx = ${lx} - ${x}, dy = ${ly} - (f + 1.6), dz = ${lz} - ${z};
-        briel.teleport(${x}, ${z}, f, Math.atan2(-dx, -dz), Math.atan2(dy, Math.hypot(dx, dz))); })()`, false);
-      await b.sleep(900);
-      const file = join(o.out, `tells-${mood}-${name}.png`);
-      await b.screenshot(file);
-      log('  picture', file);
-    }
+/** Its fight picture by picture, in each weather of --moods, on each preset of --quality (tools/dev/spirit_show.mjs). */
+async function pictures() {
+  await startGame(b, o.url, { phone: o.phone, noAsk: true });
+  await b.evaluate(NO_HINT, false);
+  for (const q of o.quality.split(',')) {
+    await b.evaluate(`briel.three.applyQuality(${JSON.stringify(q)}); briel.three.holdQuality(true)`, false);
+    await b.sleep(4000);
+    await show(b, {
+      log, moods: (o.moods || 'sunny,dusk,night,rain,snow').split(','), what: o.what ? o.what.split(',') : ALL,
+      shot: async (name) => {
+        const file = join(o.out, `${o.phone ? 'phone' : q}-${name}.png`);
+        await b.screenshot(file);
+        log('  picture', file);
+      },
+    });
   }
 }
 
+/** What the fight's drawing costs: a shell up with its lights, its tells showing; with and without, alternating. */
 async function bench() {
   await startGame(b, o.url, { noAsk: true });
   await b.evaluate('briel.three.holdQuality(true)', false);
@@ -538,7 +528,7 @@ try {
   if (o.together) await together();
   else if (o.sound) await sounds();
   else if (o.bench) await bench();
-  else if (o.tells) await tells();
+  else if (o.show) await pictures();
   else if (o.appear) await appear();
   else await fight();
   const errors = b.logs.filter((l) => /^(error|exception)/.test(l));
