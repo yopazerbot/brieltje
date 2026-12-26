@@ -263,6 +263,10 @@ if (cSlot == 0 || cCloth) {
   reflectedLight.indirectDiffuse *= cBend;
   reflectedLight.directSpecular *= cBend;
   reflectedLight.indirectSpecular *= cBend;
+} else if (cSlot != 1) {
+  // The rim of a pair of glasses, a buckle or an eye shines in the light of a torch; it doesn't flare as the torch itself does.
+  float cShine = dot(reflectedLight.directSpecular, vec3(0.2126, 0.7152, 0.0722)) * figWhite;
+  if (cShine > 1.5) reflectedLight.directSpecular *= 1.5 / cShine;
 }
 `;
 
