@@ -12,8 +12,9 @@ import { BANK, BARE, makingSeams, type Paved } from './seamStrips';
  * with a knife, a few centimetres over the grass, with their side showing. Along each edge that has open grass beside it:
  *
  * - the turf climbs to the paving over its last hand (the lawn's own pictures and colour, so nothing shows where it starts);
- * - tufts hang over the edge by up to 8 cm, here and there, none along other stretches;
- * - a dark line of soil and shadow under them, half a centimetre to three wide;
+ * - tufts hang over the edge by up to 5 cm, here and there, none along other stretches;
+ * - a line of soil and shadow under them, half a centimetre to two wide, fainter from some metres on: with teeth of 8 cm and a
+ *   black line round them the edge looked like torn paper from across the street;
  * - where the lawn has a corner between two paths, somebody cuts it: bare earth, torn at its rim.
  *
  * No moss, and nothing along a wall: a side that a house stands on has no strip.
@@ -73,7 +74,7 @@ export async function pavingSeams(prisms: Prism[], roofs: RoofSpec[], streets: P
           // Earth where the corner is worn and in the gap: over the lawn's colour, under its light.
           vec3 seamSoil = vec3(0.1, 0.075, 0.05) * (0.7 + 0.6 * seamGrain);
           diffuseColor.rgb = mix(diffuseColor.rgb, seamSoil, seamBare);
-          diffuseColor.rgb = mix(vec3(0.03, 0.023, 0.015), diffuseColor.rgb, seamTurf);`)
+          diffuseColor.rgb = mix(vec3(0.045, 0.035, 0.023), diffuseColor.rgb, seamTurf);`)
       .replace('#include <map_fragment>', `#include <map_fragment>
         {
           float d = vWay.x, px = fwidth(vWay.x);
@@ -83,10 +84,10 @@ export async function pavingSeams(prisms: Prism[], roofs: RoofSpec[], streets: P
           // The worn corner: from its rim on the lawn to the paving, with no turf left to hang over.
           float rim = vWay.z * ${BARE.toFixed(2)} * (0.3 + 0.9 * tuft + 0.35 * (blade - 0.5));
           seamBare = vWay.z > 0.0 ? smoothstep(-0.02 - px, 0.04 + px, rim + min(d, 0.0)) : 0.0;
-          float over = mix((tuft - 0.45) * 0.11 + (blade - 0.5) * 0.06, -0.01, seamBare);
-          float gap = 0.005 + 0.024 * texture2D(edgeNoise, vSeamAt.xy * 1.7 + 0.6).r;
-          seamTurf = 1.0 - smoothstep(over - 0.004 - px, over + 0.004 + px, d);
-          float dark = 0.85 * (1.0 - smoothstep(over + gap, over + gap + 0.012 + px, d));
+          float over = mix((tuft - 0.45) * 0.06 + (blade - 0.5) * 0.045, -0.01, seamBare);
+          float gap = 0.004 + 0.016 * texture2D(edgeNoise, vSeamAt.xy * 1.7 + 0.6).r;
+          seamTurf = 1.0 - smoothstep(over - 0.008 - px, over + 0.008 + px, d);
+          float dark = mix(0.75, 0.3, smoothstep(3.0, 11.0, vSeamAt.z)) * (1.0 - smoothstep(over + gap, over + gap + 0.012 + px, d));
           // Out on the lawn only the bare earth shows; on the last hand all of the turf, which hides the paving's side.
           float shown = d < ${(-BANK).toFixed(2)} ? seamBare : mix(seamBare, 1.0, smoothstep(${(-BANK).toFixed(2)}, ${(-BANK + 0.03).toFixed(2)}, d));
           diffuseColor.a *= shown * max(seamTurf, dark) * smoothstep(0.3, 0.7, vWay.y) * (1.0 - smoothstep(${FADE[0].toFixed(1)}, ${FADE[1].toFixed(1)}, vSeamAt.z));
