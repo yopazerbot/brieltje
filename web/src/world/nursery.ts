@@ -68,7 +68,7 @@ const SPEC: Record<Model, { step: number; size: [number, number]; tall: [number,
 /** The shapes the dense evergreens are lit by: a corner's position in, the way out of the shape there out (not unit). */
 const SHAPE: Partial<Record<Model, (p: THREE.Vector3) => void>> = {
   Conifer: (p) => p.set(p.x, 0.3 * Math.hypot(p.x, p.z) + 0.01, p.z),
-  BoxBall: (p) => p.set(p.x, p.y - 0.29, p.z),
+  BoxBall: (p) => p.set(p.x, p.y - 0.235, p.z),
 };
 
 /** What each declared nursery grows, in blocks: the models and their shares. */
@@ -85,9 +85,9 @@ const GROWS: Record<string, [Model, number][]> = {
  * take at each level in a field full of them; the denser a kind stands, the shorter its levels reach.
  */
 const PRESETS: Record<string, { reach: [number, number, number]; budget: [number, number, number] }> = {
-  medium: { reach: [7, 22, 75], budget: [60_000, 50_000, 50_000] },
-  high: { reach: [10, 32, 110], budget: [150_000, 130_000, 100_000] },
-  ultra: { reach: [12, 40, 140], budget: [160_000, 130_000, 130_000] },
+  medium: { reach: [7, 22, 75], budget: [60_000, 50_000, 60_000] },
+  high: { reach: [10, 32, 110], budget: [150_000, 130_000, 120_000] },
+  ultra: { reach: [12, 40, 140], budget: [160_000, 130_000, 155_000] },
 };
 
 /**
@@ -210,7 +210,7 @@ export class Nursery {
     for (const m of MODELS) this.reachOf.set(m, { value: 0 });
   }
 
-  /** The plants' models (277 KB), fetched the first time they are shown (reaches): a phone, never on, never fetches them. */
+  /** The plants' models (283 KB), fetched the first time they are shown (reaches): a phone, never on, never fetches them. */
   private fetched = false;
 
   /** The declared nurseries of a piece of the data, and what no plant may stand on: the rest of its blocks, water, lawns, trees. */
@@ -514,8 +514,10 @@ export class Nursery {
             float npSharp = clamp(1.5 - 2.0 * length(fwidth(npAt * npFine)), 0.0, 1.0);
             if (npTuft > 0.0) {
               vec4 t = npScatter(npAt * 9.0 + 3.7);
-              diffuseColor.rgb *= mix(1.0, (0.76 + 0.56 * t.x) * mix(1.08, 0.5, smoothstep(0.3, 0.8, t.w)), npTuft * (1.0 - 0.4 * npSharp));
-              npTilt += (t.xyz - 0.5) * 0.9 * npTuft;
+              // (A clipped ball is evener than the column: with tufts as strong it was a cabbage.)
+              float npLoose = npSpeckle > 1.5 ? 1.0 : 0.5;
+              diffuseColor.rgb *= mix(1.0, (0.76 + 0.56 * t.x) * mix(1.08, 0.5, smoothstep(0.3, 0.8, t.w)), npTuft * (1.0 - 0.4 * npSharp) * npLoose);
+              npTilt += (t.xyz - 0.5) * 0.9 * npTuft * npLoose;
             }
             if (npSharp > 0.0) {
               vec4 t = npScatter(npAt * npFine);

@@ -16,17 +16,19 @@ corners). The broadleaves are bare by now, a few yellow leaves left; the evergre
 - Maiden: a fruit tree's first-year whip, 1.5 m, feathered from low down, tied to a cane; a few
   yellow-green leaves still on.
 - Conifer: a narrow column of arborvitae or yew, 1.3 m, in dense flat sprays of scale leaves.
-- BoxBall: a clipped box ball, 0.5 m across, on a short stem; a few leaves turning bronze in the cold.
-- Dogwood: red-barked dogwood, a round shrub of 0.9 m of dark red stems, the last purple leaves.
-- Rose: a field rose cut back to 0.5 m: a few green and red canes from its knobbly foot, a few dark
-  leaves and red hips.
+- BoxBall: a clipped box ball, 0.5 m across, down on the soil; a few leaves turning bronze in the cold.
+- Dogwood: red-barked dogwood, a round shrub of 0.9 m: a few old stems with facing pairs of shoots above
+  the cut and this year's long shoots sweeping up round them, dull wine red, the last purple leaves.
+- Rose: a field rose cut back to 0.45 m: a few green and brown canes from its knobbly foot that fork at
+  their knuckles, a few dark leaves and a red hip.
 - Hedge: 1.2 m of a row of beech hedge plants (five whips of 0.7 to 1.1 m, 24 cm apart) that keep
   their dry brown leaves all winter; the row's copies stand end to end.
 
 Each in three levels of detail, as the big open-world games draw rows of crops and orchards: the near
 model within ten metres or so; the far one (<name>Far), a tenth of its triangles, out to a few tens of
 metres; and a stand-in (<name>Stub) of a handful of triangles that keeps the plant's outline and colour,
-so a row a hundred metres off keeps its rhythm. The far and stand-in stems carry 0 in the colour's alpha:
+so a row a hundred metres off keeps its rhythm. (The two shrubs are one set of shoots in all three, so
+none moves when the model changes.) The far and stand-in stems carry 0 in the colour's alpha:
 the game widens them with distance, so they stay a pixel wide instead of shimmering in and out.
 
 One GLB, one object per model, each standing on its origin (the plant's foot on the ground; the
@@ -410,16 +412,16 @@ def conifer(seed, lod):
         u = z / height
         return 0.04 + 0.2 * math.sin(math.pi * min(1, (u * 0.85 + 0.12))) ** 0.8 * (1 - u * 0.55)
 
-    rings = 6 if lod == NEAR else 4 if lod == FAR else 1
-    sides = 9 if lod == NEAR else 7 if lod == FAR else 6
+    rings = 6 if lod == NEAR else 5 if lod == FAR else 2
+    sides = 9 if lod == NEAR else 7 if lod == FAR else 4
     ids = []
     for i in range(rings + 1):
-        z = 0.08 + (height - 0.08) * i / (rings + 1)
+        z = (0.08 + (height - 0.08) * i / (rings + 1)) if lod == NEAR else 0.02 + (height - 0.02) * (i / (rings + 1)) ** 0.9
         row = []
         for k in range(sides):
             a = 2 * math.pi * (k + 0.5 * (i % 2)) / sides
             # The outline is uneven: branches stand out here, a gap there.
-            r = radius(z) * (0.86 if lod == NEAR else 0.95) * (0.86 + 0.26 * rng.random())
+            r = radius(z) * (0.86 if lod == NEAR else 0.95 if lod == FAR else 1.02) * (0.86 + 0.26 * rng.random())
             row.append(m.v(Vector((math.cos(a) * r, math.sin(a) * r, z)), mix(core, greens[0], 0.3 + 0.7 * (lod != NEAR)) if lod else core))
         ids.append(row)
     tip = m.v(Vector((0, 0, height)), tip_c if lod else core)
@@ -430,12 +432,25 @@ def conifer(seed, lod):
             m.face((ids[i][k], ids[i][k1], ids[i + 1][k1], ids[i + 1][k]))
     for k in range(sides):
         m.face((ids[-1][k], ids[-1][(k + 1) % sides], tip))
-        m.face((ids[0][(k + 1) % sides], ids[0][k], foot))
-    # A short trunk at the foot.
+        if lod == NEAR:
+            m.face((ids[0][(k + 1) % sides], ids[0][k], foot))
     if lod == STUB:
         return m
+    if lod == FAR:
+        # The sprays' tips all over it, slim and upright: they break its outline, and none stands out on its own.
+        for k in range(110):
+            z = 0.05 + (height - 0.08) * ((k + rng.random()) / 110)
+            a = k * 2.39996 + rng.uniform(-0.3, 0.3)
+            h = Vector((math.cos(a), math.sin(a), 0))
+            base = h * radius(z) * 0.86 + Vector((0, 0, z))
+            d = (h * rng.uniform(0.1, 0.36) + UP + h.cross(UP) * rng.uniform(-0.3, 0.3)).normalized()
+            s = h.cross(UP) * rng.uniform(0.014, 0.022)
+            col = scale(vary(greens[k % 4], rng, 0.06), 0.72 + 0.4 * (z / height))
+            m.face([m.v(base - s, scale(col, 0.8)), m.v(base + s, scale(col, 0.8)), m.v(base + d * rng.uniform(0.09, 0.14), mix(col, tip_c, 0.45))], h)
+        return m
+    # A short trunk at the foot.
     tube(m, [Vector((0, 0, -0.05)), Vector((0, 0, 0.12))], [0.014, 0.012], 4, lambda p, d, t: BARK)
-    sprays = 760 if lod == NEAR else 56
+    sprays = 760
     for k in range(sprays):
         # Spread evenly over the column (a spiral, jittered), so no bald patch shows the core.
         z = 0.06 + (height - 0.1) * ((k + rng.random()) / sprays) ** 1.12
@@ -445,7 +460,7 @@ def conifer(seed, lod):
         base = h * r * 0.85 + Vector((0, 0, z))
         # Up and out, no two the same way: laid alike they read as roof shingles.
         d = (h * rng.uniform(0.12, 0.6) + UP * rng.uniform(0.7, 1.0) + h.cross(UP) * rng.uniform(-0.45, 0.45)).normalized()
-        length = rng.uniform(0.05, 0.095) * (1.0 if lod == NEAR else 1.6)
+        length = rng.uniform(0.05, 0.095)
         col = vary(greens[k % 4], rng, 0.08)
         shade = 0.7 + 0.45 * (z / height)
         # The spray: flat, fanned, broadest at two thirds, its face turned outwards.
@@ -453,7 +468,7 @@ def conifer(seed, lod):
         out = d.cross(side).normalized()
         if out.dot(h) < 0:
             out = -out
-        w = length * (0.2 if lod == NEAR else 0.26)
+        w = length * 0.2
         p0 = m.v(base, scale(col, shade * 0.75))
         p1 = m.v(base + d * length * 0.62 + side * w + out * 0.01, scale(col, shade))
         p2 = m.v(base + d * length, scale(tip_c, shade))
@@ -464,19 +479,28 @@ def conifer(seed, lod):
 
 
 def box_ball(seed, lod):
-    """A clipped box ball on a short stem: a dark core under a skin of small leaves, a few bronzed."""
+    """A clipped box ball, down on the soil: a dark core under a skin of small leaves, a few bronzed."""
     rng = random.Random(seed)
     m = Mesh("BoxBall", lod, seed=seed)
-    centre = Vector((0, 0, 0.29))
+    centre = Vector((0, 0, 0.235))
     rad = 0.25
     core = lin("#262e1e")
     greens = [lin("#414d32"), lin("#4a5838"), lin("#3a452d"), lin("#535f3c")]
     bronze = lin("#5a5436")
-    if lod != STUB:
-        tube(m, [Vector((0, 0, -0.04)), Vector((0, 0, 0.1))], [0.012, 0.011], 4, lambda p, d, t: BARK)
+    if lod == STUB:
+        # Three rings of five, the last one closed: round from the side, clipped flat on top, and nothing underneath.
+        rows = []
+        for r, z in ((0.62, -0.74), (1.04, -0.02), (0.6, 0.86)):
+            rows.append([m.v(centre + Vector((math.cos(a) * r, math.sin(a) * r, z * 0.92)) * rad * rng.uniform(0.96, 1.04),
+                             scale(mix(core, greens[k % 4], 0.8), 0.6 + 0.5 * (z * 0.5 + 0.5)))
+                         for k in range(5) for a in ((k + 0.5 * (len(rows) % 2)) * math.pi / 2.5,)])
+        for i, k in ((i, k) for i in range(2) for k in range(5)):
+            m.face((rows[i][k], rows[i][(k + 1) % 5], rows[i + 1][(k + 1) % 5], rows[i + 1][k]))
+        m.face(rows[2])
+        return m
     bm = bmesh.new()
-    # Near: a dark core under the leaves; far: the ball itself, bumpy and mottled; the stand-in an icosahedron.
-    bmesh.ops.create_icosphere(bm, subdivisions=3 if lod == NEAR else 2 if lod == FAR else 1, radius=1.0)
+    # Near: a dark core under the leaves; far: the ball itself, bumpy and mottled.
+    bmesh.ops.create_icosphere(bm, subdivisions=3 if lod == NEAR else 2, radius=1.0)
     base = len(m.verts)
     for v in bm.verts:
         d = v.co.normalized()
@@ -490,9 +514,19 @@ def box_ball(seed, lod):
     for f in bm.faces:
         m.face([base + v.index for v in f.verts])
     bm.free()
-    if lod == STUB:
+    if lod == FAR:
+        # Leaf tips that break its outline, small and in its own tones: larger ones lay on it like confetti.
+        for k in range(60):
+            z = 0.98 - 1.5 * (k + 0.5) / 60
+            a = k * 2.39996
+            d = Vector((math.cos(a) * math.sqrt(1 - z * z), math.sin(a) * math.sqrt(1 - z * z), z))
+            t = Vector((rng.uniform(-1, 1), rng.uniform(-1, 1), rng.uniform(-1, 1))).cross(d).normalized()
+            p = centre + Vector((d.x, d.y, d.z * 0.92)) * rad * 0.95
+            col = scale(vary(greens[k % 4], rng, 0.06), 0.65 + 0.5 * max(0, d.z * 0.5 + 0.5))
+            s = d.cross(t) * 0.014
+            m.face([m.v(p - s, col), m.v(p + s, col), m.v(p + (d * 0.5 + t).normalized() * rng.uniform(0.026, 0.04), scale(col, 1.15))], d)
         return m
-    count = 620 if lod == NEAR else 90
+    count = 620
     for k in range(count):
         # Even over the ball (a spiral), each leaf a small pointed oval, standing out a little: they break its outline, so it
         # reads as a clipped shrub and not a smooth fruit. The leaves between them are painted on (world/nursery.ts).
@@ -504,73 +538,174 @@ def box_ball(seed, lod):
         t = Vector((rng.uniform(-1, 1), rng.uniform(-1, 1), rng.uniform(-1, 1))).cross(d).normalized()
         col = vary(bronze if rng.random() < 0.04 else greens[rng.randrange(4)], rng, 0.12)
         col = scale(col, 0.65 + 0.5 * max(0, d.z * 0.5 + 0.5))
-        size = rng.uniform(0.026, 0.036) * (1.0 if lod == NEAR else 1.8)
+        size = rng.uniform(0.024, 0.034)
         leaf(m, p - t * size * 0.4, t + d * rng.uniform(0.2, 0.9), d.cross(t), size, DIAMOND, col, scale(col, 1.12))
     return m
 
 
+def shoot(rng, start, turn, length, low, high, steps, wander):
+    """The points of a shoot that leaves `start` towards `turn` at `low` degrees above level and has bent up to `high` by
+    its tip, most of it early on, wandering up to `wander` degrees a step on its way."""
+    p = start.copy()
+    pts = [p.copy()]
+    for i in range(steps):
+        u = (i + 0.5) / steps
+        turn += math.radians(rng.uniform(-wander, wander))
+        a = math.radians(low + (high - low) * (1 - (1 - u) ** 2.2) + rng.uniform(-wander, wander) * 0.5)
+        p = p + (Vector((math.cos(turn), math.sin(turn), 0)) * math.cos(a) + UP * math.sin(a)) * (length / steps)
+        pts.append(p.copy())
+    return pts
+
+
+def fork(rng, pts, u, turn, spread):
+    """Where a side shoot leaves a stalk (a fraction `u` along it) and which way it heads, `spread` radians round from it
+    seen from above, from `turn` when the stalk stands upright."""
+    q, t = at_along(pts, u)
+    flat = math.atan2(t.y, t.x) if math.hypot(t.x, t.y) > 0.15 else turn
+    return q, flat + spread, math.degrees(math.asin(max(-1, min(1, t.z))))
+
+
+def stalks(m, all_, stub, wide=1.0):
+    """A shrub's stalks [(points, radius at the foot and at the tip, colour(t), worth)], the same in all three models: tubes
+    close by, thin flat ribbons further off, and in the stand-in the `stub` that are worth most, as single slivers,
+    `wide` times as wide where many were left out."""
+    if m.lod == STUB:
+        all_ = sorted(all_, key=lambda q: -q[4])[:stub]
+    for k, (pts, r0, r1, col, worth) in enumerate(all_):
+        n = len(pts) - 1
+        if m.near and r0 < 0.0025:
+            # A twig: a spike of three sides.
+            t = (pts[-1] - pts[0]).normalized()
+            x = t.cross(UP if abs(t.z) < 0.9 else Vector((1, 0, 0))).normalized()
+            y = t.cross(x)
+            ids = [m.v(pts[0] + (x * math.cos(a) + y * math.sin(a)) * r0 * 1.2, col(0)) for a in (0, 2.0944, 4.1888)]
+            tip = m.v(pts[-1], col(1))
+            for i in range(3):
+                m.face((ids[i], ids[(i + 1) % 3], tip))
+            continue
+        if m.lod == FAR and r0 < 0.0025 and k % 2:
+            continue
+        if m.near:
+            tube(m, pts, [r0 + (r1 - r0) * i / n for i in range(n + 1)], 4 if r0 > 0.0055 else 3,
+                 lambda p, d, t: scale(col(t), 0.8 + 0.3 * max(0, d.x * 0.5 + d.z)))
+            continue
+        # A ribbon turned its own way: foot, bend and tip (a short one, and all of the stand-in's, without the bend).
+        a = k * 2.39996
+        side = Vector((math.cos(a), math.sin(a), 0)) * (1.5 if m.lod == FAR else 2.2 * wide)
+        bend = n >= 3 and m.lod == FAR
+        foot = [m.v(pts[0] - side * r0, col(0), 0.0), m.v(pts[0] + side * r0, col(0), 0.0)]
+        if bend:
+            q, w = pts[n // 2], (r0 + r1) / 2
+            mid = [m.v(q - side * w, col(0.5), 0.0), m.v(q + side * w, col(0.5), 0.0)]
+            m.face((foot[0], foot[1], mid[1], mid[0]))
+            foot = mid
+        m.face((foot[0], foot[1], m.v(pts[-1], col(1), 0.0)))
+
+
 def dogwood(seed, lod):
-    """Red-barked dogwood: a round shrub of straight dark red stems from one foot, the last leaves purple."""
+    """Red-barked dogwood of three years in the row: a few old stems, grey at the foot and cut back once, with pairs of
+    shoots facing each other above the cut; round them this year's long shoots, the outer ones low at the foot and sweeping
+    up. Dull wine red, brightest on the young wood; a last purple leaf here and there."""
     rng = random.Random(seed)
     m = Mesh("Dogwood", lod, keep=0.35, grow=1.6, thin=0.0035, seed=seed)
-    reds = [lin("#6a332c"), lin("#783b30"), lin("#5e2f29"), lin("#723c31")]
-    tip_c = lin("#8a4c3b")
-    purple = [lin("#5a2a32"), lin("#6a3a2a"), lin("#4e2430")]
-    stems = 16 if lod == NEAR else 9 if lod == FAR else 5
-    for s in range(stems):
-        a = 2 * math.pi * (s + rng.random() * 0.6) / stems
-        h = Vector((math.cos(a), math.sin(a), 0))
-        tall = rng.uniform(0.7, 1.0)
-        lean = rng.uniform(62, 84)
-        base = h * rng.uniform(0.01, 0.05)
+    old = lin("#4d3a33")
+    reds = [lin("#542b29"), lin("#5e302b"), lin("#4a2627"), lin("#65352d")]
+    tip_c = lin("#7d4538")
+    purple = [lin("#4c272d"), lin("#573427"), lin("#432430")]
+    all_ = []
+    leaves = []
+    young = []
+
+    def grown(pts, r0, r1, foot, red, worth):
+        all_.append((pts, r0, r1, lambda t, a=foot, b=red: mix(a, b, t / 0.5) if t < 0.5 else mix(b, tip_c, (t - 0.5) * 1.2), worth))
+
+    for s in range(5):
+        turn = s * 2.39996 + rng.uniform(-0.5, 0.5)
+        base = Vector((math.cos(turn), math.sin(turn), 0)) * rng.uniform(0.01, 0.05) + Vector((0, 0, -0.03))
+        tall = rng.uniform(0.3, 0.52)
+        pts = shoot(rng, base, turn, tall, rng.uniform(38, 70), rng.uniform(66, 84), 3, 9)
+        red = reds[s % 4]
+        grown(pts, 0.0085, 0.0058, old, mix(old, red, 0.6), 1.0 + tall)
+        # Above the cut: pairs of shoots facing each other, each pair a quarter turn on from the last.
+        for k, u in enumerate((0.97, 0.72)[:1 + (s % 2 == 0)]):
+            for way in (0, math.pi):
+                if rng.random() < 0.12:
+                    continue
+                q, h, up = fork(rng, pts, u, turn, way + k * math.pi / 2 + rng.uniform(-0.4, 0.4))
+                tl = rng.uniform(0.26, 0.56) * (1.0 if u > 0.9 else 0.75)
+                young.append(shoot(rng, q, h, tl, rng.uniform(38, 58), rng.uniform(74, 88), 3, 8))
+                grown(young[-1], 0.0042, 0.0014, red, red, 0.4 + tl)
+    for s in range(12):
+        turn = s * 2.39996 * 1.07 + rng.uniform(-0.4, 0.4)
+        out = rng.random() ** 0.7
+        base = Vector((math.cos(turn), math.sin(turn), 0)) * (0.015 + 0.075 * out) + Vector((0, 0, -0.02))
+        tall = rng.uniform(0.42, 1.04) * (1 - 0.18 * out)
         red = reds[rng.randrange(4)]
-        pts = spine(base + Vector((0, 0, -0.03)), h, [(tall, lean, lean - 6, 4)], rng, 0.1)
-        if lod == STUB:
-            cross_strip(m, [pts[0], pts[-1]], [0.008, 0.002], lambda t: mix(scale(red, 0.7), tip_c, t), turns=(a + math.pi / 2,))
-            continue
-        tube(m, pts, [0.0075, 0.006, 0.0048, 0.0035, 0.002], 4, lambda p, d, t: scale(mix(red, tip_c, t), 0.8 + 0.3 * max(0, d.x * 0.5 + d.z)))
-        for k in range(rng.randint(1, 3)):
-            q, t = at_along(pts, rng.uniform(0.4, 0.8))
-            d = (t + h.cross(UP) * rng.uniform(-0.7, 0.7) + h * 0.3).normalized()
-            tl = rng.uniform(0.12, 0.25)
-            tube(m, [q, q + d * tl * 0.5, q + d * tl], [0.0032, 0.0025, 0.0014], 3, lambda q, dd, t: mix(red, tip_c, 0.7))
-            if rng.random() < 0.4:
-                col = vary(purple[rng.randrange(3)], rng, 0.12)
-                leaf(m, q + d * tl, (d + Vector((0, 0, -0.6))).normalized(), d.cross(UP), rng.uniform(0.06, 0.08), OVAL, col, scale(col, 1.15), curl=0.25, fold=0.2)
+        young.append(shoot(rng, base, turn, tall, 84 - 40 * out + rng.uniform(-6, 6), rng.uniform(78, 90), 4, 7))
+        grown(young[-1], 0.0052, 0.0014, mix(old, red, 0.5), red, 0.6 + tall)
+    # Twigs in facing pairs near the tips, a leaf left on the odd one.
+    for k, pts in enumerate(young):
+        for u in (rng.uniform(0.5, 0.66), rng.uniform(0.74, 0.88))[:1 + (k % 3 == 0)]:
+            for way in (0.5, -0.5):
+                q, h, up = fork(rng, pts, u, k * 1.9, way * math.pi + rng.uniform(-0.3, 0.3))
+                tl = rng.uniform(0.05, 0.16)
+                twig = shoot(rng, q, h, tl, rng.uniform(40, 55), 74, 2, 8)
+                grown(twig, 0.0021, 0.0009, reds[k % 4], reds[k % 4], 0.1 + tl)
+                if rng.random() < 0.08:
+                    leaves.append((twig[-1], h))
+    stalks(m, all_, 16, 1.4)
+    if lod != STUB:
+        for p, h in leaves:
+            col = vary(purple[rng.randrange(3)], rng, 0.12)
+            d = Vector((math.cos(h) * 0.5, math.sin(h) * 0.5, rng.uniform(-0.9, -0.4))).normalized()
+            leaf(m, p, d, d.cross(UP), rng.uniform(0.05, 0.075), OVAL, col, scale(col, 1.15), curl=0.25, fold=0.2)
     return m
 
 
 def rose(seed, lod):
-    """A field rose cut back: green and red canes from a knobbly foot, a few dark leaves, red hips."""
+    """A field rose cut back with the row at knee height: a few stout canes bow out from the graft and fork at their knuckles,
+    blunt where the blade went, thin green shoots between them, a few dark leaves, a red hip on what it missed."""
     rng = random.Random(seed)
     m = Mesh("Rose", lod, keep=0.25, grow=1.7, thin=0.0045, seed=seed)
-    canes = [lin("#3e4c24"), lin("#4e5228"), lin("#5a3424"), lin("#4a3a22")]
+    canes = [lin("#3b4526"), lin("#474a2a"), lin("#4d3626"), lin("#443a26")]
     leaves = [lin("#22381c"), lin("#2c4220"), lin("#4a2a22"), lin("#384420")]
-    hip = lin("#a41e12")
-    knob = Vector((0, 0, 0.06))
+    hip = lin("#8e2216")
+    knob = Vector((0, 0, 0.018))
     if lod != STUB:
-        tube(m, [Vector((0, 0, -0.04)), knob], [0.016, 0.018], 5, lambda p, d, t: lin("#4a3a2a"), cap=True)
-    n = 9 if lod == NEAR else 6
-    for c in range(n):
-        a = 2 * math.pi * (c + rng.random() * 0.5) / n
-        h = Vector((math.cos(a), math.sin(a), 0))
-        tall = rng.uniform(0.35, 0.6)
-        lean = rng.uniform(60, 80)
-        col = canes[rng.randrange(4)]
-        pts = spine(knob + h * 0.01, h, [(tall, lean, lean - 18, 4)], rng, 0.2)
-        if lod == STUB:
-            cross_strip(m, [pts[0], pts[-1]], [0.01, 0.003], lambda t: scale(col, 0.8 + 0.3 * t), turns=(a + math.pi / 2,))
-            continue
-        tube(m, pts, [0.0075, 0.0065, 0.0055, 0.0042, 0.003], 4, lambda p, d, t: scale(col, 0.8 + 0.3 * max(0, d.x * 0.5 + d.z)))
-        # A side shoot or two, then leaves of five small leaflets on the upper half, and a hip or two.
-        for k in range(rng.randint(1, 2)):
-            q, t = at_along(pts, rng.uniform(0.35, 0.7))
-            d = (t + h.cross(UP) * rng.uniform(-0.8, 0.8) + h * 0.4).normalized()
-            tl = rng.uniform(0.12, 0.2)
-            tube(m, [q, q + d * tl * 0.5, q + d * tl], [0.004, 0.0032, 0.002], 3, lambda q, dd, t: scale(col, 1.05))
-        for k in range(rng.randint(2, 5)):
-            q, t = at_along(pts, rng.uniform(0.4, 0.98))
-            d = (t * 0.4 + h * 0.6 + Vector((0, 0, -0.2))).normalized()
+        tube(m, [Vector((0, 0, -0.03)), knob], [0.016, 0.021], 5, lambda p, d, t: lin("#3a3026"), cap=True, far_sides=3)
+    all_ = []
+    shoots = []
+
+    def cane(pts, r0, r1, c, worth):
+        # Green below, browner towards the light and the cut.
+        all_.append((pts, r0, r1, lambda t, a=canes[c % 4], b=canes[(c + 2) % 4]: mix(a, b, 0.15 + 0.5 * t), worth))
+
+    for c in range(4):
+        turn = c * 1.75 + rng.uniform(-0.45, 0.45)
+        h = Vector((math.cos(turn), math.sin(turn), 0))
+        tall = rng.uniform(0.13, 0.24)
+        pts = shoot(rng, knob + h * 0.008, turn, tall, rng.uniform(24, 58), rng.uniform(58, 76), 3, 12)
+        cane(pts, 0.0082, 0.0066, c, 1.2)
+        for k in range(2 if c % 2 else 3):
+            q, h2, up = fork(rng, pts, 1.0 if k < 2 else 0.55, turn, (k - 0.5) * 1.7 + rng.uniform(-0.4, 0.4))
+            # Up to where the blade went: all of them end within a hand's width of one height.
+            tl = max(0.08, (rng.uniform(0.34, 0.47) - q.z) * 1.12)
+            shoots.append(shoot(rng, q, h2, tl, rng.uniform(34, 56), rng.uniform(62, 84), 3, 11))
+            cane(shoots[-1], 0.0056, 0.0041, c + k, 0.9)
+    for c in range(4):
+        turn = c * 1.61 + 0.8 + rng.uniform(-0.5, 0.5)
+        tl = rng.uniform(0.2, 0.52)
+        shoots.append(shoot(rng, knob, turn, tl, rng.uniform(20, 62), rng.uniform(56, 80), 3, 14))
+        cane(shoots[-1], 0.0034, 0.0014, c, 0.4 + tl)
+    stalks(m, all_, 12)
+    if lod == STUB:
+        return m
+    for c, pts in enumerate(shoots):
+        for k in range(rng.randint(1, 4)):
+            q, t = at_along(pts, rng.uniform(0.25, 0.98))
+            a = rng.uniform(0, 6.28)
+            h = Vector((math.cos(a), math.sin(a), 0))
+            d = (t * 0.4 + h * 0.7 + Vector((0, 0, rng.uniform(-0.45, 0.1)))).normalized()
             stalk = [q, q + d * 0.04, q + d * 0.08]
             lc = vary(leaves[rng.randrange(4)], rng, 0.12)
             for j, u in enumerate((0.3, 0.3, 0.7, 0.7, 1.0)):
@@ -579,7 +714,7 @@ def rose(seed, lod):
                 side = d.cross(UP).normalized()
                 fwd = (d * 0.6 + side * sgn * (0.8 if j < 4 else 0)).normalized()
                 leaf(m, p, fwd, fwd.cross(UP), rng.uniform(0.028, 0.036), OVAL, lc, scale(lc, 1.12), curl=0.15, fold=0.2)
-        if rng.random() < 0.55:
+        if rng.random() < 0.3:
             ball(m, pts[-1] + Vector((0, 0, 0.008)), 0.008, hip, scale(hip, 0.6))
     return m
 
