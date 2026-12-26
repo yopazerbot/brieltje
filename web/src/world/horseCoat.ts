@@ -195,15 +195,20 @@ float hRough = 0.6;
     float hPoint = clamp(vMask.x + (vMask.x > 0.004 && vMask.x < 0.996 ? (hFine - 0.5) * 0.24 + (hLock - 0.45) * 0.22 : 0.0), 0.0, 1.0) * uDark;
     vec3 hHairs = mix(hBase, uPoints, hPoint);
     // White: a star, a stripe under it, a snip; socks. Its edge is ragged hair by hair, softer on bare skin, and never the same twice.
-    float hRag = (texture(uHairs, vRest * 4.1 + hOwn * 3.0).r - 0.45) * 0.012 + (hLock - 0.45) * 0.005 + ((hFine - 0.5) * 0.014 + (hBroad - 0.5) * 0.012) * (1.0 - hBare);
+    float hRag = (texture(uHairs, vRest * 4.1 + hOwn * 3.0).r - 0.45) * 0.009 + (hLock - 0.45) * 0.005 + (hBroad - 0.5) * 0.007 * (1.0 - hBare);
     float hX = abs(hAt.z + 0.007 * sin(hAt.x * 19.0 + uSeed * 5.0) * smoothstep(0.10, 0.30, hAt.x));
     float hStar = uFace.x > 0.0 ? length(vec2((hAt.x - 0.150) * (hAt.x < 0.150 ? 0.9 : 0.6), hX)) - uFace.x : 1.0;
     float hWide = uFace.y * (0.8 + 0.35 * smoothstep(0.42, 0.56, hAt.x) + 0.25 * smoothstep(0.30, 0.16, hAt.x));
     if (uFace.y > 0.0) hStar = min(hStar, max(hX - hWide, max(hAt.x - uFace.z, 0.150 - hAt.x)));
     if (uFace.w > 0.0) hStar = min(hStar, length(vec2((hAt.x - 0.560) * 0.7, hX)) - uFace.w);
-    float hWhite = smoothstep(0.0030, -0.0030, hStar + hRag) * hHeadOn * step(-0.10, hAt.y) * smoothstep(-0.05, 0.25, dot(vRestN, vec3(0.0, 0.54464, 0.83867)));
+    // Over a centimetre white hairs stand among the coloured ones, fewer and fewer: each hair is one or the other, further off a mix.
+    float hAmong = (hFine - 0.5) * 0.75 * hClose + (hBroad - 0.5) * 0.45, hSoft = mix(0.42, 0.20, hClose);
+    float hWhite = smoothstep(0.5 - hSoft, 0.5 + hSoft, clamp(0.5 - (hStar + hRag) / 0.018, -0.2, 1.2) + hAmong * smoothstep(0.022, 0.006, abs(hStar + hRag))) * hHeadOn * step(-0.10, hAt.y) * smoothstep(-0.05, 0.25, dot(vRestN, vec3(0.0, 0.54464, 0.83867)));
     float hSock = vRest.z > 0.0 ? (vRest.x > 0.0 ? uSocks.x : uSocks.y) : (vRest.x > 0.0 ? uSocks.z : uSocks.w);
-    if (hSock > 0.0 && vRest.y < 0.70) hWhite = max(hWhite, smoothstep(0.004, -0.004, vRest.y - hSock + 1.3 * hRag));
+    if (hSock > 0.0 && vRest.y < 0.70) {
+      float hTo = vRest.y - hSock + 1.3 * hRag;
+      hWhite = max(hWhite, smoothstep(0.5 - hSoft, 0.5 + hSoft, clamp(0.5 - hTo / 0.017, -0.2, 1.2) + hAmong * smoothstep(0.028, 0.008, abs(hTo))));
+    }
     hHairs = mix(hHairs, vec3(0.62, 0.59, 0.53), hWhite);
     // The strands: each a tone of its own, dark in between.
     float hStrands = (hFine - 0.5) * (0.26 + 0.16 * hClose) + (hBroad - 0.5) * 0.40 + (hLock - 0.45) * 0.10;
@@ -235,6 +240,10 @@ float hRough = 0.6;
     hSoak = uWet * smoothstep(-0.5, 0.5, vRestN.y + 0.5 * (hLock - 0.45)) * (1.0 - 0.6 * hBare);
     hOut *= mix(vec3(1.0), 0.32 + 0.5 * sqrt(hOut), hSoak);
     hRough = mix(hRough, 0.36, hSoak);
+    // Under the dock the skin is black and dull, and no sky gets there.
+    float hDock = smoothstep(-0.70, -0.76, vRest.z) * smoothstep(1.53, 1.49, vRest.y) * smoothstep(1.20, 1.30, vRest.y) * smoothstep(0.065, 0.040, abs(vRest.x));
+    hOut *= 1.0 - 0.80 * hDock * hBare;
+    hRough = mix(hRough, 0.8, hDock * hBare);
     // In the ears and the nostrils it is dark.
     hOut *= 0.35 + 0.65 * smoothstep(0.02, 0.30, vMask.w);
     diffuseColor.rgb = hOut;

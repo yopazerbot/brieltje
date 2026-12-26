@@ -53,7 +53,7 @@ float tLine(float d, float wide) {
 `;
 
 const COLOUR = /* glsl */ `
-float tRough = 0.5, tMetal = 0.0, tHigh = 0.0;
+float tRough = 0.5, tMetal = 0.0, tHigh = 0.0, tShine = 1.0;
 {
   float tKind = floor(vLook.x * 8.0 + 0.5), tIn = vLook.y * 0.03, tShade = vLook.z;
   float tPx = length(fwidth(vRest)); // m a pixel
@@ -63,7 +63,9 @@ float tRough = 0.5, tMetal = 0.0, tHigh = 0.0;
   if (tKind < 0.5 || tKind > 3.5) {
     bool tSeat = tKind > 3.5;
     tOut = (tSeat ? uSeat : uLeather) * (0.72 + 0.56 * tShade) * (1.0 + 0.34 * tCloud + 0.10 * tGrain + 0.06 * tFine);
-    tRough = (tSeat ? 0.46 : 0.54) + 0.14 * tCloud + 0.08 * tGrain;
+    // Oiled leather, not lacquer: dull on the flaps, a soft shine only where one sits.
+    tRough = (tSeat ? 0.56 : 0.80) + 0.12 * tCloud + 0.08 * tGrain;
+    tShine = tSeat ? 0.8 : 0.42;
     tHigh = (0.00009 * tGrain + 0.00004 * tFine) * tNear;
     if (!tSeat) {
       // Along its edge it is burnished dark; a row of stitches runs beside that.
@@ -106,6 +108,7 @@ float tRough = 0.5, tMetal = 0.0, tHigh = 0.0;
   if (tMetal < 0.5) {
     tOut *= mix(1.0, tKind > 0.5 && tKind < 1.5 ? 0.58 : 0.74, uWet);
     tRough = mix(tRough, tKind > 0.5 && tKind < 1.5 ? 0.7 : 0.22, uWet);
+    tShine = mix(tShine, 1.0, uWet);
   }
   diffuseColor.rgb = tOut;
 }
@@ -113,7 +116,8 @@ float tRough = 0.5, tMetal = 0.0, tHigh = 0.0;
 
 const SKY = /* glsl */ `
 reflectedLight.indirectDiffuse *= 0.25 + 0.75 * vLook.w;
-reflectedLight.indirectSpecular *= 0.35 + 0.65 * vLook.w;
+reflectedLight.indirectSpecular *= (0.35 + 0.65 * vLook.w) * tShine;
+reflectedLight.directSpecular *= tShine;
 `;
 
 export function horseTack(look: HorseTack, hair: THREE.Data3DTexture): THREE.MeshStandardMaterial {
