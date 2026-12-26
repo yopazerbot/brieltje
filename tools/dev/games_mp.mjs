@@ -892,7 +892,10 @@ const CHURCH = {
     await bob.evaluate("briel.travel('sparrenhof')");
     await bob.waitFor(`${party}?.t == null`, 30000).catch(() => {});
     ok('at the Sparrenhof he hears no more of it', (await state(bob))?.t == null);
+    await landed(bob);
+    await bob.sleep(6000); // (the way there has to be over before the way back can begin)
     await bob.evaluate("briel.travel('church')");
+    await bob.waitFor(`Math.hypot(briel.player.x - ${CHURCH_SWITCH.x}, briel.player.z - ${CHURCH_SWITCH.z}) < 90`, 60000).catch(() => {});
     await landed(bob);
     ok('back in the crossing', (await go(bob, 4.6, 0.6, down + Math.PI)) < 0.1);
     await bob.sleep(1500);
