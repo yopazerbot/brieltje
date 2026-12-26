@@ -93,8 +93,9 @@ const BOTH = /* glsl */ `
     spLean += spRise( g * 21.0 ) * 0.05 * near;
   } else if ( spKind == K_EDGE ) {
     // The same paint on the frame round a door, the joint with its leaf a line 4 metres across the grain: as a gap of three
-    // millimetres it was thinner than a dot of the picture, and stood round every shut door as dashes.
-    float line = hmLine( abs( g.y - 4.0 ), 0.0016, max( fwidth( g.y ), 1e-5 ) );
+    // millimetres it was thinner than a dot of the picture, and stood round every shut door as dashes. From further off it draws in a
+    // little: what of it fell past this edge, on the leaf that knows nothing of it, was missing as dots again.
+    float across = max( fwidth( g.y ), 1e-5 ), line = hmLine( abs( g.y - 4.0 - clamp( across * 0.6 - 0.0016, 0.0, 0.002 ) ), 0.0016, across );
     c *= ( 0.98 + 0.03 * spN( g * 0.7 ) ) * ( 1.0 - 0.8 * line );
     spRough = mix( spRough + 0.04 * ( spN( g * 1.9 ) - 0.5 ), 0.9, line );
   }
