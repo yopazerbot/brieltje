@@ -5192,7 +5192,10 @@ let inside = false; // in the house's rooms or on its stairs: the minimap names 
 let last = performance.now();
 /** Development only (briel.hold): input held on top of the real one each frame, for checks and recordings. */
 let devHold: Partial<typeof NO_INPUT> | null = null;
+/** While the world loads nothing of it is drawn (see `warm.draw` below): it is kept up to date so often (ms), not every frame, which took a tenth of the loading's time. */
+const BEHIND_MS = 250;
 renderer.setAnimationLoop((now: number) => {
+  if (menu.onStartScreen && !warm.on && !testing && !input.padName && now - last < BEHIND_MS) return;
   const took = (now - last) / 1000, dt = Math.min(took, 0.05), began = performance.now();
   last = now;
   frameLog.tick(now); // the last 10 s of frame times, for a report (ui/reportLog.ts)
