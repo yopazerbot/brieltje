@@ -46,8 +46,8 @@ const box = new THREE.BoxGeometry(0.1, 0.1, 0.1);
 const smooth = (k) => (k <= 0 ? 0 : k >= 1 ? 1 : k * k * (3 - 2 * k));
 const PARTS = { handL: 'WristL', handR: 'WristR', elbowL: 'LowerArmL', elbowR: 'LowerArmR', hips: 'Body', head: 'Head' };
 
-/** Somebody `secs` on a rope of 14 m, 6 m up: `at(t)` gives where (d), the way they face (dir), their lean and how far they hang; `each` sees every frame. */
-const cross = (kind, secs, at, each) => {
+/** Somebody `secs` on a rope of 14 m, 6 m up: `at(t)` gives where (d), the way they face (dir), their lean and how far they hang; `each` sees every frame; `eyes`: with the arms as your own eyes see them. */
+const cross = (kind, secs, at, each, eyes = false) => {
   const rope = new WayRope({ id: 'x', kind: 'single', a: [0, 6, 0], b: [0, 6, -14], sag: 0.6, dip: 0.6, decks: [6, 6] });
   const body = buildSwat('', '#888', { main: '#444', dark: '#222' }, new THREE.MeshBasicMaterial(), box, box, null, undefined, kind);
   const holder = new THREE.Group().add(body.root), bones = {}, walker = new RopeWalker(), onto = new Onto();
@@ -57,7 +57,7 @@ const cross = (kind, secs, at, each) => {
     const t = i * dt, { d, dir = 1, lean = 0, hang = 0, swung = 0 } = at(t), on = d > -0.25 && d < 14.25;
     rope.swung = swung;
     const [x, z, feet] = [0, -d, rope.floor(d) - HANG * hang];
-    const play = on ? walker.step(dt, rope, d, x, feet, z, dir, lean, hang) : (walker.off?.() ?? null);
+    const play = on ? walker.step(dt, rope, d, x, feet, z, dir, lean, hang, eyes) : (walker.off?.() ?? null);
     face = play ? onto.turn(play.yaw, true, face, dt) : onto.turn(0, false, NaN, dt);
     const gap = feet - y;
     y = i === 0 || Math.abs(gap) > 0.6 || play?.hang ? feet : y + gap * (1 - Math.exp(-dt * 20)); // (world/footCam.ts)
@@ -110,16 +110,16 @@ test('the arms hang low on a calm rope, and come up as it swings or as they lean
 
 test('stepping onto a rope, over it, round on it and off it, nothing of the figure jumps', (t) => {
   t.mock.method(Math, 'random', () => 0.37);
-  for (const kind of [0, 1]) {
+  for (const kind of [0, 1]) for (const eyes of [false, true]) {
     const top = {};
     // To halfway and a stand; round; back a bit; round again before that is done; and on to the end.
     cross(kind, 26, (s) => {
       const d = s < 6 ? walk(s) : s < 7.5 ? walk(6) : s < 9.5 ? walk(6) - 0.9 * (s - 7.5) : walk(6) - 1.8 + 0.9 * (s - 9.5);
       return { d, dir: s > 6.5 && s < 9.1 ? -1 : 1, lean: d > 0.3 && d < 13.7 ? 0.15 * Math.sin(s * 1.7) : 0 };
-    }, ({ jump, i }) => { if (i > 20) most(top, jump); });
-    const all = `figure ${kind}: ${said(top)} m/s in one frame`;
+    }, ({ jump, i }) => { if (i > 20) most(top, jump); }, eyes);
+    const all = `figure ${kind}${eyes ? ', own eyes' : ''}: ${said(top)} m/s in one frame`;
     if (process.env.SAY) console.log(all);
-    assert.ok(Object.entries(top).every(([n, v]) => v < (n === 'hips' || n === 'head' ? 2.5 : 7)), all);
+    assert.ok(Object.entries(top).every(([n, v]) => v < (n === 'hips' || n === 'head' ? 2.5 : 6)), all);
   }
 });
 
@@ -143,15 +143,15 @@ test('whoever stops on a rope finishes the step, both feet on it, and whoever go
 
 test('letting down to the hands, by slipping or on purpose, and up again: the body goes with it and the hands hold the rope', (t) => {
   t.mock.method(Math, 'random', () => 0.37);
-  for (const kind of [0, 1]) for (const [name, secs, limit] of [['slipping', 0.42, 20], ['on purpose', 0.75, 9]]) {
+  for (const kind of [0, 1]) for (const eyes of [false, true]) for (const [name, secs, limit] of [['slipping', 0.42, 12], ['on purpose', 0.75, 8.5]]) {
     const top = {};
     let high = 0, off = 0;
     cross(kind, 11, (s) => ({ d: Math.min(5, walk(s)), lean: s > 6 && s < 7 && name === 'slipping' ? 0.6 * (s - 6) : 0, hang: s < 7 ? 0 : s < 9 ? smooth((s - 7) / secs) : 1 - smooth((s - 9) / 0.95) }), ({ t: s, jump, now, holder, play }) => {
       if (s > 6.5) most(top, jump);
       if (s > 7) high = Math.max(high, now.hips.y - holder.position.y);
       if (s > 7.9 && s < 8.9) for (const h of ['handL', 'handR']) off = Math.max(off, Math.abs(now[h].distanceTo(play.hands[h === 'handL' ? 0 : 1].at)));
-    });
-    const all = `figure ${kind}, ${name}: ${said(top)} m/s in one frame, the hips ${high.toFixed(2)} m over its place at most, the wrists ${(off * 100).toFixed(1)} cm from the rope`;
+    }, eyes);
+    const all = `figure ${kind}${eyes ? ', own eyes' : ''}, ${name}: ${said(top)} m/s in one frame, the hips ${high.toFixed(2)} m over its place at most, the wrists ${(off * 100).toFixed(1)} cm from the rope`;
     if (process.env.SAY) console.log(all);
     assert.ok(Object.values(top).every((v) => v < limit), all);
     assert.ok(high < 1.05 && off < 0.19, all);

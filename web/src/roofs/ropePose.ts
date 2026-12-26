@@ -26,6 +26,8 @@ const ROUND = { turn: 4.8, eyes: 12 };
  */
 const ARMS = { up: 1.4, wide: 0.17, ahead: [0.3, 0.92], long: [0.585, 0.61], calm: -0.68, busy: 0.08, eyes: -0.1, lean: 1.05, quick: 0.5, wave: 0.36, beat: 9, in: 0.6, off: 0.45 } as const;
 /** What makes the arms busy: a lean (1/rad), how fast it goes (s/rad), the rope under you going aside (s/m); how fast they get so, and calm again (1/s) */
+/** Which way the elbows point from the middle of the arm (m: up, forward): held out, and going down to the rope and up with it. */
+const ELBOW = { held: [-0.5, -0.5], down: [0, -0.6] };
 const BUSY = { lean: 2.1, quick: 0.8, rope: 1.5, comes: 4, goes: 0.8 };
 
 const clamp = (v: number, a: number, b: number): number => Math.max(a, Math.min(b, v));
@@ -203,7 +205,7 @@ export class RopeWalker {
     }
     // The hands: out as they step on, down again before the end; round on a bridge they let go of one rope and take the other.
     const put = ease(this.on / ARMS.in) * ease(Math.min(d, length - d) / ARMS.off);
-    const lead = bridge ? (eyes ? 0.38 : 0.24) : eyes ? 0.36 : 0.04;
+    const lead = bridge ? (eyes ? 0.38 : 0.24) : eyes ? 0.1 : 0.04;
     const holds = bridge ? ease((Math.abs(cos) - 0.3) / 0.5) : 1;
     if (bridge ? holds < 0.02 || this.on <= dt : hang <= 0) this.holds.put(d + lead * cos, (bridge ? -STEP.hand : STEP.hang) * 0.5 * Math.sign(cos));
     else this.holds.step(dt, d + lead * cos, bridge ? STEP.hand : STEP.hang);
@@ -235,32 +237,31 @@ export class RopeWalker {
       hand.palm.set(rx * s * up * 0.5, -1, rz * s * up * 0.5);
       const open = lerp(-0.1, -0.25, this.busy);
       hand.curl.fill(open);
+      const down = ease(hang * 1.8);
       if (hang > 0) {
         // Down off it: both hands down to the rope, which goes up past the chest till it is over them; hand over hand along it.
-        const k = ease(hang * 1.8);
         rope.point(this.holds.at[i] / length, P);
         V.set(P.x + rx * s * 0.015, P.y + 0.05 * arc, P.z + rz * s * 0.015).sub(FROM);
         const reach = V.length();
         let there = Math.atan2(V.y, (V.x * rx + V.z * rz) * s);
         if (there > Math.PI / 2) there -= 2 * Math.PI; // round under the shoulder and up on the inside, not over it
-        round = lerp(round, there, k);
-        front = lerp(front, (V.x * wx + V.z * wz) / Math.max(reach, 0.01), k);
-        far = lerp(far, reach, k);
-        hand.along.lerp(V.set(rx * s * 0.12 + wx * 0.15, 1, rz * s * 0.12 + wz * 0.15), k);
-        hand.palm.lerp(V.set(-rx * s, 0.1, -rz * s), k);
-        hand.curl.fill(lerp(open, 1.2 - 0.7 * arc, k));
+        round = lerp(round, there, down);
+        front = lerp(front, (V.x * wx + V.z * wz) / Math.max(reach, 0.01), down);
+        far = lerp(far, reach, down);
+        hand.along.lerp(V.set(rx * s * 0.12 + wx * 0.15, 1, rz * s * 0.12 + wz * 0.15), down);
+        hand.palm.lerp(V.set(-rx * s, 0.1, -rz * s), down);
+        hand.curl.fill(lerp(open, 1.2 - 0.7 * arc, down));
       }
       const flat = Math.sqrt(1 - Math.min(1, front * front));
       const [side, high] = [Math.cos(round) * flat, Math.sin(round) * flat];
       hand.at.set((rx * side * s + wx * front) * far, high * far, (rz * side * s + wz * front) * far);
-      // The elbow under and behind a hand out to the side, outside and behind one over or under the shoulder, behind one before
-      // the chest: never in line with it, there it whips round.
-      const [level, upright] = [Math.max(0, side), Math.abs(high)];
-      const [out, back] = [0.25 * upright * (1 - level), -0.1 * level - 0.25 * upright * (1 - level) - 0.35 * Math.max(0, -side)];
+      // The elbow under and behind a hand held out, behind one that goes down to the rope and up with it: never in line with the
+      // hand, there it whips round. Well away from it too: with a foot over the edge the shoulders hang 17 cm lower than this counts on.
       hand.elbow.copy(hand.at).multiplyScalar(0.5).add(FROM);
-      hand.elbow.x += rx * s * out + wx * back;
-      hand.elbow.y -= 0.32 * level;
-      hand.elbow.z += rz * s * out + wz * back;
+      const back = lerp(ELBOW.held[1], ELBOW.down[1], down);
+      hand.elbow.x += wx * back;
+      hand.elbow.y += lerp(ELBOW.held[0], ELBOW.down[0], down);
+      hand.elbow.z += wz * back;
       hand.at.add(FROM);
     }
     const over = tip * (1 - hang) * 0.8;
