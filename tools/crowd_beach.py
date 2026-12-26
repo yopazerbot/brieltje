@@ -1,5 +1,5 @@
-"""The beach crew: the Zombies game's zombies as holidaymakers who never made it home, for the part of a game night that is for
-16 and older. Off unless the host switches it on (web/src/world/beach.ts); the usual horde's files are not touched.
+"""The beach crew: the Zombies game's zombies as holidaymakers who never made it home, for some waves of the Zombies
+game (web/shared/crews.mjs, drawn by web/src/world/beach.ts); the usual horde's files are not touched.
 
     blender -b -P tools/crowd_beach.py -- [--pack tools/.bin/mpfb_pack/data] [--only overall ...] [--out web/public/models]
 
@@ -279,7 +279,7 @@ class Look:
                 far = (s.co[i] - at) @ n
                 s.co[i] -= n * max(0.0, far - 0.0025) * near
                 goes = form.of_nearest(self.whole, s.co[i:i + 1], lies)[0]
-                s.w[i] = {b: s.w[i].get(b, 0) * (1 - near) + goes.get(b, 0) * near for b in {*s.w[i], *goes}}
+                s.w[i] = {b: s.w[i].get(b, 0) * (1 - near) + goes.get(b, 0) * near for b in sorted({*s.w[i], *goes})}
         if band and self.fine:
             under = top(s.co) - s.co[:, 2]  # (the pack's cloth may end a little lower than asked)
             s = split(s, under - under.min() - band, "band")
@@ -752,7 +752,7 @@ def bathrobe(L, piece, uv, hem):
     mid = np.array([*c, 0])
     in_, shut = (0.05 * k, 0.09 * k) if fine else (0.015 * k, 0.04 * k)
     inner = np.concatenate([co[-many:], (co[-many:] - mid) * [0.93, 0.93, 1] + mid + [0, 0, in_], (co[-many:] - mid) * [0.001, 0.001, 1] + mid + [0, 0, shut]])
-    whole = {b: sum(w.get(b, 0) for w in skirt.w[-many:]) / many for b in {b for w in skirt.w[-many:] for b in w}}
+    whole = {b: sum(w.get(b, 0) for w in skirt.w[-many:]) / many for b in sorted({b for w in skirt.w[-many:] for b in w})}
     L.add((inner, [dict(w) for w in skirt.w[-many:]] * 2 + [dict(whole) for _ in range(many)], form.grid(3, many, True)), [BOTTOM if n < many else DARK for n in range(2 * many)], SECOND)  # shut inside: nothing to see from below
     # The rest, open in front down to where it is crossed over and all round the neck.
     low = closed(T, k)
@@ -875,7 +875,7 @@ def lifeguard(L):
     goes = form.of_nearest(L.whole, vest.co, L.whole.tree())
     for i in np.flatnonzero(near > 0):
         q = float(near[i]) * 0.85
-        vest.w[i] = {b: vest.w[i].get(b, 0) * (1 - q) + goes[i].get(b, 0) * q for b in {*vest.w[i], *goes[i]}}
+        vest.w[i] = {b: vest.w[i].get(b, 0) * (1 - q) + goes[i].get(b, 0) * q for b in sorted({*vest.w[i], *goes[i]})}
     vest.co[:, :2] += unit(vest.co[:, :2] - [0, T["Hips"][1]]) * near[:, None] * 0.009 * k
     cloth = vest.tree()
     e = head.eye

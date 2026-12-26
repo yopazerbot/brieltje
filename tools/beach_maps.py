@@ -193,10 +193,11 @@ def body(pack, asset, sheet, sun, seed):
     return out
 
 
-def face(pack, asset, m, own, seed, own_eyes, neck, bald=0.0, nape=0.0):
+def face(pack, asset, m, own, seed, own_eyes, neck, bald=0.0, nape=0.0, burn=1.0, ring=(1, 1, 1)):
     """A face as the villagers' stack has them (tools/crowd_maps.py): the head, the eyes, a brow and the lashes. `m`: a mesh with that
     face, for where on the head everything lies; `neck`: the mesh, the seed and the sun of the body it goes over into; `bald`: how much
-    of the crown has no stubble but sunburn; `nape`: how much of that is shaved, for a bathing cap."""
+    of the crown has no stubble but sunburn; `nape`: how much of that is shaved, for a bathing cap; `burn`: how much sun it had; `ring`:
+    the colour round its eyes (tools/ward_maps.py)."""
     out = np.full((N, N, 4), 0.5, np.float32)
     out[..., 3] = 1
     c, hair = skin(pack, asset, True)
@@ -219,7 +220,7 @@ def face(pack, asset, m, own, seed, own_eyes, neck, bald=0.0, nape=0.0):
     sun = 1.05 * near(0, -0.032, nose, 0.024) + 0.9 * near(0.040, -0.028, -0.004, 0.024) + 0.75 * smooth(0.028, 0.05, y) * smooth(-0.1, -0.03, z) + 0.55 * near(0, -0.085, 0.0, 0.02)
     top = smooth(0.35, 0.8, n[..., 1]) * smooth(0.04, 0.07, y)
     sun = np.maximum(np.where(z < -0.05, 0.9 * smooth(0.2, 0.6, n[..., 1]) * (y < 0.05), sun), bald * top)  # the ears' tops too
-    s = burnt(s, np.clip(sun, 0, 1) * skin_, P, seed + 40) * np.where(skin_, 1.16, 1)[..., None]  # it hangs its head: that lies in the shade
+    s = burnt(s, np.clip(sun, 0, 1) * burn * skin_, P, seed + 40) * np.where(skin_, 1.16, 1)[..., None]  # it hangs its head: that lies in the shade
     under, of, how = neck  # at its lower edge it is what the body is there
     under = sheet if under is m else Sheet(under, (own,), 0)
     high = under.p[..., 1]
@@ -230,6 +231,7 @@ def face(pack, asset, m, own, seed, own_eyes, neck, bald=0.0, nape=0.0):
     for u, v in EYES_AT:
         x, y = tx0 + (u - sx0) / (sx1 - sx0) * (tx1 - tx0), ty0 + (v - sy0) / (sy1 - sy0) * (ty1 - ty0)
         s *= 1 - 0.5 * np.exp(-(((xx - x) / 0.034) ** 2 + ((1 - yy - y) / 0.05) ** 2))[..., None]
+        s *= 1 - (1 - np.array(ring)) * np.exp(-(((xx - x - 0.006) / 0.040) ** 2 + ((1 - yy - y) / 0.058) ** 2) ** 2)[..., None]
     out[..., :3] = np.minimum(0.95, s)
     x, y, k = FACE_AT["eye"]
     e = eyes(lin(load(pack / "eyes/materials/bluegreen_eye.png", 512)))
@@ -344,20 +346,33 @@ def light_figures(path, col):
             base = base + (np.array([0.46, 0.365, 0.25]) - base) * sand
             two.append(np.clip(base * (0.4 + 0.6 * m["sky"])[:, None], 0, 1))
             flag += np.where(slot == 0, 8 if look else 4, 0)
-        byte = lambda a: np.round(a * 255).astype(np.uint8)
-        full = np.full((len(P), 1), 255, np.uint8)
-        nor = np.zeros((len(P), 4), np.int8)
-        nor[:, :3] = np.round(m["nor"] * 127)
-        parts = [("POSITION", 5126, "VEC3", P.astype("<f4")), ("NORMAL", 5120, "VEC4", nor), ("COLOR_0", 5121, "VEC4", np.hstack([byte(two[0]), full])), ("_SECOND", 5121, "VEC4", np.hstack([byte(two[1]), flag[:, None].astype(np.uint8)])),
-                 ("JOINTS_0", 5121, "VEC4", m["joints"].astype(np.uint8)), ("WEIGHTS_0", 5121, "VEC4", m["weights"].astype(np.uint8))]
-        raw = np.hstack([np.ascontiguousarray(a).view(np.uint8).reshape(len(P), -1) for *_, a in parts])
-        _, first, to = np.unique(raw, axis=0, return_index=True, return_inverse=True)  # points that differed only in their places are one now
-        idx = first[to.reshape(-1)][m["faces"].reshape(-1)]
-        order = list(dict.fromkeys(idx.tolist()))
-        now = np.zeros(len(P), int)
-        now[order] = np.arange(len(order))
-        out.append((name, m["extras"], [(k, t, "VEC3" if k == "NORMAL" else w, a[order]) for k, t, w, a in parts], now[idx]))
-    j = dict(asset=dict(version="2.0", generator="tools/beach_maps.py"), extensionsUsed=["KHR_mesh_quantization"], extensionsRequired=["KHR_mesh_quantization"], scene=0, scenes=[dict(nodes=list(range(len(out))))],
+        out.append(light_figure(name, m, np.hstack([byte(two[0]), np.full((len(P), 1), 255, np.uint8)]), np.hstack([byte(two[1]), flag[:, None].astype(np.uint8)])))
+    write_light(path, out, "tools/beach_maps.py")
+
+
+def byte(a):
+    return np.round(a * 255).astype(np.uint8)
+
+
+def light_figure(name, m, first, second):
+    """One of Low's figures with these colours on its points, ready for `write_light`."""
+    P = m["pos"]
+    nor = np.zeros((len(P), 4), np.int8)
+    nor[:, :3] = np.round(m["nor"] * 127)
+    parts = [("POSITION", 5126, "VEC3", P.astype("<f4")), ("NORMAL", 5120, "VEC4", nor), ("COLOR_0", 5121, "VEC4", first), ("_SECOND", 5121, "VEC4", second),
+             ("JOINTS_0", 5121, "VEC4", m["joints"].astype(np.uint8)), ("WEIGHTS_0", 5121, "VEC4", m["weights"].astype(np.uint8))]
+    raw = np.hstack([np.ascontiguousarray(a).view(np.uint8).reshape(len(P), -1) for *_, a in parts])
+    _, one, to = np.unique(raw, axis=0, return_index=True, return_inverse=True)  # points that differed only in their places are one now
+    idx = one[to.reshape(-1)][m["faces"].reshape(-1)]
+    order = list(dict.fromkeys(idx.tolist()))
+    now = np.zeros(len(P), int)
+    now[order] = np.arange(len(order))
+    return name, m["extras"], [(k, t, "VEC3" if k == "NORMAL" else w, a[order]) for k, t, w, a in parts], now[idx]
+
+
+def write_light(path, out, tool):
+    """The light figures' file."""
+    j = dict(asset=dict(version="2.0", generator=tool), extensionsUsed=["KHR_mesh_quantization"], extensionsRequired=["KHR_mesh_quantization"], scene=0, scenes=[dict(nodes=list(range(len(out))))],
              nodes=[], meshes=[], accessors=[], bufferViews=[], buffers=[{}])
     buf = bytearray()
 

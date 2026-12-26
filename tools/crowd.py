@@ -181,6 +181,10 @@ def villagers():
 
 
 # ---- The person.
+# How far each finger's three joints are bent in a hand that hangs (tools/crowd_ward.py has a hand that holds something).
+HANG = (("index", (14, 22, 14)), ("middle", (20, 26, 16)), ("ring", (24, 28, 18)), ("pinky", (26, 28, 18)), ("thumb", (4, 10, 12)))
+
+
 def person(look, pack, bend=True, whole=False):
     """`bend`: the fingers a little bent, for who has no finger bones of its own in the game. `whole`: MakeHuman's own clothes, and
     the body also where they hide it (tools/cloth_drape.py)."""
@@ -216,7 +220,7 @@ def person(look, pack, bend=True, whole=False):
         across = (rig.data.bones[f"index_01_{s}"].head_local - rig.data.bones[f"pinky_01_{s}"].head_local).normalized()
         along = (rig.data.bones[f"middle_01_{s}"].head_local - hand.head_local).normalized()
         palm = across.cross(along) * (1 if s == "r" else -1)
-        for f, deg in (("index", (14, 22, 14)), ("middle", (20, 26, 16)), ("ring", (24, 28, 18)), ("pinky", (26, 28, 18)), ("thumb", (4, 10, 12))):
+        for f, deg in HANG:
             for n in (1, 2, 3):
                 pb = rig.pose.bones.get(f"{f}_0{n}_{s}")
                 if not pb:
@@ -322,7 +326,7 @@ def eased(part, arms):
                 for bone, x in w[b].items():
                     mean[bone] = mean.get(bone, 0) + x / len(near[v])
             k = 0.5 * how[v]
-            new[v] = {bone: (1 - k) * w[v].get(bone, 0) + k * mean.get(bone, 0) for bone in {*w[v], *mean}}
+            new[v] = {bone: (1 - k) * w[v].get(bone, 0) + k * mean.get(bone, 0) for bone in sorted({*w[v], *mean})}
         for v, x in new.items():
             w[v] = x
     return how
@@ -503,7 +507,7 @@ def refined(co, w, faces, slots, limit=0.03):
             if k not in half:
                 half[k] = len(co)
                 co.append((co[a] + co[b]) / 2)
-                w.append({n: (w[a].get(n, 0) + w[b].get(n, 0)) / 2 for n in {*w[a], *w[b]}})
+                w.append({n: (w[a].get(n, 0) + w[b].get(n, 0)) / 2 for n in sorted({*w[a], *w[b]})})
             return half[k]
 
         out = []
@@ -847,7 +851,7 @@ def cut(co, w, faces, uv, field, at):
                 if key not in new:
                     new[key] = len(co)
                     co.append(co[i].lerp(co[j], t))
-                    w.append({b: w[i].get(b, 0) * (1 - t) + w[j].get(b, 0) * t for b in {*w[i], *w[j]}})
+                    w.append({b: w[i].get(b, 0) * (1 - t) + w[j].get(b, 0) * t for b in sorted({*w[i], *w[j]})})
                     val.append(at)
                 g.append(new[key])
                 on.append(new[key])
@@ -890,8 +894,8 @@ def with_arm(c, b, faces, T):
         if k > 0 and at:
             near = [(b["w"][i], 1 / ((b["co"][i] - at).length + 1e-4)) for i in own[n]]
             of = sum(x for _, x in near)
-            skin = {q: sum(x.get(q, 0) * y for x, y in near) / of for q in {q for x, _ in near for q in x}}
-            w = {q: w.get(q, 0) * (1 - k) + skin.get(q, 0) * k for q in {*w, *skin}}
+            skin = {q: sum(x.get(q, 0) * y for x, y in near) / of for q in sorted({q for x, _ in near for q in x})}
+            w = {q: w.get(q, 0) * (1 - k) + skin.get(q, 0) * k for q in sorted({*w, *skin})}
         out.append(w)
     return out
 

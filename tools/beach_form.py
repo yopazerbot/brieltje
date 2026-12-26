@@ -176,7 +176,7 @@ def split(s, field, mark, near=0.24):
     for i, (_, j, q) in best.items():
         a, b = where[i, j]
         co[i] = s.co[i] + (s.co[j] - s.co[i]) * q
-        w[i] = {b_: s.w[i].get(b_, 0) * (1 - q) + s.w[j].get(b_, 0) * q for b_ in {*s.w[i], *s.w[j]}}
+        w[i] = {b_: s.w[i].get(b_, 0) * (1 - q) + s.w[j].get(b_, 0) * q for b_ in sorted({*s.w[i], *s.w[j]})}
         onto[i] = tuple(x + (y - x) * q for x, y in zip(a, b))
         val[i] = 0.0
     s = Skin(s.co, s.w, s.faces, [[onto.get(i, c) for i, c in zip(f, u)] for f, u in zip(s.faces, s.uv)], s.marks)
@@ -209,7 +209,7 @@ def split(s, field, mark, near=0.24):
                 if key not in new:
                     new[key] = len(co)
                     co.append(co[i] + (co[j] - co[i]) * t)
-                    w.append({b: w[i].get(b, 0) * (1 - t) + w[j].get(b, 0) * t for b in {*w[i], *w[j]}})
+                    w.append({b: w[i].get(b, 0) * (1 - t) + w[j].get(b, 0) * t for b in sorted({*w[i], *w[j]})})
                     val.append(0.0)
                 for g, gu in two:
                     g.append(new[key])
@@ -572,7 +572,7 @@ def of_nearest(s, P, tree=None):
         at, _, n, _ = tree.find_nearest(Vector(p))
         near = [(s.w[i], 1 / (np.linalg.norm(s.co[i] - at) + 1e-4)) for i in s.faces[n]]
         of = sum(x for _, x in near)
-        out.append({b: sum(w.get(b, 0) * x for w, x in near) / of for b in {b for w, _ in near for b in w}})
+        out.append({b: sum(w.get(b, 0) * x for w, x in near) / of for b in sorted({b for w, _ in near for b in w})})
     return out
 
 

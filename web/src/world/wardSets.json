@@ -1,0 +1,32 @@
+{
+  "slots": ["skin", "hair", "top", "bottom", "shoes", "acc", "acc2", "legs", "frame", "white", "dark", "metal", "tyre", "leather"],
+  "glow": {"overall": 1.0, "shirt": 0.12, "farmer": 0.05},
+  "hems": {"shirt": [0.445, 0.474, 1], "farmer": [0.405, 0.448, 1], "big": [0.59, 0.655, 1], "overall": [0.324, 0.424, 0.7]},
+  "sets": {
+    "shirt": [
+      {"skin": "#c0c3b8", "hair": "#2b1f18", "top": "#e4e0d6", "bottom": "#a9c9cf", "acc": "#c0262a", "acc2": "#c0262a", "frame": "#f1eee6"},
+      {"skin": "#b4bcb3", "hair": "#3a2418", "top": "#dcd8cf", "bottom": "#b7cdb8", "acc": "#a81f2c", "acc2": "#e8e4da", "frame": "#f1eee6"},
+      {"skin": "#c2c3b7", "hair": "#2a62b8", "top": "#e2dfd6", "acc": "#c0262a", "acc2": "#e8e4da", "frame": "#cfe0dd", "tyre": "#7fd83a"},
+      {"skin": "#bac0bb", "hair": "#2f8fb0", "top": "#d5dcdc", "acc": "#b3222e", "acc2": "#b3222e", "frame": "#cfe0dd", "tyre": "#c8dc3c"}
+    ],
+    "overall": [
+      {"skin": "#babeb3", "hair": "#4a4038", "top": "#3f7d86", "bottom": "#3f7d86", "shoes": "#e7e4db", "acc": "#2d5f68", "acc2": "#9fc9b4", "frame": "#d9d6c4", "white": "#7fb0b4", "leather": "#a9c9cf", "tyre": "#fff2cf", "dark": "#24272b"},
+      {"skin": "#b3bbb6", "hair": "#4a4038", "top": "#4a6f9c", "bottom": "#4a6f9c", "shoes": "#3c4650", "acc": "#365479", "acc2": "#b9c4d6", "frame": "#8f9c7a", "white": "#6f8fb4", "leather": "#dfe4e2", "tyre": "#fff2cf", "dark": "#24272b"},
+      {"skin": "#bec1b3", "hair": "#5a3a24", "top": "#4d8a5c", "bottom": "#4d8a5c", "shoes": "#e7e4db", "acc": "#356a44", "acc2": "#2f4c8c", "frame": "#f1eee6", "white": "#ece8dc"},
+      {"skin": "#b1b9b3", "hair": "#3a3430", "top": "#5d9468", "bottom": "#467a54", "shoes": "#2e3a34", "acc": "#386848", "acc2": "#a3282c", "frame": "#f1eee6", "white": "#ece8dc"}
+    ],
+    "farmer": [
+      {"skin": "#bfc2b6", "hair": "#8d8880", "top": "#cfdcdc", "shoes": "#6f8896", "acc2": "#4f7f9c", "frame": "#dfe8e6", "tyre": "#d8c65a", "white": "#ece9df"},
+      {"skin": "#b7beb7", "hair": "#6d6860", "top": "#cfdac6", "shoes": "#7a6f88", "acc2": "#5f8a5a", "frame": "#dfe8e6", "tyre": "#7fd83a", "white": "#ece9df"},
+      {"skin": "#c0c0b3", "hair": "#6b6256", "top": "#8fa9cc", "bottom": "#8fa9cc", "shoes": "#5a4030", "acc": "#2f4a7c", "acc2": "#2f4a7c", "frame": "#d8b890", "white": "#e9e6da"},
+      {"skin": "#b4bbb8", "hair": "#57514a", "top": "#b98f8f", "bottom": "#b98f8f", "shoes": "#34303a", "acc": "#6f2430", "acc2": "#7c2836", "frame": "#d8b890", "white": "#e9e6da"}
+    ],
+    "big": [
+      {"skin": "#b2b8ad", "hair": "#8f8b84", "top": "#e6e3da", "bottom": "#3a3f49", "shoes": "#2a211b", "legs": "#2b2e35", "acc": "#c0262a", "acc2": "#2b5fa8", "frame": "#f1eee6"},
+      {"skin": "#aab3b0", "hair": "#5a544c", "top": "#dfe1da", "bottom": "#5a4c3c", "shoes": "#3a2618", "legs": "#3d352b", "acc": "#c0262a", "acc2": "#2b5fa8", "frame": "#f1eee6"},
+      {"skin": "#b1b3a4", "hair": "#c9c5bb", "top": "#e6e3da", "bottom": "#2c3a34", "shoes": "#1f1c1a", "legs": "#23282a", "acc": "#c0262a", "acc2": "#2b5fa8", "frame": "#f1eee6"},
+      {"skin": "#a5afa9", "hair": "#3a342c", "top": "#e2dccb", "bottom": "#4a4650", "shoes": "#2a211b", "legs": "#33303a", "acc": "#c0262a", "acc2": "#2b5fa8", "frame": "#f1eee6"}
+    ]
+  },
+  "rest": {"skin": "#babeb3", "hair": "#5a5046", "top": "#e2dfd6", "bottom": "#8a8f98", "shoes": "#ece9e0", "acc": "#c0262a", "acc2": "#e8e4da", "legs": "#cdccc4", "frame": "#f1eee6", "white": "#eeebe2", "dark": "#1f2023", "metal": "#b9bcc0", "tyre": "#3b3d42", "leather": "#6a4630"}
+}
