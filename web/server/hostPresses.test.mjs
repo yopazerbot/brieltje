@@ -23,7 +23,14 @@ function page({ answers = () => true } = {}) {
     on--;
     return answers(body);
   });
-  return { press, asked, s, still: () => new Promise((r) => setTimeout(r, 150)) };
+  /** Until nothing was asked for twelve turns of the clock: counted in turns, so a full computer only makes it longer. */
+  const still = async () => {
+    for (let quiet = 0, n = asked.length; quiet < 12; quiet++) {
+      await new Promise((r) => setTimeout(r, 12));
+      if (asked.length !== n) [quiet, n] = [0, asked.length];
+    }
+  };
+  return { press, asked, s, still };
 }
 
 test('three children moved to a team in a row: all three, in order', async () => {
