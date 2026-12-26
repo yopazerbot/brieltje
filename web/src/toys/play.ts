@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { behindAltar, CHURCH_FLOOR, CHURCH_SWITCH } from '../../shared/churchParty.mjs';
 import { DanceFloor } from '../../shared/danceFloor.mjs';
 import { FLOOR } from '../../shared/partyGuests.mjs';
 import { ahead, BOARDS, DRUMS, DRUMS_EDGE, KEYBOARDS, KEYS_EDGE, KICKER_EDGE, KICKERS, LINE, POOL_EDGE, POOLS, REGULAR, right, STAND, SWITCHES, throwSpot, toTable, type BoardPlace } from '../../shared/toyPlaces.mjs';
@@ -6,6 +7,7 @@ import type { Control } from '../shortcuts';
 import { GameLine } from '../ui/gameLine';
 import type { GameKind, GameMark } from '../ui/gameMarks';
 import { partyPeople } from '../world/partyPeople';
+import { churchNow } from './churchNow';
 import type { AtPlay, Held, Rider, ToyInput } from './held';
 import type { Floors } from './perch';
 import type { Guest } from './regular';
@@ -60,6 +62,12 @@ export interface PlayDeps {
   eyes?: () => boolean;
   /** The Camera movement setting (0: none, to 1) */
   sway?: () => number;
+  /** How far it is night (0 to 1); who draws; and where a player is ('': you), their head's height, or null (toys/churchParty.ts) */
+  night?: () => number;
+  renderer?: () => THREE.WebGLRenderer;
+  who?: (name: string) => { x: number; y: number; z: number } | null;
+  /** The village's people, for a dozen more of them */
+  villagers?: import('../world/villagers').Villagers | null;
 }
 /** How a game stands, for the line at the top of the screen (ui/gameLine.ts). */
 export interface Score {
@@ -84,7 +92,7 @@ export interface Score {
   fresh?: boolean;
 }
 export type Lend = (at: readonly THREE.Vector3[], colours: readonly THREE.Color[], cd: readonly number[], reach: readonly number[]) => void;
-export type Dye = (colour: THREE.Color, much: number) => void;
+export type Dye = (colour: THREE.Color, much: number, air?: number) => void;
 
 /** A game at its place. */
 export interface Table {
@@ -122,7 +130,8 @@ export interface Table {
   dispose(): void;
 }
 
-export type Kind = GameKind;
+/** 'lever': the church's, which is on no map */
+export type Kind = GameKind | 'lever';
 /** What only one can do at a time: nobody joins them */
 type Alone = 'drums' | 'keys';
 /** The line at a game (src/i18n.ts); at the party's switch 'join' is to stop it */
@@ -142,6 +151,10 @@ interface Place {
   soon?: number;
   /** Heard from further off than it is seen: fetched from there too while somebody plays, or the party is on (m) */
   afar?: number;
+  /** Told of from further off than the others (m) */
+  told?: number;
+  /** Fetched from so near when nobody plays (m), in place of FETCH */
+  from?: () => number;
   make(deps: PlayDeps): Promise<Table>;
 }
 const FETCH = 16;
@@ -202,7 +215,10 @@ const PLACES: Place[] = [
   ...DRUMS.map((b): Place => ({ id: b.id, kind: 'drums', x: b.x, z: b.z, floor: b.floor, afar: TOLD, off: round(b, DRUMS_EDGE), make: async (deps) => new (await import('./drums')).DrumCorner(b, deps) })),
   ...KEYBOARDS.map((b): Place => ({ id: b.id, kind: 'keys', x: b.x, z: b.z, floor: b.floor, afar: TOLD, off: round(b, KEYS_EDGE), make: async (deps) => new (await import('./keys')).KeyCorner(b, deps) })),
   ...SWITCHES.map((b): Place => ({ id: b.id, kind: 'party', x: b.x, z: b.z, floor: b.floor, afar: TOLD, off: (p) => (Math.hypot(p.x - b.x, p.z - b.z) < 1.15 ? beside(p.yaw, b.yaw) : Infinity), make: async (deps) => new (await import('./party')).PartySwitch(b, deps) })),
-  // Anywhere on the hall's floor while the party is on, clear of its tables.
+  // On the back of the church's altar, for whoever walks round behind it: nowhere is it said that it is there.
+  { id: CHURCH_SWITCH.id, kind: 'lever', x: CHURCH_SWITCH.x, z: CHURCH_SWITCH.z, floor: CHURCH_SWITCH.floor, afar: 70, told: 78, from: () => 8, off: (p) => (behindAltar(p.x, p.z) ? beside(p.yaw, CHURCH_SWITCH.yaw, 1) : Infinity), make: async (deps) => new (await import('./churchParty')).ChurchSwitch(deps) },
+  // Anywhere on the church's floor and on the hall's while the party there is on, clear of its tables.
+  { id: CHURCH_FLOOR.id, kind: 'dance', x: CHURCH_FLOOR.x, z: CHURCH_FLOOR.z, floor: CHURCH_FLOOR.floor, afar: TOLD, from: () => (churchNow.on ? 25 : 0), off: (p) => (churchNow.on && CHURCH_FLOOR.free(p.x, p.z) ? 9 : Infinity), make: async (deps) => { const { CHURCH, DanceSpot } = await import('./dance'); return new DanceSpot(deps, CHURCH); } },
   { id: FLOOR.id, kind: 'dance', x: FLOOR.x, z: FLOOR.z, floor: FLOOR.floor, afar: TOLD, off: (p) => (partyPeople.clock.on && DanceFloor.free(p.x, p.z) ? 9 : Infinity), make: async (deps) => new (await import('./dance')).DanceSpot(deps) },
 ];
 /** What the server said of a game: somebody plays, or it is on. */
@@ -212,7 +228,7 @@ const goesOn = (s: unknown): boolean => {
 };
 
 /** Where the games stand, for the minimap (ui/gameMarks.ts). */
-export const MARKS: GameMark[] = PLACES.filter((s) => s.kind !== 'dance').map((s) => ({ kind: s.kind, x: s.mark?.[0] ?? s.x, z: s.mark?.[1] ?? s.z, y: s.floor }));
+export const MARKS: GameMark[] = PLACES.flatMap((s) => (s.kind === 'dance' || s.kind === 'lever' ? [] : [{ kind: s.kind, x: s.mark?.[0] ?? s.x, z: s.mark?.[1] ?? s.z, y: s.floor }]));
 
 export class Play {
   readonly group = new THREE.Group();
@@ -235,6 +251,10 @@ export class Play {
   eyes: () => boolean = () => false;
   sway: () => number = () => 1;
   guest: NonNullable<PlayDeps['guest']> = () => {};
+  night: () => number = () => 0;
+  renderer: NonNullable<PlayDeps['renderer']> | null = null;
+  who: NonNullable<PlayDeps['who']> = () => null;
+  villagers: PlayDeps['villagers'] = null;
   /** Your own figure, which a game films, is made */
   ready: () => void = () => {};
   private made = new Set<Table>();
@@ -354,9 +374,9 @@ export class Play {
     this.bar.set(this.score);
     for (const s of PLACES) {
       const d = Math.hypot(camera.x - s.x, camera.z - s.z);
-      if (d > TOLD) this.heard.delete(s.id);
+      if (d > (s.told ?? TOLD)) this.heard.delete(s.id);
       const played = s.afar && goesOn(this.heard.get(s.id)?.s);
-      if (on && d < (played ? s.afar! : FETCH) && Math.abs(camera.y - s.floor) < 5 && !this.tables.has(s.id)) {
+      if (on && d < (played ? s.afar! : (s.from?.() ?? FETCH)) && Math.abs(camera.y - s.floor) < 5 && !this.tables.has(s.id)) {
         this.tables.set(s.id, null);
         void this.fetch(s);
       }
@@ -368,7 +388,7 @@ export class Play {
         this.ready();
       }
       if (!on) t.quiet?.();
-      if (d < KEEP) t.update(dt, camera);
+      if (d < KEEP + (s.told ? s.told - TOLD : 0)) t.update(dt, camera);
       else if (t !== this.at) {
         t.dispose();
         this.made.delete(t);
@@ -384,6 +404,7 @@ export class Play {
       group: this.group, me: () => this.me(), together: () => this.together(), send: (m) => this.send(m), scene: () => this.scene(),
       free: (x, z, floor) => this.world.boxFree(x, z, 0, 0.27, 0.27, floor + 0.35, floor + 1.7), compile: (root) => this.compile(root), low: () => this.low(), inverted: () => this.inverted(),
       lamps: (...a) => this.lamps(...a), dye: (...a) => this.dye(...a), music: () => this.music(), eyes: () => this.eyes(), sway: () => this.sway(), guest: (...a) => this.guest(...a),
+      night: () => this.night(), renderer: this.renderer ?? undefined, who: (name) => this.who(name), villagers: this.villagers,
     };
     const t = await s.make(deps).catch(() => null);
     if (!t) return void this.tables.delete(s.id); // no net just now: again the next time round

@@ -6517,6 +6517,13 @@ async function buildVillage(): Promise<void> {
     toys.play.music = () => music.level;
     toys.play.eyes = () => footCam.behind < 0.5;
     toys.play.sway = () => player.motion.strength;
+    toys.play.night = () => mood.night;
+    toys.play.renderer = () => renderer;
+    toys.play.villagers = villagers;
+    toys.play.who = (name) => { // you, or another player: where, and how high their head is
+      const p = name && name !== me?.username ? avatars.position(name) : new THREE.Vector3(player.x, player.feet, player.z);
+      return p && { x: p.x, y: p.y + 1.7, z: p.z };
+    };
     toys.play.ready = () => footCam.ready();
     villagers.seatBusy = (x, z) => !!toys?.rest.sitAt(x, z);
     toys.onBounce = (speed) => rumble(Math.min(0.5, speed / 14), Math.min(0.5, speed / 12), 90);
