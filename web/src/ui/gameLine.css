@@ -1,0 +1,32 @@
+/* How a game in a café stands (ui/gameLine.ts): top centre, where the games' bar shows during a game mode. */
+#game-line {
+  position: absolute; left: 50%; top: 18px; transform: translateX(-50%); max-width: calc(100vw - 480px);
+  display: flex; align-items: stretch; font-weight: 600; white-space: nowrap; overflow: hidden;
+  background: var(--panel); border-bottom: 3px solid var(--lamp); color: var(--ink); pointer-events: none; zoom: var(--text, 1);
+}
+#game-line[hidden], #game-line [hidden] { display: none; }
+#game-line .seat { display: flex; align-items: center; gap: 9px; padding: 5px 16px 6px; opacity: 0.72; }
+#game-line .seat + .seat { border-left: 1px solid rgba(255, 255, 255, 0.16); }
+#game-line .seat:first-child:nth-last-child(2), #game-line .seat.up, #game-line .seat.best { opacity: 1; }
+#game-line .who { font-size: 14px; max-width: 130px; overflow: hidden; text-overflow: ellipsis; }
+#game-line b { font-size: 24px; font-weight: 800; line-height: 1.15; min-width: 1.1em; text-align: center; font-variant-numeric: tabular-nums; }
+#game-line .up { background: rgba(242, 179, 61, 0.16); box-shadow: inset 0 3px 0 var(--lamp); }
+#game-line .best b { color: var(--lamp); }
+/* The darts left this turn: three strokes leaning as they fly. */
+#game-line .darts { display: flex; gap: 4px; padding: 0 3px; }
+#game-line .darts i { width: 3px; height: 15px; border-radius: 2px; transform: skewX(-18deg); background: rgba(255, 255, 255, 0.24); }
+#game-line .darts i.on { background: var(--lamp); }
+/* Games won here. */
+#game-line .won { display: flex; gap: 3px; }
+#game-line .won i { width: 6px; height: 6px; border-radius: 50%; background: var(--lamp); }
+#game-line .note { margin: 0; line-height: 1.2; display: flex; align-items: center; padding: 0 16px; font-size: 15px; border-left: 1px solid rgba(255, 255, 255, 0.16); }
+#game-line .note.fresh { color: var(--lamp); }
+#game-line .note.now { animation: game-note 0.28s ease-out; }
+@keyframes game-note { from { opacity: 0; transform: translateY(-5px); } }
+@media (prefers-reduced-motion: reduce) { #game-line .note.now { animation: none; } }
+@media (max-width: 1100px) { #game-line .note { font-size: 13px; padding: 0 10px; } #game-line .seat { padding: 5px 10px 6px; } }
+/* A split-screen seat: smaller, between its name and its map. */
+body.compact #game-line { top: 8px; left: 200px; transform: none; max-width: calc(100% - 350px); }
+body.compact #game-line b { font-size: 16px; }
+body.compact #game-line :is(.who, .note) { font-size: 12px; }
+body.compact #game-line .seat { padding: 3px 8px; gap: 6px; }

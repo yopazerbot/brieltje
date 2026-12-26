@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BALLS, HOLES, play, rack } from './pool.mjs';
-import { AFTER, FULL, Pool, rolled, shotOf, shown, WAY, WON_MS } from './poolGame.mjs';
+import { AFTER, AGAIN_MS, FULL, OVER_MS, Pool, rolled, shotOf, shown, WAY, WIN } from './poolGame.mjs';
 
 const hard = { x: WAY, y: -300, v: FULL, top: 0 };
 /** Only ball `k` left, a hand's width before a corner pocket, the white behind it on the line. */
@@ -63,10 +63,43 @@ test('two: whoever pots goes on, else the other one; the most balls win', () => 
   assert.equal(g.winner, 'b');
   assert.equal(g.players[1].won, 1);
   assert.equal(g.shooter, null);
-  assert.equal(g.step(1e5 + WON_MS - 1), false);
-  assert.equal(g.step(g.until), true);
+  const still = g.until - OVER_MS;
+  assert.equal(g.step(still + AGAIN_MS), false, 'it stands as it is');
+  assert.equal(g.again('b', still + AGAIN_MS - 1), false, 'not at once');
+  assert.equal(g.again('c', still + AGAIN_MS), false, 'nor by someone who does not play');
+  assert.equal(g.again('b', still + AGAIN_MS), true);
   assert.equal(g.left, BALLS, 'racked again');
   assert.equal(g.shooter, 'a', 'the other one begins');
+  assert.equal(g.again('b', 1e9), false, 'no new game in the middle of one');
+});
+
+test('two: with more than half of the balls you have won, whatever still lies there', () => {
+  const g = new Pool(3);
+  g.join('a');
+  g.join('b');
+  const s = nearly(g);
+  g.balls[2].on = g.balls[3].on = true;
+  Object.assign(g.balls[2], { x: -0.9, y: -0.4 });
+  Object.assign(g.balls[3], { x: -0.9, y: 0.4 });
+  g.players[0].balls = WIN - 1;
+  g.players[1].balls = 4;
+  g.shoot('a', s, 0);
+  assert.equal(g.players[0].balls, WIN);
+  assert.equal(g.left, 2);
+  assert.deepEqual([g.over, g.winner], [true, 'a']);
+  assert.equal(g.step(g.until), true, 'nobody goes on: the table is free');
+  assert.deepEqual([g.players, g.left, g.over, g.shooter], [[], BALLS, false, null]);
+});
+
+test('alone all of them have to go', () => {
+  const g = new Pool(3);
+  g.join('a');
+  const s = nearly(g);
+  g.balls[2].on = true;
+  Object.assign(g.balls[2], { x: -0.9, y: -0.4 });
+  g.players[0].balls = WIN;
+  g.shoot('a', s, 0);
+  assert.equal(g.over, false);
 });
 
 test('two: the white down gives the other the shot, and nothing counts', () => {

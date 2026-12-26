@@ -135,7 +135,7 @@ for t in plan.THINGS:
 # The café by the church's, on its west wall (tools/keet_fittings.py): u along its front, v into it.
 c, k = math.cos(shell["a"]), math.sin(shell["a"])
 keet = lambda u, v: (shell["o"][0] + u * c + v * k, shell["o"][1] - u * k + v * c)
-boards.append(board("keet", *keet(0.374, 6.3), c, -k, shell["floor"], [0.55, 0.0, -0.032, 0.32, 0.4, 0]))
+boards.append(board("keet", *keet(0.374, 6.3), c, -k, shell["floor"], [0.55, 0.0, -0.032, 0.32, 0.4, 0], [0.45, 0.276]))
 
 # Its pool table (tools/keet_fittings.py): the bed's middle, the way its length lies (a turn round up), the floor, the cloth over it.
 x, z = keet(2.5, 4.4)

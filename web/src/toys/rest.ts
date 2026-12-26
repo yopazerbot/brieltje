@@ -125,6 +125,13 @@ export class Rest {
     return (this.near = perchNear(this.world, BENCHES, p.x, p.z, p.feet, p.yaw, (x, z) => !this.sitAt(x, z) && !this.taken(x, z)));
   }
 
+  /** How far (rad) you look beside the seat at hand; with it right under you, any look goes past it. Infinity: there is none. */
+  glance(p: { x: number; z: number; yaw: number }): number {
+    const s = this.near;
+    if (!s) return Infinity;
+    return Math.hypot(p.x - s.x, p.z - s.z) < 0.35 ? 1 : 0.1 + Math.abs(turnTo(p.yaw, Math.atan2(p.x - s.x, p.z - s.z)));
+  }
+
   /** Whether a player, you too, sits at (x, z). */
   sitAt(x: number, z: number): boolean {
     if (this.at && Math.hypot(this.at.x - x, this.at.z - z) < 0.42) return true;

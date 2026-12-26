@@ -5,7 +5,8 @@ export const DARTS: number;
 export const FAR: number;
 export const SEATS: number;
 export const PULL_MS: number;
-export const WON_MS: number;
+export const AGAIN_MS: number;
+export const OVER_MS: number;
 export const CHALK: number;
 
 export interface Hit {
@@ -44,6 +45,8 @@ export class Darts {
   find(name: string): DartPlayer | null;
   join(name: string): boolean;
   leave(name: string): boolean;
+  again(name: string, now: number): boolean;
+  empty(): void;
   fresh(turn: number): void;
   throw(name: string, x: number, y: number, now: number): Hit | null;
   step(now: number): boolean;

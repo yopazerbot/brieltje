@@ -4,6 +4,7 @@ import { cameraHeading } from './viewHeading';
 import { dist, placeName } from '../i18n';
 import { compactHud } from './compact';
 import { flagMark } from './flagHud';
+import { gameMark, type GameMark } from './gameMarks';
 import { easeScale, INDOORS, NORTH, pieceFor, roomScale, roomsShown, scaleFor, slackOf, type Piece } from './mapView';
 import { rackMark } from '../world/flagRack';
 
@@ -159,6 +160,8 @@ export class Minimap {
   private readonly font = getComputedStyle(document.documentElement).getPropertyValue('--brand-display') || 'sans-serif';
 
   /** What lies on the map now (set), drawn each frame where you are then (draw) */
+  /** The games in the cafés, marked on the floor you are on (toys/play.ts; none on a phone, which has none) */
+  games: readonly GameMark[] = [];
   private now: { feet: number; blips: Blip[]; shapes: Shape[]; portals: { x: number; z: number; color: string }[]; waypoint: { x: number; z: number } | null; route: { line: [number, number][]; length: number } | null; indoors: boolean } | null = null;
   /** px a metre as drawn; your pace, evened out; where and when it was drawn last */
   private scale = 0;
@@ -321,6 +324,15 @@ export class Minimap {
       o.ring.forEach(([sx, sz], i) => (i ? g.lineTo : g.moveTo).call(g, (sx - x) * SCALE, (sz - z) * SCALE));
       g.closePath();
       g.fill();
+    }
+    if (rooms) for (const m of this.games) {
+      if (Math.abs(m.y - y) > STOREY / 2) continue;
+      g.save();
+      g.globalAlpha = rooms;
+      g.translate((m.x - x) * SCALE, (m.z - z) * SCALE);
+      g.rotate(-yaw);
+      gameMark(g, m.kind, 0, 0, 9);
+      g.restore();
     }
     g.globalAlpha = 1;
     for (const b of blips) {

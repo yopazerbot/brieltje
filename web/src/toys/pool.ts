@@ -1,19 +1,20 @@
 import * as THREE from 'three';
 import { ahead as aheadOf, BALLS, DT, HOLES, R, Shot, type Lying, type Stroke } from '../../shared/pool.mjs';
-import { FULL, Pool, rolled, SEATS, shotOf, shown, TOP, WAY } from '../../shared/poolGame.mjs';
-import type { PoolPlace } from '../../shared/toyPlaces.mjs';
+import { FULL, Pool, rolled, SEATS, shotOf, shown, TOP, WAY, WIN } from '../../shared/poolGame.mjs';
+import { POOL_EDGE, toTable, type PoolPlace } from '../../shared/toyPlaces.mjs';
 import { t } from '../i18n';
 import { mood } from '../world/mood';
 import { keyName } from '../keys';
 import { key, type Control } from '../shortcuts';
 import type { AtPlay, Held, Rider, ToyInput } from './held';
 import { Room } from './own';
-import type { Film, PlayDeps, Table } from './play';
+import type { Film, PlayDeps, Score, Table } from './play';
 import { Aids, ballSet, cueStick, lit, tableTop } from './poolLook';
 import { CuePlayer, slopeFor, standFor, toCushion, type Aim } from './poolPose';
 import { click, cushion, pocket, put, racked, strike } from './poolSound';
-import { wayRound, type Round } from './round';
+import { offPlan, wayRound, type Round } from './round';
 import { applause, Rumble } from './tones';
+import { Ways } from './ways';
 
 /**
  * Pool on the table in the church café (Yoshi, 24 Dec 2026: "fun but in-theme things to include in the game for people to
@@ -44,7 +45,6 @@ const PACE = 3.4;
 const NEAR = 0.3;
 /** s the balls take to come together for a new game */
 const RACK = 0.75;
-const TELL = 12;
 const SAY = 2.6;
 const KEEP = 'briel.pool';
 /** m from which you no longer hear how a game stands (server/toyTables.mjs HEAR) */
@@ -131,8 +131,12 @@ export class PoolTable implements Table {
   private there = false;
   private walk = 0;
   private asked = 0;
-  private told = 0;
   private tried = 0;
+  /** From when on walking off ends it for you, once the game is over */
+  private over = 0;
+  /** The way to the table from wherever you come, and whether you are on it still */
+  private readonly ways: Ways;
+  private coming = true;
   private said: Said = null;
   private best = 0;
   private watch: THREE.Vector3 | null = null;
@@ -145,6 +149,11 @@ export class PoolTable implements Table {
   constructor(private readonly b: PoolPlace, private readonly deps: PlayDeps) {
     this.round = { x: b.x, z: b.z, yaw: b.yaw, half: [1.38, 0.895] };
     this.room = new Room(this.root, 1.3, (c) => c.every(inTop));
+    // It ends anywhere round the table, where one stands to play.
+    const [hx, hz] = this.round.half;
+    const by: [number, number][] = [];
+    for (let i = -4; i <= 4; i++) for (const s of [-1, 1]) by.push(offPlan(this.round, (hx * i) / 4, s * (hz + 0.06)), offPlan(this.round, s * (hx + 0.06), (hz * i) / 4));
+    this.ways = new Ways(b.x, b.z, 2.9, (x, z) => deps.free(x, z, b.floor), by);
     this.root.position.set(b.x, b.floor + b.cloth, b.z);
     this.root.rotation.y = b.yaw;
     this.meshes = ballSet(this.u);
@@ -176,12 +185,17 @@ export class PoolTable implements Table {
     return !this.deps.together() || !n ? 'play' : n > 1 ? 'full' : 'join';
   }
 
+  far(x: number, z: number): number {
+    return toTable(this.b, POOL_EDGE, x, z) < 0.45 ? 0 : this.ways.far(x, z);
+  }
+
   join(p: { x: number; z: number; yaw: number }): void {
     this.name = this.deps.me() || 'you';
     this.local = this.deps.together() ? null : new Pool(1 + Math.floor(Math.random() * 1e6));
+    this.coming = true;
     this.on = true;
     this.yaw = p.yaw;
-    this.top = this.held = this.asked = this.told = this.tried = this.walk = this.turnBy = 0;
+    this.top = this.held = this.asked = this.tried = this.walk = this.turnBy = 0;
     this.view = 0.35;
     this.was = this.first = true; // the key that was down before doesn't strike, the way you looked up or down doesn't count
     this.there = false;
@@ -206,11 +220,18 @@ export class PoolTable implements Table {
     }
   }
 
+  /** Once more, when the game is over: asked of whoever counts. */
+  again(): boolean {
+    if (!this.on || !this.game.over) return false;
+    this.out({ do: 'join' });
+    return true;
+  }
+
   /** To whoever counts: the server, or this page. */
   private out(m: { do: 'join' | 'leave' } | { do: 'shot'; x: number; y: number; v: number; top: number }): void {
     if (!this.local) return this.deps.send({ t: 'toy', at: this.b.id, ...m });
     const g = this.local;
-    if (m.do === 'join') g.join(this.name);
+    if (m.do === 'join' && !g.again(this.name, performance.now())) g.join(this.name);
     if (m.do === 'leave') return;
     if (m.do === 'shot' && !g.shoot(this.name, shotOf(m), performance.now())) return;
     this.hear({ s: g.state(), ...(m.do === 'shot' ? { e: [this.name, m.x, m.y, m.v, m.top] } : {}) });
@@ -239,6 +260,7 @@ export class PoolTable implements Table {
   private show(s: Pool): void {
     const was = this.game;
     this.game = s;
+    if (was.over && !s.over) this.said = null;
     for (const [name, seat] of this.seats) if (!s.find(name)) {
       seat.cue.visible = false;
       this.seats.delete(name);
@@ -271,19 +293,30 @@ export class PoolTable implements Table {
     this.said = { text, until: this.clock + long };
   }
 
+  /** What to do now, with the keys in use: at first how to strike, then the finer things for two shots, and in short from then on. */
   line(control: Control): string {
-    if (!this.on) return '';
+    const s = this.game;
+    if (!this.on || !s.find(this.name)) return '';
+    const use = key('use', control), shoot = key('shoot', control);
+    if (s.over && !this.under) return t('play.again', { use });
+    const who = s.players[s.turn]?.name ?? '';
+    if (who !== this.name) return t('play.wait', { name: who, use });
+    if (!this.tried) return t('pool.how', { shoot, use });
+    if (this.tried > 2) return t('pool.short', { shoot, use });
+    return control === 'kbm' ? t('pool.how2.kbm', { left: keyName('KeyA'), right: keyName('KeyD'), up: keyName('KeyW'), down: keyName('KeyS'), use }) : t('pool.how2.stick', { use });
+  }
+
+  /** Alone what still lies there and your shots; with two what each has potted and whose shot it is. Beside it what the last shot did. */
+  score(): Score | null {
     const s = this.game;
     const me = s.find(this.name);
-    if (!me) return '';
-    if (this.said && this.clock < this.said.until) return this.said.text();
-    const keys = { shoot: key('shoot', control), aim: key('aim', control), use: key('use', control), up: keyName('KeyW'), down: keyName('KeyS') };
-    const other = s.players.find((p) => p.name !== this.name);
-    const score = other ? t('pool.score', { a: me.balls, b: other.balls, name: other.name }) : t('pool.go', { n: s.left, s: me.shots + 1 });
-    if (s.players[s.turn]?.name !== this.name) return `${t('pool.wait', { name: s.players[s.turn]?.name ?? '' })}  ·  ${score}`;
-    // What the keys do: at first how to strike, after your first shot the finer things.
-    if (!this.tried) return t('pool.how', keys);
-    return this.tried < 3 && this.told < TELL ? t(control === 'kbm' ? 'pool.how2.kbm' : 'pool.how2.stick', keys) : score;
+    if (!this.on || !me) return null;
+    const said = this.said && this.clock < this.said.until ? this.said.text() : '';
+    const two = s.players.length > 1;
+    const seats = two
+      ? s.players.map((p, i) => ({ name: p.name === this.name ? t('play.you') : p.name, n: String(p.balls), up: i === s.turn && !s.over, won: p.won, best: s.over && s.winner === p.name }))
+      : [{ name: t('pool.balls'), n: String(s.left) }, { name: t('pool.shots'), n: String(me.shots) }];
+    return { seats, note: said || (two ? t('pool.aimTwo', { n: WIN }) : this.tried < 3 ? t('pool.aim') : this.best ? t('play.best', { n: this.best }) : ''), fresh: !!said };
   }
 
   // ---- You ------------------------------------------------------------------------------------------------------
@@ -320,6 +353,14 @@ export class PoolTable implements Table {
       this.leave();
       return { ...base, x: p.x, z: p.z, vx: 0, vz: 0, done: true };
     }
+    // It is over, and you walk off: free again.
+    const off = this.game.over && !this.under && Math.hypot(input.moveX, input.moveY) > 0.5;
+    if (off && this.clock < this.over) this.over = this.clock + 0.3; // (the keys that moved your last aim, held still)
+    else if (off) {
+      this.leave();
+      return { ...base, x: p.x, z: p.z, vx: 0, vz: 0, done: true };
+    }
+    if (this.first) this.yaw = p.yaw; // the way you looked as you came up to it, not the way your figure faced
     const up = this.up;
     if (up && !this.chosen) {
       this.chosen = true;
@@ -337,7 +378,6 @@ export class PoolTable implements Table {
     if (up) {
       this.top = Math.max(-1, Math.min(1, this.top + input.moveY * dt * 1.7));
       if (!this.first) this.view = Math.max(0, Math.min(1, this.view - p.pitch * 1.25));
-      this.told += dt;
     }
     this.first = false;
     this.eyeing += ((up && input.aimHeld ? 1 : up && this.held > 0 ? 0.35 : 0) - this.eyeing) * (1 - Math.exp(-dt * 7));
@@ -352,7 +392,9 @@ export class PoolTable implements Table {
     const slope = slopeFor(this.game.balls, dx, dy, this.top);
     if (up) this.place = standFor(this.round, white, ax, az, slope, [p.x, p.z]);
     else if (this.game.shooter && this.game.shooter !== this.name) this.place = this.aside(p);
-    const [nx, nz] = wayRound(this.round, [p.x, p.z], this.place);
+    // From where you came from round the chairs, up to the table; from there on round the table.
+    this.coming &&= this.far(p.x, p.z) > 0.2;
+    const [nx, nz] = (this.coming && this.ways.next(p.x, p.z)) || wayRound(this.round, [p.x, p.z], this.place);
     const [gx, gz] = [nx - p.x, nz - p.z];
     const next = Math.hypot(gx, gz);
     const left = Math.hypot(this.place[0] - p.x, this.place[1] - p.z);
@@ -428,14 +470,13 @@ export class PoolTable implements Table {
     if (this.held <= 0) return;
     const k = this.power;
     this.held = 0;
-    if (k < CUE.least) return; // let go at once: not this time
+    if (k < CUE.least) return this.say(() => t('pool.soft'), 3); // let go at once: not this time
     const [dx, dy] = this.aim;
     const m = { do: 'shot' as const, x: Math.round(dx * WAY * 0.9999), y: Math.round(dy * WAY * 0.9999), v: Math.min(FULL, Math.round((SPEED[0] + SPEED[1] * k * k) * 100)), top: Math.round(this.top * TOP) };
     const s = shotOf(m);
     if (!s) return;
     this.last = k;
     this.tried++;
-    this.told = 0;
     this.from = [this.game.balls[0].x, this.game.balls[0].y];
     this.strikes(this.name, s, true, null);
     this.top = 0;
@@ -655,7 +696,7 @@ export class PoolTable implements Table {
   }
 
   ready(): void {
-    // Everything is made with the table itself; the cues come with whoever plays.
+    // Everything is made with the table itself.
   }
 
   /** The café's own table top out of the way while you are near, once ours is there; looked for now and then, as its rooms are made anew. */
@@ -675,6 +716,14 @@ export class PoolTable implements Table {
   }
   private ours = false;
 
+  /** Nobody plays: a cue lies ready, over the table from one long rail to the other between the white and the rack. */
+  private lies(): void {
+    const c = this.cues[0];
+    c.visible = true;
+    c.position.set(-0.24, 0.0585, -0.7).applyMatrix4(this.root.matrixWorld);
+    c.quaternion.setFromEuler(_e.set(-0.006, 0.15, 0, 'YXZ')).premultiply(this.root.quaternion);
+  }
+
   /** The end of a shot under way, at once. */
   private finish(): void {
     const u = this.under;
@@ -686,9 +735,11 @@ export class PoolTable implements Table {
 
   update(dt: number, camera: THREE.Vector3): void {
     this.clock += dt;
+    if (Math.hypot(camera.x - this.b.x, camera.z - this.b.z) < 9) this.ways.update(dt);
     this.swap(camera);
     this.root.visible = this.made && this.ours && this.room.there;
     this.people.visible = this.root.visible;
+    if (!this.game.players.length) this.lies();
     if (this.local?.step(performance.now())) this.hear({ s: this.local.state() });
     if (!this.on) {
       this.film.w = Math.max(0, this.film.w - dt / 0.45);
@@ -779,13 +830,14 @@ export class PoolTable implements Table {
     if (s.over) applause(ear, 8, 3.2);
     else if (s.potted > 1 && !s.scratch) applause(ear, 3, 1.1);
     if (!this.on) return;
+    if (s.over) this.over = this.clock + 1.2;
     const mine = u.by === this.name;
     const me = s.find(this.name);
     const next = s.players[s.turn]?.name ?? '';
     if (s.over) {
       const other = s.players.find((p) => p.name !== this.name);
       if (other && me) {
-        this.say(() => (s.winner === this.name ? t('pool.won', { a: me.balls, b: other.balls }) : s.winner ? t('pool.lost', { name: other.name, a: me.balls, b: other.balls }) : t('pool.draw', { a: me.balls })), 6);
+        this.say(() => (s.winner === this.name ? t('pool.won', { a: me.balls, b: other.balls }) : s.winner ? t('pool.lost', { name: other.name, a: me.balls, b: other.balls }) : t('pool.draw', { a: me.balls })), Infinity);
         return;
       }
       if (!me) return;
@@ -797,9 +849,9 @@ export class PoolTable implements Table {
           localStorage.setItem(KEEP, String(me.shots));
         } catch {} // kept for this visit only
       }
-      this.say(() => t(better ? 'pool.clearedBest' : 'pool.cleared', { s: me.shots }), 6);
+      this.say(() => t(better ? 'pool.clearedBest' : 'pool.cleared', { s: me.shots }), Infinity);
     } else if (s.scratch && mine) this.say(() => (s.players.length > 1 ? t('pool.scratchTwo', { name: next }) : t('pool.scratch')), 3);
-    else if (mine && s.potted) this.say(() => t(s.potted > 1 ? 'pool.more' : 'pool.in', { k: s.potted, n: s.left }));
+    else if (mine && s.potted) this.say(() => (s.potted > 1 ? t('pool.more', { k: s.potted }) : t('pool.in')));
     else if (!mine && next === this.name && was.players.length > 1) this.say(() => t('pool.yours'));
   }
 
@@ -871,4 +923,5 @@ const _p = new THREE.Vector3();
 const _at = new THREE.Vector3();
 const _v = new THREE.Vector3();
 const _q = new THREE.Quaternion();
+const _e = new THREE.Euler();
 const _m = new THREE.Matrix4();

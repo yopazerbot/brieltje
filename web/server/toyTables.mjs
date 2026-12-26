@@ -34,7 +34,8 @@
 //   the open floor only. Who walks a step away, or a party that ends, ends the dance; DANCERS at once, a new dance twice a
 //   second at most. The guests who are up for the party are no target (server/game.mjs villagersHit).
 // - Holding a place: who walks off, sits in a car, goes down or leaves the game is out of it at the next tick, and whoever
-//   doesn't play for `idle` ms when it is their turn too, so nobody keeps the others waiting.
+//   doesn't play for `idle` ms when it is their turn too, so nobody keeps the others waiting. A game that is won stands for
+//   half a minute; when none of its players asks for another by then, they are out of it and the place is free.
 // - Nothing from a page goes anywhere else: the place is looked up in a map of our own (never an object's prototype), and
 //   what is sent on is the server's own state and numbers it has checked.
 
@@ -174,8 +175,13 @@ export class ToyTables {
     const { kind } = e;
     if (!this.free(name, p) || !this.near(p, e, kind.reach)) return false;
     if (m.do === 'join') {
-      if (e.game.find(name)) this.game.send(p.ws, this.state(e)); // joined twice: how it stands
-      else if (!(kind.enter ? kind.enter(e.game, name, m, sideAt(e, p.state.x, p.state.z), now, p.state) : e.game.join(name))) return false;
+      if (e.game.find(name)) {
+        // There already: another game once this one is over, and else only how it stands.
+        if (e.game.again?.(name, now)) {
+          e.moved = now;
+          this.tell(e);
+        } else this.game.send(p.ws, this.state(e));
+      } else if (!(kind.enter ? kind.enter(e.game, name, m, sideAt(e, p.state.x, p.state.z), now, p.state) : e.game.join(name))) return false;
       else {
         e.moved = now;
         this.tell(e);

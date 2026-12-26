@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { DanceFloor } from '../../shared/danceFloor.mjs';
 import { FLOOR } from '../../shared/partyGuests.mjs';
-import { BOARDS, DRUMS, DRUMS_EDGE, KEYBOARDS, KEYS_EDGE, KICKER_EDGE, KICKERS, POOL_EDGE, POOLS, SWITCHES, throwSpot, toTable } from '../../shared/toyPlaces.mjs';
+import { ahead, BOARDS, DRUMS, DRUMS_EDGE, KEYBOARDS, KEYS_EDGE, KICKER_EDGE, KICKERS, LINE, POOL_EDGE, POOLS, right, STAND, SWITCHES, throwSpot, toTable, type BoardPlace } from '../../shared/toyPlaces.mjs';
 import type { Control } from '../shortcuts';
+import { GameLine } from '../ui/gameLine';
+import type { GameKind, GameMark } from '../ui/gameMarks';
 import { partyPeople } from '../world/partyPeople';
 import type { AtPlay, Held, Rider, ToyInput } from './held';
 import type { Floors } from './perch';
@@ -54,6 +56,26 @@ export interface PlayDeps {
   /** The Camera movement setting (0: none, to 1) */
   sway?: () => number;
 }
+/** How a game stands, for the line at the top of the screen (ui/gameLine.ts). */
+export interface Score {
+  seats: {
+    /** Who, or what is counted; and how much */
+    name: string;
+    n: string;
+    /** It is their turn */
+    up?: boolean;
+    /** Darts they still have this turn, of three */
+    darts?: number;
+    /** Games they have won here */
+    won?: number;
+    /** They have won this one */
+    best?: boolean;
+  }[];
+  /** What just happened, or what it is about; '' for nothing */
+  note: string;
+  /** It just happened */
+  fresh?: boolean;
+}
 export type Lend = (at: readonly THREE.Vector3[], colours: readonly THREE.Color[], cd: readonly number[], reach: readonly number[]) => void;
 export type Dye = (colour: THREE.Color, much: number) => void;
 
@@ -66,6 +88,12 @@ export interface Table {
   offer(): 'play' | 'join' | 'full';
   /** Nothing to do there just now: not offered */
   readonly shut?: boolean;
+  /** m to walk to its place from (x, z), round what stands there; Infinity: there is no way */
+  far?(x: number, z: number): number;
+  /** The use key once a game is over: another one. False: that isn't what the key is for now */
+  again?(): boolean;
+  /** How it stands, while you are at it */
+  score?(): Score | null;
   /** You are at it: false once it has let go of you */
   readonly on: boolean;
   /** You come up to it: what takes a moment to make, made now */
@@ -87,64 +115,97 @@ export interface Table {
   dispose(): void;
 }
 
-export type Kind = 'darts' | 'pool' | 'kicker' | 'drums' | 'keys' | 'party' | 'dance';
+export type Kind = GameKind;
 /** What only one can do at a time: nobody joins them */
 type Alone = 'drums' | 'keys';
 /** The line at a game (src/i18n.ts); at the party's switch 'join' is to stop it */
 export type Offered = `${Exclude<Kind, Alone | 'party' | 'dance'>}.${'play' | 'join' | 'full'}` | `${Alone | 'dance'}.${'play' | 'full'}` | `party.${'play' | 'join'}`;
-/** Where it is; whether someone standing there and looking `yaw` is offered it; and its game, fetched once you are near. */
+type Stands = { x: number; z: number; yaw: number };
+/** Where it is; how far (rad) someone standing there and looking `yaw` looks beside it, Infinity when it isn't offered there; and its game, fetched once you are near. */
 interface Place {
   id: string;
   kind: Kind;
   x: number;
   z: number;
   floor: number;
-  offers(p: { x: number; z: number; yaw: number }): boolean;
+  off(p: Stands): number;
+  /** Its mark on the minimap, where that isn't (x, z) */
+  mark?: [number, number];
+  /** What it needs is made from this far on already (m): it is to be seen from across the room */
+  soon?: number;
   /** Heard from further off than it is seen: fetched from there too while somebody plays, or the party is on (m) */
   afar?: number;
   make(deps: PlayDeps): Promise<Table>;
 }
 const FETCH = 16;
+/** Faster than this (m/s: at a run) you are on your way elsewhere; walking up to a game it is offered already */
+const BY = 3.2;
 /** From here on the server says no more of it (toyTables.mjs HEAR): what it said is old (m) */
 const TOLD = 29;
 /** From here on you may sit down to it any moment (m): what it needs is made */
 const SOON = 5;
 const KEEP = 45;
+/** m on foot to a game, at most, for it to be offered: not one behind a wall */
+const WALK = 5;
 /** rad either side of the way to it that you may look */
 const FACING = 0.85;
-const facing = (yaw: number, to: number, by = FACING): boolean => Math.abs(Math.atan2(Math.sin(to - yaw), Math.cos(to - yaw))) < by;
+/** rad between two ways to look; `by` or more: Infinity */
+const beside = (yaw: number, to: number, by = FACING): number => {
+  const a = Math.abs(Math.atan2(Math.sin(to - yaw), Math.cos(to - yaw)));
+  return a < by ? a : Infinity;
+};
 
-/** Anywhere round table `b` (`edge`: how far from its middle it goes, along and across), looking over it. */
-function beside(b: { x: number; z: number; yaw: number }, edge: readonly [number, number]): Place['offers'] {
+/** Anywhere round table `b` (`edge`: how far from its middle it goes, along and across; `by`: m from its edge), looking over it; within `reach` of its middle. */
+function round(b: { x: number; z: number; yaw: number }, edge: readonly [number, number], by = 0.8, reach = 9): Place['off'] {
   const [c, s] = [Math.cos(b.yaw), Math.sin(b.yaw)];
   return (p) => {
-    if (toTable(b, edge, p.x, p.z) > 0.8) return false;
+    if (toTable(b, edge, p.x, p.z) > by || Math.hypot(p.x - b.x, p.z - b.z) > reach) return Infinity;
     // To the nearest place over its middle line.
     const u = (p.x - b.x) * c - (p.z - b.z) * s;
     const near = Math.max(-1, Math.min(1, u / (edge[0] - 0.4))) * (edge[0] - 0.4);
-    return facing(p.yaw, Math.atan2(p.x - (b.x + near * c), p.z - (b.z - near * s)), 0.95);
+    return beside(p.yaw, Math.atan2(p.x - (b.x + near * c), p.z - (b.z - near * s)), 0.95);
+  };
+}
+
+/** m from the line that darts is offered, and from the pool table's middle: a little less than the server allows (server/toyTables.mjs reach 3.2 and 2.6), as it has you where you were a moment ago */
+const TO_LINE = 3;
+const TO_POOL = 2.45;
+/** Anywhere before a dart board, up to the board itself, looking at it; or at the line, a little less so. */
+function before(b: BoardPlace): Place['off'] {
+  const [A, R] = [ahead(b.yaw), right(b.yaw)];
+  const [lx, lz] = throwSpot(b);
+  return (p) => {
+    const [dx, dz] = [p.x - b.x, p.z - b.z];
+    const [out, side] = [-(dx * A[0] + dz * A[1]), Math.abs(dx * R[0] + dz * R[1])];
+    const line = Math.hypot(p.x - lx, p.z - lz);
+    if (out < 0.12 || out > LINE + STAND + 2.1 || side > 0.8 + out * 0.6 || line > TO_LINE) return Infinity;
+    // Right before it the board fills your view: looking a little past it is looking at it.
+    const at = beside(p.yaw, Math.atan2(dx, dz), out < 1 ? 1.05 : 0.75);
+    return Math.min(at, line < 0.6 ? Infinity : beside(p.yaw, Math.atan2(p.x - lx, p.z - lz), 0.45) + 0.3);
   };
 }
 
 const PLACES: Place[] = [
   ...BOARDS.map((b): Place => {
-    // At the line, looking at the board.
     const [x, z] = throwSpot(b);
-    return { id: b.id, kind: 'darts', x, z, floor: b.floor, offers: (p) => Math.hypot(p.x - x, p.z - z) < 1.15 && facing(p.yaw, b.yaw), make: async (deps) => new (await import('./darts')).DartCorner(b, deps) };
+    return { id: b.id, kind: 'darts', x, z, floor: b.floor, mark: [b.x, b.z], soon: 11, off: before(b), make: async (deps) => new (await import('./darts')).DartCorner(b, deps) };
   }),
-  ...POOLS.map((b): Place => ({ id: b.id, kind: 'pool', x: b.x, z: b.z, floor: b.floor, offers: beside(b, POOL_EDGE), make: async (deps) => new (await import('./pool')).PoolTable(b, deps) })),
-  ...KICKERS.map((b): Place => ({ id: b.id, kind: 'kicker', x: b.x, z: b.z, floor: b.floor, offers: beside(b, KICKER_EDGE), make: async (deps) => new (await import('./kicker')).KickerCorner(b, deps) })),
-  ...DRUMS.map((b): Place => ({ id: b.id, kind: 'drums', x: b.x, z: b.z, floor: b.floor, afar: TOLD, offers: beside(b, DRUMS_EDGE), make: async (deps) => new (await import('./drums')).DrumCorner(b, deps) })),
-  ...KEYBOARDS.map((b): Place => ({ id: b.id, kind: 'keys', x: b.x, z: b.z, floor: b.floor, afar: TOLD, offers: beside(b, KEYS_EDGE), make: async (deps) => new (await import('./keys')).KeyCorner(b, deps) })),
-  ...SWITCHES.map((b): Place => ({ id: b.id, kind: 'party', x: b.x, z: b.z, floor: b.floor, afar: TOLD, offers: (p) => Math.hypot(p.x - b.x, p.z - b.z) < 1.15 && facing(p.yaw, b.yaw), make: async (deps) => new (await import('./party')).PartySwitch(b, deps) })),
+  ...POOLS.map((b): Place => ({ id: b.id, kind: 'pool', x: b.x, z: b.z, floor: b.floor, off: round(b, POOL_EDGE, 1.5, TO_POOL), make: async (deps) => new (await import('./pool')).PoolTable(b, deps) })),
+  ...KICKERS.map((b): Place => ({ id: b.id, kind: 'kicker', x: b.x, z: b.z, floor: b.floor, off: round(b, KICKER_EDGE), make: async (deps) => new (await import('./kicker')).KickerCorner(b, deps) })),
+  ...DRUMS.map((b): Place => ({ id: b.id, kind: 'drums', x: b.x, z: b.z, floor: b.floor, afar: TOLD, off: round(b, DRUMS_EDGE), make: async (deps) => new (await import('./drums')).DrumCorner(b, deps) })),
+  ...KEYBOARDS.map((b): Place => ({ id: b.id, kind: 'keys', x: b.x, z: b.z, floor: b.floor, afar: TOLD, off: round(b, KEYS_EDGE), make: async (deps) => new (await import('./keys')).KeyCorner(b, deps) })),
+  ...SWITCHES.map((b): Place => ({ id: b.id, kind: 'party', x: b.x, z: b.z, floor: b.floor, afar: TOLD, off: (p) => (Math.hypot(p.x - b.x, p.z - b.z) < 1.15 ? beside(p.yaw, b.yaw) : Infinity), make: async (deps) => new (await import('./party')).PartySwitch(b, deps) })),
   // Anywhere on the hall's floor while the party is on, clear of its tables.
-  { id: FLOOR.id, kind: 'dance', x: FLOOR.x, z: FLOOR.z, floor: FLOOR.floor, afar: TOLD, offers: (p) => partyPeople.clock.on && DanceFloor.free(p.x, p.z), make: async (deps) => new (await import('./dance')).DanceSpot(deps) },
+  { id: FLOOR.id, kind: 'dance', x: FLOOR.x, z: FLOOR.z, floor: FLOOR.floor, afar: TOLD, off: (p) => (partyPeople.clock.on && DanceFloor.free(p.x, p.z) ? 9 : Infinity), make: async (deps) => new (await import('./dance')).DanceSpot(deps) },
 ];
 /** What the server said of a game: somebody plays, or it is on. */
 const goesOn = (s: unknown): boolean => {
   const { p, ms } = (s ?? {}) as { p?: unknown; ms?: unknown };
   return (Array.isArray(p) && p.length > 0) || (typeof ms === 'number' && ms >= 0);
 };
+
+/** Where the games stand, for the minimap (ui/gameMarks.ts). */
+export const MARKS: GameMark[] = PLACES.filter((s) => s.kind !== 'dance').map((s) => ({ kind: s.kind, x: s.mark?.[0] ?? s.x, z: s.mark?.[1] ?? s.z, y: s.floor }));
 
 export class Play {
   readonly group = new THREE.Group();
@@ -169,6 +230,7 @@ export class Play {
   /** Your own figure, which a game films, is made */
   ready: () => void = () => {};
   private made = new Set<Table>();
+  private readonly bar = new GameLine(document.getElementById('hud')!);
 
   constructor(private world: Floors) {
     this.group.name = 'play';
@@ -187,20 +249,30 @@ export class Play {
     return (this.at ?? this.last)?.film ?? null;
   }
 
-  /** The game within reach of someone standing there at `speed` m/s, looking at it; the dance floor only when nothing else is at hand (`other`: a chair is). */
-  look(p: { x: number; z: number; feet: number; yaw: number }, speed: number, other = false): Place | null {
+  /**
+   * The game within reach of someone standing there at `speed` m/s, looking at it: of two side by side the one they look
+   * at most, and none when they rather look at the chair at hand (`seat`: rad beside it, Infinity without one). The dance
+   * floor only when nothing else is at hand.
+   */
+  look(p: { x: number; z: number; feet: number; yaw: number }, speed: number, seat = Infinity): Place | null {
     this.near = null;
-    if (this.at || speed > 1.6) return null;
-    let least = Infinity;
+    if (this.at || speed > BY) return null;
+    let least = seat;
     for (const s of PLACES) {
       const t = this.tables.get(s.id);
-      if (Math.abs(p.feet - s.floor) > 0.6 || !t || t.shut || !s.offers(p)) continue;
-      // Two side by side on the stage: the one you look at.
-      const to = Math.atan2(p.x - s.x, p.z - s.z) - p.yaw;
-      const off = s.kind === 'dance' ? (other ? Infinity : 9) : Math.abs(Math.atan2(Math.sin(to), Math.cos(to)));
-      if (off < least) [least, this.near] = [off, s];
+      if (Math.abs(p.feet - s.floor) > 0.6 || !t || t.shut) continue;
+      const off = s.off(p);
+      if (off < least && (!t.far || t.far(p.x, p.z) < WALK) && this.sees(p, s)) [least, this.near] = [off, s];
     }
     return this.near;
+  }
+
+  /** Whether nothing as high as your eyes stands between you and what hangs on the wall there: not from the next room. */
+  private sees(p: { x: number; z: number }, s: Place): boolean {
+    if (!s.mark) return true;
+    const [dx, dz] = [s.mark[0] - p.x, s.mark[1] - p.z], l = Math.hypot(dx, dz);
+    for (let d = 0.3; d < l - 0.25; d += 0.2) if (!this.world.boxFree(p.x + (dx * d) / l, p.z + (dz * d) / l, 0, 0.03, 0.03, s.floor + 1.55, s.floor + 1.7)) return false;
+    return true;
   }
 
   /** The use key at the game offered. */
@@ -212,9 +284,14 @@ export class Play {
     t.join(p);
   }
 
-  /** The use key while you are at it: you stop. */
+  /** The use key while you are at it: once more when the game is over, else you stop. */
   stand(): void {
-    this.at?.leave();
+    if (!this.at?.again?.()) this.at?.leave();
+  }
+
+  /** How the game you are at stands. */
+  get score(): Score | null {
+    return this.at?.score?.() ?? null;
   }
 
   drop(): void {
@@ -265,6 +342,7 @@ export class Play {
 
   /** Once a frame, after the figures. `on`: not in Zombies. */
   update(dt: number, camera: THREE.Vector3, on: boolean): void {
+    this.bar.set(this.score);
     for (const s of PLACES) {
       const d = Math.hypot(camera.x - s.x, camera.z - s.z);
       if (d > TOLD) this.heard.delete(s.id);
@@ -275,7 +353,7 @@ export class Play {
       }
       const t = this.tables.get(s.id);
       if (!t) continue;
-      if (d < SOON && !this.made.has(t)) {
+      if (d < (s.soon ?? SOON) && !this.made.has(t)) {
         this.made.add(t);
         t.ready();
         this.ready();

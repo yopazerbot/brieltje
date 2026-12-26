@@ -112,7 +112,7 @@ const DARTS = {
     const board = (await alice.evaluate(`import('/shared/toyPlaces.mjs').then((m) => { const b = m.BOARDS.find((e) => e.id === 'sparrenhof'); return { b, spot: m.throwSpot(b), by: m.throwSpot(b, 1.6, 0.4) }; })`, true));
     const { b, spot, by } = board;
     const table = `briel.toys().play.tables.get('sparrenhof')`;
-    const state = (page) => page.evaluate(`(() => { const t = ${table}; const g = t?.game; return g && { players: g.players.map((p) => [p.name, p.left]), thrower: g.thrower, stuck: g.stuck, on: t.on, shown: t.stuck.length }; })()`);
+    const state = (page) => page.evaluate(`(() => { const t = ${table}; const g = t?.game; return g && { players: g.players.map((p) => [p.name, p.left]), thrower: g.thrower, stuck: g.stuck, on: t.on, shown: t.stuck.length, winner: g.winner, bar: document.getElementById('game-line')?.innerText.replace(/\\s+/g, ' '), line: document.getElementById('prompt')?.textContent }; })()`);
     const off = await walk(alice, ...spot, b.floor, b.yaw);
     ok('Alice walks to the line', off < 0.1, `${off.toFixed(2)} m off`);
     ok('Bob comes and stands behind', (await walk(bob, ...by, b.floor, b.yaw)) < 0.1);
@@ -140,9 +140,11 @@ const DARTS = {
     await dart(alice, 0, 103);
     [a, c] = [await state(alice), await state(bob)];
     ok('her dart is in the board on both pages', a.stuck.length === 1 && c.shown === 1 && JSON.stringify(a.stuck) === JSON.stringify(c.stuck) && a.players[0][1] === c.players[0][1], `${JSON.stringify(a.stuck)}, ${a.players[0][1]} to go`);
+    await bob.evaluate(`briel.player.place(briel.player.x, briel.player.z, briel.player.feet, ${b.yaw + Math.PI}, 0)`, false);
+    await bob.sleep(500);
     await use(bob);
     await bob.sleep(400);
-    ok('from behind the line nothing is offered to Bob', !(await state(bob)).on);
+    ok('his back to the board, nothing is offered to Bob', !(await state(bob)).on);
     await alice.evaluate(`${table}.leave()`, false);
     await alice.sleep(500);
     ok('Alice stops: nobody plays', !(await state(bob)).players.length);
@@ -173,6 +175,39 @@ const DARTS = {
     [a, c] = [await state(alice), await state(bob)];
     ok('his dart is in it on both', a.stuck.length === 1 && c.stuck.length === 1 && a.players[1][1] === c.players[1][1], JSON.stringify(a.players));
     await shot(alice, 'darts-alice-waits');
+    ok('the score line says how it stands and whose throw it is', a.bar?.includes(String(a.players[0][1])) && a.bar?.includes(String(a.players[1][1])) && a.line !== c.line, JSON.stringify([a.bar, a.line, c.bar, c.line]));
+    // To its end: each throws the most that still fits (the messages alone, as a page sends them).
+    const at = (left) => {
+      const ring = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
+      let best = [0, 0, 0];
+      for (let k = 0; k < 20; k++) for (const [by, r] of [[1, 135], [2, 166], [3, 103]]) {
+        const n = ring[k] * by;
+        if (n <= left && n > best[0]) best = [n, Math.round(Math.sin((k * Math.PI) / 10) * r), Math.round(Math.cos((k * Math.PI) / 10) * r)];
+      }
+      return best;
+    };
+    for (let i = 0; i < 60 && !a.winner; i++) {
+      const [page, n] = a.thrower === A ? [alice, 0] : [bob, 1];
+      const [, x, y] = at(a.players[n][1]);
+      await page.evaluate(`briel.toys().play.send({ t: 'toy', at: 'sparrenhof', do: 'dart', x: ${x}, y: ${y} })`, false);
+      await page.sleep(900);
+      a = await state(alice);
+    }
+    await bob.sleep(400);
+    c = await state(bob);
+    ok('somebody has won, on both pages', !!a.winner && c.winner === a.winner, `${a.winner}; ${JSON.stringify(a.players)}`);
+    await alice.sleep(1500);
+    [a, c] = [await state(alice), await state(bob)];
+    ok('it stands, and both are asked for another', a.players.some(([, n]) => n === 0) && [a, c].every((e) => /again/i.test(e.line ?? '')), JSON.stringify([a.bar, a.line, c.bar, c.line]));
+    await shot(alice, 'darts-won');
+    await use(bob);
+    await bob.sleep(1200);
+    const won = a.winner;
+    [a, c] = [await state(alice), await state(bob)];
+    ok('E: another one, from 301, and who lost begins', [a, c].every((e) => !e.winner && e.players.every(([, n]) => n === 301) && e.thrower === (won === A ? B : A)), JSON.stringify([won, a.thrower, a.players]));
+    await bob.evaluate(`briel.toys().play.send({ t: 'toy', at: 'sparrenhof', do: 'join' })`, false);
+    await bob.sleep(500);
+    ok('asked again halfway through, it goes on', (await state(alice)).thrower === a.thrower && (await state(alice)).players.length === 2);
     await use(bob);
     await bob.sleep(700);
     ok('Bob stops: Alice plays on', (await state(alice)).players.length === 1);

@@ -14,9 +14,11 @@ export const DARTS = 3;
 export const FAR = 700;
 /** Players in turns at one board. */
 export const SEATS = 2;
-/** ms from a turn's last dart until the darts are out and the next one throws, and after a won game. */
+/** ms from a turn's last dart until the darts are out and the next one throws. */
 export const PULL_MS = 3700;
-export const WON_MS = 5000;
+/** After a won game: ms until one more can be asked for, and until the board is free again when nobody does. */
+export const AGAIN_MS = 1200;
+export const OVER_MS = 30_000;
 /** The turns a player's row on the slate goes back */
 export const CHALK = 6;
 
@@ -83,13 +85,25 @@ export class Darts {
     const theirs = i === this.turn;
     this.players.splice(i, 1);
     if (!this.players.length) {
-      Object.assign(this, { turn: 0, stuck: [], until: 0, bust: false, winner: '' });
+      this.empty();
       return true;
     }
     if (theirs && !this.winner) {
       this.turn = 0;
       this.begin();
     } else this.turn = 0;
+    return true;
+  }
+
+  /** Nobody plays. */
+  empty() {
+    Object.assign(this, { players: [], turn: 0, stuck: [], until: 0, bust: false, winner: '' });
+  }
+
+  /** One of them wants another game, once this one is won: the one who didn't win it begins. */
+  again(name, now) {
+    if (!this.winner || !this.find(name) || now < this.until - OVER_MS + AGAIN_MS) return false;
+    this.fresh(this.turn + 1);
     return true;
   }
 
@@ -124,15 +138,15 @@ export class Darts {
     }
     if (this.bust || this.winner || this.stuck.length >= DARTS) {
       p.chalk = [...p.chalk, p.left].slice(-CHALK);
-      this.until = now + (this.winner ? WON_MS : PULL_MS);
+      this.until = now + (this.winner ? OVER_MS : PULL_MS);
     }
     return hit;
   }
 
-  /** Every now and then: the darts come out and the next one throws, or the next game begins. True when it did. */
+  /** Every now and then: the darts come out and the next one throws; or a won game that nobody goes on after is over for all. True when it did. */
   step(now) {
     if (!this.until || now < this.until || !this.players.length) return false;
-    if (this.winner) this.fresh(this.turn + 1);
+    if (this.winner) this.empty();
     else {
       this.turn = (this.turn + 1) % this.players.length;
       this.begin();

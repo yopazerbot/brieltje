@@ -1,7 +1,7 @@
 // Darts: what a dart counts and how a game of 301 goes (shared/darts.mjs).
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CHALK, DARTS, Darts, middleOf, ORDER, PULL_MS, RINGS, scoreAt, START, WON_MS } from './darts.mjs';
+import { AGAIN_MS, CHALK, DARTS, Darts, middleOf, ORDER, OVER_MS, PULL_MS, RINGS, scoreAt, START } from './darts.mjs';
 
 test('the board: 1 to 20 once each, and what every field counts', () => {
   assert.deepEqual([...ORDER].sort((a, b) => a - b), Array.from({ length: 20 }, (_, i) => i + 1));
@@ -53,10 +53,39 @@ test('more than you have left: the turn doesn\'t count; exactly 0 wins', () => {
   assert.equal(g.players[0].left, 0);
   assert.equal(g.winner, 'a');
   assert.equal(g.players[0].won, 1);
-  assert.equal(g.step(PULL_MS + PULL_MS), false, 'the last darts are looked at longer');
-  assert.ok(g.step(PULL_MS + WON_MS));
+  assert.equal(g.step(PULL_MS + PULL_MS), false, 'it stands as it is');
+  assert.equal(g.again('a', PULL_MS + AGAIN_MS - 1), false, 'not by the key that threw the last dart');
+  assert.equal(g.again('b', PULL_MS + AGAIN_MS), false, 'nor by someone who does not play');
+  assert.ok(g.again('a', PULL_MS + AGAIN_MS));
   assert.equal(g.players[0].left, START);
+  assert.equal(g.players[0].won, 1, 'the games won stay');
   assert.equal(g.winner, '');
+  assert.equal(g.thrower, 'a');
+  assert.equal(g.again('a', 1e6), false, 'no new game in the middle of one');
+});
+
+test('a won game that nobody goes on after leaves the board free', () => {
+  const g = new Darts();
+  g.join('a');
+  g.join('b');
+  g.players[0].left = 20;
+  g.throw('a', ...middleOf(20), 1000);
+  assert.equal(g.winner, 'a');
+  assert.equal(g.step(1000 + OVER_MS - 1), false);
+  assert.ok(g.step(1000 + OVER_MS));
+  assert.deepEqual([g.players, g.stuck, g.winner, g.thrower], [[], [], '', null]);
+  assert.ok(g.join('c'));
+  assert.equal(g.thrower, 'c');
+});
+
+test('after a game of two the one who lost begins the next', () => {
+  const g = new Darts();
+  g.join('a');
+  g.join('b');
+  g.players[0].left = 20;
+  g.throw('a', ...middleOf(20), 0);
+  assert.ok(g.again('a', AGAIN_MS));
+  assert.equal(g.thrower, 'b');
 });
 
 test('two in turns; a third watches; one leaves and the other plays on', () => {

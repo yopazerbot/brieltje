@@ -1,14 +1,18 @@
 // Who plays at the pool table in the church café, whose shot it is and how the balls lie (web/src/toys/pool.ts on the page,
 // server/toyTables.mjs on the server; the balls themselves: pool.mjs). Alone: all fifteen down in as few shots as you can.
-// With two: whoever pots one goes on, and whoever has potted the most when the table is empty has won. The white down: one
-// shot more alone, the other one's shot with two, and what went down with it counts for nobody.
+// With two: whoever pots one goes on, and whoever has WIN of them has won, or the most when the table is empty before that. The
+// white down: one shot more alone, the other one's shot with two, and what went down with it counts for nobody.
 
 import { BALLS, FASTEST, play, rack, spot } from './pool.mjs';
 
 export const SEATS = 2;
-/** ms between a shot's last ball lying still and the next shot; and after a game, before the balls are racked again */
+/** With two: more than half of the balls, and you have won */
+export const WIN = Math.floor(BALLS / 2) + 1;
+/** ms between a shot's last ball lying still and the next shot */
 export const AFTER = 500;
-export const WON_MS = 8000;
+/** After a game: ms until one more can be asked for, and until the table is free again when nobody does. */
+export const AGAIN_MS = 1200;
+export const OVER_MS = 30_000;
 /** What a page sends of a shot, in whole numbers: the way (x, y) at most this long, the speed in cm/s, how high it is struck in hundredths */
 export const WAY = 10_000;
 export const FULL = Math.round(FASTEST * 100);
@@ -41,7 +45,7 @@ export class Pool {
     /** What the last shot did: how many went down, whether the white did */
     this.potted = 0;
     this.scratch = false;
-    /** The table is empty: who won ('' : as many each) */
+    /** It is over: who won ('' : as many each) */
     this.over = false;
     this.winner = '';
   }
@@ -82,6 +86,13 @@ export class Pool {
     return true;
   }
 
+  /** One of them wants another game, once this one is over: whoever didn't have the last shot begins. */
+  again(name, now) {
+    if (!this.over || !this.find(name) || now < this.until - OVER_MS + AGAIN_MS) return false;
+    this.fresh(this.turn + 1);
+    return true;
+  }
+
   /** The balls racked for a new game; `turn`: who begins. */
   fresh(turn) {
     for (const p of this.players) Object.assign(p, { shots: 0, balls: 0 });
@@ -104,21 +115,24 @@ export class Pool {
       const [x, y] = spot(this.balls);
       this.balls[0] = { x, y, on: true };
     }
-    this.over = !this.left;
+    const most = Math.max(...this.players.map((q) => q.balls));
+    this.over = !this.left || (!alone && most >= WIN);
     if (this.over) {
-      const most = Math.max(...this.players.map((q) => q.balls));
       const best = this.players.filter((q) => q.balls === most);
       this.winner = best.length === 1 ? best[0].name : '';
       if (best.length === 1) best[0].won++;
     } else if (!alone && (this.scratch || !this.potted)) this.turn = (this.turn + 1) % this.players.length;
-    this.until = now + shown(did.t) * 1000 + (this.over ? WON_MS : AFTER);
+    this.until = now + shown(did.t) * 1000 + (this.over ? OVER_MS : AFTER);
     return did;
   }
 
-  /** Every now and then: the balls lie still, or the next game begins. True when it did. */
+  /** Every now and then: the balls lie still; or a game that is over and nobody goes on after leaves the table free. True when it did. */
   step(now) {
     if (!this.until || now < this.until || !this.players.length) return false;
-    if (this.over) this.fresh(this.turn + 1);
+    if (this.over) {
+      this.players = [];
+      this.fresh(0);
+    }
     this.until = 0;
     return true;
   }

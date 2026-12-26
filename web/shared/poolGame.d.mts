@@ -1,8 +1,10 @@
 import type { Lying, Stroke } from './pool.mjs';
 
 export const SEATS: number;
+export const WIN: number;
 export const AFTER: number;
-export const WON_MS: number;
+export const AGAIN_MS: number;
+export const OVER_MS: number;
 export const WAY: number;
 export const FULL: number;
 export const TOP: number;
@@ -31,6 +33,7 @@ export class Pool {
   find(name: string): PoolPlayer | null;
   join(name: string): boolean;
   leave(name: string): boolean;
+  again(name: string, now: number): boolean;
   fresh(turn: number): void;
   shoot(name: string, s: Stroke | null, now: number): { balls: Lying[]; down: number[]; first: number; t: number } | null;
   step(now: number): boolean;

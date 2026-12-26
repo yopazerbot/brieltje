@@ -10,7 +10,7 @@ import { FIELD, inKicker, KickerLook, rise, type Seen } from './kickerLook';
 import { faceOf, KickerPlayer, placeOf, toWorld } from './kickerPose';
 import { bead, board, comesIn, foot, goal, nudge, post, stop, take } from './kickerSound';
 import { Room } from './own';
-import type { Film, PlayDeps, Table } from './play';
+import type { Film, PlayDeps, Score, Table } from './play';
 import { wayRound, type Round } from './round';
 import { applause, Rumble } from './tones';
 
@@ -258,14 +258,21 @@ export class KickerCorner implements Table {
 
   line(control: Control): string {
     if (!this.on || !this.players.has(this.name)) return '';
-    if (this.said && this.clock < this.said.until) return this.said.text();
     const keys = { shoot: key('shoot', control), aim: key('aim', control), use: key('use', control) };
     // What the keys do: at first how to slide and kick, then the finer things.
     const kbm = control === 'kbm';
     const { kicks } = this.hands;
     if (kicks < 3 && this.since < 25) return t(kbm ? 'kicker.how.kbm' : 'kicker.how.stick', keys);
     if (kicks < 9 && this.since < 40) return t(kbm ? 'kicker.how2.kbm' : 'kicker.how2.stick', keys);
-    return t('kicker.score', this.stands);
+    return t('play.stop', keys);
+  }
+
+  /** The goals each has made; beside it what just happened. */
+  score(): Score | null {
+    if (!this.on || !this.players.has(this.name)) return null;
+    const { a, b, name } = this.stands;
+    const said = this.said && this.clock < this.said.until ? this.said.text() : '';
+    return { seats: [{ name: t('play.you'), n: String(a), best: this.won === this.side }, { name, n: String(b), best: this.won === 1 - this.side }], note: said || t('kicker.aim', { n: GOALS }), fresh: !!said };
   }
 
   /** How it stands, as the texts tell it. */

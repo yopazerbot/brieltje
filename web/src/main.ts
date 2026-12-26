@@ -5447,7 +5447,7 @@ renderer.setAnimationLoop((now: number) => {
     const idle = !toys || !onFeet || games.zombies || games.flagOn || games.teamsOn || player.flying || player.chute !== null || player.water || player.feet > player.ground.y + 0.05 ? null : toys;
     const pace = Math.hypot(player.velocity.x, player.velocity.z);
     const nearRest = idle ? idle.rest.look(player, pace, now / 1000) : null;
-    const nearPlay = idle ? idle.play.look(player, pace, !!nearRest) : null;
+    const nearPlay = idle ? idle.play.look(player, pace, idle.rest.glance(player)) : null; // of a game and a seat at hand the one you look at
     const nearTreat = idle ? idle.treats.look(player, pace) : null; // at a counter of the Christmas market, or a table to put it down on (toys/treats.ts)
     if (toys) {
       toys.rest.outside = footCam.third;
@@ -5695,8 +5695,8 @@ renderer.setAnimationLoop((now: number) => {
     const onFootFree = !dead && !inCar && !onHorse && !watching && !player.flying && player.chute === null;
     const heldWhistle = horseCall.holdUse(dt, frame.useHeld, onFootFree && !prompt && !pad);
     if (onFootFree && (frame.whistlePressed || heldWhistle)) whistle(!frame.whistlePressed); // a held Use stays silent when refused
-    const armed = action && !dead && !inCar;
-    hud.setWeapon(armed, dead || inCar ? '' : weapon.status);
+    const armed = action && !dead && !inCar && !toys?.play.busy;
+    hud.setWeapon(armed, dead || inCar || toys?.play.busy ? '' : weapon.status);
     hud.setSlots(armed ? weapon.slots : null);
     const pocket = games.zombies || games.traps || kit.armor ? [
       kit.nades ? t('loot.nadesCount', { n: kit.nades }) : '',
@@ -6493,6 +6493,7 @@ async function buildVillage(): Promise<void> {
     toys = player.toy = avatars.toy = new toysMod.Toys(world, gardenProps.placed);
     footCam.soft = (x, z, y) => toys!.floorAt(x, z, y);
     toys.rest.taken = (x, z) => villagers.satAt(x, z);
+    minimap.games = toysMod.MARKS;
     toys.play.me = () => me?.username ?? '';
     toys.play.together = () => net.connected;
     toys.play.send = (m) => net.send(m);

@@ -17,6 +17,8 @@ import { hooks, Rush, springs, thump } from './toySound';
 import { Treats } from './treats';
 import { EDGE, flipAngle, flipTime, matUnder, onSeat, overMat, PAD, padAhead, seatAt, type Spot } from './where';
 
+export { MARKS } from './play';
+
 /**
  * The trampolines and swings to play on (Yoshi, 24 Dec 2026: "fun but in-theme things to include in the game for people to
  * interact with"). The gardens had them standing there; now you climb a trampoline and bounce, higher in time with it and

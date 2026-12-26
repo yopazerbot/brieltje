@@ -1,7 +1,7 @@
 // The dart boards, the pool table, the table football, the drums, the keyboard, the party's switch and its dance floor together (server/toyTables.mjs): who may play, from where, how often, and what the others hear.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { FAR, PULL_MS, START } from '../shared/darts.mjs';
+import { AGAIN_MS, FAR, OVER_MS, PULL_MS, START } from '../shared/darts.mjs';
 import { Kicker, OWN, RODS, SLIDE, SPIN, WRAP } from '../shared/kicker.mjs';
 import { DANCERS, DANCES } from '../shared/danceFloor.mjs';
 import { PARTY_MS, PULL_MS as PULL } from '../shared/party.mjs';
@@ -205,6 +205,35 @@ test('pool: with two, whoever thinks for a minute and a half is out; alone you m
   assert.equal(table.players.length, 2);
   toys.tick(292_000);
   assert.deepEqual(table.players.map((p) => p.name), ['ben'], 'it was ann\'s turn');
+});
+
+test('a game that is won: another one when a player asks for it, and half a minute later the place is free', () => {
+  const { say, toys, take } = setUp('ann', 'ben', 'cas');
+  const game = toys.tables.get(board.id).game;
+  say('ann', { do: 'join' }, 1000);
+  say('ben', { do: 'join' }, 1000);
+  assert.ok(say('ann', { do: 'join' }, 1500));
+  assert.deepEqual(take().at(-1).s.p.map((p) => p[1]), [START, START], 'joined twice: only how it stands');
+  assert.ok(say('ann', { do: 'dart', x: 10, y: 60 }, 2000));
+  say('ann', { do: 'join' }, 2100);
+  assert.equal(game.stuck.length, 1, 'no new game in the middle of one');
+  game.players[0].left = 20;
+  assert.ok(say('ann', { do: 'dart', x: 0, y: 60 }, 3000));
+  assert.equal(game.winner, 'ann');
+  say('ann', { do: 'join' }, 3000 + AGAIN_MS - 100);
+  assert.equal(game.winner, 'ann', 'not at once');
+  assert.equal(say('cas', { do: 'join' }, 3000 + AGAIN_MS), false, 'nor by a third');
+  assert.equal(game.winner, 'ann');
+  take();
+  assert.ok(say('ben', { do: 'join' }, 3000 + AGAIN_MS));
+  assert.deepEqual([game.winner, game.thrower, game.players[0].left, game.players[0].won], ['', 'ben', START, 1]);
+  assert.equal(take().length, 3, 'everyone near hears it');
+  game.players[1].left = 20;
+  assert.ok(say('ben', { do: 'dart', x: 0, y: 60 }, 9000));
+  toys.tick(9000 + OVER_MS - 1);
+  assert.equal(game.players.length, 2);
+  toys.tick(9000 + OVER_MS);
+  assert.equal(game.players.length, 0, 'nobody holds the board after a game');
 });
 
 /** The same, at the table football: the first on red's side, the second on blue's. */
