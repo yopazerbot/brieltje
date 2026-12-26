@@ -177,7 +177,9 @@ export function horseHair(look: HorseLook, shared: HairUniforms, pictures: Horse
 export function hairGeometry(from: THREE.BufferGeometry): THREE.BufferGeometry {
   const geo = new THREE.BufferGeometry(), a = from.attributes;
   geo.setAttribute('position', a.position);
-  for (const [to, was] of [['normal', '_n'], ['hN', '_n'], ['hWay', '_way'], ['hLook', '_look'], ['hUv', 'uv'], ['skinIndex', 'skinIndex'], ['skinWeight', 'skinWeight']]) geo.setAttribute(to, a[was] as THREE.BufferAttribute);
+  for (const [to, was] of [['normal', '_n'], ['hN', '_n'], ['hWay', '_way'], ['hLook', '_look'], ['hUv', 'uv'], ['skinWeight', 'skinWeight']]) geo.setAttribute(to, a[was] as THREE.BufferAttribute);
+  // The bones' numbers as fractions: given as bytes, the driver makes one more version of each shader inside the first picture they are in.
+  geo.setAttribute('skinIndex', new THREE.Float32BufferAttribute(Float32Array.from(a.skinIndex.array), 4));
   geo.setIndex(from.index);
   return geo;
 }

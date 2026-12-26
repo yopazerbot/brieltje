@@ -267,6 +267,13 @@ export class FineHorse {
     return _a.divideScalar(all).applyMatrix4(back);
   }
 
+  /** What throws a shadow in a way nothing else does, for its shader ahead: hair with a soft edge (three cuts its shadow at a half). */
+  shadows(): THREE.Object3D {
+    const hair = this.hair.material as THREE.Material, m = new THREE.SkinnedMesh(this.hair.geometry, new THREE.MeshDepthMaterial({ side: hair.side, alphaTest: hair.alphaToCoverage ? 0.5 : hair.alphaTest }));
+    m.bind(this.hair.skeleton, this.hair.bindMatrix);
+    return new THREE.Group().add(m);
+  }
+
   /** As fine as `far` (m from the eye) asks. */
   private dress(far: number): void {
     const long = far <= FULL ? 1 : far >= FLAT ? 0 : 1 - (far - FULL) / (FLAT - FULL), furry = long > 0, fine = far < COARSE;

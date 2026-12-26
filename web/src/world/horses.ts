@@ -249,7 +249,7 @@ export class Horses {
   /** It breathes out in the cold, near by (main.ts sets this: world/effects.ts breath): from where, which way, how hard (0..1). */
   onBreath: ((at: THREE.Vector3, way: THREE.Vector3, hard: number) => void) | null = null;
   /** Compiles the shaders of something new before it is shown (main.ts). */
-  prepare: (o: THREE.Object3D) => unknown = () => {};
+  prepare: (o: THREE.Object3D, shadow?: boolean) => unknown = () => {};
   private fine: THREE.WebGLRenderer | null = null; // Medium and up: the renderer the finer horses' pictures are for
 
   constructor(private world: World) {
@@ -580,7 +580,7 @@ export class Horses {
     const fine = new FineHorse(await horseFiles(renderer), DRESSES[h.state.i % DRESSES.length]);
     fine.model.visible = false;
     h.group.add(fine.model);
-    await this.prepare(fine.model);
+    await Promise.all([this.prepare(fine.model), this.prepare(fine.shadows(), true)]);
     h.fineReins = new LiveReins(fine.bit, h.group, fine.reins);
     h.fine = fine;
   }
