@@ -5,6 +5,7 @@ import { inShader, shareShape } from './beachShape';
 import { crowdGeometry, crowdPictures, withHair } from './crowd';
 import { EARTH, HORDE_SETS, type HordeBase, type HordeKind, hordeMaterial } from './horde';
 import { loadArray } from './textureFiles';
+import { PRINTS } from './zombieLook';
 
 /**
  * The beach crew: the Zombies game's zombies as holidaymakers who never made it home, in some of the waves (shared/crews.mjs).
@@ -20,24 +21,25 @@ const URL_PICTURES = '/models/crowd/beach.ktx2';
 // Per kind its two looks with two sets of colours each (the lifeguard: one look, four sets), by the slots of tools/crowd.py. First
 // trunks with pineapples and a duck to float on, then a wetsuit with a mask and a snorkel; a bikini, then a swimsuit with a cap and
 // goggles; a holiday shirt with socks in the sandals, then a bathrobe and a sun hat. The lifeguard: yellow and red, as on every beach.
-const { slots: SLOTS, sets: SETS, rest: REST }: { slots: string[]; sets: Record<string, Partial<Record<string, string>>[]>; rest: Record<string, string> } = BEACH;
+type Sets = Record<string, Partial<Record<string, string>>[]>;
+const { slots: SLOTS, sets: SETS, prints: OTHERS, rest: REST }: { slots: string[]; sets: Sets; prints: Sets[]; rest: Record<string, string> } = BEACH;
 
 const _grey = new THREE.Color();
-/** A row per kind and set, 16 slots wide. Bleached by the sun and the salt, not muddy: a little of the colour goes, the skin's most. */
+/** A row per print, kind and set, 16 slots wide. Bleached by the sun and the salt, not muddy: a little of the colour goes, the skin's most. */
 function palette(kinds: HordeBase['kinds']): THREE.DataTexture {
-  const data = new Uint8Array(16 * kinds.length * HORDE_SETS * 4).fill(255);
+  const rows = kinds.length * HORDE_SETS, data = new Uint8Array(16 * rows * PRINTS * 4).fill(255);
   const c = new THREE.Color();
-  kinds.forEach(({ name }, k) => {
+  for (let p = 0; p < PRINTS; p++) kinds.forEach(({ name }, k) => {
     for (let s = 0; s < HORDE_SETS; s++) {
       SLOTS.forEach((slot, i) => {
-        c.set(SETS[name]?.[s][slot] ?? REST[slot]);
+        c.set((p ? OTHERS[p - 1][name]?.[s][slot] : undefined) ?? SETS[name]?.[s][slot] ?? REST[slot]);
         const grey = c.r * 0.3 + c.g * 0.6 + c.b * 0.1;
         c.lerp(_grey.setRGB(grey, grey, grey), i === 0 ? 0.6 : i === 1 ? 0.42 : 0.2).multiplyScalar(i === 0 ? 0.92 : i === 1 ? 0.72 : 0.84).convertLinearToSRGB();
-        data.set([Math.round(c.r * 255), Math.round(c.g * 255), Math.round(c.b * 255), 255], ((k * HORDE_SETS + s) * 16 + i) * 4);
+        data.set([Math.round(c.r * 255), Math.round(c.g * 255), Math.round(c.b * 255), 255], ((p * rows + k * HORDE_SETS + s) * 16 + i) * 4);
       });
     }
   });
-  const t = new THREE.DataTexture(data, 16, kinds.length * HORDE_SETS, THREE.RGBAFormat);
+  const t = new THREE.DataTexture(data, 16, rows * PRINTS, THREE.RGBAFormat);
   t.colorSpace = THREE.SRGBColorSpace;
   t.needsUpdate = true;
   return t;
@@ -82,22 +84,36 @@ float zGrain = mix(0.6 * zNoise(vRest * 190.0) + 0.4 * zNoise(vRest * 470.0), 0.
 float zMud = zEye || zDark ? 0.0 : smoothstep(-0.07 - 0.22 * zFar, 0.10 + 0.22 * zFar, zHow + (zGrain - 0.5) * 1.5) * (zSkinny ? 0.8 : 0.66);
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.46, 0.365, 0.25) * (0.7 + 0.6 * zGrain), zMud);`;
 
-function material(base: HordeBase, kind: number, pal: THREE.Texture, own: THREE.Texture, shared: { colour: THREE.Texture; normal: THREE.Texture }, joints?: number[][]): THREE.MeshStandardMaterial {
+// The other prints: stripes, checks, zigzags in the pattern's place on the swimwear, seamless all round, finer than a pixel only their
+// mean. A bikini and a swimsuit (vOwn 1 and 2) and the trunks (8); the wetsuit, the shirt and the robe have other colours only.
+const PRINTED = /* glsl */ `
+if (uPrint > 0.5 && (cSlot == 2 || cSlot == 3) && (abs(vOwn - 1.5) < 0.6 || vOwn > 7.5)) {
+  float pBig = vOwn > 1.5 ? 0.6 : 1.0, pWide = 24.0 * pBig * max(length(dFdx(vRest)), length(dFdy(vRest)));
+  vec2 pAt = vec2(atan(vRest.x, vRest.z) / 6.2831853 * (vOwn > 1.5 ? 18.0 : 28.0), vRest.y * 24.0 * pBig), pTri = abs(fract(pAt) - 0.5) * 2.0;
+  float pZig = abs(fract(pAt.y + abs(fract(pAt.x) - 0.5) * 0.9) - 0.5) * 2.0;
+  vec3 pOn = mix(smoothstep(0.499 - pWide * 2.0, 0.501 + pWide * 2.0, vec3(pTri, pZig)), vec3(0.5), smoothstep(0.3, 0.8, pWide));
+  cPic.a = uPrint < 1.5 ? pOn.y : uPrint < 2.5 ? 0.5 * (pOn.x + pOn.y) : pOn.z;
+}`;
+
+function material(base: HordeBase, kind: number, pal: THREE.Texture, own: THREE.Texture, shared: { colour: THREE.Texture; normal: THREE.Texture }, print: { value: number }, joints?: number[][]): THREE.MeshStandardMaterial {
   const capped = CAPPED.includes(base.kinds[kind].name);
   const m = hordeMaterial(base, kind, pal, shared.colour, shared.normal, joints);
   const usual = m.onBeforeCompile;
   m.onBeforeCompile = (shader, renderer) => {
     usual.call(m, shader, renderer);
     shader.uniforms.uBeach = { value: own };
+    shader.uniforms.uPrint = print;
     let v = shader.vertexShader;
-    v = inShader(v, 'flat varying float vLayer;', 'flat varying float vLayer;\nflat varying float vOwn;\nbool bHidden;');
+    v = inShader(v, 'flat varying float vLayer;', 'flat varying float vLayer;\nflat varying float vOwn;\nuniform float uPrint;\nbool bHidden;');
     v = inShader(v, 'vSlot = cWhat.x > 30.5 && cWhat.x < 31.5 ? 31.0 : mod(cWhat.x, 16.0);\nvLayer = cWhat.y;', WHOSE);
     // Under a cap no hair begins: the skin round it hasn't its shade.
     if (capped) v = inShader(v, 'vRow = uKind', 'if (bSecond && vSlot < 0.5) { vTone = 0.5; vStrand = vec3(0.0); }\nvRow = uKind');
+    v = inShader(v, 'vRow = uKind', `vRow = uPrint * ${base.kinds.length * HORDE_SETS}.0 + uKind`);
     shader.vertexShader = inShader(v, 'transformed = (zSkin * vec4(transformed, 1.0)).xyz;', 'transformed = bHidden ? vec3(0.0) : (zSkin * vec4(transformed, 1.0)).xyz;');
     let f = shader.fragmentShader;
     f = inShader(f, 'flat varying float vLayer;', /* glsl */ `flat varying float vLayer;
 flat varying float vOwn;
+uniform float uPrint;
 uniform mediump sampler2DArray uBeach;
 varying vec2 vAt;${NOISE}
 // A place in the pictures: the beach crew's own, or the villagers'
@@ -108,7 +124,7 @@ vec4 bPicture() {
   return vec4(texture(uColour, vec3(vAt, vLayer)).rgb * print.rgb * 2.0, print.a);
 }
 vec4 bAround(float lod) { return vOwn > -0.5 && vOwn < 6.5 ? textureLod(uBeach, vec3(vAt, vOwn), lod) : textureLod(uColour, vec3(vAt, vLayer), lod); }`).replace('varying vec2 vAt;\n// Taken inside', '// Taken inside');
-    f = inShader(f, 'vec4 cPic = texture(uColour, vec3(vAt, vLayer));', 'vec4 cPic = bPicture();\n  if (vOwn > -0.5 && (cSlot == 2 || cSlot == 3)) cBase = mix(cBase, texelFetch(uPal, ivec2(6, int(vRow + 0.5)), 0).rgb, cPic.a); // its pattern');
+    f = inShader(f, 'vec4 cPic = texture(uColour, vec3(vAt, vLayer));', `vec4 cPic = bPicture();${PRINTED}\n  if (vOwn > -0.5 && (cSlot == 2 || cSlot == 3)) cBase = mix(cBase, texelFetch(uPal, ivec2(6, int(vRow + 0.5)), 0).rgb, cPic.a); // its pattern`);
     f = inShader(f, 'textureLod(uColour, vec3(vAt, vLayer), log2(max(cPx1, 1.0)) + 3.5)', 'bAround(log2(max(cPx1, 1.0)) + 3.5)');
     f = inShader(f, 'texture(uNormal, vec3(vAt, vLayer)).xyz * 2.0 - 1.0', '(vOwn > -0.5 && vOwn < 6.5 ? vec3(0.0, 0.0, 1.0) : texture(uNormal, vec3(vAt, vLayer)).xyz * 2.0 - 1.0)');
     f = inShader(f, 'texture(uColour, vec3(vAt + vFold.xy, vLayer)).a', '(vOwn > -0.5 ? texture(uBeach, vec3(vAt + vFold.xy, vOwn)).a : texture(uColour, vec3(vAt + vFold.xy, vLayer)).a)');
@@ -126,8 +142,8 @@ function hairOfTheFirst(geo: THREE.BufferGeometry): void {
 }
 
 /** The shapes and materials by kind, in the usual horde's order; null for who isn't one of them (the runner). `usual`: what that horde is
- * drawn with, once it is there; without it there is no beach crew either. */
-export async function loadBeach(usual: Promise<HordeBase | null>, renderer: THREE.WebGLRenderer): Promise<(HordeKind | null)[] | null> {
+ * drawn with, once it is there; without it there is no beach crew either. `print`: which print they have on (printOf). */
+export async function loadBeach(usual: Promise<HordeBase | null>, renderer: THREE.WebGLRenderer, print: { value: number }): Promise<(HordeKind | null)[] | null> {
   const [gltf, own, shared, base] = await Promise.all([new GLTFLoader().loadAsync(URL_GLB).then(withHair), loadArray(URL_PICTURES, renderer), crowdPictures(renderer), usual]);
   if (!own || !shared || !base) return null;
   own.wrapS = own.wrapT = THREE.RepeatWrapping;
@@ -143,6 +159,6 @@ export async function loadBeach(usual: Promise<HordeBase | null>, renderer: THRE
     if (CAPPED.includes(name)) shapes.forEach(hairOfTheFirst);
     // As WHOSE has it in the shader.
     for (const geo of shapes) shareShape(geo, (i) => Math.floor(geo.attributes.cWhat.getX(i) / 16) - (geo.attributes.cWhat.getX(i) % 16 > 14.5 ? 1 : 0));
-    return { shapes, material: material(base, k, pal, own, shared, near.userData.joints as number[][] | undefined) };
+    return { shapes, material: material(base, k, pal, own, shared, print, near.userData.joints as number[][] | undefined) };
   });
 }

@@ -14,7 +14,7 @@ import { hitBoxMaterial } from './hitBox';
 import { figureSplat, PAINT_SPLAT_GLSL, paintSheet, splatLook } from './paintOn';
 import { figureShadowMesh } from './figureShadows';
 import type { HordeBase, HordeKind } from './horde';
-import { Clothes, type Crew, crewOfKind, type Dressed, figuresOf, type Look } from './zombieLook';
+import { Clothes, type Crew, crewOfKind, type Dressed, figuresOf, type Look, printOf } from './zombieLook';
 import type { Climbers, Climbing } from './climbers';
 import type { Ended, Stones, StonesPage, Thrown } from './hurler';
 import { HEAD_UP, PART_BONES, PARTS, Ragdoll, segmentOf, SEGS, type RagdollWorld } from './ragdoll';
@@ -998,6 +998,7 @@ export class Zombies {
   private clothes = new Clothes();
   private game: Dressed | null = null;
   private blood = { value: 0 }; // for all the night shift's materials
+  private print = { value: 0 }; // for the beach crew's
 
   /** Whose wave it is and whose the next one is, as the server says it (alone: this page's own game), or null: no game of Zombies. */
   dress(game: Dressed | null): void {
@@ -1026,7 +1027,7 @@ export class Zombies {
       if (!ok || !this.boneTex) return;
       const base = () => Promise.resolve(usual).then(() => this.horde && this.hordeBase);
       const low = () => [KINDS.map((name, k) => ({ name, bones: this.kinds[k].rigs[0].bones.map((b) => b.name) })), (this.plain[0]?.materials[0] ?? this.kinds[0].meshes[0].material) as THREE.MeshStandardMaterial] as const;
-      const got = look === 'beach' ? await (await import('./beach')).loadBeach(base(), renderer)
+      const got = look === 'beach' ? await (await import('./beach')).loadBeach(base(), renderer, this.print)
         : look === 'ward' ? await (await import('./ward')).loadWard(base(), renderer, this.blood)
           : look === 'beachLow' ? await (await import('./beachLow')).loadBeachLow(...low()) : await (await import('./wardLow')).loadWardLow(...low(), this.blood);
       if (!got) return;
@@ -1109,6 +1110,7 @@ export class Zombies {
     const low = !!this.lite;
     const made = (c: Crew) => { const got = this.crew[figuresOf(c, low)]; return Array.isArray(got) ? got : null; };
     const wants = this.clothes.step(this.game, (c) => !!made(c), this.zs.size > 0);
+    this.print.value = printOf(this.clothes.for);
     if (this.renderer) for (const c of this.cheap() ? wants.slice(0, 1) : wants) this.bringCrew(figuresOf(c, this.cheap()), this.renderer);
     const usual = !low && this.horde ? 'real' : 'plain', worn = this.clothes.worn, look = [usual, ...worn].join();
     if (look === this.look) return;

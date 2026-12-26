@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { shareShape } from './beachShape.ts';
-import { Clothes, crewOfKind, figuresOf } from './zombieLook.ts';
+import { Clothes, crewOfKind, figuresOf, printOf, PRINTS } from './zombieLook.ts';
 
 const all = () => true, none = () => false;
 const brk = (wave, next = []) => ({ wave, on: false, crew: ['x'], next }), wave = (n, crew = [], next = []) => ({ wave: n, on: true, crew, next });
@@ -79,6 +79,24 @@ test('two in one wave: with one of them missing the other comes alone; another p
   assert.deepEqual(c.worn, []);
   c.step(wave(18, ['ward', 'beach']), all, true);
   assert.deepEqual(c.worn, []);
+});
+
+test('the beach crew in other colours: by the wave they are dressed for, never changed while one is to be seen', () => {
+  const c = new Clothes();
+  c.step(brk(3, ['beach']), all, false);
+  assert.equal(c.for, 4);
+  c.step(wave(4, ['beach'], ['beach']), all, true);
+  c.step(brk(4, ['beach']), all, true);
+  assert.equal(c.for, 4);
+  c.step(brk(4, ['beach']), all, false);
+  assert.equal(c.for, 5);
+  assert.deepEqual(new Set([4, 6, 8, 10].map(printOf)), new Set([0, 1, 2, 3]));
+  const { prints, sets } = JSON.parse(readFileSync(new URL('./beachSets.json', import.meta.url), 'utf8'));
+  assert.equal(prints.length + 1, PRINTS);
+  for (const p of prints) for (const [kind, list] of Object.entries(p)) {
+    assert.equal(list.length, sets[kind].length);
+    for (const s of list) assert.ok(!('skin' in s) && !('hair' in s) && Object.values(s).every((v) => /^#[0-9a-f]{6}$/.test(v)), 'only cloth has other colours');
+  }
 });
 
 test('the game over: as always at once', () => {

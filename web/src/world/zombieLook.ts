@@ -12,6 +12,10 @@ export type Look = 'plain' | 'real' | Crew | `${Crew}Low`;
 /** A crew's figures for this preset. */
 export const figuresOf = (crew: Crew, low: boolean): Look => (low ? `${crew}Low` : crew);
 
+/** How many prints and colours the beach crew's clothes come in (world/beach.ts; on Low one), and which one it has on that comes in this wave. */
+export const PRINTS = 4;
+export const printOf = (wave: number): number => (wave >> 1) % PRINTS;
+
 /** A game of Zombies as far as their clothes go: the wave, whether it is on (else the break after it), its crew and the next one's. */
 export interface Dressed {
   wave: number;
@@ -28,6 +32,8 @@ export interface Dressed {
 export class Clothes {
   /** Worn now: none (the usual ones), a crew, or two in one wave. */
   worn: readonly Crew[] = [];
+  /** The wave they are dressed for. */
+  for = 0;
   private wave = -1;
   private on = false;
   /** Another wave in the middle of one (the admin chose it): the old ones are on their way out, the new ones not there yet. */
@@ -46,6 +52,7 @@ export class Clothes {
     this.swept = game.on && (this.swept || (begins && this.on));
     if (!seen && (begins || this.swept || !game.on)) {
       this.worn = ((game.on ? game.crew : game.next) ?? []).filter(there);
+      this.for = game.wave + (game.on ? 0 : 1);
       this.swept = false;
     }
     this.wave = game.wave;

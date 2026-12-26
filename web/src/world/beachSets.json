@@ -26,5 +26,22 @@
       {"skin": "#6c7f78", "hair": "#5a544c", "top": "#f2c622", "bottom": "#23406c", "frame": "#e2451a", "acc": "#d98a3a"}
     ]
   },
+  "prints": [
+    {
+      "shirt": [{"bottom": "#22436e", "acc2": "#e9e2d0"}, {"bottom": "#d9a21f", "acc2": "#7c2f22"}, {"top": "#1d2a3c", "acc2": "#d8b32c"}, {"top": "#2c2620", "acc2": "#3f8f7a"}],
+      "overall": [{"top": "#20345e", "acc2": "#f0ead9", "acc": "#c43a2c"}, {"top": "#2f7d55", "acc2": "#f3ecd6", "acc": "#f3ecd6"}, {"top": "#a8292e", "acc2": "#f1e9d8", "acc": "#f1e9d8", "metal": "#22456f"}, {"top": "#1f6a6e", "acc2": "#f0b23a", "acc": "#f0b23a", "metal": "#e9e4d6", "dark": "#1b2b30"}],
+      "farmer": [{"top": "#2d7a4c", "acc2": "#f3e3a8"}, {"top": "#c4622a", "acc2": "#f6e8d0"}, {"bottom": "#c9b26a"}, {"bottom": "#7fae94"}]
+    },
+    {
+      "shirt": [{"bottom": "#a83a5a", "acc2": "#f2d7c0"}, {"bottom": "#2a7f8c", "acc2": "#f3e6bd"}, {"top": "#33222e", "acc2": "#c23c50"}, {"top": "#20313a", "acc2": "#e2d9c4"}],
+      "overall": [{"top": "#d8a328", "acc2": "#f6f0de", "acc": "#7a4a1c"}, {"top": "#7a3f86", "acc2": "#f0e2ee", "acc": "#f0e2ee"}, {"top": "#2f6f3f", "acc2": "#efe7cf", "acc": "#efe7cf", "metal": "#8c2f2a"}, {"top": "#3a3f48", "acc2": "#d9583a", "acc": "#d9583a", "metal": "#e7c14a", "dark": "#e8e4da"}],
+      "farmer": [{"top": "#7b3b82", "acc2": "#f2dcb0"}, {"top": "#2a3f6e", "acc2": "#e98b5a"}, {"bottom": "#b98a9e"}, {"bottom": "#8f95b8"}]
+    },
+    {
+      "shirt": [{"bottom": "#e0702a", "acc2": "#23364f"}, {"bottom": "#5b2f6b", "acc2": "#e8c65a"}, {"top": "#2a2f22", "acc2": "#a9c23c"}, {"top": "#26202a", "acc2": "#d98a2e"}],
+      "overall": [{"top": "#1f7f86", "acc2": "#f2d3c4", "acc": "#e06a4a"}, {"top": "#d4633a", "acc2": "#f7e9cf", "acc": "#f7e9cf"}, {"top": "#5a2f6e", "acc2": "#c9b6dc", "acc": "#c9b6dc", "metal": "#3a8f86"}, {"top": "#e4b92f", "acc2": "#1e2f52", "acc": "#1e2f52", "metal": "#b53a2c", "dark": "#f0eee6"}],
+      "farmer": [{"top": "#1c2f3e", "acc2": "#e6c14a"}, {"top": "#b02f4c", "acc2": "#f4e2c8"}, {"bottom": "#c98a5a"}, {"bottom": "#a9b27c"}]
+    }
+  ],
   "rest": {"skin": "#93a083", "hair": "#5a5046", "top": "#888888", "bottom": "#77705f", "shoes": "#4a3a2c", "acc": "#dddddd", "acc2": "#eeeeee", "legs": "#e8e4d8", "frame": "#e9b83c", "white": "#ece8dc", "dark": "#1d1b1a", "metal": "#b9bcc0", "tyre": "#56702c", "leather": "#c4552a"}
 }
