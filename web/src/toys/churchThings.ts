@@ -190,7 +190,11 @@ function beams(light: ChurchLight): THREE.Mesh {
         vec3 s = normalize( cross( axis, abs( axis.y ) > 0.9 ? vec3( 1.0, 0.0, 0.0 ) : vec3( 0.0, 1.0, 0.0 ) ) ), t = cross( axis, s );
         float far = position.y * 21.0;
         vec3 p = from + axis * far + ( s * cos( position.x ) + t * sin( position.x ) ) * ( 0.08 + far * cpCan[ i ].w );
-        vFrom = ( modelMatrix * vec4( from, 1.0 ) ).xyz; vAxis = normalize( mat3( modelMatrix ) * axis ); vColour = cpUp[ i ]; vWide = cpCan[ i ].w;
+        vFrom = ( modelMatrix * vec4( from, 1.0 ) ).xyz; vAxis = normalize( mat3( modelMatrix ) * axis ); vWide = cpCan[ i ].w;
+        // From inside it, it would lie over all of the picture: hardly any of it then.
+        vec3 eye = cameraPosition - vFrom;
+        float deep = dot( eye, vAxis );
+        vColour = cpUp[ i ] * ( deep < 0.0 ? 1.0 : mix( 0.1, 1.0, smoothstep( 0.7, 1.7, length( eye - vAxis * deep ) / ( 0.08 + deep * vWide ) ) ) );
         vec4 w = modelMatrix * vec4( p, 1.0 );
         vP = w.xyz;
         gl_Position = cpUp[ i ].g > 0.0 ? projectionMatrix * viewMatrix * w : vec4( 2.0, 2.0, 2.0, 1.0 );
@@ -248,7 +252,7 @@ export class ChurchThings {
 
   private constructor(choir: THREE.Mesh, nave: THREE.Mesh, u: Uniforms, light: ChurchLight) {
     const own = plainOf(choir.material as THREE.Material), fine = !(own as THREE.MeshBasicMaterial).isMeshBasicMaterial;
-    const colours = palette(u, MADE, NUMBERS), material = ours(own, colours), grain = (u.spGrain.value as number) || 0.001;
+    const colours = palette(u, MADE, NUMBERS), material = Object.assign(ours(own, colours), { userData: { ...own.userData, ours: true } }), grain = (u.spGrain.value as number) || 0.001;
     this.made.push(colours, material);
     this.root.position.set(CHURCH_AT.x, CHURCH_AT.ground, CHURCH_AT.z);
     this.root.rotation.y = CHURCH_AT.yaw;

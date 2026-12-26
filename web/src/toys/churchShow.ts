@@ -70,7 +70,7 @@ export function showAt(t: number, off: number | null, calm: boolean, out: Show):
   out.panes = (0.22 * soft((t - ORGAN) / 1.6) + 0.78 * soft((t - BEAT + 0.12) / (0.5 * slow))) * stay;
   out.ball = soft((t - BALL) / 2.9) * (off === null ? 1 : 1 - soft((o - 0.9) / 3.6));
   out.mist = soft((t - ORGAN) / 7) * (off === null ? 1 : 1 - soft((o - 0.4) / 2.6));
-  out.people = soft((t - 1.35) / 0.55) * (off === null ? 1 : 1 - soft((o - 0.72) / (0.4 * slow)));
+  out.people = soft((t - 3.3) / 1.4) * (off === null ? 1 : 1 - soft((o - 0.72) / (0.4 * slow)));
   out.decks = t > 1.6 && (off === null || o < 1.35);
   if (calm) {
     out.doors = out.altar = 1 + (LEFT - 1) * soft((t - DIES) / 1.5) * (off === null ? 1 : 1 - soft((o - LIGHT) / 2));

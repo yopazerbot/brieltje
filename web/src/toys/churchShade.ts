@@ -91,6 +91,14 @@ const vec3 CP_AT[ CP_LAMPS ] = vec3[ CP_LAMPS ]( ${LAMPS.map((p) => `vec3( ${p.m
 const vec2 CP_CONE[ CP_LAMPS ] = vec2[ CP_LAMPS ]( ${CONES.map(([a, b]) => `vec2( ${cos(b)}, ${cos(a)} )`).join(', ')} );
 ${PAST}
 ${mirrorBall({ at: BALL, from: [[-10.4, 6.4, -4.2], [-10.4, 6.4, 4.2], [4.4, 7.8, 5.2], [4.4, 7.8, -5.2]], wide: 0.03, within: RADIUS + 0.08, strong: 9 })}
+// The walls' colours in the ball: each of its mirrors sees another bit of the church.
+vec3 cpSeen( vec3 n ) {
+  if ( hlParty <= 0.0 || int( vMade.x + 0.5 ) != K_MIRROR || distance( vRoom, HL_BALL ) > ${f(RADIUS + 0.08)} ) return vec3( 0.0 );
+  vec3 r = ( vec4( reflect( - normalize( vViewPosition ), n ), 0.0 ) * viewMatrix ).xyz;
+  r = vec3( dot( r.xz, spAxes.xy ), r.y, dot( r.xz, spAxes.zw ) );
+  float one = 0.5 + 0.5 * sin( dot( r, vec3( 31.0, 17.0, 23.0 ) ) );
+  return hlParty * cpKeep.w * ( 0.5 + 3.4 * one * one ) * hlWash( ( vRoom + r * 5.0 ) * 0.62 );
+}
 // What comes from lamp \`i\` to \`p\`, and which way that is.
 vec3 cpFrom( int i, vec3 p, out vec3 l ) {
   vec3 w = CP_AT[ i ] - p;
@@ -107,12 +115,12 @@ vec4 cpMist( vec3 p ) {
   vec3 e = cameraPosition - spAt;
   e = vec3( dot( e.xz, spAxes.xy ), e.y, dot( e.xz, spAxes.zw ) );
   float low = 0.3 + 0.48 * smoothstep( 5.9, 7.1, p.x ), a = max( p.y - low, 0.0 ), b = max( e.y - low, 0.0 );
-  const float H = 0.2;
-  float far = length( p - e ), down = abs( a - b ), thick = down > 0.02 ? H * abs( exp( - a / H ) - exp( - b / H ) ) / down : exp( - a / H );
+  const float H = 0.17;
+  float far = min( length( p - e ), 9.0 ), down = abs( a - b ), thick = down > 0.02 ? H * abs( exp( - a / H ) - exp( - b / H ) ) / down : exp( - a / H );
   vec2 q = p.xz * 0.055;
   float roll = spN( q + vec2( hlTurn.y * 0.011, hlTurn.y * 0.004 ) ) * 0.6 + spN( q * 2.7 - vec2( hlTurn.y * 0.016, 0.0 ) ) * 0.4;
-  float much = 1.0 - exp( - far * thick * ( 0.12 + 1.5 * roll * roll ) );
-  return vec4( ( 0.1 + 0.32 * hlParty * hlWash( p * 0.62 ) ) * cpKeep.w, min( much, 0.72 ) * cpWave.z );
+  float much = 1.0 - exp( - far * thick * ( 0.04 + 1.5 * roll * roll ) );
+  return vec4( ( 0.05 + 0.3 * hlParty * hlWash( p * 0.62 ) ) * cpKeep.w, min( much, 0.5 ) * cpWave.z );
 }
 `;
 
@@ -143,7 +151,7 @@ export const CHURCH_PLACES = [
   [SUN, 'light += cpKept( vRoom ) * chSun( vRoom, chN, spRoom ) + chCandles( vRoom, chN, spRoom ) + cpFeet( vRoom, chN );\n    if ( hlParty > 0.0 ) light += hlParty * cpKeep.w * hlSpots( vRoom, chN );'],
   // The room in what shines goes with the walls that are seen in it.
   ['return SP_LAMPS_SEEN( room ) * mix( spTap( s, a, q ), spTap( s, a + 1.0, q ), f ) + spDaySeen *', 'vec3 hit = p + r * t, there = mix( spTap( s, a, q ), spTap( s, a + 1.0, q ), f );\n  return cpKept( hit ) * SP_LAMPS_SEEN( room ) * there + cpWash( there, hit ) * 0.31831 + cpKept( hit ) * spDaySeen *'],
-  [`totalEmissiveRadiance += ${GLOWS};`, `totalEmissiveRadiance += ( cpGlow( spGlow, vRoom ) + hlGlint( normal ) ) * SP_LAMPS( spRoom ) * RECIPROCAL_PI;`],
+  [`totalEmissiveRadiance += ${GLOWS};`, `totalEmissiveRadiance += ( cpGlow( spGlow, vRoom ) + hlGlint( normal ) + cpSeen( normal ) ) * SP_LAMPS( spRoom ) * RECIPROCAL_PI;`],
   ['#include <lights_fragment_end>', FINE],
   // Of the scene's own real lights nothing: they are for the people here.
   ['reflectedLight.directDiffuse *= 0.3;', 'reflectedLight.directDiffuse *= 0.0;'],

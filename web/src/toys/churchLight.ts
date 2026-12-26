@@ -29,6 +29,9 @@ const WAY = 8;
 const FIGURES = 15;
 const REACH = 6.5;
 const FILL = 1.35;
+/** What is left on them of the light that comes in from outside: in the dark, and how much more of it at the party */
+const DARK = 0.12;
+const LIVELY = 0.4;
 /** Of the people's own light, with only the candles left */
 const CANDLES = new THREE.Color(0.075, 0.052, 0.034);
 /** The windows, inside and from the square */
@@ -43,14 +46,15 @@ const named = /^church (things|shell|cut|glass)$/;
 function lit(own: THREE.Material, u: Uniforms): THREE.Material {
   const m = own.clone();
   const low = !!(own as THREE.MeshBasicMaterial).isMeshBasicMaterial;
+  const places = (low ? CHURCH_PLACES_LOW : CHURCH_PLACES).filter(([, to]) => !own.userData.ours || !to.includes('cpAway')); // (the decks stand where the altar is cleared)
   m.onBeforeCompile = (s, r) => {
     own.onBeforeCompile(s, r);
     Object.assign(s.uniforms, u);
     let f = s.fragmentShader;
-    for (const [there, ours] of low ? CHURCH_PLACES_LOW : CHURCH_PLACES) f = f.replace(there, () => ours);
+    for (const [there, ours] of places) f = f.replace(there, () => ours);
     s.fragmentShader = f.replace('#include <common>', () => `#include <common>\n${CHURCH_FIRST}`).replace('void main() {', () => `${CHURCH_PARTY}${low ? '' : CHURCH_LAMPS}\nvoid main() {`);
   };
-  m.customProgramCacheKey = () => `${own.customProgramCacheKey()} party`;
+  m.customProgramCacheKey = () => `${own.customProgramCacheKey()} party${own.userData.ours ? ' ours' : ''}`;
   return m;
 }
 
@@ -199,7 +203,7 @@ export class ChurchLight {
     deps.lamps?.(_at, _colour, _cd, _reach);
     this.shade.skin(u, 1.4, n, _c).multiplyScalar(FILL * show.party);
     _c.r += kept + CANDLES.r, _c.g += kept + CANDLES.g, _c.b += kept + CANDLES.b;
-    deps.dye?.(_c, 1);
+    deps.dye?.(_c, 1, kept + (1 - kept) * (DARK + LIVELY * show.party));
   }
 
   /** Nobody is near any more, or it is over: all as it was. */
