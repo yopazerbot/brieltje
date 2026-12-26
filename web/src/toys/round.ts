@@ -27,14 +27,16 @@ export function wayRound(t: Round, a: readonly [number, number], b: readonly [nu
   let best: Spot | null = null;
   let least = Infinity;
   C.forEach((c, i) => {
-    if (far(from, c) < 0.05 || crosses(from, c, X, Z)) return; // (there already: on to the next)
+    // At this corner already: on to what comes after it (or whoever walks slowly turns back just before it, again and again).
+    const there = far(from, c) < 0.05;
+    if (!there && crosses(from, c, X, Z)) return;
     if (!crosses(c, to, X, Z)) {
       const l = far(from, c) + far(c, to);
-      if (l < least) [least, best] = [l, c];
+      if (l < least) [least, best] = [l, there ? to : c];
     }
     for (const d of [C[(i + 1) % 4], C[(i + 3) % 4]]) {
       const l = far(from, c) + far(c, d) + far(d, to);
-      if (!crosses(d, to, X, Z) && l < least) [least, best] = [l, c];
+      if (!crosses(d, to, X, Z) && l < least) [least, best] = [l, there ? d : c];
     }
   });
   const at = best as Spot | null;
