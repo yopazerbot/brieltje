@@ -4,6 +4,7 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import type { Body } from '../net/swat';
 import { DROP } from '../../shared/parachute.mjs';
 import { daylight } from './daylight';
+import { asFloats } from './drawAhead';
 import { mood } from './mood';
 import { PilotPose } from './parachutePilot';
 import { LIMBS, Skydive } from './skydive';
@@ -302,6 +303,8 @@ export class Parachutes {
   load(): Promise<void> {
     return (this.loading ??= new GLTFLoader().loadAsync('/models/parachute.glb').then(
       async (g) => {
+        // A slow start ends before it was ever drawn: no version of its shader made in the frame that shows it (drawAhead.ts).
+        g.scene.traverse((o) => (o as THREE.Mesh).isMesh && asFloats((o as THREE.Mesh).geometry));
         await this.prepare?.(g.scene).catch(() => undefined);
         this.gltf = g;
       },
