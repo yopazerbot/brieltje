@@ -43,6 +43,8 @@ uniform vec4 cpKeep;   // the share of its own light left by the doors and by th
 uniform vec4 cpWave;   // where the slow wave through the church is (turns); how much of it there is; the mist; 1: the altar is cleared
 vec3 hlWash( vec3 p );
 float cpKept( vec3 p ) { return mix( cpKeep.x, cpKeep.y, smoothstep( cpKeep.z - 1.7, cpKeep.z + 1.7, p.x ) ); }
+// The sun through the coloured glass goes further down: next to the party's soft colours its stripes on a wall look like a smear.
+float cpSun( vec3 p ) { float k = cpKept( p ); return k * sqrt( k ); }
 // What the lamps would light at \`p\`, in the party's colours: the vault keeps its shape.
 vec3 cpWash( vec3 a, vec3 p ) {
   float l = dot( a, vec3( 0.2126, 0.7152, 0.0722 ) );
@@ -148,7 +150,7 @@ const BOTH = [
 ] as const;
 export const CHURCH_PLACES = [
   ...BOTH,
-  [SUN, 'light += cpKept( vRoom ) * chSun( vRoom, chN, spRoom ) + chCandles( vRoom, chN, spRoom ) + cpFeet( vRoom, chN );\n    if ( hlParty > 0.0 ) light += hlParty * cpKeep.w * hlSpots( vRoom, chN );'],
+  [SUN, 'light += cpSun( vRoom ) * chSun( vRoom, chN, spRoom ) + chCandles( vRoom, chN, spRoom ) + cpFeet( vRoom, chN );\n    if ( hlParty > 0.0 ) light += hlParty * cpKeep.w * hlSpots( vRoom, chN );'],
   // The room in what shines goes with the walls that are seen in it.
   ['return SP_LAMPS_SEEN( room ) * mix( spTap( s, a, q ), spTap( s, a + 1.0, q ), f ) + spDaySeen *', 'vec3 hit = p + r * t, there = mix( spTap( s, a, q ), spTap( s, a + 1.0, q ), f );\n  return cpKept( hit ) * SP_LAMPS_SEEN( room ) * there + cpWash( there, hit ) * 0.31831 + cpKept( hit ) * spDaySeen *'],
   [`totalEmissiveRadiance += ${GLOWS};`, `totalEmissiveRadiance += ( cpGlow( spGlow, vRoom ) + hlGlint( normal ) + cpSeen( normal ) ) * SP_LAMPS( spRoom ) * RECIPROCAL_PI;`],
@@ -163,7 +165,7 @@ export const CHURCH_PLACES = [
 export const CHURCH_PLACES_LOW = [
   [BOTH[0][0], 'vec3 light = cpKept( vRoom ) * SP_LAMPS( spRoom ) * a + 1.5 * cpWash( a, vRoom );'],
   BOTH[1],
-  [SUN, 'light += cpKept( vRoom ) * chSun( vRoom, chN, spRoom ) + chCandles( vRoom, chN, spRoom ) + cpFeet( vRoom, chN );'],
+  [SUN, 'light += cpSun( vRoom ) * chSun( vRoom, chN, spRoom ) + chCandles( vRoom, chN, spRoom ) + cpFeet( vRoom, chN );'],
   [`+ ${GLOWS};`, `+ cpGlow( spGlow, vRoom ) * SP_LAMPS( spRoom ) * RECIPROCAL_PI;`],
   ['#include <color_fragment>', 'if ( cpAway( vRoom ) ) discard;\n#include <color_fragment>'],
 ] as const;
