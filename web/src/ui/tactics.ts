@@ -3,6 +3,7 @@ import { playerName, t } from '../i18n';
 import { key } from '../shortcuts';
 import { paintball } from '../paintball';
 import { compactHud } from './compact';
+import { stack } from './markerStack';
 
 export const LOOT_LABELS = { ammo: 'loot.ammo', scope: 'loot.scope', claymore: 'loot.claymore', stakes: 'loot.stakes', turret: 'loot.turret', medkit: 'loot.medkit', armor: 'loot.armor', nades: 'loot.nades', lull: 'loot.lull', gun: 'loot.gun', rifle: 'loot.rifle', laser: 'loot.laser' } as const;
 
@@ -10,6 +11,8 @@ export const LOOT_LABELS = { ammo: 'loot.ammo', scope: 'loot.scope', claymore: '
 const TEAM_REACH = 25;
 const TEAM_MOST = 6;
 const TEAM_MOST_SMALL = 4;
+/** Zombies: the nearest who stand, as many as a room of eight has beside you. With thirty in one group their names covered your own figure and the health. */
+const ZOMBIES_MOST = 7;
 /**
  * Where markers may go, in % of the view: clear of the minimap and the lists at the top right, the game's bar at the top,
  * the health and the ammo at the bottom; with touch controls clear of the stick on the left and the buttons on the right.
@@ -86,13 +89,14 @@ export class Tactics {
 
   /**
    * Every frame: the markers over `friends` (teammates, or in Zombies also the stall's things) and the teammates' calls.
+   * In Zombies: the nearest ZOMBIES_MOST who stand, and always whoever lies down, a call and a `thing`.
    * `team`: a team game (the teams game, Steal the flag): only names within TEAM_REACH m and on screen, the nearest
    * TEAM_MOST (TEAM_MOST_SMALL on a phone or a small view), none for those behind you; `team.carrier`, a teammate carrying
    * a flag, always, held at the screen's edge when off it. Big team shooters do it so: names near the crosshair and
    * close by, the objective carrier marked wherever they are. Never over the touch buttons or the health bar (SAFE),
    * and none while the scoreboard shows.
    */
-  update(camera: THREE.Camera, visible: boolean, friends: { name: string; x: number; y: number; z: number; down?: boolean }[], canPing: boolean, team: { carrier: string | null } | null = null): void {
+  update(camera: THREE.Camera, visible: boolean, friends: { name: string; x: number; y: number; z: number; down?: boolean; thing?: boolean }[], canPing: boolean, team: { carrier: string | null } | null = null): void {
     // Written only when they change: this runs every frame, and each write makes the browser go over the page again.
     const off = !canPing || !visible;
     if (this.ping.hidden !== off) this.ping.hidden = off;
@@ -114,17 +118,16 @@ export class Tactics {
     const small = compactHud();
     const safe = touch ? SAFE.touch : SAFE.screen;
     const lineH = small || touch ? 20 : 24;
-    const placed: { x: number; y: number; w: number }[] = [];
     const list: { text: string; x: number; y: number; d: number; keep: boolean; down?: boolean }[] = [];
     const calls = [...this.calls].map(([name, at]) => ({ name: t('tactics.call', { name }), call: true, ...at }));
-    for (const p of [...friends.map((f) => ({ down: false, ...f, call: false })), ...calls.map((c) => ({ down: false, ...c }))].slice(0, 40)) {
+    for (const p of [...calls.map((c) => ({ down: false, thing: false, ...c })), ...friends.map((f) => ({ down: false, thing: false, ...f, call: false }))].slice(0, 60)) {
       const point = new THREE.Vector3(p.x, p.y + 2.1, p.z);
       const distance = point.distanceTo(camera.position);
       if (distance < 2) continue;
       const carrier = !!team && !p.call && p.name === team.carrier;
-      // A team game: a call or the carrier always, the others only near.
-      const keep = !team || p.call || carrier;
-      if (!keep && distance > TEAM_REACH) continue;
+      // A team game: a call or the carrier always, the others only near. Zombies: a teammate who stands needn't show.
+      const keep = p.call || (team ? carrier : p.down || p.thing);
+      if (team && !keep && distance > TEAM_REACH) continue;
       point.project(camera);
       const behind = point.z > 1;
       let x = (behind ? -point.x : point.x) * 50 + 50;
@@ -137,28 +140,16 @@ export class Tactics {
       const who = p.down ? t('tactics.helpUp', { name: playerName(p.name) }) : playerName(p.name);
       list.push({ text: `${mark}${who} · ${Math.round(distance)} m`, x, y, d: carrier ? -1 : p.down ? 0 : distance, keep, down: p.down });
     }
-    list.sort((a, b) => a.d - b.d);
-    const most = team ? (small || touch ? TEAM_MOST_SMALL : TEAM_MOST) : Infinity;
-    let names = 0;
-    for (const m of list) {
-      if (team && !m.keep && names >= most) continue;
-      const x = (m.x / 100) * innerWidth;
-      let y = (m.y / 100) * innerHeight;
-      const w = Math.min(small || touch ? 130 : 180, m.text.length * (small || touch ? 6 : 7) + 14);
-      for (let i = 0; i < 20; i++) {
-        const hit = placed.find((o) => Math.abs(o.x - x) < (o.w + w) / 2 && Math.abs(o.y - y) < lineH);
-        if (!hit) break;
-        y = hit.y + lineH;
-      }
-      if (y > (safe.y1 / 100) * innerHeight + lineH / 2 && !m.keep) continue; // stepped down onto the buttons or the health
-      if (team && !m.keep) names++;
-      placed.push({ x, y, w });
+    const most = team ? (small || touch ? TEAM_MOST_SMALL : TEAM_MOST) : ZOMBIES_MOST;
+    const wide = (text: string) => Math.min(small || touch ? 130 : 180, text.length * (small || touch ? 6 : 7) + 14);
+    const inPx = list.map((m) => ({ ...m, x: (m.x / 100) * innerWidth, y: (m.y / 100) * innerHeight, w: wide(m.text) }));
+    for (const m of stack(inPx, most, lineH, (safe.y1 / 100) * innerHeight + lineH / 2)) {
       const el = document.createElement('span');
       el.textContent = m.text;
       if (m.text.startsWith('⚑')) el.className = 'carrier';
       else if (m.down) el.className = 'down';
-      el.style.left = `${m.x}%`;
-      el.style.top = `${(y / innerHeight) * 100}%`;
+      el.style.left = `${(m.x / innerWidth) * 100}%`;
+      el.style.top = `${(m.y / innerHeight) * 100}%`;
       this.markers.append(el);
     }
   }

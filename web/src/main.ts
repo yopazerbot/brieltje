@@ -5964,12 +5964,12 @@ renderer.setAnimationLoop((now: number) => {
   tactics.placement(placing, placeAt, player.yaw, placeOK, placementResult?.why,
     placementResult?.a !== undefined && placementResult?.b !== undefined ? [placementResult.a, placementResult.b] : undefined);
   const cooperative = games.zombies || games.view.kind === 'teams' || games.view.kind === 'flag';
-  const teammates: { name: string; x: number; y: number; z: number; color?: string; down?: boolean }[] = cooperative && !games.hideOthers && !games.hardcore ? avatars.marks().filter((p) => games.zombies || games.friend(p.name))
+  const teammates: { name: string; x: number; y: number; z: number; color?: string; down?: boolean; thing?: boolean }[] = cooperative && !games.hideOthers && !games.hardcore ? avatars.marks().filter((p) => games.zombies || games.friend(p.name))
     .map((p) => ({ ...p, y: avatars.position(p.name)?.y ?? player.feet })) : [];
   teammates.unshift(...downedMates().map((p) => ({ ...p, y: p.y - 1.2, down: true }))); // over someone lying
   if (games.zombies && games.view.phase === 'break') {
     for (const [, kind, x, y, z] of games.view.zombies?.items ?? []) {
-      if (Math.hypot(x - player.x, z - player.z) < 45) teammates.push({ name: kind === 'claymore' ? mineName() : t(kind === 'nades' && paintball.on ? 'loot.nadesPaint' : kind === 'rifle' && paintball.on ? 'paint.rifle' : kind === 'laser' && paintball.on ? 'paint.laser' : LOOT_LABELS[kind]), x, y: y - 1.2, z, color: '' });
+      if (Math.hypot(x - player.x, z - player.z) < 45) teammates.push({ name: kind === 'claymore' ? mineName() : t(kind === 'nades' && paintball.on ? 'loot.nadesPaint' : kind === 'rifle' && paintball.on ? 'paint.rifle' : kind === 'laser' && paintball.on ? 'paint.laser' : LOOT_LABELS[kind]), x, y: y - 1.2, z, color: '', thing: true });
     }
   }
   // A team game: fewer, nearer names, and a teammate carrying a flag always (ui/tactics.ts).
