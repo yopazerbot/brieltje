@@ -1759,7 +1759,10 @@ export class Villagers {
       const sp = hold ? 0 : Math.min(max, p.speed + gap * 1.5);
       moved = Math.min(gap, sp * real);
       if (moved > 1e-5) this.move(v, (gx / gap) * moved, (gz / gap) * moved, near);
-      v.speed += (moved / Math.max(real, 1e-3) - v.speed) * Math.min(1, dt * 8);
+      // Its pace is the ground it came on. Up against something (Santa's reindeer, a parked car) it is put back each frame:
+      // by the pace it wanted it went on walking there, one foot in the air, for as long as it was held up.
+      const came = moved > 1e-5 ? ((v.x - sx) * gx + (v.z - sz) * gz) / gap : 0;
+      v.speed += (came / Math.max(real, 1e-3) - v.speed) * Math.min(1, dt * (near || moved < 1e-5 ? 8 : 2.5)); // (further off it is put back every third frame only)
       let want = p.yaw;
       if (moved > 1e-4 && gap > 0.35) want = Math.atan2(gx, gz);
       else if (p.speed === 0 || hold) {
@@ -1770,7 +1773,7 @@ export class Villagers {
       }
       v.yaw += wrapAngle(want - v.yaw) * Math.min(1, dt * 5);
     }
-    const moving = v.speed > 0.15;
+    const moving = v.speed > (near || !v.still ? 0.15 : 0.45);
     v.still = moving ? 0 : v.still + dt;
     this.lookAndWave(v, me, moving);
     this.animate(v, real, v.speed, moving, moved > 0 ? Math.hypot(v.x - sx, v.z - sz) : 0);
