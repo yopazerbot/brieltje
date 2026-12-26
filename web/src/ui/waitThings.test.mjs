@@ -49,7 +49,7 @@ test('the way to the village: three things, the first what is on at the square, 
 test('the board: a picture and the texts for every tile, in both languages', () => {
   const board = read('./thingsBoard.ts');
   const ids = [...board.matchAll(/^    id: '([a-z]+)', title: '([A-Za-z.]+)', where: '([A-Za-z.]+)'/gm)];
-  assert.equal(ids.length, 16);
+  assert.equal(ids.length, 17);
   const texts = read('../i18n.ts');
   for (const [, id, title, where] of ids) {
     assert.ok(picture(id), id);

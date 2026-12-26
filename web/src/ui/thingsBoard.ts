@@ -85,6 +85,14 @@ const TILES: Tile[] = [
     way: { x: Math.round(COURSE.gate.x), z: Math.round(COURSE.gate.z) }, // its way in (shared/jumping.json)
   },
   {
+    id: 'track', title: 'todo.track.title', where: 'todo.track.where', lead: () => t('todo.track.lead'),
+    tips: (c) => [
+      { key: k('use', c), text: t('todo.track.ride') }, { text: t('todo.track.two') }, { text: t('todo.track.jumps') },
+      c === 'touch' ? { text: t('todo.race.startTouch') } : { key: k('race', c), text: t('todo.track.race') },
+    ],
+    way: { x: -323.6, z: -113.9 }, // between the bikes' deck and the quads (shared/trail.mjs)
+  },
+  {
     id: 'gnome', title: 'todo.gnomes.title', where: 'todo.gnomes.where',
     lead: () => t('todo.gnomes.lead', { total: onDevice().total }),
     tips: () => {
