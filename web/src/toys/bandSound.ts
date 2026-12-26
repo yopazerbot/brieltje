@@ -29,6 +29,17 @@ const HEARD = { hall: [0.72, 18000], house: [0.3, 1300], out: [0.15, 420] } as c
 const FAR = 22;
 
 export type Where = keyof typeof HEARD;
+/** Another place than the stage (the church: toys/churchMusic.ts). */
+export interface Venue {
+  speakers: readonly At[];
+  heard: Record<Where, readonly [number, number]>;
+  far: number;
+  /** m from a loudspeaker within which it is as loud as it gets */
+  near: number;
+  /** It has the room's echo only as far as `echo` lets it: a beat drowns in a church's */
+  dry: boolean;
+}
+const STAGE: Venue = { speakers: SPEAKERS, heard: HEARD, far: FAR, near: 3, dry: false };
 /** Where a sound comes from: a place, or the hall's loudspeakers */
 export type From = At | 'speakers';
 
@@ -47,13 +58,13 @@ interface Sample {
   loop: readonly [number, number] | null;
 }
 /** s a voice's key goes on once let go: a piano's as with the pedal half down */
-const AFTER: Record<Voice, number> = { piano: 0.24, organ: 0.035, accordion: 0.06, bells: 0.5, bassline: 0.07 };
+const AFTER: Record<Voice, number> = { piano: 0.24, organ: 0.035, accordion: 0.06, bells: 0.5, bassline: 0.07, pipes: 0.045, strings: 0.09 };
 
-class Band {
+export class Band {
   private worker: Worker | null = null;
   private users = 0;
   private samples = new Map<string, Sample | null>();
-  private gate: { bus: GainNode; dull: BiquadFilterNode; level: GainNode } | null = null;
+  private gate: { bus: GainNode; dull: BiquadFilterNode; level: GainNode; dry: GainNode | null; wet: GainNode | null } | null = null;
   private outs = new Map<string, PannerNode>();
   private live: { source: AudioBufferSourceNode; gain: GainNode; end: number; from: number; to: AudioNode }[] = [];
   /** What rings of the hats, on the kit and out of the loudspeakers */
@@ -62,6 +73,9 @@ class Band {
   private loud = 0;
   private where: Where = 'hall';
   private off = 0;
+  private wet = 1;
+
+  constructor(private readonly venue: Venue = STAGE) {}
 
   /** Someone comes near the stage: `done` once they have gone. */
   come(): void {
@@ -80,6 +94,8 @@ class Band {
     this.speakers?.disconnect();
     this.speakers = null;
     this.gate?.level.disconnect();
+    this.gate?.dry?.disconnect();
+    this.gate?.wet?.disconnect();
     this.gate = null;
   }
 
@@ -120,7 +136,7 @@ class Band {
   }
 
   /** Where sounds from (x, y, z) go in: heard from there, through the gate. */
-  private out(at: From): AudioNode | null {
+  private out(at: From, near = 3): AudioNode | null {
     const ctx = sound.context();
     const world = sound.out();
     if (!ctx || !world) return null;
@@ -136,15 +152,23 @@ class Band {
       dull.type = 'lowpass';
       dull.Q.value = 0.4;
       const level = ctx.createGain();
-      bus.connect(cap).connect(dull).connect(level).connect(world);
-      this.gate = { bus, dull, level };
+      bus.connect(cap).connect(dull).connect(level);
+      const past = this.venue.dry ? sound.musicOut() : null;
+      const dry = past && ctx.createGain(), wet = past && ctx.createGain();
+      if (past && dry && wet) {
+        dry.gain.value = 1 - this.wet;
+        wet.gain.value = this.wet;
+        level.connect(dry).connect(past);
+        level.connect(wet).connect(world);
+      } else level.connect(world);
+      this.gate = { bus, dull, level, dry, wet };
       this.hears(0);
     }
     if (at === 'speakers') {
       if (this.speakers) return this.speakers;
       const g = ctx.createGain();
       g.gain.value = this.loud;
-      for (const s of SPEAKERS) g.connect(this.out(s)!);
+      for (const s of this.venue.speakers) g.connect(this.out(s, this.venue.near)!);
       return (this.speakers = g);
     }
     const id = `${at.x.toFixed(1)},${at.y.toFixed(1)},${at.z.toFixed(1)}`;
@@ -153,7 +177,7 @@ class Band {
       p = ctx.createPanner();
       p.panningModel = 'HRTF';
       p.distanceModel = 'inverse';
-      p.refDistance = 3;
+      p.refDistance = near;
       p.rolloffFactor = 0.8;
       p.positionX.value = at.x;
       p.positionY.value = at.y;
@@ -175,11 +199,21 @@ class Band {
   private hears(over: number): void {
     const ctx = sound.context();
     if (!ctx || !this.gate) return;
-    const [loud, high] = HEARD[this.where];
-    const k = Math.max(0, 1 - this.off / FAR);
+    const [loud, high] = this.venue.heard[this.where];
+    const k = Math.max(0, 1 - this.off / this.venue.far);
     const set = (p: AudioParam, v: number) => (over ? p.setTargetAtTime(v, ctx.currentTime, over) : p.setValueAtTime(v, ctx.currentTime));
     set(this.gate.level.gain, loud * k * k);
     set(this.gate.dull.frequency, high);
+  }
+
+  /** How much of the room's own echo it has (0 to 1), within `over` s: where it goes past it otherwise (Venue dry). */
+  echo(k: number, over = 0.05): void {
+    if (k === this.wet) return;
+    this.wet = k;
+    const ctx = sound.context();
+    if (!ctx || !this.gate) return;
+    this.gate.dry?.gain.setTargetAtTime(1 - k, ctx.currentTime, over);
+    this.gate.wet?.gain.setTargetAtTime(k, ctx.currentTime, over);
   }
 
   /** How loud the loudspeakers are (0 to 1). */

@@ -357,8 +357,8 @@ export class Rig {
     lay(r[f] - r[l], r[f + 1] - r[l + 1], r[f + 2] - r[l + 2], dx * d - ux * a, dy * d - uy * a, dz * d - uz * a, kx, ky, kz, t, (SHIN + side) * 4);
   }
 
-  /** An arm's hand to (x, y, z), the elbow staying on its side; the hand's own turn stays. */
-  private arm(b: Body, side: number, x: number, y: number, z: number): void {
+  /** An arm's hand to (x, y, z) in the figure's own frame, the elbow staying on its side; the hand's own turn stays. `side`: 0 left, 1 right. */
+  arm(b: Body, side: number, x: number, y: number, z: number): void {
     const { turn: t, at } = b, u = (UPPER + side) * 3, l = (LOWER + side) * 3, h = (HAND + side) * 3;
     if (Math.abs(x - at[h]) + Math.abs(y - at[h + 1]) + Math.abs(z - at[h + 2]) < 0.002) return;
     const [ax, ay, az] = [at[l] - at[u], at[l + 1] - at[u + 1], at[l + 2] - at[u + 2]];

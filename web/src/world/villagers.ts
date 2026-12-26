@@ -24,6 +24,7 @@ import { shoulderBag } from './villagerBag';
 import { evenSteps, PASSING, toPassing, type Feet } from './villagerSteps';
 import { behindMarket, inMarket } from '../../shared/christmasMarket.mjs';
 import { MARKET_PEOPLE } from '../../shared/marketPeople.mjs';
+import { CHURCH_GUESTS } from '../../shared/churchParty.mjs';
 import { GUESTS } from '../../shared/partyGuests.mjs';
 import { noShoot } from '../../shared/zones.mjs';
 import { buildVillagers, dice, rebuildHub, villagerPose, VILLAGER_DOWN_S, type VillagerDef, type VillagerPaths, type VillagerPose, type VillagerSet } from '../../shared/villagers.mjs';
@@ -101,6 +102,9 @@ export interface Extra {
   blend?: number;
   /** Its whole turn, when it isn't just upright facing `yaw` (a driver pulled out of their car, world/carJack.ts) */
   quat?: THREE.Quaternion;
+  /** The row of the bones' picture that somebody else has written for it (`forDances`), over its clip's; -1: none. And how glad its face is (0 to 1). */
+  own?: (e: Extra, rA: number, rB: number, mix: number) => number;
+  glad?: number;
 }
 /** How tall each kind stands (m, tools/villagers.py), for what they hold (eachHand) */
 const TALL = [1.79, 1.67, 1.66, 1.71, 1.18, 1.75, 0.6];
@@ -195,8 +199,8 @@ const LIMP_FALLING = 6;
 const LIMP_LIE = 3.2;
 /** Rows of the bones' picture for the Christmas market's people, whose hands are at work (world/marketPeople.ts): one each. */
 const HAND_ROWS = 16;
-/** And for the café's guests who dance at a party in the Sparrenhof (world/partyCrowd.ts) */
-const PARTY_ROWS = GUESTS.length;
+/** And for the café's guests who dance at a party in the Sparrenhof (world/partyCrowd.ts), or those in the church (world/churchCrowd.ts): never both in sight */
+const PARTY_ROWS = Math.max(GUESTS.length, CHURCH_GUESTS.length);
 /** m a dancer keeps from you: closer by they give way */
 const YOURS_M = 0.95;
 
@@ -958,6 +962,12 @@ export class Villagers {
     } catch (e) {
       console.warn('villagers: the dancing not loaded', e);
     }
+  }
+
+  /** What somebody needs who has such figures dance (world/danceCrowd.ts, `Extra.own`); null: the people aren't in yet. */
+  forDances(): ConstructorParameters<typeof import('./danceCrowd').DanceCrowd> | null {
+    const f = this.forHands;
+    return f && this.boneTex && [{ tex: this.boneTex, at: f.at }, f.party, f.skins, KINDS, TALL];
   }
 
   /** What the traffic stops for: villagers on a carriageway (crossing, cycling on the road). */
@@ -2167,10 +2177,12 @@ export class Villagers {
       k.mesh.setMatrixAt(i, _m);
       let [rA, rB, mix] = this.rows(k.clips.get(e.clip), e.time);
       if (e.from && (e.blend ?? 1) < 1) [rA, rB, mix] = [this.rows(k.clips.get(e.from), e.fromTime ?? 0)[0], rA, e.blend!];
+      const row = e.own?.(e, rA, rB, mix) ?? -1;
+      if (row >= 0) (rA = rB = row), (mix = 0);
       k.anim.setXYZW(i, rA, rB, mix, e.pal);
       const fade = Math.min(e.fade, this.shown);
       k.look.setXYZW(i, Math.min(fade, solid(eye, view.you, e)), e.flags, lampAt(e.x, e.z), 0);
-      if (!e.quat) k.life?.put(i, e, now);
+      if (!e.quat) k.life?.put(i, e, now, row >= 0);
       if (patches < 96 && Math.hypot(e.x - eye.x, e.z - eye.z) < 140 && e.clip !== 'Sit') {
         const r = (e.kind === CHILD ? 0.6 : 0.75) * e.scale * Math.min(1, fade * 1.4);
         _m.compose(_v.set(e.x, e.y + 0.03, e.z), _q.setFromAxisAngle(UP, e.yaw), _s.set(r, (e.kind === CHILD ? 1.2 : 1.75) * e.scale, r));

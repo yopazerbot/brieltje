@@ -29,16 +29,16 @@ const owns = new WeakMap<THREE.Material, THREE.Material>();
 export const plainOf = (m: THREE.Material): THREE.Material => owns.get(m) ?? m;
 export const stoodInFor = (m: THREE.Material, own: THREE.Material): void => void owns.set(m, own);
 
-/** Our colours, laid out as the café has its own: a row each. */
-export function palette(u: Uniforms, list: readonly Stuff[]): THREE.DataTexture {
+/** Our colours, laid out as the café has its own: a row each. `numbers`: its kinds', of a room whose palette has other colours (the church's). */
+export function palette(u: Uniforms, list: readonly Stuff[], numbers?: Record<Stuff[1], number>): THREE.DataTexture {
   const from = (u.spPalette.value as THREE.DataTexture).image.data as Uint8Array;
   const c = new THREE.Color();
   const bytes = (hex: string) => {
     c.set(hex).convertLinearToSRGB();
     return [c.r, c.g, c.b].map((v) => Math.round(v * 255));
   };
-  const kinds: Record<string, number> = {};
-  for (const [kind, hex] of Object.entries(TELLS)) {
+  const kinds: Record<string, number> = { ...numbers };
+  if (!numbers) for (const [kind, hex] of Object.entries(TELLS)) {
     const [r, g, b] = bytes(hex);
     for (let i = 0; i < 256 && kinds[kind] === undefined; i++) if (from[4 * i] === r && from[4 * i + 1] === g && from[4 * i + 2] === b) kinds[kind] = from[4 * i + 3];
   }

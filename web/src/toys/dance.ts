@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { DANCERS, DANCES, DanceFloor } from '../../shared/danceFloor.mjs';
+import { CHURCH_FLOOR } from '../../shared/churchParty.mjs';
 import { FLOOR, HOLD, onFloor } from '../../shared/partyGuests.mjs';
 import type { Control } from '../shortcuts';
 import { BODY, Body, Dances } from '../world/dances';
@@ -7,6 +8,7 @@ import { Steps } from '../world/danceSteps';
 import { lot } from '../world/fright';
 import { YOURS } from '../world/partyMoves';
 import { partyPeople } from '../world/partyPeople';
+import { churchNow } from './churchNow';
 import { frameOf } from './danceBody';
 import type { AtPlay, Held, Rider, ToyInput } from './held';
 import { toyLine } from './line';
@@ -19,7 +21,8 @@ import type { Film, PlayDeps, Table } from './play';
  * Friends who choose the same dance are in step with each other. When the band stops you applaud with the rest.
  *
  * Who dances, where, and which guest comes is in shared/danceFloor.mjs: alone the page keeps that itself, together the server
- * does (server/toyTables.mjs), and a page only says "I dance, number 3" and "I stop".
+ * does (server/toyTables.mjs), and a page only says "I dance, number 3" and "I stop". The hidden party in the church has such a
+ * floor too (`CHURCH`), where nobody comes over and nobody waits to applaud: when it stops it is dark.
  */
 
 /** s to go over from one dance into the next, and into the applause */
@@ -45,6 +48,37 @@ const FAR = 0.35;
 const NEAR = 1.5;
 const HEAD = BODY.indexOf('Head');
 const CLAPPERS = ['applaudA', 'applaudB', 'applaudC'] as const;
+
+/** Where one dances. */
+export interface Ballroom {
+  id: string;
+  /** Whether there is dancing; the floor's own rules when you are alone; when the music began (s), null: it doesn't play; somebody will dance soon */
+  readonly on: boolean;
+  rules: () => DanceFloor;
+  readonly since: number | null;
+  readonly soon: boolean;
+  /** s whoever dances stays for the applause */
+  hold: number;
+  open: (x: number, z: number, edge: number) => boolean;
+  /** How high the floor is there */
+  up: (x: number, z: number) => number;
+  /** Alone: what the server would have said, for the guests */
+  hear: (m: { at: string; s: unknown }) => void;
+}
+const HALL: Ballroom = {
+  id: FLOOR.id, hold: HOLD / 1000, open: onFloor, up: () => FLOOR.floor, rules: () => new DanceFloor(partyPeople.clock), hear: (m) => partyPeople.hear(m, false),
+  get on() { return partyPeople.clock.on; },
+  get since() { return partyPeople.since; },
+  get soon() { return partyPeople.on || partyPeople.soon; },
+};
+/** The church's (toys/churchParty.ts says how it stands there: `now`). */
+export const CHURCH: Ballroom & { now: { on: boolean; since: number | null } } = {
+  id: CHURCH_FLOOR.id, hold: 0.25, open: (x, z) => CHURCH_FLOOR.free(x, z), up: CHURCH_FLOOR.up, rules: () => new DanceFloor(CHURCH.now, CHURCH_FLOOR.free), hear: () => {},
+  now: churchNow,
+  get on() { return churchNow.on; },
+  get since() { return churchNow.since; },
+  get soon() { return churchNow.on; },
+};
 
 const secs = (): number => performance.now() / 1000;
 const turnTo = (from: number, to: number): number => Math.atan2(Math.sin(to - from), Math.cos(to - from));
@@ -95,12 +129,12 @@ export class DanceSpot implements Table {
   private readonly head = [0, 0, 0];
   private readonly eye = [0, 0, 0];
 
-  constructor(private readonly deps: PlayDeps) {}
+  constructor(private readonly deps: PlayDeps, private readonly hall: Ballroom = HALL) {}
 
   ready(): void {}
 
   get shut(): boolean {
-    return !partyPeople.clock.on || !this.dances;
+    return !this.hall.on || !this.dances;
   }
 
   offer(): 'play' | 'full' {
@@ -116,12 +150,12 @@ export class DanceSpot implements Table {
     this.since = this.idle = this.walks = this.nextAt = 0;
     this.known = this.stood = false;
     this.wish = -1;
-    this.floor = this.deps.together() ? null : new DanceFloor(partyPeople.clock);
+    this.floor = this.deps.together() ? null : this.hall.rules();
     this.mine = this.dancer(this.name, this.d, p.x, p.z).at;
     if (this.floor) {
       if (this.floor.join(this.name, this.d, p, performance.now())) this.say();
       else this.leave();
-    } else this.deps.send({ t: 'toy', at: FLOOR.id, do: 'join', d: this.d });
+    } else this.deps.send({ t: 'toy', at: this.hall.id, do: 'join', d: this.d });
   }
 
   leave(): void {
@@ -133,23 +167,23 @@ export class DanceSpot implements Table {
       this.floor.leave(this.name);
       this.say();
       this.floor = null;
-    } else if (partyPeople.clock.on) this.deps.send({ t: 'toy', at: FLOOR.id, do: 'leave' });
+    } else if (this.hall.on) this.deps.send({ t: 'toy', at: this.hall.id, do: 'leave' });
   }
 
   /** Alone: what the server would have said. */
   private say(): void {
-    const m = { at: FLOOR.id, s: this.floor!.state() };
-    partyPeople.hear(m, false);
+    const m = { at: this.hall.id, s: this.floor!.state() };
+    this.hall.hear(m);
     this.list(m.s.p);
   }
 
   step(p: Rider, dt: number, input: ToyInput): Held {
-    const q = this.who.get(this.name), over = !partyPeople.clock.on;
+    const q = this.who.get(this.name), over = !this.hall.on;
     this.idle = 0;
     this.since += dt;
     this.keys(dt, input, over);
     // Not let in, together no more, or the applause is over: you are free again.
-    if (!q || (!this.floor && !over && !this.known && this.since > WAITS) || !this.floor !== this.deps.together() || q.over > HOLD / 1000) this.leave();
+    if (!q || (!this.floor && !over && !this.known && this.since > WAITS) || !this.floor !== this.deps.together() || q.over > this.hall.hold) this.leave();
 
     // To whoever came to dance with you; out of your own eyes never far from where you look.
     const eyes = this.deps.eyes?.() ?? false, sway = Math.min(1, this.deps.sway?.() ?? 1);
@@ -162,12 +196,12 @@ export class DanceSpot implements Table {
     const own = this.on && eyes ? sway : 0, [hx, hy, hz] = this.head, [s, c] = [Math.sin(this.face), Math.cos(this.face)];
     let [ex, ez] = [(-c * hx - s * hz) * EYES[0] * own, (s * hx - c * hz) * EYES[0] * own];
     const most = FAR / Math.max(FAR, Math.hypot(ex, ez));
-    if (onFloor(p.x + ex * most, p.z + ez * most, 0.12)) (ex *= most), (ez *= most);
+    if (this.hall.open(p.x + ex * most, p.z + ez * most, 0.12)) (ex *= most), (ez *= most);
     else ex = ez = 0;
     const k = 1 - Math.exp(-dt * 14);
     [ex, Math.max(-0.2, Math.min(0.15, hy)) * EYES[1] * own, ez].forEach((v, i) => (this.eye[i] += (v - this.eye[i]) * k));
     return {
-      x: p.x, z: p.z, feet: p.feet + (FLOOR.floor - p.feet) * (1 - Math.exp(-dt * 9)), vx: 0, vy: 0, vz: 0,
+      x: p.x, z: p.z, feet: p.feet + (this.hall.up(p.x, p.z) - p.feet) * (1 - Math.exp(-dt * 9)), vx: 0, vy: 0, vz: 0,
       eye: [this.eye[0], 1.65 + this.eye[1], this.eye[2]], mat: 'pave', upright: true, done: !this.on,
     };
   }
@@ -186,13 +220,13 @@ export class DanceSpot implements Table {
     this.nextAt -= dt;
     if (this.wish < 0 || this.nextAt > 0 || (!this.floor && !this.known)) return;
     this.nextAt = PACE;
-    if (!this.floor) this.deps.send({ t: 'toy', at: FLOOR.id, do: 'dance', d: this.wish });
+    if (!this.floor) this.deps.send({ t: 'toy', at: this.hall.id, do: 'dance', d: this.wish });
     else if (this.floor.dance(this.name, this.wish, performance.now())) this.say();
     this.wish = -1;
   }
 
   line(control: Control): string {
-    if (this.told > TELL || !partyPeople.clock.on) return '';
+    if (this.told > TELL || !this.hall.on) return '';
     return toyLine(control === 'kbm' ? 'dance.how.kbm' : 'dance.how', null, control);
   }
 
@@ -217,7 +251,7 @@ export class DanceSpot implements Table {
   /** The list of who dances (shared/danceFloor.mjs state). */
   private list(p: unknown[]): void {
     // The band stopped: whoever danced applauds first.
-    if (!p.length && !partyPeople.clock.on) return;
+    if (!p.length && !this.hall.on) return;
     const here = new Set<string>();
     for (const e of p.slice(0, DANCERS)) {
       if (!Array.isArray(e) || typeof e[0] !== 'string' || !e.slice(1).every(Number.isFinite) || !YOURS[e[1]]) continue;
@@ -240,7 +274,7 @@ export class DanceSpot implements Table {
 
   other(name: string, x: number, z: number, y: number): AtPlay | null {
     const q = this.who.get(name);
-    if (!q || (this.on && name === this.name) || Math.hypot(x - q.x, z - q.z) > NEAR || Math.abs(y - FLOOR.floor) > 1) return null;
+    if (!q || (this.on && name === this.name) || Math.hypot(x - q.x, z - q.z) > NEAR || Math.abs(y - this.hall.up(x, z)) > 1) return null;
     return q.at;
   }
 
@@ -268,25 +302,25 @@ export class DanceSpot implements Table {
   }
 
   update(dt: number): void {
-    if (!this.asked && (partyPeople.on || partyPeople.soon)) {
+    if (!this.asked && this.hall.soon) {
       this.asked = true;
       Dances.load().then((d) => (this.dances = d), () => (this.asked = false));
     }
-    this.begun = partyPeople.since ?? this.begun;
+    this.begun = this.hall.since ?? this.begun;
     if (this.on) {
       this.told += dt;
       if ((this.idle += dt) > 0.4) this.leave(); // put elsewhere
     }
-    if (this.floor?.step(performance.now()) && partyPeople.clock.on) this.say();
+    if (this.floor?.step(performance.now()) && this.hall.on) this.say();
     const eyes = this.on && (this.deps.eyes?.() ?? false) && (this.deps.sway?.() ?? 1) > 0;
     this.film.w = Math.max(0, Math.min(1, this.film.w + (eyes ? dt : -dt) / 0.25));
     if (!this.dances) return;
     for (const [name, q] of this.who) {
       q.met += dt;
-      if (!partyPeople.clock.on) q.over = Math.max(0, q.over) + dt;
+      if (!this.hall.on) q.over = Math.max(0, q.over) + dt;
       this.move(name, q);
       q.steps.step(dt, q.over >= 0 ? INTO : NEXT);
-      if (q.over > HOLD / 1000 + 0.3 && !(this.on && name === this.name)) this.who.delete(name);
+      if (q.over > this.hall.hold + 0.3 && !(this.on && name === this.name)) this.who.delete(name);
     }
   }
 

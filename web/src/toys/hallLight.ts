@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { PARTY, PARTY_BALL, PARTY_FIRST, PartyShade, PLACES, PLACES_LOW } from './partyShade';
+import { PARTY, PARTY_BALL, PARTY_FIRST, PartyShade, PLACES, PLACES_LOW, PAST } from './partyShade';
 import type { PlayDeps } from './play';
-import { fed, plainOf, stoodInFor, type Uniforms } from './roomMade';
+import type { Uniforms } from './roomMade';
+import { RoomVersions } from './roomVersions';
 
 /**
  * The light of the Sparrenhof's party hall while something goes on there. Someone plays on its stage: two of the four lamps
@@ -54,14 +55,8 @@ const PARS = /* glsl */ `
 uniform vec3 hlUp[ 4 ];   // each lamp's light (cd)
 uniform vec3 hlTo[ 4 ];   // the way it shines, on the café's plan
 uniform vec4 hlBody[ 2 ]; // who stands in it: where, how high the crown is over the floor (y), how much of them (w)
+${PAST}
 const vec3 HL_AT[ 4 ] = vec3[ 4 ]( ${AT.map((p) => `vec3( ${f(p.x)}, ${f(p.y)}, ${f(p.z)} )`).join(', ')} );
-// What one who stands at \`b\` lets by of the light that comes to \`p\` along \`l\`: a head over broad shoulders, softer the further behind.
-float hlPast( vec3 p, vec3 l, float far, vec4 b ) {
-  vec2 o = p.xz - b.xz;
-  float t = clamp( - dot( o, l.xz ) / max( dot( l.xz, l.xz ), 1e-4 ), 0.0, far ), down = b.y - p.y - l.y * t;
-  float wide = mix( 0.09, 0.215, smoothstep( 0.2, 0.36, down ) ), soft = 0.012 + 0.07 * t;
-  return 1.0 - b.w * ( 1.0 - smoothstep( - soft, soft, length( o + l.xz * t ) - wide ) ) * smoothstep( - soft, soft, down );
-}
 // What comes from lamp \`i\` to \`p\`, and which way that is.
 vec3 hlFrom( int i, vec3 p, out vec3 l ) {
   vec3 w = HL_AT[ i ] - p;
@@ -109,7 +104,6 @@ function lit(own: THREE.Material, u: Uniforms): THREE.Material {
     s.fragmentShader = f;
   };
   m.customProgramCacheKey = () => `${own.customProgramCacheKey()} stage`;
-  stoodInFor(m, own);
   return m;
 }
 
@@ -138,13 +132,9 @@ class HallLight {
   /** The café's corner on the floor, and its plan's axes in the world (x, z of the one, x, z of the other) */
   private corner: THREE.Vector3 | null = null;
   private readonly axes = new THREE.Vector4();
-  /** The hall's meshes that take part, and the versions made of their materials */
-  private meshes: THREE.Mesh[] = [];
-  private readonly versions = new Map<THREE.Material, THREE.Material>();
-  private readonly ready = new Set<THREE.Material>();
+  private readonly hall: RoomVersions = new RoomVersions((m) => this.named(m) && roomOf(m) === this.room, (own) => lit(own, this.uniforms));
   private looked = -9;
   private seen = -1;
-  private on = false;
   /** Which of the café's rooms the hall is */
   private room = -1;
 
@@ -166,7 +156,10 @@ class HallLight {
     const scene = deps.scene();
     if (scene && this.room >= 0 && now - this.looked > 1.5) {
       this.looked = now;
-      this.find(scene, deps);
+      this.hall.find(scene, deps.compile);
+      const u = this.hall.fed;
+      this.corner = u && (u.spAt.value as THREE.Vector3).clone();
+      if (u) this.axes.copy(u.spAxes.value as THREE.Vector4);
     }
     this.shade.step(this.party, dt);
     if (!this.corner) return;
@@ -205,8 +198,8 @@ class HallLight {
     });
     this.stand(dt);
     const far = Math.hypot(eye.x - this.corner.x, eye.z - this.corner.z) > NEAR;
-    this.use((deps.low() ? k : any) > 0 && !far);
-    if (this.on) this.figures(eye, deps);
+    this.hall.use((deps.low() ? k : any) > 0 && !far);
+    if (this.hall.used) this.figures(eye, deps);
   }
 
   /** The two who can stand in it. */
@@ -255,70 +248,10 @@ class HallLight {
     return out.set(c.x + a.x * u + a.z * d, c.y + y, c.z + a.y * u + a.w * d);
   }
 
-  /** The hall's meshes as they are drawn now: they come and go, and are made anew with another graphics setting. */
-  private find(scene: THREE.Object3D, deps: PlayDeps): void {
-    const found: THREE.Mesh[] = [];
-    scene.traverse((o) => {
-      const m = o as THREE.Mesh;
-      if (m.isMesh && this.named(m) && roomOf(m) === this.room) found.push(m);
-    });
-    if (!found.length) return this.forget();
-    const kept = new Set(found);
-    for (const m of this.meshes) if (!kept.has(m)) m.material = plainOf(m.material as THREE.Material);
-    this.meshes = found;
-    const own = new Set(found.map((m) => plainOf(m.material as THREE.Material)));
-    for (const [k, v] of this.versions) {
-      if (own.has(k)) continue;
-      v.dispose();
-      this.versions.delete(k);
-      this.ready.delete(k);
-    }
-    // One of each kind made now, beside the game.
-    const fresh = new THREE.Group();
-    const kinds = new Set<string>();
-    for (const m of found) {
-      const k = plainOf(m.material as THREE.Material);
-      if (this.versions.has(k)) continue;
-      const u = fed(k);
-      if (!u) continue;
-      this.corner = (u.spAt.value as THREE.Vector3).clone();
-      this.axes.copy(u.spAxes.value as THREE.Vector4);
-      const v = lit(k, this.uniforms);
-      this.versions.set(k, v);
-      if (kinds.has(v.customProgramCacheKey())) continue;
-      kinds.add(v.customProgramCacheKey());
-      const one = new THREE.Mesh(m.geometry, v);
-      one.matrixAutoUpdate = false;
-      fresh.add(one);
-    }
-    const made = [...this.versions.keys()].filter((k) => !this.ready.has(k));
-    if (!made.length) return this.dress();
-    const done = () => {
-      for (const k of made) if (this.versions.has(k)) this.ready.add(k);
-      this.dress();
-    };
-    if (fresh.children.length) void deps.compile(fresh).then(done);
-    else done();
-  }
-
   /** The café's own way of drawing things, in one of its rooms (not its glasses). */
   private named(m: THREE.Mesh): boolean {
     const own = m.material as THREE.Material;
     return /^sparrenhof (things|shell|cut)$/.test(own.name) && !!m.geometry.attributes.more;
-  }
-
-  private use(on: boolean): void {
-    if (on === this.on) return;
-    this.on = on;
-    this.dress();
-  }
-
-  /** The versions with these lamps, or the café's own. */
-  private dress(): void {
-    for (const m of this.meshes) {
-      const own = plainOf(m.material as THREE.Material);
-      m.material = this.on && this.ready.has(own) ? this.versions.get(own)! : own;
-    }
   }
 
   /** Nobody is near any more: all as it was. */
@@ -327,16 +260,7 @@ class HallLight {
     this.level.fill(0);
     this.held.fill(0);
     this.party = null;
-    this.use(false);
-  }
-
-  private forget(): void {
-    for (const m of this.meshes) m.material = plainOf(m.material as THREE.Material);
-    for (const v of this.versions.values()) v.dispose();
-    this.versions.clear();
-    this.ready.clear();
-    this.meshes = [];
-    this.corner = null;
+    this.hall.use(false);
   }
 }
 

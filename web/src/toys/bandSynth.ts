@@ -8,8 +8,8 @@
 /** The parts of the kit, by number: as the messages and the page name them. */
 export const KIT = ['bass', 'snare', 'hat', 'open', 'tom', 'tom2', 'floor', 'crash', 'ride', 'pedal'] as const;
 export type Part = (typeof KIT)[number];
-/** What the keyboard can sound like; the bass is the party band's own */
-export const VOICES = ['piano', 'organ', 'accordion', 'bells', 'bassline'] as const;
+/** What the keyboard can sound like (the first four); the bass is the party band's own, the pipes and the strings the church's (toys/churchTune.ts) */
+export const VOICES = ['piano', 'organ', 'accordion', 'bells', 'bassline', 'pipes', 'strings'] as const;
 export type Voice = (typeof VOICES)[number];
 
 /** Numbers that look like chance and are the same every time. */
@@ -261,7 +261,7 @@ export function note(voice: Voice, n: number, rate: number): Note {
     add(x, sieve(hiss(rate, 0.03, roll, 0.0006, 0.005), rate, 'low', 1400), 0.5);
     return { x: level(x, 0.85, rate), loop: null };
   }
-  // The two that go on: a piece that goes round without a seam, whole swings of every tone in it.
+  // Those that go on: a piece that goes round without a seam, whole swings of every tone in it.
   const round = 1.0;
   const lead = 0.06;
   const x = new Float32Array(Math.ceil((lead + round + 0.05) * rate));
@@ -276,6 +276,29 @@ export function note(voice: Voice, n: number, rate: number): Note {
       for (let i = 0; i < x.length; i++) {
         const t = i / rate - lead;
         x[i] += l * (1 + 0.1 * Math.sin(TAU * 1 * t + k)) * Math.sin(TAU * w * t + at + 0.25 * Math.sin(TAU * 6 * t + k));
+      }
+    }
+  } else if (voice === 'pipes') {
+    // A church organ with its stops drawn: pipes of 16 feet, 8, 4, 2 2/3, 2 and the small ones that make it glitter, each
+    // with overtones of its own and none quite in tune with the next; the wind before the tone.
+    for (const [k, l, off] of [[0.5, 0.42, 0], [1, 1, 0], [1, 0.5, 1], [2, 0.66, -1], [3, 0.34, 1], [4, 0.42, 0], [6, 0.2, 2], [8, 0.2, -2], [12, 0.08, 3]]) {
+      for (let h = 1; h <= 5; h++) {
+        const w = fit(f * k * h + off * h);
+        if (w > 9500 || w < 24) continue;
+        const loud = l * h ** -1.7 * (h % 2 ? 1 : 0.75), at = roll() * TAU, step = (TAU * w) / rate;
+        for (let i = 0, a = at - TAU * w * lead; i < x.length; i++, a += step) x[i] += loud * Math.sin(a);
+      }
+    }
+    add(x, sieve(hiss(rate, 0.05, roll, 0.004, 0.014), rate, 'band', Math.min(4200, f * 3), 0.9), 0.5);
+  } else if (voice === 'strings') {
+    // A dozen fiddles: bowed strings, each a little off the others and trembling at a pace of its own.
+    for (const [off, l, slow] of [[0, 1, 5], [2, 0.8, 6], [-2, 0.8, 5], [5, 0.55, 7], [-5, 0.55, 6]]) {
+      for (let k = 1; k <= 18; k++) {
+        const w = fit(f * k + off * (0.5 + 0.25 * k));
+        if (w > 7800) break;
+        const body = 0.5 + 0.7 * Math.exp(-(((w - 480) / 300) ** 2)) + 0.6 * Math.exp(-(((w - 2700) / 1100) ** 2));
+        const at = roll() * TAU, loud = (l * body) / k ** 1.12, step = (TAU * w) / rate, deep = 0.09 * Math.min(4, k), sway = (TAU * slow) / rate;
+        for (let i = 0, a = at - TAU * w * lead, b = off - TAU * slow * lead; i < x.length; i++, a += step, b += sway) x[i] += loud * Math.sin(a + deep * Math.sin(b));
       }
     }
   } else {

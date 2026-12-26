@@ -35,7 +35,17 @@ const OUT = 3.4;
 
 const f = (v: number) => v.toFixed(4);
 const v3 = (p: readonly number[]) => `vec3( ${p.map(f).join(', ')} )`;
-const LAMPS = FROM.map((p) => new THREE.Vector3(p[0] - BALL[0], p[1] - BALL[1], p[2] - BALL[2]).normalize().toArray());
+
+/** The shadow of somebody who stands in a lamp's light: the stage's (toys/hallLight.ts) and the church's (toys/churchShade.ts). */
+export const PAST = /* glsl */ `
+// What one who stands at \`b\` lets by of the light that comes to \`p\` along \`l\`: a head over broad shoulders, softer the further behind.
+float hlPast( vec3 p, vec3 l, float far, vec4 b ) {
+  vec2 o = p.xz - b.xz;
+  float t = clamp( - dot( o, l.xz ) / max( dot( l.xz, l.xz ), 1e-4 ), 0.0, far ), down = b.y - p.y - l.y * t;
+  float wide = mix( 0.09, 0.215, smoothstep( 0.2, 0.36, down ) ), soft = 0.012 + 0.07 * t;
+  return 1.0 - b.w * ( 1.0 - smoothstep( - soft, soft, length( o + l.xz * t ) - wide ) ) * smoothstep( - soft, soft, down );
+}
+`;
 
 /** Known before the café's own functions, which ask for it. */
 export const PARTY_FIRST = /* glsl */ `
@@ -70,10 +80,20 @@ vec3 hlGlow( vec3 c, vec3 p ) {
 }
 `;
 
-/** What the mirror ball does. */
-export const PARTY_BALL = /* glsl */ `
-const vec3 HL_BALL = ${v3(BALL)};
-const vec3 HL_FROM[ 4 ] = vec3[ 4 ]( ${LAMPS.map(v3).join(', ')} );
+/** A mirror ball in a room, and what of its spots differs with the room. */
+export interface MirrorBall {
+  /** Its middle on the room's plan, and where the four lights hang that shine on it (m) */
+  at: readonly number[];
+  from: readonly (readonly number[])[];
+  /** m: how wide a spot is as it leaves its mirror, and beyond what its own mirrors lie; how strong */
+  wide: number;
+  within: number;
+  strong: number;
+}
+/** What it does. */
+export const mirrorBall = ({ at, from, wide, within, strong }: MirrorBall): string => /* glsl */ `
+const vec3 HL_BALL = ${v3(at)};
+const vec3 HL_FROM[ 4 ] = vec3[ 4 ]( ${from.map((p) => v3(new THREE.Vector3(p[0] - at[0], p[1] - at[1], p[2] - at[2]).normalize().toArray())).join(', ')} );
 // What the ball's mirrors throw on a face at \`p\` that looks \`n\`: the one mirror that could, for each light on the ball.
 vec3 hlSpots( vec3 p, vec3 n ) {
   vec3 v = p - HL_BALL, sum = vec3( 0.0 );
@@ -92,20 +112,21 @@ vec3 hlSpots( vec3 p, vec3 n ) {
     float facing = dot( m, l );
     if ( facing < 0.05 ) continue;
     // How far beside its middle: as wide as the mirror, and wider the further it goes.
-    float off = length( cross( v, 2.0 * facing * m - l ) ) * far, wide = 0.018 + 0.0078 * far;
+    float off = length( cross( v, 2.0 * facing * m - l ) ) * far, wide = ${f(wide)} + 0.0078 * far;
     sum += hlInk[ i ] * facing * ( 0.8 + 0.8 * odd.x ) * ( 1.0 - smoothstep( wide * 0.45, wide, off ) );
   }
-  return sum * on * 6.6 * smoothstep( 0.3, 1.5, far ) / ( 1.0 + 0.035 * far * far );
+  return sum * on * ${f(strong)} * smoothstep( 0.3, 1.5, far ) / ( 1.0 + 0.035 * far * far );
 }
 // The lights on the ball, seen in one of its mirrors (\`n\`: the way it faces, on screen).
 vec3 hlGlint( vec3 n ) {
-  if ( hlParty <= 0.0 || int( vMade.x + 0.5 ) != K_MIRROR || distance( vRoom, HL_BALL ) > 0.26 ) return vec3( 0.0 );
+  if ( hlParty <= 0.0 || int( vMade.x + 0.5 ) != K_MIRROR || distance( vRoom, HL_BALL ) > ${f(within)} ) return vec3( 0.0 );
   vec3 r = ( vec4( reflect( - normalize( vViewPosition ), n ), 0.0 ) * viewMatrix ).xyz, sum = vec3( 0.0 );
   r = vec3( dot( r.xz, spAxes.xy ), r.y, dot( r.xz, spAxes.zw ) );
   for ( int i = 0; i < 4; i ++ ) sum += hlInk[ i ] * pow( max( dot( r, HL_FROM[ i ] ), 0.0 ), 60.0 );
   return sum * 9.0 * hlParty;
 }
 `;
+export const PARTY_BALL = mirrorBall({ at: BALL, from: FROM, wide: 0.018, within: 0.26, strong: 6.6 });
 
 /** The places in the café's shaders (world/cafeRoomsLook.ts), what stands there and what comes in its stead. */
 export const PLACES = [
