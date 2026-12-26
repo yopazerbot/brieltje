@@ -8,9 +8,9 @@ import { groundNoise } from './groundNoise';
  *
  * Here the pavers' and the gravel's materials get, in their shader, what years outside do to a yard: the
  * paving a little darker overall, lighter and darker in patches of several metres (worn tracks, damp,
- * newer and older stretches), dirt and rust-brown stains, and moss and weeds in green patches. The
- * palest surfaces (the yards and the gravel, by their tint) get it most; the streets' pavements, which
- * share the pavers' material, only the patches. Further off the pale surfaces come down a little more,
+ * newer and older stretches), dirt and rust-brown stains, and stretches that dry last. No moss (Yoshi, 18
+ * Nov 2026). The palest surfaces (the yards and the gravel, by their tint) get it most; the streets' pavements,
+ * which share the pavers' material, only the patches. Further off the pale surfaces come down a little more,
  * so they keep to the grass's brightness in the haze instead of glowing.
  *
  * Three reads of one small tile of soft noise (world/groundNoise.ts) and a few sums on those pixels only;
@@ -95,12 +95,12 @@ export function weatherYards(materials: THREE.MeshStandardMaterial[]): void {
             vec3 y = diffuseColor.rgb;
             // Lighter and darker stretches everywhere.
             y *= mix(0.82, 1.05, yC) * mix(0.92, 1.03, yA);
-            // On the yards and the gravel: darker overall, dirt and rust-brown stains, moss and weeds.
+            // On the yards and the gravel: darker overall, dirt and rust-brown stains, stretches still damp.
             float yStain = smoothstep(0.55, 0.85, yA * 0.65 + yB * 0.35) * yPale;
-            float yMoss = smoothstep(0.62, 0.88, yB * 0.55 + yC * 0.45) * yPale;
+            float yDamp = smoothstep(0.62, 0.88, yB * 0.55 + yC * 0.45) * yPale;
             y *= mix(1.0, 0.78, yPale);
             y = mix(y, y * vec3(0.8, 0.72, 0.58), yStain * 0.8);
-            y = mix(y, vec3(0.06, 0.075, 0.03) * (0.75 + 0.5 * yA), yMoss * 0.65);
+            y *= 1.0 - 0.26 * yDamp;
             // Further off the pale surfaces come down to the grass's brightness, so they don't glow in the haze.
             y *= 1.0 - 0.22 * yPale * smoothstep(25.0, 250.0, length(vViewPosition));
             diffuseColor.rgb = y;
