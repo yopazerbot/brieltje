@@ -13,6 +13,9 @@ import { wind, windAt } from './wind';
  * list is made again only when you have walked on or the evening has come nearer. Medium and up, not on a phone.
  */
 const PUFFS = 9;
+/** Wood smoke by day against paleGrey(): thin as it is, it only shows where it is darker than the clouds behind. By night it is paler than the sky. */
+const WOOD = new THREE.Color(0.5, 0.54, 0.62);
+const PALE = new THREE.Color(1, 1, 1);
 /** m walked before the list is made again */
 const WALKED = 15;
 
@@ -34,7 +37,7 @@ const vertexShader = /* glsl */ `
     vec4 mv = viewMatrix * vec4(p, 1.0);
     mv.xy += position.xy * (0.24 + age * 1.7);
     vUv = position.xy * 2.0;
-    vAlpha = smoothstep(0.0, 0.06, age) * pow(1.0 - age, 1.6) * (0.24 + 0.14 * own);
+    vAlpha = smoothstep(0.0, 0.06, age) * pow(1.0 - age, 1.6) * (0.48 + 0.18 * own);
     vAlpha *= 1.0 - smoothstep(0.7, 1.0, distance(aSrc.xz, cameraPosition.xz) / uFar);
     vTurn = own * 40.0 + aSeed.x * 30.0;
     gl_Position = projectionMatrix * mv;
@@ -48,7 +51,7 @@ const fragmentShader = /* glsl */ `
   void main() {
     float a = atan(vUv.y, vUv.x);
     float edge = 0.8 + 0.1 * sin(a * 3.0 + vTurn) + 0.07 * sin(a * 5.0 - vTurn * 0.6);
-    float m = 1.0 - smoothstep(0.0, edge, length(vUv));
+    float m = 1.0 - smoothstep(edge * 0.25, edge, length(vUv));
     if (m * vAlpha < 0.003) discard;
     gl_FragColor = vec4(uColor, m * vAlpha);
   }`;
@@ -96,10 +99,11 @@ export class VillageSmoke {
     const w = windAt(eye.x, eye.z);
     // 2.5 m/s is the sunny day's breeze, as in world/smoke.ts; eased, so the plumes swing over with a gust.
     this.uniforms.uWind.value.lerp(this.to.set(w.x / 2.5, 0, w.z / 2.5), 1 - Math.exp(-dt * 0.8));
-    paleGrey(this.uniforms.uColor.value);
+    paleGrey(this.uniforms.uColor.value).multiply(this.tint.lerpColors(WOOD, PALE, mood.night));
   }
 
   private to = new THREE.Vector3();
+  private tint = new THREE.Color();
 
   private fill(): void {
     const { at, far } = burning(chimneyTops, this.from.x, this.from.y, this.lit);
