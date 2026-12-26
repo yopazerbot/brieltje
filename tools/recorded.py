@@ -1,11 +1,11 @@
 """Recorded movement of real people for the villagers (tools/villagers.py): walking, standing about, talking, waving,
 sitting and running, laid on each villager's own skeleton; for the zombies (tools/zombie_moves.py): drunk, limping;
-and for Santa (tools/santa_moves.py).
+for Santa (tools/santa_moves.py); and for a party's guests (tools/dances.py): dancing, clapping, up from a chair and down.
 
 The recordings are Microsoft Rocketbox's (github.com/microsoft/Microsoft-Rocketbox, Assets/Animations, MIT licence,
 credited in docs/CREDITS.md). They stay out of the repository, in tools/.bin/rocketbox (git-ignored):
 
-  python tools/recorded.py fetch                       fetches the files of WANTED (about 190 MB, no login)
+  python tools/recorded.py fetch                       fetches the files of WANTED (about 250 MB, no login)
   blender -b -P tools/recorded.py -- dump              reads their joints out into tools/.bin/rocketbox/moves.npz
 
 `Moves` then gives tools/villagers.py a pose per moment. A bone's turn is taken from a figure standing straight with its
@@ -23,7 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 RAW = os.path.join(HERE, ".bin", "rocketbox")
 FILE = os.path.join(RAW, "moves.npz")
 SOURCE = "https://raw.githubusercontent.com/microsoft/Microsoft-Rocketbox/master/Assets/Animations/"
-STILL, GOING, LOOSE = "all_animations_max_motextr_static/", "all_animations_max_motextr_xy/", "all_animations_max_motextr_xyz/"
+STILL, GOING, FREE = "all_animations_max_motextr_static/", "all_animations_max_motextr_xy/", "all_animations_max_motextr_xyz/"
 WANTED = {
     STILL: ["m_idle_neutral_01", "m_idle_neutral_02", "m_idle_look_around_01", "m_idle_look_around_02", "m_idle_touch_face_01",
             "m_idle_dust_01", "m_idle_shake_arms_01", "f_idle_neutral_01", "f_idle_neutral_02", "f_idle_look_around_01", "f_idle_look_around_02",
@@ -35,12 +35,17 @@ WANTED = {
             "f_sit_chair_idle_neutral_02", "m_crouch_idle", "f_crouch_idle",
             # The zombies (tools/zombie_moves.py): unsteady on their feet.
             "m_idle_drunk_01", "m_idle_drunk_02", "f_idle_drunk_01", "m_drunk_gestic_02",
-            "m_gestic_laugh_loud"],  # Santa (tools/santa_moves.py)
+            "m_gestic_laugh_loud",  # Santa (tools/santa_moves.py)
+            # A party's guests (tools/dances.py).
+            "f_dancing_affective", "f_dancing_aggressive", "f_dancing_cool", "f_dancing_neutral", "f_dancing_silly", "m_dancing_aggressive",
+            "m_dancing_cool", "m_dancing_neutral", "m_dancing_silly", "f_claphands_01", "f_claphands_02", "m_claphands_01", "m_claphands_02",
+            "f_cheer_02", "f_cheer_04", "m_cheer_05"],
     GOING: ["m_walk_neutral", "m_walk_neutral_01", "m_walk_neutral_02", "m_walk_cool_01", "m_walk_cool_02", "m_walk_slow_01", "m_walk_slow_02",
             "m_walk_stroll_01", "f_walk_neutral", "f_walk_neutral_01", "f_walk_neutral_02", "f_walk_neutral_03", "f_walk_neutral_04", "f_walk_fast_01",
             "f_walk_slow_01", "f_walk_slow_02", "f_walk_stroll_01", "m_run_slow_01", "m_run_slow_02", "f_run_slow_01", "f_run_neutral_02",
             "m_run_fast_01", "m_run_fast_02", "f_run_fast_01", "m_run_neutral",
             "m_walk_drunk", "f_walk_drunk", "f_walk_injured", "m_run_injured", "f_run_injured"],
+    FREE: ["m_sit_stand_up_chair_left", "m_sit_down_chair_right"],
 }
 BONES = ["Pelvis", "Spine", "Spine1", "Spine2", "Neck", "Head"] + [f"{s} {b}" for s in "LR" for b in
                                                                  ("Clavicle", "UpperArm", "Forearm", "Hand", "Thigh", "Calf", "Foot", "Toe0")]
