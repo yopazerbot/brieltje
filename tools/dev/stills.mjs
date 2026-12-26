@@ -385,8 +385,9 @@ function inPage() {
       Object.assign(r, { armed: id, canStart: true });
       r.showGates(eye.position);
     });
-  /** Zombies standing about: [kind, x, z, yaw, clip, seconds into it, y]. With `y` on a ladder, a gutter or a rope bridge (shared/climbs.json) and
-   *  no clip they climb, as in the game. */
+  /** Zombies standing about: [kind, x, z, yaw, clip, seconds into it, y, stones]. `stones` 1 makes the one in overalls (kind 2)
+   *  the one that throws cobblestones, in its orange vest. With `y` on a ladder, a gutter or a rope bridge (shared/climbs.json)
+   *  and no clip they climb, as in the game. */
   S.zombies = async (list) => {
     const Z = B.zombies, clips = new Map(), own = Z.clipFor;
     const clear = () => [...Z.zs.keys()].forEach((id) => Z.remove(id));
@@ -394,9 +395,9 @@ function inPage() {
     Z.clipFor = (z) => clips.get(z.id) ?? own.call(Z, z);
     undo.push(() => (clear(), (Z.clipFor = own)));
     Z.bringClimbers?.();
-    for (const [i, [kind, x, z, yaw, clip, time = 0, y]] of list.entries()) {
+    for (const [i, [kind, x, z, yaw, clip, time = 0, y, stones = 0]] of list.entries()) {
       const one = Z.make({ id: 1000 + i * 4 + (i % 4), kind, x, z, yaw, act: 'walk', hp: 50, y: y ?? floor(x, z) });
-      Object.assign(one, { fade: 1, time });
+      Object.assign(one, { fade: 1, time, stones });
       Z.zs.set(one.id, one);
       if (Z.kinds[kind].rigs[0].clips.has(clip)) clips.set(one.id, clip);
     }
