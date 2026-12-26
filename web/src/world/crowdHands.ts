@@ -166,6 +166,12 @@ export class CrowdHands {
     return row;
   }
 
+  /** Where the head is of whoever was posed last: takes a place in the figure at rest to where it is now (a headset on it, world/lanCrowd.ts). */
+  headAt(rig: HandRig, out: THREE.Matrix4): THREE.Matrix4 {
+    const s = this.skin, o = rig.head * 12;
+    return out.set(s[o], s[o + 1], s[o + 2], s[o + 3], s[o + 4], s[o + 5], s[o + 6], s[o + 7], s[o + 8], s[o + 9], s[o + 10], s[o + 11], 0, 0, 0, 1);
+  }
+
   /** After the last one of a frame. */
   done(): void {
     if (this.touched) this.picture.tex.needsUpdate = true;

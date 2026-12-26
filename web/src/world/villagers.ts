@@ -11,7 +11,7 @@ import type { Faces } from './crowdLife';
 import { SCREEN, solid, view } from '../net/seeThrough';
 import { hear, held, lot, STRAY_M, type Fright, type Hearer } from './fright';
 import { Leads } from './leads';
-import { LimpCrowd, limpRig, type Fallen, type LimpRig } from './limpCrowd';
+import { LimpCrowd, limpRig, type BonePicture, type Fallen, type LimpRig } from './limpCrowd';
 import { marketNow } from './season';
 import { STALL_LIGHT, stands } from './marketStands';
 import type { MarketPeople } from './marketPeople';
@@ -102,8 +102,8 @@ export interface Extra {
   blend?: number;
   /** Its whole turn, when it isn't just upright facing `yaw` (a driver pulled out of their car, world/carJack.ts) */
   quat?: THREE.Quaternion;
-  /** The row of the bones' picture that somebody else has written for it (`forDances`), over its clip's; -1: none. And how glad its face is (0 to 1). */
-  own?: (e: Extra, rA: number, rB: number, mix: number) => number;
+  /** The row of the bones' picture that somebody else has written for it (`forDances`), over its clip's; -1: none. `real`: drawn as a photoreal figure now (world/crowd.ts). And how glad its face is (0 to 1). */
+  own?: (e: Extra, rA: number, rB: number, mix: number, real: boolean) => number;
   glad?: number;
 }
 /** How tall each kind stands (m, tools/villagers.py), for what they hold (eachHand) */
@@ -201,6 +201,8 @@ const LIMP_LIE = 3.2;
 const HAND_ROWS = 16;
 /** And for the café's guests who dance at a party in the Sparrenhof (world/partyCrowd.ts), or those in the church (world/churchCrowd.ts): never both in sight */
 const PARTY_ROWS = Math.max(GUESTS.length, CHURCH_GUESTS.length);
+/** And for those at the LAN party in the hall beside the school (world/lanCrowd.ts): one each */
+const LAN_ROWS = 19;
 /** m a dancer keeps from you: closer by they give way */
 const YOURS_M = 0.95;
 
@@ -571,7 +573,7 @@ export class Villagers {
   /** The guests of a party at it (world/partyCrowd.ts), fetched when there is one near */
   private party: PartyCrowd | null = null;
   private partyJob: Promise<void> | null = null;
-  private forHands: { lines: number[]; party: number[]; sat: number[]; at: (row: number) => number; skins: Pick<THREE.SkinnedMesh, 'skeleton' | 'bindMatrix'>[] } | null = null;
+  private forHands: { lines: number[]; party: number[]; lan: number[]; sat: number[]; at: (row: number) => number; skins: Pick<THREE.SkinnedMesh, 'skeleton' | 'bindMatrix'>[] } | null = null;
   private me: Me | null = null;
   private frame = 0;
   private palFree: number[] = [];
@@ -815,7 +817,7 @@ export class Villagers {
     }
     // Several frames to a line of the picture when there are many (the walks, the standing loops): WebGL 2 only
     // promises pictures 2048 high.
-    const all = rows.length + LIMP_ROWS + HAND_ROWS + PARTY_ROWS; // and a row for each limp one, for each whose hands are at work and for each who dances
+    const all = rows.length + LIMP_ROWS + HAND_ROWS + PARTY_ROWS + LAN_ROWS; // and a row for each limp one, for each whose hands are at work and for each who dances
     const wrap = Math.ceil(all / 2048);
     const lines = Math.ceil(all / wrap);
     const rowFloats = width * 4 * wrap;
@@ -849,7 +851,7 @@ export class Villagers {
       return hand;
     });
     this.limp = new LimpCrowd({ tex: this.boneTex, at: place }, Array.from({ length: LIMP_ROWS }, (_, i) => rows.length + i), this.world, LIMP_FALLING);
-    this.forHands = { lines: Array.from({ length: HAND_ROWS }, (_, i) => rows.length + LIMP_ROWS + i), party: Array.from({ length: PARTY_ROWS }, (_, i) => rows.length + LIMP_ROWS + HAND_ROWS + i), sat: found.map((f) => f.clips.get('Sit')?.row ?? 0), at: place, skins: found.map((f) => f.mesh) };
+    this.forHands = { lines: Array.from({ length: HAND_ROWS }, (_, i) => rows.length + LIMP_ROWS + i), party: Array.from({ length: PARTY_ROWS }, (_, i) => rows.length + LIMP_ROWS + HAND_ROWS + i), lan: Array.from({ length: LAN_ROWS }, (_, i) => rows.length + LIMP_ROWS + HAND_ROWS + PARTY_ROWS + i), sat: found.map((f) => f.clips.get('Sit')?.row ?? 0), at: place, skins: found.map((f) => f.mesh) };
     this.limpRigs = found.map((f, k) => (k === BIKE || k === DOG ? null : limpRig(f.mesh, `${KINDS[k]}_`, TALL[k])));
     const material = villagerMaterial(this.boneTex, this.palTex, wrap, width);
     this.crowdBase = {
@@ -968,6 +970,12 @@ export class Villagers {
   forDances(): ConstructorParameters<typeof import('./danceCrowd').DanceCrowd> | null {
     const f = this.forHands;
     return f && this.boneTex && [{ tex: this.boneTex, at: f.at }, f.party, f.skins, KINDS, TALL];
+  }
+
+  /** What those at the LAN party need for their hands (world/lanCrowd.ts); null: the people aren't in yet. */
+  forLan(): { picture: BonePicture; lines: readonly number[]; skins: readonly Pick<THREE.SkinnedMesh, 'skeleton' | 'bindMatrix'>[]; names: readonly string[]; tall: readonly number[] } | null {
+    const f = this.forHands;
+    return f && this.boneTex && { picture: { tex: this.boneTex, at: f.at }, lines: f.lan, skins: f.skins, names: KINDS, tall: TALL };
   }
 
   /** What the traffic stops for: villagers on a carriageway (crossing, cycling on the road). */
@@ -2177,7 +2185,7 @@ export class Villagers {
       k.mesh.setMatrixAt(i, _m);
       let [rA, rB, mix] = this.rows(k.clips.get(e.clip), e.time);
       if (e.from && (e.blend ?? 1) < 1) [rA, rB, mix] = [this.rows(k.clips.get(e.from), e.fromTime ?? 0)[0], rA, e.blend!];
-      const row = e.own?.(e, rA, rB, mix) ?? -1;
+      const row = e.own?.(e, rA, rB, mix, k.mesh.name.startsWith('crowd-')) ?? -1;
       if (row >= 0) (rA = rB = row), (mix = 0);
       k.anim.setXYZW(i, rA, rB, mix, e.pal);
       const fade = Math.min(e.fade, this.shown);
