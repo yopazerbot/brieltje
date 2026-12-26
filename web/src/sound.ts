@@ -54,6 +54,16 @@ function unit(v: { x: number; y: number; z: number }, x: number, y: number, z: n
   v.z = z / n;
 }
 
+/** Where the listener was last told to be and to look (place, look, up), and which listener. */
+const told = new Float64Array(9);
+let toldTo: AudioListener | null = null;
+/** Tells the listener one of the nine when it changed by 2 mm, or a tenth of a degree. */
+function tell(which: number, param: AudioParam, v: number): void {
+  if (Math.abs(told[which] - v) < (which < 3 ? 0.002 : 0.0017)) return; // (never so for NaN: not told yet)
+  told[which] = v;
+  param.value = v;
+}
+
 export const sound = {
   get enabled(): boolean {
     return enabled;
@@ -237,15 +247,18 @@ export const sound = {
     unit(fwd, -e[8], -e[9], -e[10]);
     unit(up, e[4], e[5], e[6]);
     if (l.positionX) {
-      l.positionX.value = pos.x;
-      l.positionY.value = pos.y;
-      l.positionZ.value = pos.z;
-      l.forwardX.value = fwd.x;
-      l.forwardY.value = fwd.y;
-      l.forwardZ.value = fwd.z;
-      l.upX.value = up.x;
-      l.upY.value = up.y;
-      l.upZ.value = up.z;
+      // Only what changed: each of these waits for the sound's own thread, some 35 µs.
+      if (toldTo !== l) told.fill(NaN);
+      toldTo = l;
+      tell(0, l.positionX, pos.x);
+      tell(1, l.positionY, pos.y);
+      tell(2, l.positionZ, pos.z);
+      tell(3, l.forwardX, fwd.x);
+      tell(4, l.forwardY, fwd.y);
+      tell(5, l.forwardZ, fwd.z);
+      tell(6, l.upX, up.x);
+      tell(7, l.upY, up.y);
+      tell(8, l.upZ, up.z);
     } else {
       // Firefox
       l.setPosition(pos.x, pos.y, pos.z);
