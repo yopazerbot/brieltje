@@ -25,7 +25,7 @@ from look import surf
 HUB_UP = 0.078      # the turntable over the hub's middle
 TRUNNION = 0.135    # the gun's axis over the turntable
 MAST = (-0.074, -0.018, 0.262)  # the sensor's ball, in the yoke's frame
-TRAY = (0.112, 0.0, 0.022)      # the ammunition box's floor, in the yoke's frame
+TRAY = (0.128, 0.0, 0.022)      # the ammunition box's floor, in the yoke's frame
 LEG_R, LEG_L = 0.056, 0.34      # the hinge from the column's axis; the leg's length
 BRACE_ON, BRACE_L, COLLAR_R = 0.165, 0.165, 0.047  # where the brace holds the leg, its length, its joint at the collar
 FEET = (90, 210, 330)           # degrees round the column (90: ahead)
@@ -34,6 +34,7 @@ FEET = (90, 210, 330)           # degrees round the column (90: ahead)
 def materials():
     return {
         "Paint": surf("Paint", "#59614a", 0.62, 0.0, under=("#7f8285", 0.34, 1.0), wear=0.75, chips=0.6, scratch=0.55, dust=0.35, grime=0.7, oil=0.35, vary=0.12),
+        "PaintLight": surf("PaintLight", "#7f8a6c", 0.62, 0.0, under=("#8a8d90", 0.34, 1.0), wear=0.75, chips=0.6, scratch=0.55, dust=0.35, grime=0.7, oil=0.35, vary=0.12),
         "PaintDark": surf("PaintDark", "#343a33", 0.58, 0.0, under=("#85888b", 0.34, 1.0), wear=0.7, chips=0.5, scratch=0.5, dust=0.35, grime=0.6, oil=0.3),
         "Amber": surf("Amber", "#c98a1e", 0.55, 0.0, under=("#4b4a44", 0.5, 0.6), wear=0.9, chips=0.9, scratch=0.7, dust=0.3, grime=0.6),
         "Steel": surf("Steel", "#6d7073", 0.36, 1.0, under=("#a7abad", 0.22, 1.0), wear=0.5, chips=0.1, scratch=0.8, dust=0.2, grime=0.8, oil=0.6, vary=0.16),
@@ -178,10 +179,10 @@ def yoke():
     o.append(block("Brain", -0.040, 0.004, -0.078, -0.044, 0.022, 0.066, M["PaintDark"], 0.003, 2,
                    [dark(block("slot", -0.036, 0.0, -0.09, -0.0765, z, z + 0.004, M["Dark"], 0)) for z in (0.032, 0.041, 0.050)]))
     # The tray for the ammunition box: a floor, a lip, two straps' eyes, a strut under it.
-    o.append(block("Tray", 0.064, 0.158, -0.078, 0.078, 0.0165, 0.0218, M["Dark"], 0.0014))
-    o.append(block("LipA", 0.154, 0.158, -0.078, 0.078, 0.0205, 0.034, M["Dark"], 0.0012))
-    o.append(block("LipB", 0.066, 0.158, -0.080, -0.076, 0.0205, 0.040, M["Dark"], 0.0012))
-    o.append(sweep("Strut", [(0.146, 0.0, 0.018), (0.100, 0.0, 0.004), (0.050, 0.0, 0.006)], [0.005] * 3, M["Steel"], 8))
+    o.append(block("Tray", 0.064, 0.190, -0.093, 0.093, 0.0165, 0.0218, M["Dark"], 0.0014))
+    o.append(block("LipA", 0.186, 0.190, -0.093, 0.093, 0.0205, 0.034, M["Dark"], 0.0012))
+    o.append(block("LipB", 0.066, 0.190, -0.095, -0.091, 0.0205, 0.040, M["Dark"], 0.0012))
+    o.append(sweep("Strut", [(0.172, 0.0, 0.018), (0.100, 0.0, 0.004), (0.050, 0.0, 0.006)], [0.005] * 3, M["Steel"], 8))
     # The mast for the sensor on the left arm, and the cables.
     x, y, z = MAST
     o.append(sweep("Mast", [(x + 0.010, -0.018, T - 0.03), (x + 0.004, -0.018, T + 0.028), (x, y, T + 0.05), (x, y, z - 0.004)], [0.0062] * 4, M["Steel"], 10))
@@ -195,7 +196,7 @@ def yoke():
 
 def gun():
     M = K.M
-    body = yprism("Receiver", [(-0.030, -0.040), (0.030, -0.040), (0.0375, -0.030), (0.0375, 0.030), (0.031, 0.0395), (-0.031, 0.0395), (-0.0375, 0.030), (-0.0375, -0.030)], -0.150, 0.132, M["Paint"], 0.0018, 2,
+    body = yprism("Receiver", [(-0.030, -0.040), (0.030, -0.040), (0.0375, -0.030), (0.0375, 0.030), (0.031, 0.0395), (-0.031, 0.0395), (-0.0375, 0.030), (-0.0375, -0.030)], -0.150, 0.132, M["PaintLight"], 0.0018, 2,
                   [dark(block("port", -0.05, -0.0325, -0.052, 0.040, -0.020, 0.006, M["Dark"], 0)),       # the ejection port
                    dark(block("track", -0.05, -0.0345, -0.105, 0.012, 0.0155, 0.0215, M["Dark"], 0)),     # the bolt handle's slot
                    dark(block("feed", 0.0325, 0.05, -0.034, 0.040, 0.004, 0.032, M["Dark"], 0)),          # where the belt goes in
@@ -230,7 +231,7 @@ def gun():
         for k in range(6):
             holes.append(rbox(0, 0.026, 0.0105, 0.02, y0 + 0.022 + i * 0.037, y0 + 0.046 + i * 0.037, 0))
             holes[-1].data.transform(K.Matrix.Rotation(math.radians(60 * k + 30), 4, "Y"))
-    o.append(lathe("Jacket", [(y0, 0.0215), (y0, 0.0262), (y1, 0.0262), (y1, 0.0215)], M["Paint"], 24, loop=True))
+    o.append(lathe("Jacket", [(y0, 0.0215), (y0, 0.0262), (y1, 0.0262), (y1, 0.0215)], M["PaintLight"], 24, loop=True))
     K.cut(o[-1], holes)
     K.bevel(o[-1], 0.0007, 1)
     o.append(band("JacketRoot", y0 - 0.002, y0 + 0.016, 0.018, 0.0325, M["Dark"], (0, 0, 0), 24, 0.002))
@@ -259,12 +260,12 @@ def barrel():
 
 def ammo_box():
     M = K.M
-    W, D, H = 0.086, 0.148, 0.128
+    W, D, H = 0.118, 0.178, 0.146
     ribs = [dark(block("press", -W / 2 - 0.01, W / 2 + 0.01, y - 0.0012, y + 0.0012, 0.018, H - 0.02, M["Dark"], 0)) for y in ()]
-    o = [zprism("Can", rrect(W, D, 0.008), 0.0, H, M["Paint"], 0.0022, 2, ribs)]
+    o = [zprism("Can", rrect(W, D, 0.008), 0.0, H, M["PaintLight"], 0.0022, 2, ribs)]
     for s in (-1, 1):  # pressed ribs on its sides, the amber band round it
-        for y in (-0.040, 0.0, 0.040):
-            o.append(block("Press", s * W / 2 - 0.0022, s * W / 2 + 0.0022, y - 0.010, y + 0.010, 0.020, H - 0.038, M["Paint"], 0.0016, 2))
+        for y in (-0.054, -0.018, 0.018, 0.054):
+            o.append(block("Press", s * W / 2 - 0.0022, s * W / 2 + 0.0022, y - 0.010, y + 0.010, 0.020, H - 0.038, M["PaintLight"], 0.0016, 2))
     o.append(zprism("Band", rrect(W + 0.0016, D + 0.0016, 0.0085), H - 0.030, H - 0.016, M["Amber"], 0.0006))
     o.append(zprism("Foot", rrect(W + 0.004, D + 0.004, 0.009), 0.0, 0.010, M["PaintDark"], 0.0014))
     lid = zprism("Lid", rrect(W + 0.006, D + 0.006, 0.009), H - 0.002, H + 0.012, M["PaintDark"], 0.003, 2,
@@ -282,7 +283,7 @@ def ammo_box():
 
 def sensor():
     M = K.M
-    o = [yprism("Head", [(x, z + 0.030) for x, z in rrect(0.088, 0.054, 0.012)], -0.036, 0.034, M["Paint"], 0.0026, 2,
+    o = [yprism("Head", [(x, z + 0.030) for x, z in rrect(0.088, 0.054, 0.012)], -0.036, 0.034, M["PaintLight"], 0.0026, 2,
                 [dark(block("seam", -0.06, 0.06, -0.012, -0.0106, -0.01, 0.07, M["Dark"], 0))]),
          block("Face", -0.038, 0.038, 0.032, 0.0375, 0.0085, 0.0515, M["Dark"], 0.002, 2),
          lathe("Neck", [(-0.004, 0), (-0.004, 0.0115), (0.004, 0.0125), (0.006, 0.0105), (0.006, 0)], M["Steel"], 14, axis="z")]
@@ -360,7 +361,7 @@ def places(up=0.46, R=0.42, pitch=0.0, yaw=0.0):
 def belt(u):
     """Where a round is on the belt between the box (u = 0) and the gun (u = 1), in the yoke's frame."""
     from mathutils import Matrix, Vector
-    a, b, c, d = Vector((0.086, 0, 0.146)), Vector((0.082, 0, 0.212)), Vector((0.070, 0, 0.196)), Vector((0.040, 0, 0.153))
+    a, b, c, d = Vector((0.086, 0, 0.164)), Vector((0.082, 0, 0.230)), Vector((0.070, 0, 0.205)), Vector((0.040, 0, 0.153))
     v = 1 - u
     p = a * v ** 3 + b * 3 * u * v * v + c * 3 * u * u * v + d * u ** 3
     t = (b - a) * 3 * v * v + (c - b) * 6 * u * v + (d - c) * 3 * u * u

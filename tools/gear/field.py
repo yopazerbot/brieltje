@@ -44,7 +44,7 @@ def materials():
         "Walnut": surf("Walnut", "#7a4a28", 0.38, 0.0, under=("#a9794c", 0.7, 0.0), wear=0.5, chips=0.25, scratch=0.4, dust=0.2, grime=0.8, vary=0.1, wood=("#3f2412", 95.0), grain=(500.0, 0.1)),
         "Pine": surf("Pine", "#a18a60", 0.82, 0.0, under=("#cdb07c", 0.85, 0.0), wear=0.6, chips=0.5, scratch=0.5, dust=0.35, grime=0.9, vary=0.16, wood=("#745c3a", 60.0), grain=(420.0, 0.35)),
         "PineDark": surf("PineDark", "#66553c", 0.84, 0.0, under=("#a98c5e", 0.85, 0.0), wear=0.6, chips=0.5, scratch=0.5, dust=0.35, grime=0.9, vary=0.16, wood=("#48361f", 60.0), grain=(420.0, 0.35)),
-        "Foam": surf("Foam", "#26282a", 0.98, 0.0, under=("#26282a", 0.98, 0.0), wear=0.0, chips=0.0, scratch=0.0, dust=0.25, grime=0.0, vary=0.1, grain=(900.0, 0.9)),
+        "Foam": surf("Foam", "#b0a588", 0.98, 0.0, under=("#b0a588", 0.98, 0.0), wear=0.0, chips=0.0, scratch=0.0, dust=0.25, grime=0.0, vary=0.1, grain=(900.0, 0.9)),
         "Case": surf("Case", "#33383b", 0.66, 0.0, under=("#70767a", 0.6, 0.0), wear=0.7, chips=0.5, scratch=0.7, dust=0.4, grime=0.6, vary=0.1, grain=(1400.0, 0.5)),
         "Gold": surf("Gold", "#c79a3a", 0.26, 1.0, under=("#e9c768", 0.16, 1.0), wear=0.7, chips=0.1, scratch=0.5, dust=0.0, grime=0.9, vary=0.12),
         "Velvet": surf("Velvet", "#5d1a2a", 0.95, 0.0, under=("#5d1a2a", 0.95, 0.0), wear=0.0, chips=0.0, scratch=0.0, dust=0.2, grime=0.4, vary=0.1, cloth=1500.0, grain=(900.0, 0.4)),

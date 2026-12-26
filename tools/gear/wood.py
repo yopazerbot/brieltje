@@ -36,7 +36,7 @@ def materials():
         "Pole": polewood(),
         "Fresh": surf("Fresh", "#dcc08a", 0.72, 0.0, under=("#ecd9ad", 0.7, 0.0), wear=0.3, chips=0.2, scratch=0.3, dust=0.05, grime=0.35, vary=0.10, wood=("#b98f54", 90.0), grain=(420.0, 0.4), edge_r=0.003),
         "Rope": surf("Rope", "#a68f63", 0.95, 0.0, under=("#c7b388", 0.95, 0.0), wear=0.4, chips=0.0, scratch=0.0, dust=0.3, grime=0.9, vary=0.2, cloth=1500.0, grain=(700.0, 0.6), edge_r=0.002),
-        "Earth": surf("Earth", "#4f3a24", 0.97, 0.0, under=("#4f3a24", 0.97, 0.0), wear=0.0, chips=0.0, scratch=0.0, dust=0.0, grime=0.5, vary=0.12, grain=(120.0, 5.0)),
+        "Earth": surf("Earth", "#453a29", 0.97, 0.0, under=("#453a29", 0.97, 0.0), wear=0.0, chips=0.0, scratch=0.0, dust=0.0, grime=0.5, vary=0.12, grain=(120.0, 5.0)),
         "Stone": surf("Stone", "#857d6c", 0.86, 0.0, under=("#a9a28f", 0.8, 0.0), wear=0.3, chips=0.4, scratch=0.1, dust=0.4, grime=0.8, vary=0.25, grain=(260.0, 0.8)),
         "Cloth": surf("Cloth", "#59636b", 0.94, 0.0, under=("#8d959b", 0.95, 0.0), wear=0.4, chips=0.0, scratch=0.0, dust=0.4, grime=0.9, vary=0.25, cloth=900.0, grain=(300.0, 0.3)),
     }
@@ -61,11 +61,17 @@ def polewood():
     ragged = math_(nt, "ADD", math_(nt, "MULTIPLY", math_(nt, "SUBTRACT", split, 0.5), 1.5), math_(nt, "MULTIPLY", math_(nt, "SUBTRACT", fine, 0.5), 0.5))
     bark = smooth(nt, math_(nt, "ADD", rgb.outputs["Red"], ragged), 0.46, 0.54)
     fresh = smooth(nt, math_(nt, "ADD", rgb.outputs["Blue"], math_(nt, "MULTIPLY", math_(nt, "SUBTRACT", along, 0.5), 0.9)), 0.42, 0.62)
-    hewn = mix(nt, srgb("#b08a57"), srgb("#73552f"), smooth(nt, along, 0.40, 0.66))
+    # `tone`: 0 a pale young tree split this week, 0.5 one that lay a season, 1 an old grey one, lichen on its bark.
+    tone, streak = rgb.outputs["Green"], smooth(nt, along, 0.40, 0.66)
+    young, lain = smooth(nt, tone, 0.0, 0.5), smooth(nt, tone, 0.5, 1.0)
+    hewn = mix(nt, srgb("#b8a684"), srgb("#8c7852"), streak)
+    hewn = mix(nt, hewn, mix(nt, srgb("#998468"), srgb("#63523a"), streak), young)
+    hewn = mix(nt, hewn, mix(nt, srgb("#8f897c"), srgb("#5d574d"), streak), lain)
     hewn = mix(nt, hewn, srgb("#8d8271"), math_(nt, "MULTIPLY", smooth(nt, big, 0.42, 0.68), 0.5))  # greyed where it stood in the weather
-    pale = mix(nt, srgb("#ead09c"), srgb("#bd9356"), smooth(nt, along, 0.44, 0.72))
+    pale = mix(nt, srgb("#e0cfab"), srgb("#b3986c"), smooth(nt, along, 0.44, 0.72))
     skin = mix(nt, srgb("#77604a"), srgb("#2c221a"), smooth(nt, split, 0.42, 0.60))
-    skin = mix(nt, skin, srgb("#8c8272"), math_(nt, "MULTIPLY", smooth(nt, mid, 0.52, 0.70), 0.45))
+    skin = mix(nt, skin, mix(nt, srgb("#7d766b"), srgb("#38332d"), smooth(nt, split, 0.42, 0.60)), lain)
+    skin = mix(nt, skin, mix(nt, srgb("#8c8272"), srgb("#97a083"), lain), math_(nt, "MULTIPLY", smooth(nt, mid, 0.52, 0.70), mixf(nt, 0.45, 0.75, lain)))
     c = mix(nt, mix(nt, hewn, pale, fresh), skin, bark)
     r = mixf(nt, mixf(nt, 0.80, 0.70, fresh), 0.94, bark)
     shut = math_(nt, "SUBTRACT", 1.0, smooth(nt, _open(nt, 0.02), 0.35, 0.9))
@@ -86,7 +92,7 @@ def n1(x, seed):
     return noise.noise(Vector((x, seed * 7.31, seed * 1.7)))
 
 
-def wood(name, z0, z1, seed, r0, r1, bend=0.02, bark=0.5, point=None, flat=None, facets=3, knots=2, ends=("cut", "cut"), sides=13, step=0.042, ragged=0.05, pins=()):
+def wood(name, z0, z1, seed, r0, r1, bend=0.02, bark=0.5, point=None, flat=None, facets=3, knots=2, ends=("cut", "cut"), sides=13, step=0.042, ragged=0.05, pins=(), tone=0.45):
     """A length of a young tree from z0 to z1: radius r0 to r1, bent, with knots and the flats an axe left. `point`: the
     length of its hewn point at z1. `flat`: how far from its heart it was split, along its whole length. `ends`: 'cut'
     or 'torn' for z0 and z1. `bark`: how much of it is left on. `pins`: where along it its heart lies on the axis (where
@@ -171,7 +177,7 @@ def wood(name, z0, z1, seed, r0, r1, bend=0.02, bark=0.5, point=None, flat=None,
     tint, own = [], []
     for ring, kind, z in zip(rings, kinds, zs):
         for v, k in zip(ring, kind):
-            tint.append((1.0 if k == 0 else 0.0, 0.0, 1.0 if k == 2 else 0.0, 1.0))
+            tint.append((1.0 if k == 0 else 0.0, tone, 1.0 if k == 2 else 0.0, 1.0))
             own.append((v.co.x + seed * 1.7, v.co.y - seed * 0.9, v.co.z + seed * 0.31))
     for j in range(len(rings) - 1):
         for i in range(sides):
@@ -182,7 +188,7 @@ def wood(name, z0, z1, seed, r0, r1, bend=0.02, bark=0.5, point=None, flat=None,
         if end == "torn":
             mid.z += (0.030 if flip else -0.030)
         m = bm.verts.new(mid)
-        tint.append((0.0, 0.0, 1.0, 1.0))
+        tint.append((0.0, tone, 1.0, 1.0))
         own.append((mid.x + seed * 1.7, mid.y - seed * 0.9, mid.z + seed * 0.31))
         for i in range(sides):
             k = (i + 1) % sides
@@ -194,14 +200,14 @@ def wood(name, z0, z1, seed, r0, r1, bend=0.02, bark=0.5, point=None, flat=None,
     return K.shade(o, 33)
 
 
-POLES = [dict(L=1.13, r0=0.046, r1=0.034, bend=0.020, bark=0.62, flat=None, facets=2, knots=3), dict(L=1.06, r0=0.050, r1=0.040, bend=0.012, bark=0.30, flat=0.020, facets=1, knots=1),
-         dict(L=1.15, r0=0.040, r1=0.030, bend=0.032, bark=0.75, flat=None, facets=2, knots=4), dict(L=1.03, r0=0.053, r1=0.043, bend=0.010, bark=0.12, flat=None, facets=6, knots=1),
-         dict(L=1.10, r0=0.044, r1=0.036, bend=0.024, bark=0.50, flat=0.024, facets=2, knots=2), dict(L=1.08, r0=0.048, r1=0.035, bend=0.028, bark=0.40, flat=None, facets=4, knots=3)]
+POLES = [dict(L=1.13, r0=0.046, r1=0.034, bend=0.020, bark=0.62, flat=None, facets=2, knots=3, tone=0.30), dict(L=1.06, r0=0.050, r1=0.040, bend=0.012, bark=0.30, flat=0.020, facets=1, knots=1, tone=0.00),
+         dict(L=1.15, r0=0.040, r1=0.030, bend=0.032, bark=0.75, flat=None, facets=2, knots=4, tone=1.00), dict(L=1.03, r0=0.053, r1=0.043, bend=0.010, bark=0.12, flat=None, facets=6, knots=1, tone=0.12),
+         dict(L=1.10, r0=0.044, r1=0.036, bend=0.024, bark=0.50, flat=0.024, facets=2, knots=2, tone=0.62), dict(L=1.08, r0=0.048, r1=0.035, bend=0.028, bark=0.40, flat=None, facets=4, knots=3, tone=0.48)]
 
 
 def pole(i):
     p = POLES[i]
-    return lambda: [wood(f"Pole{i}", -0.16, p["L"], i + 1, p["r0"], p["r1"], p["bend"], p["bark"], 0.21 + 0.03 * (i % 3), p["flat"], p["facets"], p["knots"], pins=(TIED,))]
+    return lambda: [wood(f"Pole{i}", -0.16, p["L"], i + 1, p["r0"], p["r1"], p["bend"], p["bark"], 0.21 + 0.03 * (i % 3), p["flat"], p["facets"], p["knots"], pins=(TIED,), tone=p["tone"])]
 
 
 def splinter(at, r, long_, seed, n=5, up=1):
@@ -220,20 +226,20 @@ def splinter(at, r, long_, seed, n=5, up=1):
 
 def stump(i):
     p = POLES[i * 2 + 1]
-    return lambda: [wood(f"Stump{i}", -0.16, SPLIT, i + 11, p["r0"], p["r0"] * 0.92, 0.010, p["bark"], None, None, 2, 2, ("cut", "torn"))] + splinter((0, 0, SPLIT - 0.01), 0.036, 0.13, i + 3)
+    return lambda: [wood(f"Stump{i}", -0.16, SPLIT, i + 11, p["r0"], p["r0"] * 0.92, 0.010, p["bark"], None, None, 2, 2, ("cut", "torn"), tone=p["tone"])] + splinter((0, 0, SPLIT - 0.01), 0.036, 0.13, i + 3)
 
 
 def top(i):
     p = POLES[i * 2 + 1]
-    return lambda: [wood(f"Top{i}", 0.0, p["L"] - SPLIT, i + 21, p["r0"] * 0.92, p["r1"], 0.012, p["bark"], 0.23, None, 2, 1, ("torn", "cut"))] + splinter((0, 0, 0.012), 0.032, 0.09, i + 7, 4, -1)
+    return lambda: [wood(f"Top{i}", 0.0, p["L"] - SPLIT, i + 21, p["r0"] * 0.92, p["r1"], 0.012, p["bark"], 0.23, None, 2, 1, ("torn", "cut"), tone=p["tone"])] + splinter((0, 0, 0.012), 0.032, 0.09, i + 7, 4, -1)
 
 
 def rail(i):
     def make():
-        o = wood(f"Rail{i}", -0.02, 1.06, 31 + i, RAIL_R, 0.031 + 0.004 * i, 0.030 if i else -0.030, 0.66, None, None, 2, 2, ("torn", "cut"), 12, 0.05, 0.012, pins=(0.0, 0.45, 0.9))
+        o = wood(f"Rail{i}", -0.02, 1.06, 31 + i, RAIL_R, 0.031 + 0.004 * i, 0.030 if i else -0.030, 0.66, None, None, 2, 2, ("torn", "cut"), 12, 0.05, 0.012, pins=(0.0, 0.45, 0.9), tone=0.70)
         parts = [o]
         for z, a in ((0.33, 2.0 + i), (0.70, 4.4 - i), (0.93, 0.7 + i)):  # stubs of branches, cut off slanting
-            s = wood("Stub", 0.0, 0.060 + 0.022 * ((i + int(z * 10)) % 3), 41 + i + int(z * 10), 0.015, 0.0115, 0.002, 0.8, None, None, 0, 0, ("cut", "cut"), 7, 0.03)
+            s = wood("Stub", 0.0, 0.060 + 0.022 * ((i + int(z * 10)) % 3), 41 + i + int(z * 10), 0.015, 0.0115, 0.002, 0.8, None, None, 0, 0, ("cut", "cut"), 7, 0.03, tone=0.70)
             h = CENTRES[f"Rail{i}"](z)
             s.data.transform(Matrix.Translation((h.x + 0.022 * math.cos(a), h.y + 0.022 * math.sin(a), z)) @ Matrix.Rotation(a, 4, "Z") @ Matrix.Rotation(math.radians(52), 4, "Y"))
             parts.append(s)
