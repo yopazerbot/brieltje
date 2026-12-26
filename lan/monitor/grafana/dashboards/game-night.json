@@ -67,38 +67,7 @@
     ]
   },
   "templating": {
-    "list": [
-      {
-        "name": "nic",
-        "label": "Network adapter",
-        "type": "query",
-        "datasource": {
-          "type": "prometheus",
-          "uid": "prometheus"
-        },
-        "query": {
-          "query": "label_values(windows_net_bytes_received_total, nic)",
-          "refId": "nic"
-        },
-        "definition": "label_values(windows_net_bytes_received_total, nic)",
-        "regex": "/^(?!.*(?:vEthernet|Virtual|Hyper-V|Loopback|isatap|Teredo|Bluetooth|WAN Miniport|Kernel Debug)).*$/",
-        "includeAll": true,
-        "multi": true,
-        "current": {
-          "selected": true,
-          "text": [
-            "All"
-          ],
-          "value": [
-            "$__all"
-          ]
-        },
-        "refresh": 2,
-        "sort": 1,
-        "hide": 2,
-        "options": []
-      }
-    ]
+    "list": []
   },
   "links": [],
   "panels": [
@@ -1284,7 +1253,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (nic) (rate(windows_net_bytes_sent_total{nic=~\"$nic\"}[10s]))",
+          "expr": "sum by (nic) (rate(windows_net_bytes_sent_total[10s]))",
           "legendFormat": "PC sent, {{nic}}",
           "range": true,
           "instant": false
@@ -1789,7 +1758,7 @@
     {
       "id": 100,
       "type": "timeseries",
-      "title": "HTTP: the first load of every phone",
+      "title": "HTTP: the first loads",
       "description": "",
       "gridPos": {
         "x": 18,
@@ -1834,12 +1803,12 @@
           "custom": {
             "drawStyle": "line",
             "lineWidth": 2,
-            "fillOpacity": 35,
+            "fillOpacity": 8,
             "gradientMode": "opacity",
             "showPoints": "never",
             "spanNulls": 10000,
             "stacking": {
-              "mode": "normal",
+              "mode": "none",
               "group": "A"
             },
             "axisSoftMin": 0,
@@ -1927,7 +1896,7 @@
     {
       "id": 200,
       "type": "row",
-      "title": "This PC (windows_exporter)",
+      "title": "This PC",
       "collapsed": true,
       "gridPos": {
         "x": 0,
@@ -1944,7 +1913,7 @@
           "gridPos": {
             "x": 0,
             "y": 28,
-            "w": 6,
+            "w": 8,
             "h": 7
           },
           "datasource": {
@@ -1969,7 +1938,7 @@
             "defaults": {
               "unit": "percentunit",
               "min": 0,
-              "noValue": "windows_exporter not running (lan/monitor/README.md)",
+              "noValue": "no numbers of this PC (lan/monitor/README.md)",
               "color": {
                 "mode": "palette-classic"
               },
@@ -2028,9 +1997,9 @@
           "title": "PC memory",
           "description": "",
           "gridPos": {
-            "x": 6,
+            "x": 8,
             "y": 28,
-            "w": 6,
+            "w": 8,
             "h": 7
           },
           "datasource": {
@@ -2066,7 +2035,7 @@
             "defaults": {
               "unit": "bytes",
               "min": 0,
-              "noValue": "windows_exporter not running (lan/monitor/README.md)",
+              "noValue": "no numbers of this PC (lan/monitor/README.md)",
               "color": {
                 "mode": "palette-classic"
               },
@@ -2117,9 +2086,9 @@
           "title": "PC network",
           "description": "",
           "gridPos": {
-            "x": 12,
+            "x": 16,
             "y": 28,
-            "w": 6,
+            "w": 8,
             "h": 7
           },
           "datasource": {
@@ -2133,7 +2102,7 @@
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "8 * sum by (nic) (rate(windows_net_bytes_sent_total{nic=~\"$nic\"}[10s]))",
+              "expr": "8 * sum by (nic) (rate(windows_net_bytes_sent_total[10s]))",
               "legendFormat": "sent, {{nic}}",
               "range": true,
               "instant": false
@@ -2144,7 +2113,7 @@
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "8 * sum by (nic) (rate(windows_net_bytes_received_total{nic=~\"$nic\"}[10s]))",
+              "expr": "8 * sum by (nic) (rate(windows_net_bytes_received_total[10s]))",
               "legendFormat": "received, {{nic}}",
               "range": true,
               "instant": false
@@ -2155,7 +2124,7 @@
             "defaults": {
               "unit": "bps",
               "min": 0,
-              "noValue": "windows_exporter not running (lan/monitor/README.md)",
+              "noValue": "no numbers of this PC (lan/monitor/README.md)",
               "color": {
                 "mode": "palette-classic"
               },
@@ -2187,123 +2156,6 @@
               }
             },
             "overrides": []
-          },
-          "options": {
-            "legend": {
-              "displayMode": "list",
-              "placement": "bottom",
-              "showLegend": true
-            },
-            "tooltip": {
-              "mode": "multi",
-              "sort": "desc"
-            }
-          }
-        },
-        {
-          "id": 204,
-          "type": "timeseries",
-          "title": "PC disk C:",
-          "description": "",
-          "gridPos": {
-            "x": 18,
-            "y": 28,
-            "w": 6,
-            "h": 7
-          },
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "targets": [
-            {
-              "refId": "A",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus"
-              },
-              "expr": "sum(rate(windows_logical_disk_write_bytes_total{volume=\"C:\"}[10s]))",
-              "legendFormat": "written",
-              "range": true,
-              "instant": false
-            },
-            {
-              "refId": "B",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus"
-              },
-              "expr": "sum(rate(windows_logical_disk_read_bytes_total{volume=\"C:\"}[10s]))",
-              "legendFormat": "read",
-              "range": true,
-              "instant": false
-            },
-            {
-              "refId": "C",
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus"
-              },
-              "expr": "max(windows_logical_disk_free_bytes{volume=\"C:\"})",
-              "legendFormat": "free",
-              "range": true,
-              "instant": false
-            }
-          ],
-          "interval": "2s",
-          "fieldConfig": {
-            "defaults": {
-              "unit": "Bps",
-              "min": 0,
-              "noValue": "windows_exporter not running (lan/monitor/README.md)",
-              "color": {
-                "mode": "palette-classic"
-              },
-              "thresholds": {
-                "mode": "absolute",
-                "steps": [
-                  {
-                    "color": "#73BF69",
-                    "value": null
-                  }
-                ]
-              },
-              "custom": {
-                "drawStyle": "line",
-                "lineWidth": 2,
-                "fillOpacity": 8,
-                "gradientMode": "opacity",
-                "showPoints": "never",
-                "spanNulls": 10000,
-                "stacking": {
-                  "mode": "none",
-                  "group": "A"
-                },
-                "axisSoftMin": 0,
-                "axisBorderShow": false,
-                "thresholdsStyle": {
-                  "mode": "off"
-                }
-              }
-            },
-            "overrides": [
-              {
-                "matcher": {
-                  "id": "byName",
-                  "options": "free"
-                },
-                "properties": [
-                  {
-                    "id": "unit",
-                    "value": "bytes"
-                  },
-                  {
-                    "id": "custom.axisPlacement",
-                    "value": "right"
-                  }
-                ]
-              }
-            ]
           },
           "options": {
             "legend": {

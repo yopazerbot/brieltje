@@ -125,6 +125,17 @@ try {
   $programme = Get-Content -Raw (Join-Path $lan '..\web\server\gamenight.mjs')
   Check 'the night''s date is found in the game''s own programme' ($programme -match "date: '\d{4}-\d\d-\d\d'")
 
+  # ------------------------------------------------------------------ this PC's own numbers
+  . (Join-Path $lan 'pc.ps1')
+  $adapter = @([Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() | Where-Object { $_.Supports([Net.NetworkInformation.NetworkInterfaceComponent]::IPv4) })[0]
+  Write-PcNumbers $tmp $adapter
+  $numbers = @([IO.File]::ReadAllText((Join-Path $tmp 'metrics')) -split "`n" | Where-Object { $_ })
+  Check 'this PC''s numbers: each a name, a value and a moment, as Prometheus reads them' ($numbers.Count -eq 6 -and -not @($numbers | Where-Object { $_ -cnotmatch '^windows_[a-z_]+(\{[^{}]*\})? [0-9.E+]+ \d{13}$' })) ($numbers -join ' / ')
+  $free = [double](("$($numbers -match '^windows_memory_available_bytes')" -split ' ')[1]) / [double](("$($numbers -match '^windows_memory_physical_total_bytes')" -split ' ')[1])
+  Check 'free memory is a part of the memory there is' ($free -gt 0 -and $free -lt 1) $free
+  Write-PcNumbers $tmp $null
+  Check 'no network adapter: the other numbers still come' (@([IO.File]::ReadAllLines((Join-Path $tmp 'metrics'))).Count -eq 4)
+
   # ------------------------------------------------------------------ the launcher: updates, a version that fails, staying put
   # A tiny repository in place of GitHub, a docker of our own on the path, and a start.ps1 that only says what it was given.
   $src = Join-Path $tmp 'source'

@@ -5,13 +5,14 @@ every 2 seconds and keeps them for two days, and Grafana, which shows them. With
 
 ## On the night
 
-1. Start Docker Desktop. Wait until it runs.
-2. In a terminal in the game's folder: `.\lan.cmd -Monitor`. Answer its questions as always.
-3. On this computer, open <http://localhost:3030>. Log in as `admin` with tonight's admin password.
-4. **Game night** opens. On a second monitor, use <http://localhost:3030/d/brieltje-game-night?kiosk>
-   (full screen, no menus).
-5. After the evening: **After the night** (Dashboards, Brieltje) shows it all again, per minute, for two days.
+The icon "Brieltje game server" on the desktop starts them with the game, and opens **Game night** in the browser once it
+is up. The game never waits for it: when the dashboards don't start, one line in the window says so.
 
+1. Log in as `admin` with the admin password of the game.
+2. Move the tab to a second monitor, or leave it behind the host page.
+3. After the evening: **After the night** (Dashboards, Brieltje) shows it all again, per minute, for two days.
+
+By hand: `.\lan.cmd -Monitor`, then <http://localhost:3030/d/brieltje-game-night?kiosk> (full screen, no menus).
 Another port: `.\lan.cmd -Monitor -MonitorPort 3031`.
 
 ## What the colours mean
@@ -59,31 +60,18 @@ session or text is in any number or label.
 | `process_start_time_seconds`, `brieltje_uptime_seconds` | When the server started. |
 | `brieltje_metrics_build_seconds` | What the previous scrape cost the server. |
 
-## This PC's own numbers (optional)
+## This PC's own numbers
 
-From inside Docker, Prometheus sees Docker's Linux layer, not Windows. `windows_exporter` (MIT licence, from the
-Prometheus community) runs on Windows and adds the PC's processor, memory, network adapters and disk. Prometheus
-already asks for it (`host.docker.internal:9182`); without it that target is just down and the dashboard's PC
-panels say so.
+From inside Docker, Prometheus sees Docker's Linux layer, not Windows. So `lan/start.ps1` reads three things from Windows'
+own counters every 2 seconds (`lan/pc.ps1`): the processor, the free memory and the bytes through the players' network
+adapter. It writes them to one small file. Caddy hands that file to Prometheus on 127.0.0.1 (`pc.caddy`), and only to
+who asks for it as `host.docker.internal`. Nothing is installed.
 
-To add it, as an ordinary program for the evening (no service, no firewall change):
+Each number carries the moment it was read, so when the script stops, the lines in the charts stop too. When something
+else already uses port 9182, the window says so and the dashboards go without these numbers.
 
-1. Download `windows_exporter-<version>-amd64.exe` and `sha256sums.txt` from the official release page:
-   <https://github.com/prometheus-community/windows_exporter/releases> (tested with 0.32.1).
-2. Check it: `(Get-FileHash .\windows_exporter-0.32.1-amd64.exe).Hash` must equal its line in `sha256sums.txt`
-   (upper or lower case does not matter).
-3. Start it, bound to this PC only (127.0.0.1: nobody on the hall's network reaches it; Docker Desktop still
-   passes Prometheus through to it):
-
-   ```
-   .\windows_exporter-0.32.1-amd64.exe --web.listen-address=127.0.0.1:9182 --collectors.enabled=cpu,memory,net,logical_disk,system,os
-   ```
-
-4. Leave its window open. To stop it: close that window, or Ctrl+C in it. Nothing is installed: delete the file to
-   remove it.
-
-The release also has an `.msi` that installs it as a Windows service and opens the firewall for it. Don't use that
-here: it listens on every network and stays after the night.
+They have the names that `windows_exporter` gives them. That program (MIT licence, 33 MB) would add temperatures, single
+programs and services, and needs a download. The night doesn't need it.
 
 ## Where it listens
 
@@ -93,7 +81,7 @@ here: it listens on every network and stays after the night.
 | The game's metrics | port 9464 inside the compose network only (not published) | No |
 | Prometheus | port 9090 inside the compose network only (not published) | No |
 | Grafana | 127.0.0.1:3030 on this PC | No |
-| windows_exporter (if you run it) | 127.0.0.1:9182 on this PC | No |
+| This PC's own numbers | 127.0.0.1:9182 on this PC | No |
 
 On brieltje.be (Railway) `METRICS_PORT` is not set: no metrics listener runs there.
 

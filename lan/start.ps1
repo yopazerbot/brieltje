@@ -43,6 +43,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'network.ps1')
 . (Join-Path $PSScriptRoot 'screen.ps1')
 . (Join-Path $PSScriptRoot 'ready.ps1')
+if ($Monitor) { . (Join-Path $PSScriptRoot 'pc.ps1') }
 $compose = Join-Path $PSScriptRoot 'compose.yaml'
 $gamePort = 18080 # the game's own port, open to this computer only (compose.yaml); players come in through Caddy
 if ($env:LAN_GAME_PORT -match '^\d{4,5}$') { $gamePort = [int]$env:LAN_GAME_PORT }
@@ -63,6 +64,7 @@ $script:paused = $false
 $caddyData = Join-Path $own 'caddy'
 $caddyLog = Join-Path $own 'caddy.log'
 $monitorLog = Join-Path $own 'monitor.log'
+$pcFolder = Join-Path $own 'pc' # this PC's own numbers for Prometheus (pc.ps1), one file; Caddy serves it on 127.0.0.1
 $dashboard = "http://localhost:$MonitorPort/d/brieltje-game-night?kiosk"
 $interactive = -not [Console]::IsInputRedirected
 $line = '-' * 64
@@ -172,6 +174,14 @@ function Stop-Game {
 # Caddy on Windows itself: it sees each player's own address (Docker Desktop would show the game one for all).
 function Start-Caddy([bool]$overHttp) {
   $env:LAN_CADDY_DATA = $caddyData -replace '\\', '/'
+  # This PC's own numbers, only with the dashboards and only when nothing else has their port: Caddy would not start at
+  # all otherwise, and the game never waits for a dashboard.
+  Remove-Item Env:LAN_PC_SITE -ErrorAction SilentlyContinue
+  if ($Monitor) {
+    $other = @(Get-PortUsers @(9182) $caddy | Where-Object { -not $_.Ours })[0]
+    if ($other) { Write-Host "Port 9182 is used by $($other.Name): the dashboards go without this computer's own numbers." -ForegroundColor Yellow }
+    else { $env:LAN_PC_DIR = $pcFolder -replace '\\', '/'; $env:LAN_PC_SITE = "$PSScriptRoot/monitor/pc.caddy" -replace '\\', '/' }
+  }
   $env:LAN_GAME_PORT = "$gamePort"
   if ($overHttp) {
     $env:LAN_PORT = "$Port"
@@ -278,7 +288,7 @@ if ($LASTEXITCODE -ne 0) {
   Write-Host 'Docker is not running. Start Docker Desktop, wait until it says it is running, then try again.'
   exit 1
 }
-New-Item -ItemType Directory -Force $own | Out-Null
+New-Item -ItemType Directory -Force $own, $pcFolder | Out-Null
 $online = Test-Internet
 if ($online) { Write-Host 'Internet: yes.' } else { Write-Host 'Internet: no (fine once there is a certificate).' }
 
@@ -464,6 +474,9 @@ try {
   if (-not $Http) { $certificateEnd = Get-CertificateEnd $caddyData $Domain $Staging }
   $nextCheck = (Get-Date).AddSeconds(15)
   $restarts = 0
+  $pcAdapter = $null
+  if ($Monitor) { $pcAdapter = Get-PcAdapter $net.Alias }
+  $nextNumbers = Get-Date
   $lost = $false
   $nextRecordTry = Get-Date
   while ((Get-Date) -lt $stopAt) {
@@ -477,6 +490,7 @@ try {
     }
     if ($monitorProc -and $monitorProc.HasExited) { Complete-Monitor $monitorProc; $monitorProc = $null; $script:password = $null }
     Start-Sleep -Milliseconds 250
+    if ($Monitor -and (Get-Date) -ge $nextNumbers) { $nextNumbers = (Get-Date).AddSeconds(2); Write-PcNumbers $pcFolder $pcAdapter }
     if ((Get-Date) -lt $nextCheck) { continue }
     $nextCheck = (Get-Date).AddSeconds(15)
 
@@ -511,6 +525,7 @@ try {
       Write-Host "`n$(Get-Date -Format HH:mm) This computer's address changed: $($net.Address) is now $($new.Address) on $($new.Alias)."
       $old = $net
       $net = $new
+      if ($Monitor) { $pcAdapter = Get-PcAdapter $net.Alias }
       if ($net.Category -ne $old.Category -or $net.Index -ne $old.Index) { Repair-Windows $net $caddy $ports $interactive }
       if ($Http) { Show-Addresses $true $net $nets } else { $recordSet = $false; $nextRecordTry = Get-Date; Show-NameCheck $Domain $net.Address $false }
     }
@@ -531,6 +546,7 @@ try {
   if ($script:paused) { Remove-Item -Force -LiteralPath $pausedFile -ErrorAction SilentlyContinue; Write-Host 'The paused Windows service starts again.' }
   if ($monitorProc -and -not $monitorProc.HasExited) { Stop-Process -Id $monitorProc.Id -Force -ErrorAction SilentlyContinue }
   $null = Set-Awake $false
+  Remove-Item -Force (Join-Path $pcFolder 'metrics') -ErrorAction SilentlyContinue
   $script:token = $null
   $script:password = $null
   if (Stop-Game) { Write-Host 'Stopped. Accounts and rules are kept for next time. The evening''s teams and points too, for eight hours.' }

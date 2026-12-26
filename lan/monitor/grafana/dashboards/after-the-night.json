@@ -67,38 +67,7 @@
     ]
   },
   "templating": {
-    "list": [
-      {
-        "name": "nic",
-        "label": "Network adapter",
-        "type": "query",
-        "datasource": {
-          "type": "prometheus",
-          "uid": "prometheus"
-        },
-        "query": {
-          "query": "label_values(windows_net_bytes_received_total, nic)",
-          "refId": "nic"
-        },
-        "definition": "label_values(windows_net_bytes_received_total, nic)",
-        "regex": "/^(?!.*(?:vEthernet|Virtual|Hyper-V|Loopback|isatap|Teredo|Bluetooth|WAN Miniport|Kernel Debug)).*$/",
-        "includeAll": true,
-        "multi": true,
-        "current": {
-          "selected": true,
-          "text": [
-            "All"
-          ],
-          "value": [
-            "$__all"
-          ]
-        },
-        "refresh": 2,
-        "sort": 1,
-        "hide": 0,
-        "options": []
-      }
-    ]
+    "list": []
   },
   "links": [],
   "panels": [
@@ -1321,7 +1290,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (nic) (rate(windows_net_bytes_sent_total{nic=~\"$nic\"}[1m]))",
+          "expr": "sum by (nic) (rate(windows_net_bytes_sent_total[1m]))",
           "legendFormat": "PC sent, {{nic}}",
           "range": true,
           "instant": false
@@ -1424,12 +1393,12 @@
           "custom": {
             "drawStyle": "line",
             "lineWidth": 2,
-            "fillOpacity": 35,
+            "fillOpacity": 8,
             "gradientMode": "opacity",
             "showPoints": "never",
             "spanNulls": 10000,
             "stacking": {
-              "mode": "normal",
+              "mode": "none",
               "group": "A"
             },
             "axisSoftMin": 0,
@@ -1558,7 +1527,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max(windows_memory_physical_total_bytes) - max(windows_memory_available_bytes)",
+          "expr": "1 - max(windows_memory_available_bytes) / max(windows_memory_physical_total_bytes)",
           "legendFormat": "PC, in use",
           "range": true,
           "instant": false
@@ -1599,7 +1568,28 @@
             }
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "PC, in use"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              },
+              {
+                "id": "max",
+                "value": 1
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
@@ -1819,7 +1809,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "8 * sum by (nic) (rate(windows_net_bytes_sent_total{nic=~\"$nic\"}[1m]))",
+          "expr": "8 * sum by (nic) (rate(windows_net_bytes_sent_total[1m]))",
           "legendFormat": "sent, {{nic}}",
           "range": true,
           "instant": false
@@ -1830,7 +1820,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "8 * sum by (nic) (rate(windows_net_bytes_received_total{nic=~\"$nic\"}[1m]))",
+          "expr": "8 * sum by (nic) (rate(windows_net_bytes_received_total[1m]))",
           "legendFormat": "received, {{nic}}",
           "range": true,
           "instant": false
@@ -1841,7 +1831,7 @@
         "defaults": {
           "unit": "bps",
           "min": 0,
-          "noValue": "windows_exporter not running (lan/monitor/README.md)",
+          "noValue": "no numbers of this PC (lan/monitor/README.md)",
           "color": {
             "mode": "palette-classic"
           },
@@ -1888,13 +1878,13 @@
     },
     {
       "id": 110,
-      "type": "timeseries",
-      "title": "PC disk C:",
+      "type": "stat",
+      "title": "Restarts of the server",
       "description": "",
       "gridPos": {
         "x": 12,
         "y": 39,
-        "w": 12,
+        "w": 6,
         "h": 8
       },
       "datasource": {
@@ -1908,98 +1898,135 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(windows_logical_disk_write_bytes_total{volume=\"C:\"}[1m]))",
-          "legendFormat": "written",
-          "range": true,
-          "instant": false
-        },
-        {
-          "refId": "B",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "sum(rate(windows_logical_disk_read_bytes_total{volume=\"C:\"}[1m]))",
-          "legendFormat": "read",
-          "range": true,
-          "instant": false
-        },
-        {
-          "refId": "C",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "max(windows_logical_disk_free_bytes{volume=\"C:\"})",
-          "legendFormat": "free",
-          "range": true,
-          "instant": false
+          "expr": "sum(changes(process_start_time_seconds{job=\"game\"}[$__range]))",
+          "instant": true,
+          "range": false,
+          "legendFormat": "__auto"
         }
       ],
-      "interval": "2s",
       "fieldConfig": {
         "defaults": {
-          "unit": "Bps",
-          "min": 0,
-          "noValue": "windows_exporter not running (lan/monitor/README.md)",
-          "color": {
-            "mode": "palette-classic"
-          },
+          "unit": "short",
+          "decimals": 0,
+          "noValue": "–",
+          "mappings": [],
           "thresholds": {
             "mode": "absolute",
             "steps": [
               {
                 "color": "#73BF69",
                 "value": null
+              },
+              {
+                "color": "#FF9830",
+                "value": 1
+              },
+              {
+                "color": "#F2495C",
+                "value": 2
               }
             ]
           },
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 8,
-            "gradientMode": "opacity",
-            "showPoints": "never",
-            "spanNulls": 10000,
-            "stacking": {
-              "mode": "none",
-              "group": "A"
-            },
-            "axisSoftMin": 0,
-            "axisBorderShow": false,
-            "thresholdsStyle": {
-              "mode": "off"
-            }
+          "color": {
+            "mode": "thresholds"
           }
         },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "free"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "bytes"
-              },
-              {
-                "id": "custom.axisPlacement",
-                "value": "right"
-              }
-            ]
-          }
-        ]
+        "overrides": []
       },
       "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
         },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
+        "orientation": "auto",
+        "textMode": "value",
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "wideLayout": true,
+        "showPercentChange": false,
+        "text": {
+          "valueSize": 44
+        }
+      }
+    },
+    {
+      "id": 111,
+      "type": "stat",
+      "title": "Most memory in use on the PC",
+      "description": "",
+      "gridPos": {
+        "x": 18,
+        "y": 39,
+        "w": 6,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max_over_time((1 - max(windows_memory_available_bytes) / max(windows_memory_physical_total_bytes))[$__range:10s])",
+          "instant": true,
+          "range": false,
+          "legendFormat": "__auto"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 0,
+          "noValue": "–",
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#73BF69",
+                "value": null
+              },
+              {
+                "color": "#FF9830",
+                "value": 0.8
+              },
+              {
+                "color": "#F2495C",
+                "value": 0.9
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "textMode": "value",
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "wideLayout": true,
+        "showPercentChange": false,
+        "text": {
+          "valueSize": 44
         }
       }
     }

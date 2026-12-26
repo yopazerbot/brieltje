@@ -1,0 +1,15 @@
+# This PC's own numbers for Prometheus (lan/pc.ps1), with lan.cmd -Monitor: one file, on 127.0.0.1 only, and only when
+# asked for under the name a container has for this PC. A page in a browser here that points its own name at 127.0.0.1
+# (DNS rebinding) gets nothing. lan/start.ps1 names this file in LAN_PC_SITE when the port is free; without that both
+# Caddyfiles go without it.
+http://:9182 {
+	bind 127.0.0.1
+	@prometheus host host.docker.internal
+	handle @prometheus {
+		root * {$LAN_PC_DIR:.}
+		header Content-Type "text/plain; version=0.0.4"
+		rewrite * /metrics
+		file_server
+	}
+	respond 404
+}

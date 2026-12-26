@@ -89,24 +89,16 @@ const annotations = {
   ],
 };
 
-/** The adapters of this PC (windows_exporter), without the virtual ones. */
-const templating = {
-  list: [{
-    name: 'nic', label: 'Network adapter', type: 'query', datasource: DS, query: { query: 'label_values(windows_net_bytes_received_total, nic)', refId: 'nic' },
-    definition: 'label_values(windows_net_bytes_received_total, nic)', regex: '/^(?!.*(?:vEthernet|Virtual|Hyper-V|Loopback|isatap|Teredo|Bluetooth|WAN Miniport|Kernel Debug)).*$/',
-    includeAll: true, multi: true, current: { selected: true, text: ['All'], value: ['$__all'] }, refresh: 2, sort: 1, hide: 0, options: [],
-  }],
-};
-const PC_NONE = 'windows_exporter not running (lan/monitor/README.md)';
+const PC_NONE = 'no numbers of this PC (lan/monitor/README.md)';
 
-/** `live`: Game night's screen: no time picker, no adapter picker, no band switch (plain ?kiosk then shows only panels). */
+/** `live`: Game night's screen: no time picker, no band switch (plain ?kiosk then shows only panels). */
 function dashboard({ uid, title, time, refresh, panels, description, live = false }) {
   return {
     uid, title, description, tags: ['brieltje', 'lan'], timezone: 'browser', editable: false, graphTooltip: 1, liveNow: false,
     time, refresh, schemaVersion: 41, version: 1, fiscalYearStartMonth: 0, weekStart: 'monday',
     timepicker: { refresh_intervals: ['5s', '10s', '30s', '1m', '5m'], hidden: live },
     annotations: live ? { list: annotations.list.map((a) => ({ ...a, hide: true })) } : annotations,
-    templating: live ? { list: templating.list.map((v) => ({ ...v, hide: 2 })) } : templating,
+    templating: { list: [] },
     links: [], panels,
   };
 }
@@ -149,7 +141,7 @@ const night = [
     targets: [q('sum(rate(brieltje_messages_in_total[10s]))', 'all'), q('sum by (type) (rate(brieltje_messages_in_total[10s])) > 1', '{{type}}')],
     overrides: [colour('all', '#CCCCDC')] }),
   ts({ id: 50, title: 'Sent: the game\'s messages, its files, the network', pos: { x: 12, y: 13, w: 6, h: 7 }, unit: 'Bps',
-    targets: [q('sum(rate(brieltje_bytes_out_total[10s]))', 'game messages'), q('sum(rate(brieltje_static_bytes_total[10s]))', 'game files'), q('sum by (nic) (rate(windows_net_bytes_sent_total{nic=~"$nic"}[10s]))', 'PC sent, {{nic}}')] }),
+    targets: [q('sum(rate(brieltje_bytes_out_total[10s]))', 'game messages'), q('sum(rate(brieltje_static_bytes_total[10s]))', 'game files'), q('sum by (nic) (rate(windows_net_bytes_sent_total[10s]))', 'PC sent, {{nic}}')] }),
   ts({ id: 60, title: 'Dropped and unanswered', pos: { x: 18, y: 13, w: 6, h: 7 }, unit: 'short', decimals: 1, softMax: 5,
     description: 'Messages a page sent too fast (the rate limits), and pings a page did not answer in 2 s.',
     targets: [q('sum(rate(brieltje_messages_dropped_total[10s]))', 'messages dropped /s'), q('sum(rate(brieltje_link_pongs_missed_total[10s]))', 'pings missed /s')],
@@ -164,17 +156,16 @@ const night = [
   ts({ id: 90, title: 'Garbage collection', pos: { x: 12, y: 20, w: 6, h: 7 }, unit: 's',
     description: 'The longest pause since the last scrape, and the time spent collecting each second.',
     targets: [q('max(brieltje_gc_pause_max_seconds)', 'longest pause'), q('sum(rate(brieltje_gc_seconds_total[10s]))', 'time collecting /s')] }),
-  ts({ id: 100, title: 'HTTP: the first load of every phone', pos: { x: 18, y: 20, w: 6, h: 7 }, unit: 'reqps', stack: true,
+  ts({ id: 100, title: 'HTTP: the first loads', pos: { x: 18, y: 20, w: 6, h: 7 }, unit: 'reqps',
     targets: [q('sum by (code) (rate(brieltje_http_requests_total[10s])) > 0', '{{code}}')],
     overrides: [colour('2xx', GREEN), colour('3xx', '#5794F2'), colour('4xx', ORANGE), colour('5xx', RED)] }),
 
   {
-    id: 200, type: 'row', title: 'This PC (windows_exporter)', collapsed: true, gridPos: { x: 0, y: 27, w: 24, h: 1 },
+    id: 200, type: 'row', title: 'This PC', collapsed: true, gridPos: { x: 0, y: 27, w: 24, h: 1 },
     panels: [
-      ts({ id: 201, title: 'PC processor', pos: { x: 0, y: 28, w: 6, h: 7 }, unit: 'percentunit', lines: [0.7, 0.9], noValue: PC_NONE, targets: [q('1 - avg(rate(windows_cpu_time_seconds_total{mode="idle"}[10s]))', 'all cores')] }),
-      ts({ id: 202, title: 'PC memory', pos: { x: 6, y: 28, w: 6, h: 7 }, unit: 'bytes', noValue: PC_NONE, targets: [q('max(windows_memory_physical_total_bytes) - max(windows_memory_available_bytes)', 'in use'), q('max(windows_memory_available_bytes)', 'available')] }),
-      ts({ id: 203, title: 'PC network', pos: { x: 12, y: 28, w: 6, h: 7 }, unit: 'bps', noValue: PC_NONE, targets: [q('8 * sum by (nic) (rate(windows_net_bytes_sent_total{nic=~"$nic"}[10s]))', 'sent, {{nic}}'), q('8 * sum by (nic) (rate(windows_net_bytes_received_total{nic=~"$nic"}[10s]))', 'received, {{nic}}')] }),
-      ts({ id: 204, title: 'PC disk C:', pos: { x: 18, y: 28, w: 6, h: 7 }, unit: 'Bps', noValue: PC_NONE, targets: [q('sum(rate(windows_logical_disk_write_bytes_total{volume="C:"}[10s]))', 'written'), q('sum(rate(windows_logical_disk_read_bytes_total{volume="C:"}[10s]))', 'read'), q('max(windows_logical_disk_free_bytes{volume="C:"})', 'free')], overrides: [right('free', 'bytes')] }),
+      ts({ id: 201, title: 'PC processor', pos: { x: 0, y: 28, w: 8, h: 7 }, unit: 'percentunit', lines: [0.7, 0.9], noValue: PC_NONE, targets: [q('1 - avg(rate(windows_cpu_time_seconds_total{mode="idle"}[10s]))', 'all cores')] }),
+      ts({ id: 202, title: 'PC memory', pos: { x: 8, y: 28, w: 8, h: 7 }, unit: 'bytes', noValue: PC_NONE, targets: [q('max(windows_memory_physical_total_bytes) - max(windows_memory_available_bytes)', 'in use'), q('max(windows_memory_available_bytes)', 'available')] }),
+      ts({ id: 203, title: 'PC network', pos: { x: 16, y: 28, w: 8, h: 7 }, unit: 'bps', noValue: PC_NONE, targets: [q('8 * sum by (nic) (rate(windows_net_bytes_sent_total[10s]))', 'sent, {{nic}}'), q('8 * sum by (nic) (rate(windows_net_bytes_received_total[10s]))', 'received, {{nic}}')] }),
     ],
   },
 ];
@@ -210,20 +201,22 @@ const after = [
     targets: [q('sum(rate(brieltje_messages_in_total[1m]))', 'all'), q('sum by (type) (rate(brieltje_messages_in_total[1m])) > 1', '{{type}}'), q('sum(rate(brieltje_messages_dropped_total[1m]))', 'dropped')],
     overrides: [colour('all', '#CCCCDC'), colour('dropped', RED)] }),
   ts({ id: 50, title: 'Sent: the game\'s messages, its files, the network', pos: { x: 0, y: 23, w: 12, h: 8 }, unit: 'Bps',
-    targets: [q('sum(rate(brieltje_bytes_out_total[1m]))', 'game messages'), q('sum(rate(brieltje_static_bytes_total[1m]))', 'game files'), q('sum by (nic) (rate(windows_net_bytes_sent_total{nic=~"$nic"}[1m]))', 'PC sent, {{nic}}')] }),
-  ts({ id: 60, title: 'HTTP by status', pos: { x: 12, y: 23, w: 12, h: 8 }, unit: 'reqps', stack: true,
+    targets: [q('sum(rate(brieltje_bytes_out_total[1m]))', 'game messages'), q('sum(rate(brieltje_static_bytes_total[1m]))', 'game files'), q('sum by (nic) (rate(windows_net_bytes_sent_total[1m]))', 'PC sent, {{nic}}')] }),
+  ts({ id: 60, title: 'HTTP by status', pos: { x: 12, y: 23, w: 12, h: 8 }, unit: 'reqps',
     targets: [q('sum by (code) (rate(brieltje_http_requests_total[1m])) > 0', '{{code}}')],
     overrides: [colour('2xx', GREEN), colour('3xx', '#5794F2'), colour('4xx', ORANGE), colour('5xx', RED)] }),
   ts({ id: 70, title: 'Memory', pos: { x: 0, y: 31, w: 8, h: 8 }, unit: 'bytes',
-    targets: [q('max(process_resident_memory_bytes)', 'game, resident'), q('max(brieltje_heap_used_bytes)', 'game, heap used'), q('max(windows_memory_physical_total_bytes) - max(windows_memory_available_bytes)', 'PC, in use')] }),
+    targets: [q('max(process_resident_memory_bytes)', 'game, resident'), q('max(brieltje_heap_used_bytes)', 'game, heap used'), q('1 - max(windows_memory_available_bytes) / max(windows_memory_physical_total_bytes)', 'PC, in use')],
+    overrides: [right('PC, in use', 'percentunit', [{ id: 'max', value: 1 }])] }),
   ts({ id: 80, title: 'Processor', pos: { x: 8, y: 31, w: 8, h: 8 }, unit: 'percentunit', lines: [0.7, 0.9],
     targets: [q('sum(rate(process_cpu_user_seconds_total[1m]) + rate(process_cpu_system_seconds_total[1m]))', 'game, of one core'), q('1 - avg(rate(windows_cpu_time_seconds_total{mode="idle"}[1m]))', 'PC, all cores')] }),
   ts({ id: 90, title: 'Garbage collection', pos: { x: 16, y: 31, w: 8, h: 8 }, unit: 's',
     targets: [q('max(max_over_time(brieltje_gc_pause_max_seconds[1m]))', 'longest pause'), q('sum(rate(brieltje_gc_seconds_total[1m]))', 'time collecting /s')] }),
   ts({ id: 100, title: 'PC network', pos: { x: 0, y: 39, w: 12, h: 8 }, unit: 'bps', noValue: PC_NONE,
-    targets: [q('8 * sum by (nic) (rate(windows_net_bytes_sent_total{nic=~"$nic"}[1m]))', 'sent, {{nic}}'), q('8 * sum by (nic) (rate(windows_net_bytes_received_total{nic=~"$nic"}[1m]))', 'received, {{nic}}')] }),
-  ts({ id: 110, title: 'PC disk C:', pos: { x: 12, y: 39, w: 12, h: 8 }, unit: 'Bps', noValue: PC_NONE,
-    targets: [q('sum(rate(windows_logical_disk_write_bytes_total{volume="C:"}[1m]))', 'written'), q('sum(rate(windows_logical_disk_read_bytes_total{volume="C:"}[1m]))', 'read'), q('max(windows_logical_disk_free_bytes{volume="C:"})', 'free')], overrides: [right('free', 'bytes')] }),
+    targets: [q('8 * sum by (nic) (rate(windows_net_bytes_sent_total[1m]))', 'sent, {{nic}}'), q('8 * sum by (nic) (rate(windows_net_bytes_received_total[1m]))', 'received, {{nic}}')] }),
+  // A restart in the middle of a game is what an evening's holes in the lines come from.
+  stat({ id: 110, title: 'Restarts of the server', pos: { x: 12, y: 39, w: 6, h: 8 }, expr: `sum(changes(process_start_time_seconds${GAME}[${R}]))`, decimals: 0, lines: [1, 2], size: 44 }),
+  stat({ id: 111, title: 'Most memory in use on the PC', pos: { x: 18, y: 39, w: 6, h: 8 }, expr: `max_over_time((1 - max(windows_memory_available_bytes) / max(windows_memory_physical_total_bytes))[${R}:10s])`, unit: 'percentunit', decimals: 0, lines: [0.8, 0.9], size: 44 }),
 ];
 
 const here = new URL('./grafana/dashboards/', import.meta.url);

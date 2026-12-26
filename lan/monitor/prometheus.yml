@@ -22,11 +22,11 @@ scrape_configs:
     static_configs:
       - targets: ['localhost:9090']
 
-  # This PC itself, when windows_exporter runs on Windows (lan/monitor/README.md, "This PC's own numbers"). Without it
-  # this target is simply down (up 0) and the dashboard's row for the PC stays empty: nothing else changes.
+  # This PC itself (lan/pc.ps1): start.ps1 writes its numbers to a file every 2 s, with the moment they were read, and
+  # Caddy on Windows hands that file over on 127.0.0.1; Docker Desktop passes host.docker.internal on to it.
   - job_name: pc
-    scrape_interval: 5s
-    scrape_timeout: 2s
+    scrape_interval: 2s
+    scrape_timeout: 1s
     static_configs:
       - targets: ['host.docker.internal:9182']
         labels:

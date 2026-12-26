@@ -29,3 +29,7 @@
 	}
 	reverse_proxy 127.0.0.1:{$LAN_GAME_PORT:18080}
 }
+
+# This PC's own numbers for the dashboards, on 127.0.0.1 only (lan/monitor/pc.caddy). A name with * in it that nothing
+# has is no error to Caddy: without the dashboards there is no such site.
+import {$LAN_PC_SITE:no-pc-site-*}
