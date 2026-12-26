@@ -38,9 +38,9 @@ if not bpy:
     from sparrenhof_kit import Kit, Palette, circle, curve, grid, round_rect, unit
 
     # What only this furniture is made of, more than the homes' rooms (web/src/world/homeLook.ts): drawn in fineFurniture.ts.
-    OWN = ["rug_arcs", "rug_fleck", "jute", "stripe", "quilt", "opal", "emperador", "melange", "joint"]
+    OWN = ["rug_arcs", "rug_fleck", "jute", "stripe", "quilt", "opal", "emperador", "melange", "joint", "grooved", "slotted"]
     MINE = {
-        "walnut_top": ("#806b5c", "veneer", 0.38, 0), "walnut_foot": ("#b18c78", "veneer", 0.46, 0), "walnut_box": ("#7d5a41", "oak", 0.48, 0), "ash": ("#d3b795", "oak", 0.52, 0), "oak_slat": ("#b0855a", "oak", 0.52, 0),
+        "walnut_top": ("#806b5c", "veneer", 0.38, 0), "walnut_groove": ("#806b5c", "grooved", 0.38, 0), "walnut_foot": ("#b18c78", "veneer", 0.46, 0), "walnut_box": ("#7d5a41", "oak", 0.48, 0), "walnut_slots": ("#7d5a41", "slotted", 0.48, 0), "ash": ("#d3b795", "oak", 0.52, 0), "oak_slat": ("#b0855a", "oak", 0.52, 0),
         "rose_oak": ("#c3a08a", "veneer", 0.5, 0), "acorn": ("#c39763", "oak", 0.5, 0),
         "boucle_cream": ("#efebe2", "melange", 0.98, 0), "boucle_sofa": ("#e6dccb", "boucle", 0.98, 0), "cloth_bark": ("#57493e", "linen", 0.97, 0), "cloth_dove": ("#a9a8a5", "linen", 0.95, 0), "cloth_mist": ("#c9c6bf", "linen", 0.95, 0),
         "joint_white": ("#a3a09a", "matt", 0.9, 0), "lacquer_joint": ("#efece6", "joint", 0.3, 0), "screen": ("#08090b", "matt", 0.13, 0), "cream_metal": ("#e6dfd2", "metal_paint", 0.42, 0), "olive_brass": ("#77692f", "metal", 0.42, 1), "white_lacquer": ("#efece6", "matt", 0.3, 0), "champagne_": ("#cdb489", "metal", 0.32, 1),
@@ -228,10 +228,12 @@ def eucalyptus(k, y, n=6, long=0.42, seed=4):
 
 
 def oval220(k, w, d, h):
-    """An oval table: a dark walnut top, thin at its edge, a groove cut round in it; its foot one long round column."""
+    """An oval table: a dark walnut top, thin at its edge, a groove round in it (drawn by fineFurniture.ts for this table's size: cut in, it
+    broke into dashes from across the room); its foot one long round column."""
     t, e = "walnut_top", h - 0.045
-    prof = [(d / 2, e), (0.3, e), (0.2, e), (0.04, h - 0.021), (0.003, h - 0.0135), (0.0, h - 0.0105), (0.0, h - 0.004), (0.0032, h), (0.08, h), (0.15, h), (0.1525, h - 0.0055), (0.1725, h - 0.0055), (0.175, h), (0.28, h), (0.4, h), (d / 2, h)]
-    milled(k, w, d, prof, [t] * 10 + ["gap", *[t] * 4], n=16, m=8)
+    prof = [(d / 2, e), (0.3, e), (0.2, e), (0.04, h - 0.021), (0.003, h - 0.0135), (0.0, h - 0.0105), (0.0, h - 0.004), (0.0032, h), (0.08, h), (0.18, h), (0.28, h), (0.4, h), (d / 2, h)]
+    assert (w, d) == (2.2, 1.1)
+    milled(k, w, d, prof, [t] * 8 + ["walnut_groove"] * 4, n=16, m=8)
     foot = [(0.02, 0.0), (0.02, 0.018), (0.0, 0.018), (0.0, 0.1), (0.0, 0.3), (0.0, 0.52), (0.0, e)]
     milled(k, w * 0.43, d * 0.4, foot, ["gap", "gap", *["walnut_foot"] * 4], n=16, m=4)
     # A tall glass with stems in it, a candle in another.
@@ -607,19 +609,20 @@ def dresser(k, w, d, h):
 
 
 def lowdresser(k, w, d, h):
-    """A long low walnut chest, two times three drawers, a slot of shadow between them to pull them by."""
+    """A long low walnut chest, two times three drawers, a slot of shadow between them to pull them by. Its front is one sheet, with
+    the slots and the joints beside the uprights drawn on it (fineFurniture.ts, for a chest of this size): cut in, the drawer under
+    each slot hid most of the dark in it from where one stands, and what was left broke into dots and dashes, as each joint did."""
     m, zf = "walnut_box", -d / 2
     k.box(-w / 2 + 0.03, w / 2 - 0.03, 0, 0.05, zf + 0.04, d / 2 - 0.02, "gap", r=0)
     k.box(-w / 2, w / 2, h - 0.022, h, zf, d / 2, m, r=0.003, grain="x")
     k.box(-w / 2, w / 2, 0.05, 0.07, zf + 0.005, d / 2, m, r=0.002, grain="x")
     for x in (-w / 2 + 0.01, 0, w / 2 - 0.01):
-        k.box(x - 0.01, x + 0.01, 0.07, h - 0.022, zf + 0.005, d / 2, m, r=0.0015, grain="y")
-    k.box(-w / 2 + 0.02, w / 2 - 0.02, 0.07, h - 0.022, zf + 0.03, zf + 0.035, "gap", r=0)
-    step = (h - 0.092) / 3
-    for s in (0, 1):
-        a, b = (-w / 2 + 0.018, -0.008) if s == 0 else (0.008, w / 2 - 0.018)                 # before the uprights and the bottom, no slit beside them
-        for i in range(3):
-            front(k, a, b, 0.07 + i * step - (0 if i else 0.002), 0.07 + (i + 1) * step - 0.0145, zf + 0.002, m, 0.022)
+        k.box(x - 0.01, x + 0.01, 0.07, h - 0.022, zf + 0.0022, d / 2, m, r=0, grain="y")
+    assert (w, h) == (1.6, 0.6)
+    k.box(-w / 2 + 0.018, w / 2 - 0.018, 0.068, h - 0.022, zf + 0.0022, zf + 0.02, m, r=0, skip="-z", grain="x")
+    xs, ys = np.array([-0.8, -0.79, -0.6, -0.4, -0.2, 0, 0.2, 0.4, 0.6, 0.79, 0.8]), np.array([*np.linspace(0.068, h - 0.0225, 7), h - 0.02])        # on up behind the top's rounded edge
+    n = len(xs) * len(ys)
+    k.add([(x, y, zf + 0.002) for x in xs for y in ys], [(0, 0, -1)] * n, [(x + 3, y - 0.07 + 0.00725 + 4) for x in xs for y in ys], grid(np.arange(n).reshape(len(xs), len(ys))), "walnut_slots", raw=True)
     with k.at(-0.55, h, 0.02, turn=5):
         T.books_flat(k, 3, 0.24, 0.17, seed=31)
     with k.at(0.0, h, 0.03):

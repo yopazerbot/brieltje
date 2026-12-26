@@ -50,6 +50,15 @@ vec3 hmWood( vec3 c, float along, float across, float id, float strong, inout fl
   rough += 0.3 * ( 1.0 - tone );
   return c * pow( k, vec3( strong ) ) * ( 0.97 + 0.06 * spN( vec2( along * 0.17, across * 0.6 ) + id ) );
 }
+// Fine veneer, straight in its grain: slow soft bands, pores as fine as hair, no more than a breath of change in its tone.
+vec3 hmVeneer( vec3 c, vec2 g, inout float rough, inout vec2 lean ) {
+  float pa = max( fwidth( g.y ), 1e-5 ), near = 1.0 - smoothstep( 0.0006, 0.003, pa ), band = spN( vec2( g.x * 0.11, g.y * 1.3 ) ), fine = spN( vec2( g.x * 0.37 + band * 0.2, g.y * 11.0 ) );
+  float pore = smoothstep( 0.52, 0.8, spN( vec2( g.x * 1.9, g.y * 83.0 ) ) * 0.6 + spN( vec2( g.x * 1.1 + 0.37, g.y * 59.0 ) ) * 0.4 ) * near;
+  c *= ( 0.87 + 0.26 * band ) * ( 0.93 + 0.14 * fine ) * ( 1.0 - 0.15 * pore );
+  rough += 0.1 * ( fine - 0.5 ) + 0.12 * pore;
+  lean.y += ( fine - 0.5 ) * 0.035 * near;
+  return mix( c, c * vec3( 1.05, 1.0, 0.96 ), fine );
+}
 float hmLine( float off, float half_, float px ) { return ( 1.0 - smoothstep( half_, half_ + px * 1.4, off ) ) * min( 1.0, 2.0 * half_ / px + 0.06 ); }
 `;
 
@@ -101,15 +110,8 @@ const BOTH = /* glsl */ `
     float h = hmRise( 3.0, g, 0.21, 0.9, spLean );
     c *= ( 0.52 + 0.58 * h ) * ( 0.95 + 0.1 * spN( g * 1.9 ) );
     spSheen = 0.8;
-  } else if ( spKind == K_VENEER ) {
-    // Fine veneer, straight in its grain: slow soft bands, pores as fine as hair, no more than a breath of change in its tone.
-    float pa = max( fwidth( g.y ), 1e-5 ), near = 1.0 - smoothstep( 0.0006, 0.003, pa ), band = spN( vec2( g.x * 0.11, g.y * 1.3 ) ), fine = spN( vec2( g.x * 0.37 + band * 0.2, g.y * 11.0 ) );
-    float pore = smoothstep( 0.52, 0.8, spN( vec2( g.x * 1.9, g.y * 83.0 ) ) * 0.6 + spN( vec2( g.x * 1.1 + 0.37, g.y * 59.0 ) ) * 0.4 ) * near;
-    c *= ( 0.87 + 0.26 * band ) * ( 0.93 + 0.14 * fine ) * ( 1.0 - 0.15 * pore );
-    c = mix( c, c * vec3( 1.05, 1.0, 0.96 ), fine );
-    spRough += 0.1 * ( fine - 0.5 ) + 0.12 * pore;
-    spLean.y += ( fine - 0.5 ) * 0.035 * near;
-  } else if ( spKind == K_PAGES ) c *= 0.8 + 0.24 * spN( vec2( g.x * 0.6, g.y * 131.0 ) );
+  } else if ( spKind == K_VENEER ) c = hmVeneer( c, g, spRough, spLean );
+  else if ( spKind == K_PAGES ) c *= 0.8 + 0.24 * spN( vec2( g.x * 0.6, g.y * 131.0 ) );
 #ifdef HM_OWN
   else if ( spKind == K_TERRAZZO ) {
     // Ground and sealed: the chips a hair glossier than the lime round them.

@@ -19,7 +19,7 @@ const FILE = '/models/furniture.bin';
 const LAMPS_DAY = 0.16;
 
 /** The names of those below: one that an older file doesn't know is never met in it */
-const KINDS = ['RUG_ARCS', 'RUG_FLECK', 'JUTE', 'STRIPE', 'QUILT', 'OPAL', 'EMPERADOR', 'MELANGE', 'JOINT'].map((k) => `#ifndef K_${k}\n#define K_${k} -1\n#endif\n`).join('');
+const KINDS = ['RUG_ARCS', 'RUG_FLECK', 'JUTE', 'STRIPE', 'QUILT', 'OPAL', 'EMPERADOR', 'MELANGE', 'JOINT', 'GROOVED', 'SLOTTED'].map((k) => `#ifndef K_${k}\n#define K_${k} -1\n#endif\n`).join('');
 
 /** What only this furniture is made of (OWN in the tool): patterns that count from a piece's middle, at (4, 4) metres of its grain. */
 const OWN = /* glsl */ `
@@ -100,6 +100,24 @@ const OWN = /* glsl */ `
     float line = hmLine( abs( g.y - 4.0 ), 0.0016, max( fwidth( g.y ), 1e-5 ) );
     c *= ( 0.98 + 0.03 * spN( g * 0.7 ) ) * ( 1.0 - 0.84 * line );
     spRough = mix( spRough + 0.04 * ( spN( g * 1.9 ) - 0.5 ), 0.9, line );
+  } else if ( spKind == K_GROOVED ) {
+    // The oval table's veneer with a groove milled round in it, 16 cm in from the edge. Cut into the top it hid its own floor behind its near
+    // side from across the room, and what was left of it broke into dashes: drawn, it is a line that thins as it goes further off.
+    c = hmVeneer( c, g, spRough, spLean );
+    vec2 p = g - 4.0, q = vec2( max( abs( p.x ) - 0.55, 0.0 ), abs( p.y ) );
+    float r = max( length( q ), 1e-3 ), off = r - 0.38875, across = max( fwidth( off ), 1e-5 ), line = hmLine( abs( off ), 0.0095, across );
+    c *= 1.0 - 0.66 * line;
+    spRough = mix( spRough, 0.72, line );
+    spLean -= sign( p ) * q / r * clamp( off / 0.011, - 1.0, 1.0 ) * line * 0.6 * ( 1.0 - smoothstep( 0.002, 0.008, across ) );
+  } else if ( spKind == K_SLOTTED ) {
+    // The long chest's walnut front: two times three drawers, each from another board, between three uprights. The slots over them that one
+    // pulls them by, 14.5 mm of shadow each, and the joints beside the uprights are drawn, as the groove.
+    float s = ( g.y - 4.0 ) / 0.16933, k = floor( s + 0.5 ), x = abs( g.x - 3.0 ), ax = max( fwidth( g.x ), 1e-5 ), drawer = min( x - 0.01, 0.78 - x );
+    float line = ( k < 0.5 ? 0.0 : hmLine( abs( s - k ) * 0.16933, 0.00725, max( fwidth( g.y ), 1e-5 ) ) ) * clamp( drawer / ax + 0.5, 0.0, 1.0 );
+    vec2 way = drawer > 0.0 ? g : g.yx;
+    c = hmWood( c, way.x, way.y, drawer > 0.0 ? floor( s ) : 7.3, 0.7, spRough, spLean ) * ( 1.0 - 0.93 * line ) * ( 1.0 - 0.6 * hmLine( abs( drawer ), 0.0008, ax ) );
+    spRough = mix( spRough, 0.95, line );
+    spLean *= 1.0 - line;
   }
 `;
 
