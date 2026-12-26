@@ -408,7 +408,7 @@ export const api = {
   /** Players and the admin alike (the admin with the admin password; the game never asks the two-step code). */
   /** `remember` false: "Keep me logged in" unticked, the login ends with the browser (server/accounts.mjs BRIEF_MS). */
   accountLogin: (username: string, password: string, remember = true) => call<Me>('POST', '/api/account/login', { username, password, remember }),
-  account: () => call<{ username: string; email: string; confirmed: boolean; created: string; look?: string | null }>('GET', '/api/account'),
+  account: () => call<{ username: string; email: string; confirmed: boolean; created: string; look?: string | null; homes?: string[] }>('GET', '/api/account'),
   /** Keep your look (shared/look.mjs code) with your account: the character screen (ui/character.ts). */
   setLook: (look: string) => call<{ ok: boolean; look: string }>('POST', '/api/account/look', { look }),
   changePassword: (old: string, password: string) => call<{ ok: boolean }>('POST', '/api/account/password', { old, password }),

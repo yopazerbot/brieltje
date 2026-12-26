@@ -206,6 +206,7 @@ dialog.rp-view form { display: flex; justify-content: flex-end; margin: 0 0 8px;
 dialog.rp-view img { display: block; max-width: calc(100vw - 48px); max-height: calc(100vh - 90px); }
 table.hm td.access .acc { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 2px 0; font-size: 14px; white-space: nowrap; }
 table.hm td.access .btn { margin-top: 4px; }
+table.hm td .where { display: block; font-weight: 400; font-size: 13px; color: var(--muted); }
 
 /* Stat cards: the number in Fredoka, the label under it. */
 .console .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 0 0 16px; }

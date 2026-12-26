@@ -297,6 +297,8 @@ test('the admin gives an account access without a code: in at once, through code
   assert.ok(homes.granted(liesl, H1), 'in at once');
   assert.deepEqual(told, [[liesl, H1]], 'the page playing now is told');
   assert.equal(homes.granted(anna, H1), false);
+  // What the account's own page hears when it plays alone (GET /api/account).
+  assert.deepEqual([homes.ofAccount(liesl), homes.ofAccount(anna), homes.ofAccount('nobody'), homes.ofAccount('')], [[H1], [], [], []]);
   assert.equal(homes.granted(liesl, H2), false, 'that home only');
   await code(H1); // a new code
   assert.ok(homes.granted(liesl, H1), 'a new code leaves it');
@@ -307,6 +309,7 @@ test('the admin gives an account access without a code: in at once, through code
   // Switched off: nobody, the admin's chosen too; on again: back.
   await call('POST', `/api/admin/homes/${H1}`, { enabled: false }, { admin: true });
   assert.equal(homes.granted(liesl, H1), false, 'a home switched off opens for nobody');
+  assert.deepEqual(homes.ofAccount(liesl), []);
   await call('POST', `/api/admin/homes/${H1}`, { enabled: true }, { admin: true });
   assert.ok(homes.granted(liesl, H1));
   // After a restart, from the store.

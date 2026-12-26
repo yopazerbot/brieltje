@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { Homes, newCode, normalizeCode, showCode } from './homes.mjs';
 import { HOMES } from '../shared/homes.mjs';
+import { PORTALS } from '../shared/portals.mjs';
 
 const H1 = 'house';
 const H2 = 'bungalow';
@@ -85,6 +86,9 @@ test('the admin makes a code; it opens the home, and a wrong one does not', asyn
   assert.equal(bad.res.data.inside, undefined, 'a wrong code gets no inside');
   const list = (await call('GET', '/api/admin/homes', undefined, { admin: true })).res.data;
   assert.deepEqual(list.rows.map((r) => r.id), ['house', 'bungalow', 'molenhoek_end', 'kapellenhoek_home', 'friends_house', 'molenhoek_home']);
+  // Each goes by the name its portal has in the game (the brick house has no portal).
+  for (const r of list.rows) assert.equal(r.name, PORTALS.find((p) => p.id === r.id)?.name ?? null);
+  assert.ok(list.rows.find((r) => r.id === 'friends_house').name);
   const row = list.rows.find((r) => r.id === H1);
   assert.deepEqual([row.unlocks, row.fails, row.hasCode, row.enabled], [1, 1, true, true]);
   assert.ok(!JSON.stringify(list).includes(code.replace('-', '')), 'the code is not in the list');

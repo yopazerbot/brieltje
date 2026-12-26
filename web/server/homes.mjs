@@ -60,6 +60,7 @@ import { randomBytes, randomInt } from 'node:crypto';
 import { Attempts, hashPassword, Turns, verifyHash } from './auth.mjs';
 import { Window } from './feedback.mjs';
 import { findHome } from '../shared/homes.mjs';
+import { PORTALS } from '../shared/portals.mjs';
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no I, O, 0, 1
 const CODE_LENGTH = 10;
@@ -232,6 +233,11 @@ export class Homes {
     return !!g && isLive(h) && g.gen === genOf(h);
   }
 
+  /** The homes the account behind session `key` opens for good: its own page asks when it plays alone (GET /api/account). */
+  ofAccount(key) {
+    return this.list.filter((h) => this.byAccount(key, h.id)).map((h) => h.id);
+  }
+
   /** The home's grants end (its code or settings changed). */
   forget(id) {
     for (const k of this.grants.keys()) if (k.endsWith(`|${id}`)) this.grants.delete(k);
@@ -399,8 +405,9 @@ export class Homes {
         if (g && (g.gen === BY_ADMIN || g.gen === genOf(x))) accounts.push({ username, at: g.at ?? null, by: g.gen === BY_ADMIN ? 'admin' : 'code' });
       }
       accounts.sort((a, b) => (a.username < b.username ? -1 : 1));
+      // `name`: what its portal is called in the game, so the admin finds the home by the name everybody knows it by.
       rows.push({
-        id: h.id, open: isOpen(x), enabled: !!x.enabled, hasCode: !!x.hash, setAt: x.setAt ?? null, expiresAt: x.expiresAt ?? null,
+        id: h.id, name: PORTALS.find((p) => p.id === h.id)?.name ?? null, open: isOpen(x), enabled: !!x.enabled, hasCode: !!x.hash, setAt: x.setAt ?? null, expiresAt: x.expiresAt ?? null,
         unlocks: x.unlocks ?? 0, fails: (x.fails ?? 0) + (f?.n ?? 0), lastUnlockAt: x.lastUnlockAt ?? null, lastFailAt: f?.at ?? x.lastFailAt ?? null,
         accounts,
       });

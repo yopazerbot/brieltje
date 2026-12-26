@@ -455,7 +455,7 @@ async function api(req, res, url) {
   // A player's own account: what is kept, a new password, deleting it (each asks for the current password).
   if (path === '/api/account' && method === 'GET') {
     const mine = await accounts.mine(s);
-    return mine ? json(res, 200, mine) : json(res, 404, { error: 'No account', code: 'noAccount' });
+    return mine ? json(res, 200, { ...mine, homes: homes.ofAccount(s.key) }) : json(res, 404, { error: 'No account', code: 'noAccount' });
   }
   // The player's look from the character screen (shared/look.mjs code), kept with the account: only a code the
   // server reads as one, behind the session and body()'s same-origin JSON check, at most one a second.

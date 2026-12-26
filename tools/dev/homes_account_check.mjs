@@ -74,6 +74,9 @@ const phone = cookieOf((await call('POST', '/api/account/login', { username: nam
 ok('a later login on another device is in', await inside(phone));
 const phoneWs = await connect(phone);
 ok('its welcome opens the house, as the account\'s', phoneWs.welcome()?.homes?.includes('house') && phoneWs.welcome()?.accountHomes?.includes('house'));
+// Playing alone there is no welcome: the account's own page asks which homes it opens.
+ok('its own account says so too (playing alone)', (await call('GET', '/api/account', undefined, phone)).data?.homes?.join() === 'house');
+ok('a guest hears nothing there', (await call('GET', '/api/account', undefined, guest)).data?.homes === undefined);
 // The guest's next session has nothing.
 await call('POST', '/api/logout', {}, guest);
 const guest2 = cookieOf((await call('POST', '/api/join', { name: `h${name}`, age: true })).r);

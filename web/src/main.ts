@@ -27,7 +27,7 @@ import { HorseBreath } from './ui/horseBreath';
 import { SEAT_WAIT_MS, SeatAsk, seatStep, Sunk } from './carSeat';
 import { HeliPilot, heliView } from './heliPilot';
 import { heliModel, setHeliDetail } from './world/heli';
-import { fillScreen, input, joinPending, me, menu, onAccount, onSession, sessionAdmin, setAccount, startIntent } from './start';
+import { fillScreen, input, joinPending, me, menu, onAccount, onSession, sessionAccount, sessionAdmin, setAccount, startIntent, startName } from './start';
 import { TouchControls } from './controls/touch';
 import { Games, type ModeView } from './ui/games';
 import { FlagHud } from './ui/flagHud';
@@ -2432,6 +2432,14 @@ function putOutside(): void {
  */
 function homesForAdmin(account: Me | null): void {
   homeLocks.setAdmin(menu.world !== 'none' && (account?.role === 'admin' || (!account && sessionAdmin())));
+  if (!account) void homesForAccount();
+}
+/** Playing alone while logged in: the homes your account opens (together the server's welcome says so). */
+async function homesForAccount(): Promise<void> {
+  const alone = () => !me && !joinPending() && menu.world !== 'none' && sessionAccount();
+  if (!alone()) return;
+  const mine = await api.account().catch(() => null);
+  if (mine?.homes?.length && alone() && mine.username === startName()) homeLocks.grant(mine.homes, mine.homes);
 }
 function followAccount(account: Me | null): void {
   queueMicrotask(applyTurbo); // after `me` is set below: the admin's speed, or back to normal

@@ -1630,8 +1630,11 @@
   // ---- access to the code-locked homes, given by the admin (server/homes.mjs give): no code to pass on. Used by the
   // Accounts table (a button per home on each row) and the Homes table (Give access).
   let homeRows = [];
-  const HOME_NAMES = { house: 'Main house (Briel)', bungalow: 'Bungalow', molenhoek_end: 'End house (Molenhoek)', kapellenhoek_home: 'Brick house (Kapellenhoek)', friends_house: "Friends' house (west of Briel)", molenhoek_home: 'Long brick house (Molenhoek)' };
-  const homeName = (id) => HOME_NAMES[id] ?? id;
+  // A home goes by the name its portal has in the game (the server sends it); these two have none of their own.
+  const HOME_NAMES = { molenhoek_end: 'End house (Molenhoek)', kapellenhoek_home: 'Brick house (Kapellenhoek)' };
+  const homeName = (id) => HOME_NAMES[id] ?? (homeRows.find((h) => h.id === id)?.name || id);
+  /** Where a home stands, under its name in the Homes table. */
+  const HOME_PLACES = { house: 'Main house, Briel', bungalow: 'Briel', friends_house: 'Pale grey house, west of Briel', molenhoek_home: 'Long brick house, Molenhoek' };
   /** Account `name`'s access to home `h` (a row of GET /api/admin/homes): null, or { by: 'admin' | 'code', at }. */
   const accessOf = (h, name) => (h.accounts ?? []).find((a) => a.username === name) ?? null;
   /** Both tables again after a change: they show the same access. */
@@ -2130,7 +2133,7 @@
     };
     $('homes-rows').replaceChildren(...data.rows.map((h) => {
       const tr = el('tr');
-      const home = HOME_NAMES[h.id] ?? h.id;
+      const home = homeName(h.id);
       const state = el('td', 'state');
       const shown = !h.enabled ? 'Switched off' : h.hasCode ? 'Opens with the code' : 'Only the accounts you chose';
       state.append(el('span', `pill${h.enabled ? ' good' : ''}`, shown));
@@ -2212,7 +2215,9 @@
       const wrong = dayTd(h.lastFailAt, `${fmt(h.fails)}${h.lastFailAt ? ' · last ' : ''}`);
       // The count first, then the day of the last one.
       for (const td of [opened, wrong]) if (td.firstChild?.nodeType === 1) td.append(td.firstChild);
-      tr.append(el('td', 'primary', home), state, dayTd(h.setAt), dayTd(h.expiresAt), opened, wrong, access, actions);
+      const named = el('td', 'primary', home);
+      if (HOME_PLACES[h.id]) named.append(el('span', 'where', HOME_PLACES[h.id]));
+      tr.append(named, state, dayTd(h.setAt), dayTd(h.expiresAt), opened, wrong, access, actions);
       return tr;
     }));
   }
