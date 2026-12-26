@@ -7,7 +7,7 @@
 // shader inside that first draw, some 100 ms in which nothing at all is drawn. Drawn once ahead (src/world/drawAhead.ts) or
 // given as floats, it costs nothing in play.
 //
-//   node tools/dev/late_shaders.mjs [--url http://localhost:5200/] [--port 9447] [--preset high] [--parts home,ride,guns,hits,places,hearts,toys,church,market,spirit,sky,zombies] [--places]
+//   node tools/dev/late_shaders.mjs [--url http://localhost:5200/] [--port 9447] [--preset high] [--parts home,ride,jumps,guns,hits,places,hearts,toys,church,market,spirit,sky,zombies] [--places]
 //   --places: also whether all that is drawn on this tour stands where three.js has it (places.mjs); slower
 //
 // Needs a page with window.briel (the dev server, or a build made with NODE_ENV=development), about 5 minutes for all of it.
@@ -19,12 +19,14 @@ import { CHALETS, TABLES } from '../../web/shared/christmasMarket.mjs';
 import { CHURCH_FLOOR, CHURCH_SWITCH, toMap } from '../../web/shared/churchParty.mjs';
 import { atStall, BEFORE } from '../../web/shared/marketPeople.mjs';
 import { BOARDS, DRUMS, KEYBOARDS, KICKERS, POOLS, SWITCHES, throwSpot } from '../../web/shared/toyPlaces.mjs';
+import { makeCourse } from '../../web/shared/jumping.mjs';
 import { launch, options, startGame } from './cdp.mjs';
 import { SAID, told, WATCH } from './places.mjs';
 import { show } from './spirit_show.mjs';
 
-const o = options({ url: 'http://localhost:5200/', port: '9447', preset: 'high', parts: 'home,ride,guns,hits,places,hearts,toys,church,market,spirit,sky,zombies', places: false });
+const o = options({ url: 'http://localhost:5200/', port: '9447', preset: 'high', parts: 'home,ride,jumps,guns,hits,places,hearts,toys,church,market,spirit,sky,zombies', places: false });
 const parts = o.parts.split(',');
+const JUMPS = makeCourse(JSON.parse(readFileSync(new URL('../../web/shared/jumping.json', import.meta.url), 'utf8')));
 
 /** In the page, as soon as the renderer is there: __late, what was drawn with a program linked in that very draw. */
 const HOOK = `{ const wait = setInterval(() => {
@@ -143,6 +145,18 @@ try {
     await step('jumping out', use, 4000);
     await step('under the parachute', 'once({ jumpPressed: true });', 3000);
     await b.waitFor('briel.player.chute === null', 60000).catch(() => {});
+  }
+  if (parts.includes('jumps')) {
+    // The jumping course (world/jumping.ts): ridden without the key, so poles fall; people at the rail; a round, its line and its light.
+    const [gx, gz] = JUMPS.toWorld(-41, 1.6), [hx, hz] = JUMPS.toWorld(-39, 0), way = Math.atan2(JUMPS.gate.dx, JUMPS.gate.dz);
+    await step('to the jumping course', `at(${gx}, ${gz}, ${way + Math.PI});`, 7000);
+    await step('on a horse there', `const h = briel.horses.horses[0]; Object.assign(h, { x: ${hx}, z: ${hz}, y: briel.world.groundAt(${hx}, ${hz}, 60, 0).y, yaw: ${way}, speed: 0, jump: 0 }); briel.mountHorse(0);`, 6000);
+    await step('a round asked for', 'briel.jumping.press();', 1500);
+    for (const i of [0, 3, 6, 7, 12]) {
+      const f = JUMPS.fences[i], x = f.x - f.dx * 12, z = f.z - f.dz * 12;
+      await step(`over fence ${i + 1} of 13`, `Object.assign(briel.horses.horses[0], { x: ${x}, z: ${z}, y: briel.world.groundAt(${x}, ${z}, 60, 0).y, yaw: ${f.yaw}, speed: 6 }); briel.hold({ throttle: 1 });`, 3500);
+    }
+    await step('off the horse there', 'briel.hold({}); once({ usePressed: true });', 2500);
   }
   if (parts.includes('guns')) {
     await step('an open street', 'at(640, 165, 0.15);', 7000);
