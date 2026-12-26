@@ -24,6 +24,8 @@ import type { JumpRing } from './jumpRing';
  */
 
 const [X, Z] = [COURSE.ring.x, COURSE.ring.z];
+/** This near a fence (m) no hint hangs over the picture. */
+const HINT_M = 15;
 /** m from the ring's middle: the model fetched and drawn, on a phone nearer; its poles are solid; somebody at the way in may ask for a round. */
 const SEEN = 330, SEEN_LOW = 190, SOLID = 75, GATE_M = 15;
 /** ms: a pole without a round is back up; the end of a round stays on the line; what happened, too; the server's word on a pole awaited. */
@@ -468,9 +470,11 @@ export class Jumping {
   /** The game's one-line prompt, when it says nothing else: a round on offer, or how you jump. */
   prompt(text: string, mode: Control): string {
     if (text || !this.enabled || !this.was) return text;
-    if (this.near && !this.mine && mode !== 'touch') return t('jump.offer', { key: key('race', mode) });
-    if (this.jumps < 4 && COURSE.inRing(this.was.x, this.was.z)) return t('jump.how', { key: key('jump', mode) });
-    return text;
+    // Only by the way in: near a fence nothing hangs over the horse and what it is going to jump.
+    const { x, z } = this.was, m = this.mine;
+    if (!this.near || COURSE.fences.some((f) => Math.hypot(f.x - x, f.z - z) < HINT_M)) return text;
+    if (!m) return mode === 'touch' ? text : t('jump.offer', { key: key('race', mode) });
+    return m.at === 'ready' && this.jumps < 4 ? t('jump.how', { key: key('jump', mode) }) : text;
   }
 
   /** On the maps. */
