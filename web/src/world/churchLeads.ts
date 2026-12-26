@@ -124,6 +124,7 @@ export class ChurchLeads {
     this.yaw += Math.atan2(Math.sin(want - this.yaw), Math.cos(want - this.yaw)) * (1 - Math.exp(-dt * 3.2));
     f.place(j.x, j.y, j.z, this.yaw);
     const body = f.rig.fit(a, high, f.body);
+    this.level(body, f);
     this.clapped = -1;
     if (meets && met) this.greet(f, body, g, met);
     f.face.smile = 0.1;
@@ -204,6 +205,19 @@ export class ChurchLeads {
       about(1, 0, 0, a * k + (i === HEAD ? h : i === NECK ? h * 0.5 : 0), _q);
       mul(_q, 0, b.turn, i * 4, b.turn, i * 4);
     }
+    f.rig.joints(b);
+  }
+
+  /** His face to the people: a dancer throws the head back and looks at the floor, and then all one sees is chin or hair. */
+  private level(b: Body, f: PartyFigure): void {
+    const t = b.turn, o = HEAD * 4, [x, y, z, w] = [t[o], t[o + 1], t[o + 2], t[o + 3]];
+    const ahead = [2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)], flat = Math.hypot(ahead[0], ahead[2]);
+    if (flat < 0.3) return;
+    const up = Math.atan2(ahead[1], flat), over = up - Math.min(0.02, Math.max(-0.16, up));
+    about(ahead[2] / flat, 0, -ahead[0] / flat, over * 0.8, _q);
+    mul(_q, 0, t, o, t, o);
+    about(ahead[2] / flat, 0, -ahead[0] / flat, over * 0.4, _q);
+    mul(_q, 0, t, NECK * 4, t, NECK * 4);
     f.rig.joints(b);
   }
 
