@@ -1428,6 +1428,7 @@ let countryside: import('./world/countryside').Countryside | null = null;
 const horseFeel = new HorseFeel((at, n) => effects.hoofDust(at, n)); // dust, the wind and a whinny at a gallop (world/horseFeel.ts)
 horses.onDust = (at) => horseFeel.dust(at);
 horses.prepare = (o) => precompile(o);
+if ([11, 12, 1, 2, 3].includes(dayNow().m)) horses.onBreath = (at, way, hard) => effects.breath(at, way, hard); // November to March: it shows in the cold
 horses.onHoof = (x, y, z, yaw) => snowPrints.print('people', 'hoof', x, y, z, yaw);
 horses.onSaddle = (at, up, mine) => saddle('horse', at, up, mine);
 horses.onBalk = (at) => horseFeel.balk(at);

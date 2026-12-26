@@ -628,6 +628,18 @@ export class Effects {
     }, true);
   }
 
+  /** A horse's breath in the cold (world/horses.ts onBreath), out of its nostrils at `at` along `way`; `hard`: 0 at rest to 1 at a gallop. */
+  breath(at: THREE.Vector3, way: THREE.Vector3, hard: number): void {
+    const wind = windAt(at.x, at.z);
+    this.throw(at, way, 2, 0.5 + 0.9 * hard, 0.35, (s) => {
+      s.vx += wind.x * 0.3;
+      s.vz += wind.z * 0.3;
+      Object.assign(s, { life: 0.7 + Math.random() * 0.5, size0: 0.035, size1: 0.22 + 0.1 * hard, alpha: 0.13 + 0.05 * hard, cell: PARTICLE.wisp, drag: 2.6, gravity: -0.25, spin: 0.8 });
+      s.c0.set('#eef1f4');
+      s.c1.set('#dfe4e9');
+    });
+  }
+
   /** A little smoke where a gun went off. */
   muzzleSmoke(at: THREE.Vector3): void {
     const wind = windAt(at.x, at.z);

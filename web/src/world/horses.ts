@@ -126,6 +126,7 @@ interface Horse {
   fine?: FineHorse; // and the finer one (world/horseFine.ts), once it is in: Medium and up
   fineReins?: LiveReins;
   wants?: number; // s until its files are asked for again; Infinity: on their way
+  breath: number; // s until it breathes out
   slope: number; // how far its body goes with the ground's slope (rad, nose down)
   wore: number; // its yaw as it was last drawn
   turn: number; // rad/s, evened out a little
@@ -214,7 +215,7 @@ export class Horses {
   private horses: Horse[] = HORSES.herd.map((_, i) => ({
     group: new THREE.Group(), joints: {}, state: { i, x: 0, z: 0, yaw: 0, speed: 0, rider: null, parked: false },
     x: 0, z: 0, y: 0, yaw: 0, speed: 0, gait: i, weights: [1, 0, 0], grazing: 0, lean: 0, bounce: 0, rock: 0, jump: 0, lastJump: 0,
-    footfall: [0, 0, 0, 0], fidget: 3 + i * 4, slope: 0, wore: NaN, turn: 0, track: new Track<null>([false, false, true, false, false], 10, [0, 1]),
+    footfall: [0, 0, 0, 0], fidget: 3 + i * 4, breath: i, slope: 0, wore: NaN, turn: 0, track: new Track<null>([false, false, true, false, false], 10, [0, 1]),
   }));
   private drawn = [0, 0, 0, 0, 0];
   private offset = 0; // shared clock minus local clock, in seconds
@@ -245,6 +246,8 @@ export class Horses {
   /** Whether this page may get on horse i (one called by someone else waits for them: world/horseCall.ts). */
   mayMount: (i: number) => boolean = () => true;
 
+  /** It breathes out in the cold, near by (main.ts sets this: world/effects.ts breath): from where, which way, how hard (0..1). */
+  onBreath: ((at: THREE.Vector3, way: THREE.Vector3, hard: number) => void) | null = null;
   /** Compiles the shaders of something new before it is shown (main.ts). */
   prepare: (o: THREE.Object3D) => unknown = () => {};
   private fine: THREE.WebGLRenderer | null = null; // Medium and up: the renderer the finer horses' pictures are for
@@ -613,6 +616,13 @@ export class Horses {
       if (leg === 2 && h.weights[2] > 0.5 && !hard) this.onDust(at.clone().setY(at.y + 0.05)); // behind a hind hoof at a gallop
     }
     h.reins?.draw(dt, c.nod, 1 - 0.7 * h.weights[2] * c.moving, far < REINS_FAR);
+    // At rest a breath every four seconds or so, at a gallop one with every stride.
+    if (this.onBreath && far < 22 && (h.breath -= dt) <= 0) {
+      const hard = Math.min(1, v / 8);
+      h.breath = v > 5.7 ? 0.48 : (4.4 - 3.4 * Math.min(1, v / 4.5)) * (0.85 + 0.3 * Math.random());
+      const at = f.nose.getWorldPosition(new THREE.Vector3());
+      this.onBreath(at, f.nose.getWorldDirection(new THREE.Vector3()), hard);
+    }
   }
 
   private way: HorseWay = { speed: 0, turn: 0, gait: 0, weights: [1, 0, 0], nod: 0, grazing: 0, jump: 0, rising: false, ridden: false, shaking: false, look: null };

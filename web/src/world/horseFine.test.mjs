@@ -176,3 +176,24 @@ test('nobody on it: the reins lie over its neck in front of the saddle, the two 
     }
   }
 });
+
+test('in the cold it breathes out at its nose: now and then at rest, with every stride at a gallop, not from afar', async () => {
+  const { horses, h, step, stay } = await herd();
+  const out = [];
+  horses.onBreath = (at, way, hard) => void (Math.hypot(at.x - h.x, at.z - h.z) < 2.2 && out.push([at, way, hard])); // (this one's; the others breathe too)
+  const mine = () => out;
+  stay(false);
+  out.length = 0;
+  for (let i = 0; i < 1200; i++) step();
+  assert.ok(mine().length >= 3 && mine().length <= 7, `${mine().length} in twenty seconds at rest`);
+  const [at, way] = mine()[0], ahead = (at.x - h.x) * Math.sin(h.yaw) + (at.z - h.z) * Math.cos(h.yaw);
+  assert.ok(ahead > 1.2 && at.y > 1 && at.y < 1.8 && way.y < 0 && way.x * Math.sin(h.yaw) + way.z * Math.cos(h.yaw) > 0.4, 'from its nose, ahead and down');
+  horses.mount(0, 'me');
+  for (let i = 0; i < 300; i++) horses.ride(dt, { throttle: 1, brake: 0, steer: 0, gallop: true, jump: false }), step();
+  out.length = 0;
+  for (let i = 0; i < 120; i++) horses.ride(dt, { throttle: 1, brake: 0, steer: 0, gallop: true, jump: false }), step();
+  assert.ok(mine().length >= 3 && mine().length <= 5, `${mine().length} in two seconds at a gallop`);
+  out.length = 0;
+  for (let i = 0; i < 600; i++) step(40);
+  assert.equal(mine().length, 0);
+});

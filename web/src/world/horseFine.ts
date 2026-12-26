@@ -136,6 +136,8 @@ export class FineHorse {
   readonly model: THREE.Object3D;
   /** The bit in its mouth */
   readonly bit = new THREE.Object3D();
+  /** Between its nostrils, looking where its breath goes */
+  readonly nose = new THREE.Object3D();
   readonly gait: HorseGait;
   readonly reins: ReinFit;
   private bones: Record<string, THREE.Object3D> = {};
@@ -179,6 +181,9 @@ export class FineHorse {
     this.gait = new HorseGait((n) => bones[n], look.seed);
     this.bit.position.copy(BIT).sub(this.gait.standing('Head'));
     bones.Head.add(this.bit);
+    this.nose.position.set(0, 1.49, 1.52).sub(this.gait.standing('Head'));
+    this.nose.rotation.x = 0.75; // ahead and down
+    bones.Head.add(this.nose);
     quick(...Object.values(bones));
     this.reins = { neck: NECK, leather: new THREE.MeshStandardMaterial({ color: tack.leather, roughness: 0.55 }), lie: (i) => this.lie(i) };
     lying ??= layReins(this.mid);
