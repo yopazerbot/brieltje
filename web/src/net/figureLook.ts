@@ -122,6 +122,7 @@ const TONE = /* glsl */ `
 uniform vec4 figRoom;
 uniform float figNight;
 uniform float figWhite;
+uniform float figShine;
 float figHair = 0.0; // 1 on hair
 float figOil = 1.0; // how much a place on the skin shines: not in a crease
 vec3 figPlain = vec3( 0.0 ); // the surface's own way, without the picture's folds and grooves: none of them sees a light behind it

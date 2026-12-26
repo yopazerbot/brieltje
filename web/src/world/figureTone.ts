@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 
+const SHINE = { day: 1.5, night: 0.75 };
+
 /**
  * The colour of the light that falls on the figures from all round (net/figureLook.ts; Medium and up).
  *
@@ -15,6 +17,8 @@ export const figureTone = {
   figNight: { value: 0 },
   /** How bright the picture is made (main.ts, each frame): skin stays under white by it (world/crowd.ts CROWD_SKY). */
   figWhite: { value: 0.9 },
+  /** How bright a rim, a buckle or an eye gets at most in that picture: over white by day, just where the glow starts by night (bloom.ts THRESHOLD). */
+  figShine: { value: SHINE.day },
   /** Pores and the like (net/figureFine.ts), there once a figure with a real skin is (net/figureLook.ts). */
   figFine: { value: null as THREE.Texture | null },
   /** The clothes' folds (world/clothFolds.ts), and 1 once they are there. */
@@ -37,4 +41,5 @@ export function toneExposed(exposure: number): void {
 /** By the weather: how far it is night (0 to 1). */
 export function toneAtNight(night: number): void {
   figureTone.figNight.value = NIGHT * night;
+  figureTone.figShine.value = THREE.MathUtils.lerp(SHINE.day, SHINE.night, night);
 }
