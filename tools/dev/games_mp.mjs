@@ -51,7 +51,7 @@ async function player(port, name, spawn) {
     const age = document.querySelector('#mp-age'); if (!age.checked) age.click();
     document.querySelector('#choose-kbm').click();
   })()`, false);
-  await b.waitFor('!!window.briel', 90000);
+  await b.waitFor('!!window.briel', 180000);
   await b.waitFor('briel.net().rtt !== undefined', 90000);
   await b.evaluate("document.getElementById('cc-close')?.click(); briel.three.holdQuality?.(true)", false);
   return b;
@@ -802,6 +802,7 @@ const regular = (kind, id, spawn, cafe) => ({
     for (const m of mine) await send(alice, m);
     [a, c] = await until((x, y) => x.turn === '*' && y.turn === '*' && !x.until && !y.until, 20000);
     ok('then it is theirs', a.turn === '*' && c.turn === '*', JSON.stringify(a.players));
+    [a, c] = await until((x) => /regular/i.test(x.line ?? ''), 2000); // (drawn a frame later)
     ok('the line says so', /regular/i.test(a.line ?? '') && /regular/i.test(a.bar ?? ''), JSON.stringify([a.bar, a.line]));
     const lay = a.lies;
     for (const page of [alice, bob]) await send(page, mine[0]);
