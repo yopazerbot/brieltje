@@ -1053,7 +1053,7 @@ export class Avatars {
       a.body.animate(dt, {
         speed: a.speed, forward: a.forward, side: a.side, armed: t.armed && !cycling && !sitting && !cuffed && !play && !hold && !ladder, aim: t.aim && !cuffed && !play && !hold && !ladder, alive, crouch: t.c && !seat, flying: t.flying,
         pitch: sitting ? seat!.pitch ?? 0 : pitch, weapon: t.w as WeaponId, yaw: cycling || sitting ? seat!.yaw + Math.PI : yaw, air: stair ? 0 : up, vy: a.vy,
-        seat: saddle ? saddle.seat.yaw + Math.PI : seat ? seat.yaw + Math.PI : null, far: seen, bike: cycling, car: sitting,
+        seat: saddle ? saddle.seat.yaw + Math.PI : seat ? seat.yaw + Math.PI : null, far: seen, waits: true, bike: cycling, car: sitting,
         horse: saddle?.seat.horse ?? null, ride: saddle?.w ?? 1, gesture: GESTURES[t.gs] ?? null, handsUp: cuffed, reload,
         look: (own || rope) && !seat ? { yaw: Math.atan2(Math.sin(look - yaw), Math.cos(look - yaw)), pitch: lookPitch } : null,
         ground: seen < 25 && !seat ? this.groundAt : null, // each foot on its own step, near enough to see it

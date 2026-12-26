@@ -13,6 +13,7 @@ import { CLEAR, clears } from './clear';
 import { BOB, bobOf, FACE, Facing, Gait, phaseFor, strideAt, WARP_BY, type Way } from './gait';
 import { brought, Level, foothold, footOver, onGround, STAIR, Stairs, swungOn, swungUp } from './stairs';
 import { Jolt, limping, type Blow } from './limp';
+import { FAR, PoseTurns } from './poseTurns';
 import { posing, quick, type Quick } from './quickBones';
 import { Pivot, PIVOT } from './pivot';
 import { Recoil } from './recoil';
@@ -81,6 +82,8 @@ export interface Pose {
   seat: number | null;
   /** Metres from the camera: far figures are updated less often and hold no gun in view */
   far: number;
+  /** Another player's: posed less often while nobody sees them (net/poseTurns.ts) */
+  waits?: boolean;
   /** On a bike (world/bike.ts, with `seat`): where the feet go (the pedals) and the hands (the grips), left then right, in the world */
   bike?: {
     pedals: [THREE.Vector3, THREE.Vector3];
@@ -1739,8 +1742,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let distant = false;
   let close = false; // the finest mesh (HERO)
   let clock = 0;
-  let skip = 0;
-  let pending = 0;
+  const turns = new PoseTurns();
+  turns.watch(figure);
+  if (person) turns.watch(person);
   const q = new THREE.Quaternion();
   const rootQ = new THREE.Quaternion();
   const barrel = new THREE.Vector3();
@@ -1915,13 +1919,10 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     },
     animate(dtFrame, p) {
       body.footfall = false;
-      // Far away: posed every second or fourth frame (the time adds up), and the gun not drawn.
-      pending += dtFrame;
-      const every = p.far > 70 ? 4 : p.far > 35 ? 2 : 1;
-      if (++skip < every && p.alive === !wasDead && flashTime <= 0) return;
-      skip = 0;
-      const dt = Math.min(pending, 0.25);
-      pending = 0;
+      // Far away, or out of the picture: not for every picture (net/poseTurns.ts).
+      const dt = turns.next(dtFrame, p.far, !!p.waits, p.alive === wasDead || flashTime > 0);
+      if (dt < 0) return;
+      const near = p.far <= FAR;
       clock += dt;
       const k = (rate: number) => 1 - Math.exp(-dt * rate);
       const alive = p.alive;
@@ -2077,12 +2078,12 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         pulls.step(dt, vx, vz, p.air > 0.02 ? p.vy : 0, Math.atan2(2 * (rootQ.x * rootQ.z + rootQ.w * rootQ.y), 1 - 2 * (rootQ.x * rootQ.x + rootQ.y * rootQ.y)));
       }
       // PIVOT: turning round on the run, over one foot; the strides go on as at the pace they had.
-      const rounding = pivot.step(dt, { vx, vz, yaw: p.yaw, phase, free: ikLegs && alive && !flying && !riding && !inAir && !swimming && !lad && !sit && !!p.look && crouchW < 0.3 && every === 1 });
+      const rounding = pivot.step(dt, { vx, vz, yaw: p.yaw, phase, free: ikLegs && alive && !flying && !riding && !inAir && !swimming && !lad && !sit && !!p.look && crouchW < 0.3 && near });
       const pace = pivot.on ? Math.max(p.speed, pivot.pace) : p.speed;
       const roundW = pivot.weight;
       const moving = !alive || flying || riding ? 0 : smooth(0.1, 0.2, pace);
       const halted = halt; // a frame ago
-      halt = (p.rest === undefined ? p.speed < LOCK.still && p.speed < speedOf + 0.02 : !!p.rest) && ikLegs && lockW > 0.5 && alive && !flying && !riding && !inAir && !swimming && !lad && !sit && !pivot.on && crouchW < 0.3 && every === 1;
+      halt = (p.rest === undefined ? p.speed < LOCK.still && p.speed < speedOf + 0.02 : !!p.rest) && ikLegs && lockW > 0.5 && alive && !flying && !riding && !inAir && !swimming && !lad && !sit && !pivot.on && crouchW < 0.3 && near;
       speedOf = p.speed;
       let turned = 0;
       if (riding) legYaw = p.seat!;
@@ -2376,7 +2377,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       // with the lighter mesh (16 m off, 5 m on a phone), and from there another player's feet slid 0,3 to 0,5 m/s as they
       // walked and as they stood still after a stop (measured at 22 m, 19 Dec 2026). It costs nothing to measure (0,145 ms a
       // figure with it, 0,144 without).
-      const lockable = ikLegs && alive && !riding && !flying && airW < 0.2 && flyW < 0.2 && swimW < 0.2 && ladW < 0.2 && sitW < 0.2 && !onSeat && deathW < 0.01 && every === 1;
+      const lockable = ikLegs && alive && !riding && !flying && airW < 0.2 && flyW < 0.2 && swimW < 0.2 && ladW < 0.2 && sitW < 0.2 && !onSeat && deathW < 0.01 && near;
       lockW += ((lockable ? 1 : 0) - lockW) * k(lockable ? 12 : lad ? 8 : 25); // (onto a ladder the foot leaves its place as the other takes a rung)
       const moved = !(Math.hypot(root.matrixWorld.elements[12] - lockAt.x, root.matrixWorld.elements[14] - lockAt.z) < LOCK.leap);
       if (lockW < 0.01 || moved) for (const l of legs) Object.assign(l, { held: false, w: 0, step: -1, lift: 0, toeHeld: false, toeW: 0 });
