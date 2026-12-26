@@ -510,7 +510,7 @@ export class HorseGait {
       } else {
         const left = since < duty ? (duty - since) * long : 0;
         l.p = left > dt ? l.p + ((1 - l.p) * dt) / left : 1;
-        if (l.p >= 1 || (l.p > 0.5 && l.late > 0.06)) lift(); // (braking hard it leaves the ground sooner)
+        if (l.p >= 1 || (l.p > 0.5 && l.late > (l.p > 0.85 ? 0.012 : 0.06))) lift(); // (braking hard it leaves the ground sooner, as soon as the leg is at its end)
       }
       if (l.carries) return;
     }

@@ -205,3 +205,23 @@ test('on a bank each hoof stands on the ground under it, up, down and across, an
     assert.ok(slide < 0.001 && short < 0.05, `${name} at ${speed} m/s: slides ${(slide * 100).toFixed(1)} cm, ${(short * 100).toFixed(1)} cm short`);
   }
 });
+
+test('braking to a stop a hoof is let go of before the leg has to drag it', () => {
+  for (const [from, brake] of [[10, 4.5], [10, 7], [6, 4.5]]) {
+    const h = horse();
+    h.go(4, { speed: from });
+    const down = [];
+    let slide = 0;
+    for (let i = 0; i < 200; i++) {
+      h.speed = Math.max(0, h.speed - brake * dt);
+      h.step();
+      h.gait.legs.forEach((l, k) => {
+        const toe = h.toe(k);
+        if (!l.carries) return void (down[k] = null);
+        down[k] ??= toe.clone();
+        slide = Math.max(slide, Math.hypot(toe.x - down[k].x, toe.z - down[k].z));
+      });
+    }
+    assert.ok(slide < 0.025, `from ${from} m/s at ${brake} m/s2: ${(slide * 100).toFixed(1)} cm`);
+  }
+});
