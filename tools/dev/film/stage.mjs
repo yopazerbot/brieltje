@@ -292,6 +292,7 @@ function stand(p) {
 
 /** The page's clock moved on by `dt` seconds with the shot at `t`: the game does one step, and draws unless `blind`. */
 function step(t, dt) {
+  if (t !== S.t) S.gone += dt; // the game's own seconds since the shot began: fewer than the shot's where it goes slowly (`rate`)
   S.t = t;
   if (S.way) {
     S.pose = S.way.at(t);
@@ -419,6 +420,7 @@ props(S, B);
 const ROOMS = {
   cafe: { o: [551.91, -759.56], u: [-0.1686, 0.9857], d: [0.9857, 0.1686], floor: () => B.cornerCafe()?.cafe.floor },
   sparrenhof: { o: [655.86, 948.38], u: [-0.0773, 0.997], d: [0.997, 0.0773], floor: () => B.sparrenhof()?.cafe.floor },
+  hall: { o: [475.4, -796.68], u: [0.14238, -0.98981], d: [0.98981, 0.14238], floor: () => B.lanHall()?.cafe.floor },
   church: { o: [521.51, -744.15], u: [-0.81585, -0.57826], d: [-0.57826, 0.81585], floor: () => B.church()?.church.floor },
 };
 /** How a shot's places become the world's: its room's, `base: 'ground'` (heights over the ground at its first key), a number (over that height), or as they are. */
@@ -476,9 +478,18 @@ async function dress(asked, how) {
   findClowns();
   await settle(from, 0.5, how.draft ? 12 : 30);
   if (shot.cast) S.people(shot.cast);
+  // What goes fast is on its way at the first picture: `runUp` seconds before it, gone through once all is in.
+  const early = from - (shot.runUp ?? 0);
+  S.gone = S.t = early;
   if (shot.js) await run(shot.js);
   if (shot.clock !== undefined) B.villagers.setClock(shot.clock * 1000);
-  await settle(from, shot.settle ?? 2.5, how.draft ? 6 : 20);
+  await settle(early, shot.settle ?? 2.5, how.draft ? 6 : 20);
+  for (let t = early + 1 / 60; t < from - 1 / 60; t += 1 / 60) {
+    S.blind = from - t > 0.4;
+    step(t, 1 / 60);
+    if (!S.blind) gl.finish(), await clock.wait(4);
+  }
+  S.blind = false;
   return S.way;
 }
 

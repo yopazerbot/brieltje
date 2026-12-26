@@ -57,36 +57,12 @@
         { "at": [1.88, 1.49, 2.1], "look": [5.2, 2.98, 5.7], "lens": 22 },
         { "at": [2.3, 1.47, 2.75], "look": [5.4, 2.9, 6.25], "lens": 22 }
       ] },
-    { "name": "darts", "seconds": 1.6, "mood": "night", "base": 6.07, "settle": 7,
-      "js": "await stage.darts('keet', [{ name: 'Rood', look: 'b0s1o1c1h1' }, { name: 'Blauw', look: 'b1s2o1c2h2' }], [[-2, 21, -12], [-0.15, -7, 3], [0.35, 4, 8]]);",
-      "keys": [
-        { "at": [539.6, 1.55, -719.6], "look": [537.5, 1.73, -718.85], "lens": 32 },
-        { "at": [539.0, 1.65, -719.3], "look": [537.5, 1.73, -718.85], "lens": 35 }
-      ] },
-    { "name": "pool", "seconds": 1.6, "mood": "night", "base": 6.07,
-      "js": "await stage.pool('keet-pool', [{ name: 'Rood', look: 'b0s1o1c1h1', stand: [-1.42, -0.09], to: [539.9, 0.8, -720.45] }, { name: 'Blauw', look: 'b1s2o1c2h2', stand: [0.3, -1.35], to: [539.8, 0.8, -720.4] }], { t: 0.15, x: 1, y: -0.045, v: 7.5 });",
-      "keys": [
-        { "at": [541.4, 1.24, -719.92], "look": [539.5, 0.86, -720.5], "lens": 24 },
-        { "at": [541.18, 1.12, -720.0], "look": [539.5, 0.86, -720.5], "lens": 24 }
-      ] },
     { "name": "party", "seconds": 2.6, "mood": "night", "room": "sparrenhof", "expose": 2, "spawn": "church",
       "js": "await stage.party(17);",
       "cast": [["woman", 3.5, 20.7, -1.57, "Cheer", 0.5], ["man", 3.7, 21.8, -1.5, "Cheer", 1.3], ["teen", 3.6, 22.8, -1.8, "Wave", 0.9], ["child", 3.1, 21.3, -1.57, "Cheer", 0.3], ["teen", 4.6, 21.3, -1.4, "Cheer", 0.1], ["woman", 4.7, 22.4, -1.7, "Talk", 1], ["man", 4.5, 20.1, -1.2, "Wave", 0.4], ["woman", 5.6, 21.8, -1.57, "Cheer", 0.8], ["man", 5.7, 20.7, -1.4, "Talk2", 2], ["elder", 5.5, 23.3, -1.8, "Talk", 0.6]],
       "keys": [
         { "at": [0.8, 1.95, 19.3], "look": [4.4, 1.7, 21.9], "lens": 22 },
         { "at": [1.4, 1.9, 19.8], "look": [4.6, 1.8, 22.0], "lens": 22 }
-      ] },
-    { "name": "rain", "seconds": 2.6, "mood": "nightrain", "base": "ground", "expose": 1.5,
-      "js": "stage.car([[731, -724.4], [748.6, -723.2]]);",
-      "keys": [
-        { "at": [752.9, 0.5, -720.9], "look": [738, 1.75, -723.2], "lens": 28 },
-        { "at": [752.1, 0.55, -720.95], "look": [738, 1.85, -723.3], "lens": 28 }
-      ] },
-    { "name": "horse", "seconds": 1.5, "evening": 0.2, "base": "ground", "calm": { "speed": 9, "gain": 9 },
-      "js": "stage.players([{ name: 'Ruiter', look: 'b0s1o1c1h1', way: [[126.6, 439], [126.6, 452.9]] }]); await stage.horse(1, [[126.6, 439], [126.6, 452.9]], { rider: 'Ruiter' });",
-      "keys": [
-        { "at": [124.5, 0.95, 445.4], "look": [126.6, 1.75, 439.2], "lens": 28 },
-        { "at": [124.1, 0.9, 455.8], "look": [126.6, 1.65, 452.3], "lens": 26 }
       ] },
     { "name": "drop", "seconds": 2.6, "evening": 0.15, "base": 0, "calm": { "speed": 8, "gain": 6 },
       "js": "stage.players([{ name: 'Rood', look: 'b0s1o1c1h1', chute: true, way: [[484, 49.5, -697], [494, 45.5, -704.5]], yaw: -1.05 }]);",
@@ -107,13 +83,6 @@
         { "at": [-205.65, 1.45, 394.05], "look": [-208.57, 1.5, 394.73], "lens": 26 },
         { "at": [-205.95, 1.42, 394.05], "look": [-208.6, 1.5, 394.72], "lens": 26 }
       ] },
-    { "name": "beast", "seconds": 1.3, "mood": "dusk", "base": "ground", "empty": true,
-      "js": "stage.mist(0.35); await briel.spiritLook({ yaw: 0.2, open: 0.4, anger: 1 }); stage.back(() => briel.spiritLook({ remove: true }));",
-      "cues": [{ "t": 0.05, "js": "briel.spiritLook({ open: 1, roar: true })" }],
-      "keys": [
-        { "at": [-65.3, 1.0, 499.6], "look": [-67.9, 3.7, 488], "lens": 24 },
-        { "at": [-65.8, 1.0, 497.9], "look": [-68, 3.7, 488], "lens": 24 }
-      ] },
     { "name": "zombies", "seconds": 2.4, "mood": "night", "base": 5.9, "empty": true,
       "js": "stage.mist(0.4); stage.torch(1.9, 0.6, 0.02); await stage.zombies([[0, [[540.6, -762], [540.2, -765.4]]], [3, [[538.6, -761.3], [539.4, -764.5]]], [1, [[537.7, -763.1], [539, -766]]], [4, [[535.0, -760], [536.4, -763]]], [2, [[541.0, -758.4], [540.6, -761.6]]], [0, [[535.6, -758], [537, -761]]], [1, [[538, -756], [538.4, -759.3]]], [3, [[541.3, -753], [541, -756.4]]]]); await stage.gear([{ turret: [539.9, -768.7], yaw: 2.88 }, { stakes: [540.9, -766.7], yaw: 2.88 }, { stakes: [538.7, -767.2], yaw: 2.88 }]); stage.team = stage.players([{ name: 'Links', look: 'b1s1o1c5', weapon: 'rifle', at: [541.35, -768.3], to: [540.5, 1.1, -763.5] }, { name: 'Rechts', look: 'b0s3o1c4h1', weapon: 'rifle', at: [538.35, -768.95], to: [537, 1.3, -762] }]);",
       "cues": [
@@ -125,37 +94,68 @@
         { "at": [541.0, 1.5, -773.8], "look": [537.6, 1.9, -757], "lens": 26 },
         { "at": [540.85, 1.45, -773.1], "look": [537.5, 1.9, -757], "lens": 26 }
       ] },
+    { "name": "quad", "seconds": 1.1, "evening": 0.25, "base": "ground", "runUp": 1.5, "moments": 16,
+      "js": "await stage.trail('quad1', { people: [{ name: 'Rood', look: 'b0s1o1c1h1' }, { name: 'Blauw', look: 'b1s2o1c5h2' }], from: 98.4, top: 9.5, lead: 2 });",
+      "keys": [
+        { "at": [-360.36, 0.75, -79.17], "look": [-368.1, 1.5, -73.8], "lens": 27 },
+        { "at": [-359.85, 0.75, -79.54], "look": [-362.54, 1.3, -74.46], "lens": 27 }
+      ] },
+    { "name": "bend", "seconds": 1.1, "evening": 0.25, "base": "ground", "runUp": 1.5, "moments": 16,
+      "js": "await stage.trail('track1', { people: [{ name: 'Rood', look: 'b0s3o0c3h1' }], from: 137, top: 8.8, lead: 2 });",
+      "keys": [
+        { "at": [-337.65, 0.6, -64.75], "look": [-335.05, 1.2, -72.27], "lens": 28 },
+        { "at": [-337.86, 0.6, -64.45], "look": [-334.3, 1.3, -65.02], "lens": 28 }
+      ] },
+    { "name": "table", "seconds": 1.1, "evening": 0.25, "base": "ground", "runUp": 1.5, "moments": 16,
+      "js": "await stage.trail('track1', { people: [{ name: 'Rood', look: 'b0s3o0c3h1' }], from: 254.3, top: 9, lead: 2 });",
+      "keys": [
+        { "at": [-354.79, 0.6, -13.69], "look": [-361.17, 2.1, -20.73], "lens": 28 },
+        { "at": [-354.3, 0.6, -13.51], "look": [-358.09, 2.2, -17.46], "lens": 28 }
+      ] },
+    { "name": "jump", "seconds": 2.4, "evening": 1.8, "wet": 0.2, "base": "ground", "expose": 1.15, "runUp": 1.5, "moments": 16, "rate": [[0, 1], [0.75, 1], [1.0, 0.5], [1.5, 0.5], [1.8, 1]],
+      "cast": [["child", -32.71, 390.74, [-37.81, 389.32], "Cheer", 0.3], ["woman", -33.31, 393.01, [-37.81, 389.32], "Cheer", 0.6]],
+      "js": "await stage.horse(1, null, { rider: 'Ruiter', look: 'b1s1o2c5h2', fence: 2, over: 1.15 });",
+      "keys": [
+        { "at": [-29.45, 1.3, 392.91], "look": [-37.94, 2.05, 389.8], "lens": 31 },
+        { "at": [-29.63, 1.3, 393.17], "look": [-38.1, 2.05, 390.38], "lens": 31 }
+      ] },
+    { "name": "hall", "seconds": 5.2, "day": "2027-01-01T19:00", "mood": "night", "room": "hall", "calm": { "speed": 3 },
+      "js": "await stage.drinks(3);",
+      "keys": [
+        { "at": [7.4, 1.45, 4.5], "look": [17, 1.3, 4.1], "lens": 22 },
+        { "at": [16.0, 1.38, 4.3], "look": [23.6, 1.72, 3.98], "lens": 22 }
+      ] },
     { "name": "end", "seconds": 4.6, "mood": "night", "wet": 0.6, "base": 5.9, "ease": [0, 0],
       "keys": [
         { "at": [542.2, 1.5, -768.5], "look": [536.2, 13.0, -738], "lens": 26 },
         { "at": [543.1, 1.2, -772.0], "look": [536.4, 12.6, -738], "lens": 26 }
       ] },
     { "name": "cover", "off": true, "seconds": 0.5, "evening": 1.15, "wet": 0.9, "base": 5.9, "empty": true, "moments": 24,
-      "keys": [{ "at": [542.2, 1.1, -769.5], "look": [536.4, 6.6, -738], "lens": 24 }] }
+      "keys": [{ "at": [542.2, 1.1, -769.5], "look": [536.4, 4.9, -738], "lens": 23 }] }
   ],
   "cuts": [
     { "shot": "tower", "for": 4 }, { "shot": "nave", "for": 5 }, { "shot": "nave-night", "for": 3, "from": 0.1 }, { "shot": "climb", "for": 4 }, { "shot": "view", "for": 2 }, { "shot": "street", "for": 2 },
-    { "shot": "cafe", "for": 4 }, { "shot": "darts", "for": 2 }, { "shot": "pool", "for": 2 }, { "shot": "party", "for": 4 }, { "shot": "rain", "for": 2, "from": 1.5 }, { "shot": "horse", "for": 2, "from": 0.2 },
-    { "shot": "drop", "for": 4 }, { "shot": "heli", "for": 4 }, { "shot": "paint", "for": 3 }, { "shot": "beast", "for": 1.5 }, { "shot": "zombies", "for": 3.5 }, { "shot": "bar", "for": 12 }, { "shot": "end", "for": 8 }
+    { "shot": "cafe", "for": 3 }, { "shot": "party", "for": 3 }, { "shot": "quad", "for": 2 }, { "shot": "bend", "for": 2 }, { "shot": "table", "for": 2 }, { "shot": "jump", "for": 4, "from": 0.325 },
+    { "shot": "drop", "for": 3 }, { "shot": "heli", "for": 2.5 }, { "shot": "paint", "for": 2.5 }, { "shot": "zombies", "for": 4 }, { "shot": "bar", "for": 6 }, { "shot": "hall", "for": 10 }, { "shot": "end", "for": 8 }
   ],
   "words": [
-    { "kind": "veil", "at": 0, "until": 52, "side": "top", "dark": 0.42, "reach": 40, "in": 0.01 },
+    { "kind": "veil", "at": 0, "until": 48, "side": "top", "dark": 0.42, "reach": 40, "in": 0.01 },
     { "kind": "line", "at": 0.2, "until": 3.9, "y": 300, "text": "Herken je deze toren?" },
     { "kind": "line", "at": 5.6, "until": 11.6, "y": 300, "text": "Je kunt nu naar binnen." },
     { "kind": "line", "at": 12.2, "until": 15.9, "y": 300, "text": "Klim tot bij de klokken." },
     { "kind": "line", "at": 16.2, "until": 19.9, "y": 300, "text": "Smetlede, nagebouwd in 3D." },
-    { "kind": "line", "at": 20.2, "until": 23.9, "y": 300, "text": "Stap een café binnen." },
-    { "kind": "chip", "at": 24.1, "until": 25.95, "y": 330, "text": "Darts" },
-    { "kind": "chip", "at": 26.1, "until": 27.95, "y": 330, "text": "Pool", "turn": 2.5 },
-    { "kind": "line", "at": 28.2, "until": 31.9, "y": 300, "text": "Zet de feestzaal op stelten." },
-    { "kind": "line", "at": 32.4, "until": 35.8, "y": 300, "text": "Rij door het dorp." },
-    { "kind": "line", "at": 36.2, "until": 39.9, "y": 300, "text": "Spring met je parachute." },
-    { "kind": "line", "at": 40.2, "until": 43.9, "y": 300, "text": "Vlieg over de kerk." },
-    { "kind": "line", "at": 44.15, "until": 46.9, "y": 300, "text": "Speel ploeg tegen ploeg." },
-    { "kind": "line", "at": 47.6, "until": 51.9, "y": 300, "text": "Hou samen de zombies tegen." },
-    { "kind": "veil", "at": 52, "until": 64, "side": "all", "dark": 0.55, "in": 0.35, "out": 0.01 },
-    { "kind": "card", "at": 52.2, "until": 64, "out": 0.12, "y": 300, "lines": [["ask", "Zelf spelen?"], ["say", "Je bent welkom."], ["say", "Meedoen is gratis."], ["note", "Schrijf je in op"], ["web", "brieltje.be/inschrijven"]] },
-    { "kind": "card", "at": 56, "until": 64, "out": 0.12, "y": 830, "lines": [["ask", "Niet spelen?"], ["say", "Kom iets drinken."], ["say", "Kijk mee op het grote scherm."], ["note", "Inschrijven hoeft niet."]] },
+    { "kind": "line", "at": 20.15, "until": 22.9, "y": 300, "text": "Stap een café binnen." },
+    { "kind": "line", "at": 23.15, "until": 25.9, "y": 300, "text": "Zet de feestzaal op stelten." },
+    { "kind": "line", "at": 26.2, "until": 31.8, "y": 300, "text": "Race door het bos." },
+    { "kind": "line", "at": 32.3, "until": 35.8, "y": 300, "text": "Spring over de hindernis." },
+    { "kind": "line", "at": 36.15, "until": 38.9, "y": 300, "text": "Zweef met je parachute." },
+    { "kind": "line", "at": 39.1, "until": 41.4, "y": 300, "text": "Vlieg over de kerk." },
+    { "kind": "line", "at": 41.6, "until": 43.9, "y": 300, "text": "Speel ploeg tegen ploeg." },
+    { "kind": "line", "at": 44.3, "until": 47.9, "y": 300, "text": "Hou samen de zombies tegen." },
+    { "kind": "veil", "at": 48, "until": 54, "side": "all", "dark": 0.55, "in": 0.35, "out": 0.01 },
+    { "kind": "card", "at": 48.2, "until": 54, "out": 0.12, "y": 460, "lines": [["ask", "Zelf spelen?"], ["say", "Je bent welkom."], ["say", "Meedoen is gratis."], ["note", "Schrijf je in op"], ["web", "brieltje.be/inschrijven"]] },
+    { "kind": "veil", "at": 54, "until": 60.6, "side": "top", "dark": 0.72, "reach": 46, "in": 0.01, "out": 0.4 },
+    { "kind": "card", "at": 54.3, "until": 60.5, "out": 0.25, "y": 280, "lines": [["ask", "Niet spelen?"], ["say", "Kom iets drinken."], ["say", "Kijk mee op het grote scherm."], ["note", "Inschrijven hoeft niet."]] },
     { "kind": "veil", "at": 64, "until": 72.1, "side": "all", "dark": 0.5, "in": 0.01, "out": 0.01 },
     { "kind": "card", "at": 64.1, "until": 72.1, "y": 276, "lines": [["with", "In samenwerking met"], ["logo", "brand/partners/gezinsbond-smetlede-impe-papegem.png"]] },
     { "kind": "card", "at": 64.2, "until": 72.1, "y": 576, "scale": 0.86, "tight": true, "lines": [["kicker", "BRIELTJE"], ["pill", "GAME NIGHT"], ["date", "{date}"], ["time", "{hour}"], ["place", "{place}"], ["free", "Spelen? Schrijf je in op"], ["web", "brieltje.be/inschrijven"], ["note", "Kijken? Kom gewoon langs."]] }
@@ -166,24 +166,24 @@
     { "at": 12, "sound": "whoosh", "with": [1.5, true, 0.5], "gain": 0.7, "hall": 0.4 },
     { "at": 13, "sound": "bell", "with": [62, 0.8, 4], "gain": 0.5, "hall": 0.4 }, { "at": 14, "sound": "bell", "with": [57, 0.8, 4], "gain": 0.45, "pan": 0.3, "hall": 0.4 }, { "at": 15, "sound": "bell", "with": [62, 0.9, 4], "gain": 0.6, "hall": 0.35 },
     { "at": 16, "sound": "wind", "with": [2.0], "gain": 0.45 },
-    { "at": 24.5, "sound": "dart", "gain": 0.9 }, { "at": 25.25, "sound": "dart", "gain": 0.9, "pan": 0.15 },
-    { "at": 26.5, "sound": "clack", "gain": 1 }, { "at": 26.75, "sound": "clack", "with": [0.6], "gain": 0.7, "pan": 0.3 }, { "at": 27.1, "sound": "clack", "with": [0.4], "gain": 0.6, "pan": -0.3 },
-    { "at": 32, "sound": "rain", "with": [1.05], "gain": 0.5 }, { "at": 32.4, "sound": "whoosh", "with": [0.8, true, 0.55], "gain": 0.6 },
-    { "at": 34.05, "sound": "step", "with": [1, 40], "gain": 0.9, "pan": -0.2 }, { "at": 34.27, "sound": "step", "with": [0.9, 43], "gain": 0.8 }, { "at": 34.48, "sound": "step", "with": [1, 38], "gain": 1, "pan": 0.1 },
-    { "at": 35.03, "sound": "step", "with": [1, 40], "gain": 1 }, { "at": 35.25, "sound": "step", "with": [0.9, 43], "gain": 0.9, "pan": 0.15 }, { "at": 35.46, "sound": "step", "with": [1, 38], "gain": 1.1, "pan": 0.25 },
-    { "at": 36, "sound": "wind", "with": [2.0], "gain": 0.8 },
-    { "at": 40, "sound": "chopper", "with": [2.0], "gain": 0.5 },
-    { "at": 44.2, "sound": "splat", "gain": 0.9, "pan": -0.25 }, { "at": 44.5, "sound": "puff", "gain": 0.7, "pan": 0.3 }, { "at": 45, "sound": "splat", "with": [1, 50], "gain": 0.95, "pan": -0.2 },
-    { "at": 45.3, "sound": "puff", "gain": 0.6 }, { "at": 45.5, "sound": "splat", "gain": 0.5, "pan": 0.3 }, { "at": 46, "sound": "splat", "with": [1, 48], "gain": 1, "pan": -0.25 },
-    { "at": 46.4, "sound": "puff", "gain": 0.7, "pan": 0.3 }, { "at": 46.65, "sound": "splat", "gain": 0.5, "pan": -0.1 },
-    { "at": 47, "sound": "groan", "with": [1.1, 29], "gain": 1, "hall": 0.45 }, { "at": 47, "sound": "boom", "with": [0.6], "gain": 0.6, "hall": 0.3 },
-    { "at": 48.6, "sound": "groan", "with": [0.9, 40], "gain": 0.7, "pan": -0.35, "hall": 0.3 },
-    { "at": 48.7, "sound": "puff", "gain": 0.6, "pan": -0.3 }, { "at": 48.94, "sound": "puff", "gain": 0.6, "pan": -0.3 }, { "at": 49.18, "sound": "puff", "gain": 0.6, "pan": -0.3 },
-    { "at": 50, "sound": "puff", "gain": 0.6, "pan": 0.3 }, { "at": 50.24, "sound": "puff", "gain": 0.6, "pan": 0.3 }, { "at": 51, "sound": "puff", "gain": 0.6, "pan": -0.3 }, { "at": 51.24, "sound": "puff", "gain": 0.6, "pan": -0.3 }, { "at": 50, "sound": "groan", "with": [0.95, 36], "gain": 0.75, "pan": 0.35, "hall": 0.3 }
+    { "at": 26, "sound": "motor", "with": [1.05, 0.35, 0.8], "gain": 0.75 },
+    { "at": 28.1, "sound": "whoosh", "with": [0.9, true, 0.6], "gain": 0.8, "pan": -0.1 },
+    { "at": 30.2, "sound": "whoosh", "with": [0.85, true, 0.7], "gain": 0.8, "pan": 0.1 },
+    { "at": 32.05, "sound": "step", "with": [0.9, 43], "gain": 0.7, "pan": 0.3 }, { "at": 32.3, "sound": "step", "with": [1, 38], "gain": 0.8, "pan": 0.25 }, { "at": 32.55, "sound": "step", "with": [1, 40], "gain": 0.9, "pan": 0.2 }, { "at": 32.78, "sound": "step", "with": [1.1, 36], "gain": 1.1, "pan": 0.2 },
+    { "at": 32.85, "sound": "whoosh", "with": [1.0, true, 0.45], "gain": 0.6, "hall": 0.3 },
+    { "at": 35.1, "sound": "step", "with": [1.1, 36], "gain": 1.1, "pan": -0.25 }, { "at": 35.25, "sound": "step", "with": [1, 40], "gain": 1, "pan": -0.3 }, { "at": 35.62, "sound": "step", "with": [0.9, 43], "gain": 0.8, "pan": -0.35 },
+    { "at": 34.6, "sound": "applause", "with": [1.3], "gain": 0.55, "hall": 0.2 },
+    { "at": 36, "sound": "wind", "with": [1.5], "gain": 0.8 },
+    { "at": 39, "sound": "chopper", "with": [1.25], "gain": 0.5 },
+    { "at": 41.7, "sound": "splat", "gain": 0.9, "pan": -0.25 }, { "at": 42, "sound": "puff", "gain": 0.7, "pan": 0.3 }, { "at": 42.5, "sound": "splat", "with": [1, 50], "gain": 0.95, "pan": -0.2 },
+    { "at": 42.8, "sound": "puff", "gain": 0.6 }, { "at": 43, "sound": "splat", "gain": 0.5, "pan": 0.3 }, { "at": 43.5, "sound": "splat", "with": [1, 48], "gain": 1, "pan": -0.25 }, { "at": 43.8, "sound": "puff", "gain": 0.6, "pan": 0.3 },
+    { "at": 44, "sound": "boom", "with": [0.6], "gain": 0.6, "hall": 0.3 }, { "at": 44.1, "sound": "groan", "with": [0.9, 40], "gain": 0.7, "pan": -0.35, "hall": 0.3 },
+    { "at": 44.2, "sound": "puff", "gain": 0.6, "pan": -0.3 }, { "at": 44.44, "sound": "puff", "gain": 0.6, "pan": -0.3 }, { "at": 44.68, "sound": "puff", "gain": 0.6, "pan": -0.3 },
+    { "at": 45.5, "sound": "puff", "gain": 0.6, "pan": 0.3 }, { "at": 45.74, "sound": "puff", "gain": 0.6, "pan": 0.3 }, { "at": 46.5, "sound": "puff", "gain": 0.6, "pan": -0.3 }, { "at": 46.74, "sound": "puff", "gain": 0.6, "pan": -0.3 }, { "at": 45.5, "sound": "groan", "with": [0.95, 36], "gain": 0.75, "pan": 0.35, "hall": 0.3 }
   ],
   "cover": { "picture": "cover-01.jpg", "at": 0.9, "words": [
-    { "kind": "veil", "at": 0, "until": 9, "side": "bottom", "dark": 0.82, "reach": 62, "in": 0.01 },
-    { "kind": "card", "at": 0, "until": 9, "y": 740, "tight": true, "lines": [["kicker", "BRIELTJE", 0], ["pill", "GAME NIGHT", 0], ["date", "{date}", 0], ["place", "{place}", 0], ["free", "Spelers en kijkers welkom", 0], ["web", "brieltje.be/inschrijven", 0]] },
-    { "kind": "card", "at": 0, "until": 9, "y": 1490, "lines": [["with", "In samenwerking met", 0], ["logo", "brand/partners/gezinsbond-smetlede-impe-papegem.png", 0]] }
+    { "kind": "veil", "at": 0, "until": 9, "side": "bottom", "dark": 0.82, "reach": 76, "in": 0.01 },
+    { "kind": "card", "at": 0, "until": 9, "y": 548, "scale": 0.74, "tight": true, "lines": [["kicker", "BRIELTJE", 0], ["pill", "GAME NIGHT", 0], ["date", "{date}", 0], ["place", "{place}", 0], ["free", "Spelers en kijkers welkom", 0], ["web", "brieltje.be/inschrijven", 0]] },
+    { "kind": "card", "at": 0, "until": 9, "y": 1080, "scale": 0.8, "lines": [["with", "In samenwerking met", 0], ["logo", "brand/partners/gezinsbond-smetlede-impe-papegem.png", 0]] }
   ] }
 }

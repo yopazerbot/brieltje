@@ -234,6 +234,33 @@ export function chopper(dur, near = () => 1, g = 1, rnd = chance(41)) {
     return ((low1 - h(low1, cut(45))) * (0.35 + 2.6 * beat) * 1.6 + Math.sin(TAU * q) * 0.012 + Math.sin(TAU * q * 1.505) * 0.008) * near(t) * g;
   });
 }
+/** A quad's one big cylinder, coming nearer: `from` and `to`: how hard it turns (0 to 1), at first and at last. */
+export function motor(dur, from = 0.35, to = 0.75, g = 1, rnd = chance(83)) {
+  const a = low(), b = low(), n = low(), h = low();
+  let p = 0;
+  return make(dur, (t) => {
+    const k = t / dur, rev = from + (to - from) * k, near = (0.3 + 0.7 * k * k) * Math.min(1, t / 0.04, (dur - t) / 0.06);
+    p = (p + (38 + 44 * rev) / SR) % 1;
+    const bang = Math.exp(-p * (5 + 4 * rev)), body = b(a(bang + 0.5 * bang * rnd(), cut(1500)), cut(700 + 900 * k)), rasp = n(rnd(), cut(3200)) * bang * 0.12;
+    return Math.tanh((body - h(body, cut(40)) + rasp) * 2.6) * near * 0.42 * g;
+  });
+}
+/** Hands clapping, a dozen people's. */
+export function applause(dur, g = 1, rnd = chance(89)) {
+  const claps = [];
+  for (let who = 0; who < 12; who++) for (let t = 0.1 * Math.abs(rnd()) + 0.02 * who; t < dur; t += 0.21 + 0.05 * Math.abs(rnd()) + 0.004 * who) claps.push([t, 0.5 + 0.5 * Math.abs(rnd()), who % 2]);
+  claps.sort((x, y) => x[0] - y[0]);
+  return [0, 1].map((side) => {
+    const a = ring(1050, 1.6), b = ring(1900, 1.8);
+    let i = 0, e = 0;
+    return make(dur, (t) => {
+      while (i < claps.length && claps[i][0] <= t) (e = Math.max(e, claps[i][1] * (claps[i][2] === side ? 1 : 0.55))), i++;
+      e *= Math.exp(-1 / (0.007 * SR));
+      const x = rnd() * e;
+      return (a(x) * 1.6 + b(x)) * 0.8 * Math.min(1, t / 0.15, (dur - t) / 0.4) * g;
+    });
+  });
+}
 /** A step on wood. */
 export const step = (g = 1, n = 45, rnd = chance(43)) => { const a = ring(hz(n) * 2, 4), b = ring(hz(n) * 5.1, 5), l = low(); return make(0.16, (t) => { const x = rnd() * Math.exp(-t / 0.006); return (a(x) * 5 + b(x) * 2.6 + l(x, 0.08) * 1.2) * 1.5 * g * Math.min(1, (0.16 - t) * 40); }); };
 /** A dart in its board. */

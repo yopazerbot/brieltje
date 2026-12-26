@@ -49,6 +49,7 @@ import { jumps } from './jumps.mjs';
 import { cameraWay, motion } from './path.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
+const SHARED = resolve(HERE, '../../../web/shared');
 const o = options({
   dist: '', url: '', out: '', port: '9345', serve: '8795', quality: 'ultra', ffmpeg: 'ffmpeg', opening: '',
   size: '', fps: '', moments: '8', shutter: '0.5', scale: '1.5', samples: '', grain: '0.8', at: '', each: '6', crf: '9',
@@ -102,10 +103,10 @@ function serve(dir, port) {
       q.on('error', () => r.destroy());
       return;
     }
-    const own = path.startsWith('/film/');
-    let p = normalize(own ? path.slice(6) : path).replace(/^([/\\])+/, '');
+    const shared = path.startsWith('/film/shared/'), own = path.startsWith('/film/'); // shared: the game's own rules, for where its track and its fences are
+    let p = normalize(own ? path.slice(shared ? 13 : 6) : path).replace(/^([/\\])+/, '');
     if (!p || /[/\\]$/.test(p)) p += 'index.html';
-    const root = own ? HERE : resolve(dir || '.'), f = resolve(root, p);
+    const root = shared ? SHARED : own ? HERE : resolve(dir || '.'), f = resolve(root, p);
     try {
       if (!f.startsWith(resolve(root) + sep) || (own && extname(f) !== '.mjs') || (!own && !dir)) throw new Error('not here');
       const s = statSync(f);

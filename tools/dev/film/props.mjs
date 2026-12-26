@@ -45,7 +45,8 @@ export function props(S, B) {
 
   /**
    * Other players, drawn as their own page would send them: { name, look (net/figureLook), way: keys or at: [x, z], yaw or to
-   * (what they look at), weapon, aim, crouch, chute, from, until }, or spot: [x, y, z] in the world itself. Gives back
+   * (what they look at), weapon, aim, crouch, chute, from, until }, or spot: [x, y, z] in the world itself, or what gives
+   * [x, y, z, yaw] at any moment (who sits on something that goes). Gives back
    * { now, shoot(at, colour, size) } for each by its name.
    */
   S.players = (list) => {
@@ -59,12 +60,13 @@ export function props(S, B) {
       const now = { name: p.name, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, fy: 0, alive: true, armed: !!p.weapon, aim: p.aim ?? !!p.weapon, c: !!p.crouch, flying: false, w: p.weapon || 'rifle', d: null, chute: !!p.chute, open: !!p.chute, safe: false, rl: false, gs: 0, warp: 0, age: 0 };
       let y = NaN;
       const set = () => {
-        const r = route?.(S.t), x = r ? r.x : still[0], z = r ? r.z : still[2], up = r ? r.y : still[1];
+        const r = route?.(S.t), rides = typeof still === 'function' ? still() : null, [sx, sy, sz] = rides ?? still ?? [];
+        const x = r ? r.x : sx, z = r ? r.z : sz, up = r ? r.y : sy;
         y = Number.isNaN(up) ? ground(x, z, Number.isNaN(y) ? 60 : y + 1.2) : up;
         const ahead = r && Math.hypot(r.vx, r.vz) > 0.2 ? Math.atan2(-r.vx, -r.vz) : now.fy;
-        const yaw = to ? Math.atan2(-(to[0] - x), -(to[2] - z)) : p.yaw ?? ahead;
+        const yaw = to ? Math.atan2(-(to[0] - x), -(to[2] - z)) : rides?.[3] ?? p.yaw ?? ahead;
         const pitch = to && !Number.isNaN(to[1]) ? Math.atan2(to[1] - (y + 1.5), Math.hypot(to[0] - x, to[2] - z)) : 0;
-        Object.assign(now, { x, y, z, yaw, pitch, fy: p.weapon ? yaw : ahead });
+        Object.assign(now, { x, y, z, yaw, pitch, fy: p.weapon || rides ? yaw : ahead });
       };
       set();
       A.avatars.get(p.name).track = {
@@ -133,26 +135,116 @@ export function props(S, B) {
   /**
    * Horse `i` (0 brown, 1 chestnut, 2 grey) along its keys; its gait goes by its pace (m/s: 1.6 a walk, 4 a trot, 8 a gallop).
    * `rider`: the name of one of S.players, who sits on it. The game moves it as one that was whistled for, or as someone else's.
+   * `fence`: the number of one in the jumping ring (shared/jumping.json): straight at it and over it on the big round, at `pace`
+   * (m/s), over its first pole at `over` seconds (the game's); no keys then. That pole lights up before it, as it does for who rides.
+   * `look`: the rider made here, sitting on it from the start.
    */
-  S.horse = async (i, keys, { rider = null, ...how } = {}) => {
-    const H = B.horses, h = H.horses[i], { state, track, called } = h ? { ...h, called: H.called } : {}, route = S.route(keys, how);
+  S.horse = async (i, keys, { rider = null, look, fence, pace = 7.2, over = 1, ...how } = {}) => {
+    const H = B.horses, h = H.horses[i], { state, track, called } = h ? { ...h, called: H.called } : {}, route = keys && S.route(keys, how);
+    const jumps = fence === undefined ? null : await leaps(fence, pace, over);
     let heading = null;
     const run = () => {
+      if (jumps) return jumps.at(S.gone);
       const p = route(S.t), speed = Math.hypot(p.vx, p.vz);
       if (speed > 0.1 || heading === null) heading = Math.atan2(p.vx, p.vz);
       return { x: p.x, z: p.z, heading, speed };
     };
     if (rider) {
       h.state = { ...state, rider };
-      h.track = { at: (_, q) => { const p = run(); return ([q[0], q[1], q[2], q[3], q[4]] = [p.x, p.z, p.heading, p.speed, 0]), true; }, push() {}, clear() {} };
+      h.track = { at: (_, q) => { const p = run(); return ([q[0], q[1], q[2], q[3], q[4]] = [p.x, p.z, p.heading, p.speed, p.jump ?? 0]), true; }, push() {}, clear() {} };
     } else H.called = (j, ms) => (j === i ? run() : called.call(H, j, ms));
     h.y = ground(run().x, run().z);
     S.back(() => Object.assign(h, { state, track }) && (H.called = called));
+    if (look) S.players([{ name: rider, look, spot: () => [h.x, h.y, h.z, h.yaw + Math.PI] }]);
+    if (jumps) S.lately(() => {
+      const left = jumps.up - S.gone; // until it takes off (s); then the light goes
+      B.jumping.ring?.shine(jumps.fence.i, false, Math.max(0, Math.min(1, left > 0 ? 1.2 - left : 1 + left * 2)));
+    });
     for (let k = 0; k < 60 && !h.fine; k++) {
       await S.pass(0.25); // the finer one comes as you are near
       await S.clock.wait(100);
     }
     return h;
+  };
+
+  /** The way of a horse over a fence of the big round: straight, a canter's `pace`, the jump that fits it by the game's own rules. */
+  const leaps = async (no, pace, over) => {
+    const { takeOff, riseAt } = await import('./shared/jumping.mjs');
+    const J = B.jumping, f = J.ride.course.fences.find((q) => q.no === no);
+    const small = J.stands;
+    J.stands = 1;
+    S.back(() => (J.stands = small));
+    const jump = takeOff(f.high[1], f.deep[1], pace), up = over - jump.off / pace; // up: when it takes off
+    return {
+      fence: f, jump, up,
+      at: (t) => {
+        const d = (t - over) * pace;
+        return { x: f.x + f.dx * d, z: f.z + f.dz * d, heading: f.yaw, speed: pace, jump: riseAt(jump, t - up) };
+      },
+    };
+  };
+
+  /**
+   * A quad ('quad1', 'quad2') or a mountain bike ('track1' …) on the track in the woods (shared/trail.mjs). It is ridden before the shot
+   * by the game's own driving, `from` metres along the `line` ('loop', or the bikes' own 'side') at no more than `top` m/s, and that ride is
+   * played back in the shot, so it leans, flies and lands as it does in the game. people: [{ name, look }], who drives and who
+   * sits behind. `lead`: how long into the ride the shot begins (s). Gives back { at(t), log }: where it is, and how the ride went.
+   */
+  S.trail = async (id, { people, from, line = 'loop', top = 9, speed = top, lead = 1.2 }) => {
+    const { trailLine } = await import('./shared/trail.mjs');
+    const L = trailLine(line), quad = id.startsWith('quad'), k = quad ? B.carById(id) : B.bikes.byId.get(id), round = L.long;
+    for (let i = 0; i < 80 && !k.ready; i++) {
+      await S.pass(0.25); // it comes in as you are near
+      await S.clock.wait(80);
+    }
+    if (!k.ready) throw new Error(`no ${id} yet: is the camera near the track?`);
+    const spot = (s) => L.at(line === 'loop' ? ((s % round) + round) % round : Math.max(0, Math.min(round, s)));
+    const was = { x: k.x, y: k.y, z: k.z, yaw: k.yaw, speed: k.speed, driver: k.driver, passenger: k.passenger, rider: k.rider, track: k.track };
+    const [x0, z0, dx0, dz0] = spot(from);
+    Object.assign(k, { x: x0, z: z0, y: ground(x0, z0, 60), yaw: Math.atan2(-dx0, -dz0), speed });
+    if (quad) Object.assign(k, { vx: dx0 * speed, vz: dz0 * speed, turn: 0, vy: 0, air: false, fresh: true, driver: null }), (k.rig.lastY = NaN);
+    else k.springs.rest(), (B.bikes.mounted = id);
+    const seconds = S.shot.seconds + lead + 0.5, dt = 1 / 60, ride = [], log = [];
+    let s = from;
+    for (let t = 0; t <= seconds; t += dt) {
+      ride.push([k.x, k.y, k.z, k.yaw, k.steer ?? 0]);
+      let best = 1e9, at = s;
+      for (let d = -1; d <= 3; d += 0.25) {
+        const [x, z] = spot(s + d), e = Math.hypot(x - k.x, z - k.z);
+        if (e < best) (best = e), (at = s + d);
+      }
+      s = at;
+      const v = Math.max(1, k.speed), way = (d) => { const [, , dx, dz] = spot(s + d); return Math.atan2(-dx, -dz); }, turn = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+      const [x, z, dx, dz] = spot(s + 1.6 + 0.42 * v), out = (L.bank?.(s + 1.6 + 0.42 * v) ?? 0) * 0.6;
+      let most = top; // no faster than the bend ahead takes
+      for (let d = 3; d <= Math.max(9, (v * v) / 9 + 6); d += 3) most = Math.min(most, Math.max(3.2, Math.sqrt((L.bank?.(s + d) ? 10 : 6) / Math.max(1e-3, Math.abs(turn(way(d + 3), way(d))) / 3))));
+      const err = turn(Math.atan2(-(x - dz * out - k.x), -(z + dx * out - k.z)), k.yaw);
+      const keys = { steer: Math.max(-1, Math.min(1, -err * 2.6)), throttle: v < most ? 1 : 0, brake: v > most + 1 ? 0.7 : 0, handbrake: false };
+      const hit = quad ? k.drive(dt, keys, []) : B.bikes.ride(dt, keys, []);
+      if (quad) k.update(dt, true);
+      const over = k.y - ground(k.x, k.z, k.y + 0.5);
+      if (hit > 1.5) log.push(`hit ${hit.toFixed(1)} at ${t.toFixed(2)} s`);
+      if (Math.round(t * 60) % 6 === 0) log.push([+(t - lead).toFixed(2), +s.toFixed(1), +k.speed.toFixed(1), +over.toFixed(2), +best.toFixed(2)].join(' '));
+    }
+    if (!quad) B.bikes.mounted = null;
+    const at = (t) => {
+      const i = Math.max(0, Math.min(ride.length - 1.001, (t + lead) * 60)), a = ride[Math.floor(i)], b = ride[Math.floor(i) + 1], f = i % 1;
+      return a.map((v, j) => v + (j === 3 ? Math.atan2(Math.sin(b[3] - v), Math.cos(b[3] - v)) : b[j] - v) * f);
+    };
+    const sits = () => at(S.gone).slice(0, 4);
+    S.players(people.map((p) => ({ ...p, spot: sits })));
+    k.track = { at: (_, q) => (at(S.gone).forEach((v, j) => (j < q.length || j < 4) && (q[j] = v)), true), push() {}, clear() {}, shown: null };
+    const [x, y, z, yaw] = at(S.gone);
+    Object.assign(k, { x, y, z, yaw, fresh: true }, quad ? { driver: people[0].name, passenger: people[1]?.name ?? null } : { rider: people[0].name });
+    if (quad) k.rig.lastY = NaN;
+    else k.springs.rest();
+    S.back(() => {
+      Object.assign(k, was, { fresh: true });
+      k.track.clear();
+      if (quad) k.rig.lastY = NaN;
+      else k.springs.rest();
+    });
+    return { at, log, ride };
   };
 
   /** The party on in the Sparrenhof's hall, `at` seconds into it (its band plays; the ball's light goes round). The camera is in the hall. */
@@ -165,6 +257,21 @@ export function props(S, B) {
     if (!k()?.ours) throw new Error('no party: its switch is not made yet, is the camera in the hall?');
     k().since = S.clock.now() / 1000 - at;
     S.back(() => (k().since = null));
+  };
+
+  /** The one with the drinks in the hall's crowd (world/lanCrowd.ts) stands at a stop of the round, `n` in lan_hall_places.json, out of the aisle. */
+  S.drinks = async (n = 3) => {
+    const crowd = () => B.lan()?.party?.crowd;
+    for (let i = 0; i < 60 && !crowd(); i++) {
+      await S.pass(0.25); // they come in as you are near
+      await S.clock.wait(60);
+    }
+    const C = crowd(), p = C?.people.find((q) => q.role === 'walk'), at = C?.way[n], next = C?.way[(n + 1) % C.way.length];
+    if (!p) throw new Error('nobody in the hall yet: is the camera in it?');
+    Object.assign(p.e, { x: at.x, z: at.z, yaw: Math.atan2(at.x - next.x, at.z - next.z) });
+    C.to = (n + 1) % C.way.length;
+    C.stands = 120;
+    S.back(() => (C.stands = 1));
   };
 
   /** The game that stands there (shared/toy_places.json), once its own parts are made: the camera has to be near it. */
