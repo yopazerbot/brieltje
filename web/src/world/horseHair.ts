@@ -136,7 +136,7 @@ void RE_Direct_Mane(const in IncidentLight directLight, const in vec3 geometryPo
   float hSide = smoothstep(-0.25, 0.6, nl), hEdge = 1.0 - saturate(dot(geometryNormal, geometryViewDir));
   float hBack = pow(saturate(-dot(geometryViewDir, directLight.direction)), 3.0) * (0.35 + 0.65 * hEdge * hEdge);
   float hShine = mix(1.0, 1.9, uWet);
-  reflectedLight.directSpecular += directLight.color * (hSide * hShine * (hOut * 0.016 * hGlint + hThrough * (0.002 + 0.34 * hOwn)) + hBack * (hOwn * 0.7 + 0.008));
+  reflectedLight.directSpecular += directLight.color * (hSide * hShine * (hOut * 0.0046 * hGlint * hGlint + hThrough * (0.0006 + 0.34 * hOwn)) + hBack * (hOwn * 0.7 + 0.005)) /* (with a low sun behind you the whole tail has the shine: black hair stays black) */;
   reflectedLight.directDiffuse += directLight.color * hIn * 0.8 * BRDF_Lambert(hOwn);
 }
 #undef RE_Direct
