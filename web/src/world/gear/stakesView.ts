@@ -69,6 +69,8 @@ interface Row {
   creak: number;
   level: number;
   pushed: boolean;
+  /** What it looks like now, standing still: another as stakes go (GearBatch.whole) */
+  now: object;
 }
 
 const M = Array.from({ length: 6 }, () => new THREE.Matrix4());
@@ -79,8 +81,8 @@ const UP = new THREE.Vector3(0, 1, 0);
 const look: Look = {};
 const near: THREE.Vector3[] = [];
 
-/** The parts of one row, for the room it takes as one piece. */
-export const ROW = [...Array(5).fill(['pole2', 'mound0', 'lash1_2']).flat(), 'rail0', 'rail1', 'prop', 'prop'] as string[];
+/** The parts of one row at its most (three of its poles broken), for the room it takes as one piece. */
+export const ROW = [...Array(5).fill(['mound0', 'lash1_2']).flat(), 'pole2', 'pole2', ...Array(3).fill(['stump1', 'top0']).flat(), 'rail0', 'rail1', 'prop', 'prop', 'rag'] as string[];
 
 export class StakesView {
   private readonly rows = new Map<number, Row>();
@@ -154,12 +156,13 @@ export class StakesView {
       const drop = rail(u) - floor(u, RAIL_Z + 0.45).y;
       return { u, angle: Math.acos(clamp((drop + 0.05) / 0.72, 0.35, 0.95)) };
     });
-    return { id, at: new THREE.Vector3(x, y, z), yaw, a, b, up, age: 0, poles, ends, props, open: host.roofed(x, y + 1.2, z) ? 0 : 1, loose: random() < 0.5 ? 0 : 1, said: 0, creak: 0, level: 0, pushed: false };
+    return { id, at: new THREE.Vector3(x, y, z), yaw, a, b, up, age: 0, poles, ends, props, open: host.roofed(x, y + 1.2, z) ? 0 : 1, loose: random() < 0.5 ? 0 : 1, said: 0, creak: 0, level: 0, pushed: false, now: {} };
   }
 
   /** The server took stakes off it. */
   private wear(row: Row, up: number): void {
     row.up = up;
+    row.now = {};
     this.dirty = true;
     const n = row.poles.length;
     for (const p of row.poles) {
@@ -253,7 +256,7 @@ export class StakesView {
     }
     const was = row.pushed;
     row.pushed = most > 0.02;
-    if (row.pushed || was) this.dirty = true;
+    if ((row.pushed || was) && row.level < 2) this.dirty = true; // further off it doesn't show
     row.creak -= dt;
     if (most > 0.35 && row.creak <= 0 && far < 24) {
       row.creak = 0.5 + Math.random() * 0.8;
@@ -285,11 +288,12 @@ export class StakesView {
   draw(): void {
     for (const row of this.rows.values()) {
       if (row.level > 2) continue;
-      // One that is whole and stands still, further off, is drawn as one piece.
-      if (row.level > 0 && row.up === row.poles.length && row.age > LAST && !row.pushed) {
+      // One that stands still, further off, is drawn as one piece.
+      if (row.level > 0 && row.age > LAST && (!row.pushed || row.level > 1) && !row.poles.some((p) => p.gone >= 0 && p.gone <= FALL * 1.7)) {
         look.open = row.open;
-        look.paint = look.glow = look.hue = 0;
-        this.batch.whole(row, joint(M[5], ID, row.at.x, row.at.y, row.at.z, 0, row.yaw), row.level, look, () => this.row(row));
+        look.paint = look.glow = 0;
+        look.hue = 1 - row.up / row.poles.length;
+        this.batch.whole(row.now, joint(M[5], ID, row.at.x, row.at.y, row.at.z, 0, row.yaw), row.level, look, () => this.row(row));
       } else this.row(row);
     }
     if (this.batch.more) this.dirty = true;
@@ -312,11 +316,12 @@ export class StakesView {
     row.poles.forEach((p, i) => {
       const t0 = this.hit(i);
       if (age < t0) return;
-      bend = Math.max(bend, p.gone < 0 ? p.bend : 0);
+      const give = level < 2 ? p.bend : 0;
+      bend = Math.max(bend, p.gone < 0 ? give : 0);
       const drop = 1 - land(t0, t0 + 0.12, age, 0);
       const f = p.gone < 0 ? 0 : land(0, FALL, p.gone, p.fate === 'lie' ? 0.06 : 0.12);
-      const shiver = p.bend * (0.022 * Math.sin(this.clock * 27 + p.phase) + 0.012 * Math.sin(this.clock * 17 + 2 * p.phase));
-      let lean = LEAN + p.lean + 0.11 * p.bend + shiver + 0.10 * worn * (p.order % 2 ? 1 : -0.4);
+      const shiver = give * (0.022 * Math.sin(this.clock * 27 + p.phase) + 0.012 * Math.sin(this.clock * 17 + 2 * p.phase));
+      let lean = LEAN + p.lean + 0.11 * give + shiver + 0.10 * worn * (p.order % 2 ? 1 : -0.4);
       let twist = p.twist + 0.4 * shiver;
       let y = p.y;
       const lies = p.gone >= 0 && p.fate === 'lie';

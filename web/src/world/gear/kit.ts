@@ -105,13 +105,13 @@ function dress(m: THREE.MeshStandardMaterial, wood: boolean): void {
           vec4 gearTone = vec4( 0.0, 0.0, 0.0, 1.0 ); // one drawn by itself (a grenade in the air)
         #endif
         ${wood ? /* glsl */ `if ( gearTone.b > 0.01 && gearTone.b < 1.5 ) {
-          // Worn: scratches across the wood and raw places where it splintered.
-          vec2 g = vec2( atan( vGear.x, vGear.z ) * 5.0, vGear.y * 26.0 + vGear.x * 30.0 ), c = floor( g ), f = fract( g );
+          // Worn: raw places where it splintered, along the grain (which runs along v in the wood's picture).
+          vec2 g = vMapUv * vec2( 260.0, 48.0 ), c = floor( g ), f = fract( g );
           const vec2 k = vec2( 12.99, 78.23 );
           vec4 h = fract( sin( vec4( dot( c, k ), dot( c + vec2( 1.0, 0.0 ), k ), dot( c + vec2( 0.0, 1.0 ), k ), dot( c + 1.0, k ) ) ) * 43758.55 );
           f = f * f * ( 3.0 - 2.0 * f );
           float raw = smoothstep( 0.92 - 0.42 * gearTone.b, 1.0 - 0.36 * gearTone.b, mix( mix( h.x, h.y, f.x ), mix( h.z, h.w, f.x ), f.y ) );
-          diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.60, 0.42, 0.22 ), raw * 0.8 );
+          diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.56, 0.43, 0.27 ), raw * 0.7 );
         }` : ''}
         if ( gearTone.r > 0.01 ) diffuseColor.rgb = mix( diffuseColor.rgb, gearPink * ( 0.42 + 1.25 * sqrt( dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) ) ) ), gearTone.r );`)
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= 1.0 - gearTone.r;')
