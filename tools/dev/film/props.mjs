@@ -274,6 +274,27 @@ export function props(S, B) {
     S.back(() => (C.stands = 1));
   };
 
+  /**
+   * What the big screen in the hall beside the school says (world/lanScreens.ts). `count: false` leaves the countdown's tile out and
+   * the rest where it is: a film stays online for weeks, and a number of days is right on one of them.
+   */
+  S.screens = async ({ count = true } = {}) => {
+    const party = () => B.lan()?.party;
+    for (let i = 0; i < 60 && !party()?.screens; i++) {
+      await S.pass(0.25); // they come as you are near
+      await S.clock.wait(60);
+    }
+    const p = party(), s = p?.screens;
+    if (!s) throw new Error('no screens in the hall yet: is the camera in it?');
+    delete s.say; // the game's own again
+    if (!count) {
+      const say = s.say;
+      s.say = (words) => say.call(s, { ...words, count: '', unit: '' });
+      S.back(() => (delete s.say, p.say()));
+    }
+    p.say();
+  };
+
   /** The game that stands there (shared/toy_places.json), once its own parts are made: the camera has to be near it. */
   const table = async (id) => {
     const got = () => B.toys()?.play.tables.get(id);

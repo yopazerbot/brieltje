@@ -121,7 +121,7 @@
         { "at": [-29.63, 1.3, 393.17], "look": [-38.1, 2.05, 390.38], "lens": 31 }
       ] },
     { "name": "hall", "seconds": 5.2, "day": "2027-01-01T19:00", "mood": "night", "room": "hall", "calm": { "speed": 3 },
-      "js": "await stage.drinks(3);",
+      "js": "await stage.drinks(3); await stage.screens({ count: false });",
       "keys": [
         { "at": [7.4, 1.45, 4.5], "look": [17, 1.3, 4.1], "lens": 22 },
         { "at": [16.0, 1.38, 4.3], "look": [23.6, 1.72, 3.98], "lens": 22 }
