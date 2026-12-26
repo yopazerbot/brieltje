@@ -108,8 +108,9 @@
           tex[k] = { src: new URL(src, location.href).pathname, repeat: tx.repeat.toArray(), offset: tx.offset.toArray(), rotation: tx.rotation, center: tx.center.toArray() };
           stripped.push([m, k, tx]);
           m[k] = null;
-        } else if (tx && (tx.isCompressedTexture || (!tx.image?.src && !(tx.image instanceof HTMLImageElement) && !(tx.image instanceof ImageBitmap)))) {
-          // A texture drawn in code (canvas, data) or a compressed one of a model's own: glTF can't keep it; the material's colour stands in.
+        } else if (tx && (tx.isCompressedTexture || (tx.image instanceof ImageBitmap && !tx.image.width) || (!tx.image?.src && !(tx.image instanceof HTMLImageElement) && !(tx.image instanceof ImageBitmap)))) {
+          // A texture drawn in code (canvas, data), a compressed one of a model's own, or a picture let go of once the graphics
+          // chip had it: glTF can't keep it; the material's colour stands in.
           stripped.push([m, k, tx]);
           m[k] = null;
         }
@@ -138,6 +139,11 @@
   let kept = 0;
   for (const im of copies) {
     const g = im.geometry;
+    if (!g.attributes.position) { // its corners come from a picture (people, animals): nothing to carry over
+      console.log('left out:', im.name || im.type);
+      show(im, false);
+      continue;
+    }
     const corners = g.attributes.position.count;
     const uses = g.index ? g.index.count : corners;
     const near = [];
