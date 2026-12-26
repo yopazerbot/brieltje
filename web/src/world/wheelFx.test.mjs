@@ -7,8 +7,9 @@ import * as THREE from 'three';
 
 const code = readFileSync(new URL('./wheelFx.ts', import.meta.url), 'utf8').replace(/^import .*$/gm, '').replace(/^export /gm, '');
 const mood = { wet: 0, snow: 0 };
+let low = 1; // the light under the trees (world/daylight.ts woodLight)
 const PARTICLE = { puff: 0, glow: 1, chip: 2, wisp: 3 };
-const WheelFx = new Function('THREE', 'mood', 'PARTICLE', 'windAt', stripTypeScriptTypes(code, { mode: 'transform' }) + '\nreturn WheelFx;')(THREE, mood, PARTICLE, () => ({ x: 0, z: 0 }));
+const WheelFx = new Function('THREE', 'mood', 'PARTICLE', 'windAt', 'woodLight', stripTypeScriptTypes(code, { mode: 'transform' }) + '\nreturn WheelFx;')(THREE, mood, PARTICLE, () => ({ x: 0, z: 0 }), () => low);
 
 /** One second of a car at `speed` m/s on `mat`, its rear tyres sliding `slip`: the puffs thrown. */
 function second({ speed = 0, mat = 'asphalt', slip = 0, wet = 0, snow = 0, far = 5, amount = 1 }) {
@@ -45,11 +46,18 @@ test('a wet road gives spray and no smoke or dust; snow gives powder', () => {
   assert.ok(second({ speed: 18, snow: 1 }).length > 20);
 });
 
-test('the track in the woods is damp earth: a third of the dust, gone within a second; crumbs and no dust in rain and snow', () => {
+test('the track in the woods is damp earth: a thin wide haze, dimmer at dusk, no balls of dust; crumbs of it in rain, powder in snow', () => {
   const woods = second({ speed: 14, mat: 'track_damp' }), farm = second({ speed: 14, mat: 'track' });
-  assert.ok(woods.length > 2 && woods.length < farm.length * 0.45, `${woods.length} against ${farm.length}`);
-  assert.ok(woods.every((s) => s.life < 1 && s.size1 < 1.4));
-  for (const sky of [{ wet: 1 }, { snow: 1 }]) assert.ok(second({ speed: 14, mat: 'track_damp', ...sky }).every((s) => s.cell === PARTICLE.chip));
+  assert.ok(woods.length > 2 && woods.length < farm.length * 0.75, `${woods.length} against ${farm.length}`);
+  assert.ok(woods.every((s) => s.alpha <= 0.13 && s.size0 > 0.5 && s.size1 > 2 && s.life < 2.3));
+  assert.ok(second({ speed: 14, mat: 'forest', slip: 1 }).every((s) => s.cell === PARTICLE.chip || (s.alpha <= 0.13 && s.c === woods[0].c)), 'the same beside it');
+  const light = (hex) => new THREE.Color(`#${hex}`).r;
+  low = 0.55;
+  assert.ok(light(second({ speed: 14, mat: 'track_damp' })[0].c) < light(woods[0].c) * 0.7, 'as dim as the ground with a low sun');
+  low = 1;
+  assert.ok(second({ speed: 14, mat: 'track_damp', wet: 1 }).every((s) => s.cell === PARTICLE.chip));
+  const snow = second({ speed: 14, mat: 'track_damp', snow: 1 });
+  assert.ok(snow.length > 8 && snow.every((s) => s.c === 'f2f5f8'), 'powder, as anywhere');
 });
 
 test('nothing far from the eye or on Low, less half way, and every puff knows the ground it fades out on', () => {

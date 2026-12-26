@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { sound } from '../sound';
 import type { CarFx, CarWater, CrashHit } from './car';
+import { woodLight } from './daylight';
+import { mood } from './mood';
 import type { Particles, Spawn } from './particles';
 import type { Splashes } from './splashes';
 import { PARTICLE } from './sprites';
@@ -38,11 +40,13 @@ function dustOf(what: string): string {
 
 /**
  * The dust a landing throws up, by the ground's material (none: the bare ground, earth and grass): gravel's grey,
- * earth's brown, a thinner pale one off grass; the bits thrown with it. None off paving.
+ * earth's brown, a thinner pale one off grass; the bits thrown with it. None off paving. Under trees and on the track
+ * there the earth is damp in winter: a thin dark haze (`haze`).
  */
-function landDust(mat: string): { color: string; bits: string; alpha: number } | null {
+function landDust(mat: string): { color: string; bits: string; alpha: number; haze?: boolean } | null {
+  if (/damp|mud|forest|leaves/i.test(mat)) return { color: '#6a5642', bits: '#4c4128', alpha: 0.13, haze: true };
   if (/gravel|sand/i.test(mat)) return { color: '#bdb5a6', bits: '#8d877c', alpha: 0.5 };
-  if (!mat || /earth|soil|mud|field|forest|leaves/i.test(mat)) return { color: '#9b8466', bits: '#5e4a35', alpha: 0.45 };
+  if (!mat || /earth|soil|field/i.test(mat)) return { color: '#9b8466', bits: '#5e4a35', alpha: 0.45 };
   if (/grass|lawn|meadow|moss/i.test(mat)) return { color: '#a89a78', bits: '#55662f', alpha: 0.3 };
   return null;
 }
@@ -88,21 +92,26 @@ export class Crash {
    * A car coming down on the ground (world/car.ts landed: `h.speed` m/s downwards, `h.what` the ground's material,
    * (nx, nz) the way it points): a puff of dust round its wheels off gravel, earth or grass, more the harder it
    * lands, and from about 6 m/s down a crunch, softer than a crash's. Nothing on paving but the thump the car makes.
+   * Wet ground gives no dust, only the bits; lying snow gives powder.
    */
   land(h: CrashHit): void {
     const now = performance.now();
     if (now - this.lastLand < 150) return;
     this.lastLand = now;
     const k = Math.min(1, (h.speed - 1) / 7); // 0 a small hop .. 1 about a 3 m drop
-    const dust = landDust(h.what);
+    const under = landDust(h.what);
+    const snow = mood.snow > 0.4;
+    const dust = snow ? { color: '#e8edf2', bits: '#eef2f6', alpha: 0.3, haze: false } : under;
     if (dust && h.speed > 1.5) {
       const s = this.s;
-      const n = Math.round((6 + 18 * k) * this.particles.budget);
+      const dry = snow ? 1 : 1 - Math.min(1, mood.wet * 1.6);
+      const n = Math.round((6 + 18 * k) * this.particles.budget * dry);
       const [rx, rz] = [-h.nz, h.nx]; // to the car's right
+      const [far, wide] = h.wheels ?? [1.45, 0.9];
       for (let i = 0; i < n; i++) {
-        // From under the four wheels (2.9 m apart, 1.6 m across), blown out sideways and along, low.
-        const along = (i % 2 ? 1.45 : -1.45) + (Math.random() - 0.5) * 0.6;
-        const across = (i % 4 < 2 ? 0.9 : -0.9) + (Math.random() - 0.5) * 0.4;
+        // From under the four wheels, blown out sideways and along, low.
+        const along = (i % 2 ? far : -far) + (Math.random() - 0.5) * 0.6;
+        const across = (i % 4 < 2 ? wide : -wide) + (Math.random() - 0.5) * 0.4;
         const out = (0.8 + 1.6 * k) * (0.5 + Math.random());
         s.x = h.x + h.nx * along + rx * across;
         s.y = h.y + Math.random() * 0.15;
@@ -111,8 +120,8 @@ export class Crash {
         s.vy = 0.3 + Math.random() * (0.4 + 0.8 * k);
         s.vz = rz * Math.sign(across) * out + (Math.random() - 0.5);
         s.stretch = 0;
-        Object.assign(s, { ground: h.y - 0.05, life: 1 + Math.random() * 1.2, size0: 0.25, size1: 1 + 1.2 * k, alpha: dust.alpha, cell: PARTICLE.puff, drag: 2.6, gravity: -0.1, spin: (Math.random() - 0.5) * 1.5 });
-        s.c0.set(dust.color);
+        Object.assign(s, { ground: h.y - 0.05, life: 1 + Math.random() * 1.2, size0: dust.haze ? 0.5 : 0.25, size1: (dust.haze ? 1.9 : 1) + 1.2 * k, alpha: dust.alpha, cell: PARTICLE.puff, drag: 2.6, gravity: -0.1, spin: (Math.random() - 0.5) * 1.5 });
+        s.c0.set(dust.color).multiplyScalar(dust.haze ? woodLight() : 1);
         s.c1.copy(s.c0).multiplyScalar(1.08);
         this.particles.spawn(s);
       }

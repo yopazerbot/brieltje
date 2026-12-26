@@ -766,6 +766,29 @@ test('a car someone else drives is drawn in the air from its track, its wheels h
   assert.ok(!car.flying && car.hang < 0.01, 'on its wheels again');
 });
 
+test('a car someone else drives that stops dead crashed into what is before it; with nothing there it did not', () => {
+  const onCrash = Car.onCrash;
+  const stops = (touching, trees = []) => {
+    const seen = [];
+    let now = 0;
+    const car = vehicle();
+    car.noise.owner = car;
+    Object.assign(car.world, { touching });
+    Object.assign(car, { trees, pose: [], track: { at: (time, pose) => (pose.splice(0, 5, 0, 0, -12 * Math.min(now, 1), 0, 0), true) } });
+    Car.onCrash = (h) => seen.push(h.what);
+    try {
+      for (let i = 0; i < 120; i++) (now = i / 60), car.update(1 / 60, false);
+    } finally {
+      Car.onCrash = onCrash;
+    }
+    return { seen, thumps: car.thumps.length };
+  };
+  assert.deepEqual(stops(() => null), { seen: [], thumps: 0 }, 'no cloud of a wall that is not there');
+  const wall = stops(() => ({ mat: 'red_brick' }));
+  assert.ok(wall.seen.length >= 1 && wall.seen[0] === 'red_brick' && wall.thumps >= 1);
+  assert.equal(stops(() => null, [{ x: 0, z: -14.5, r: 0.3 }]).seen[0], 'tree');
+});
+
 test('the snow on a car: the wind takes it off, whoever gets in wipes the windows, a crash shakes it off, and it comes back as it snows on', () => {
   const car = vehicle();
   car.noise.owner = car;

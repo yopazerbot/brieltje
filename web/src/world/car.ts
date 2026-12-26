@@ -117,6 +117,8 @@ export interface CrashHit {
   what: string;
   /** It came down on the ground (`speed` m/s downwards, `what` the ground's material), no crash (world/crash.ts land) */
   land?: boolean;
+  /** Landing: how far its wheels are from its middle, along and across (m) */
+  wheels?: [number, number];
 }
 
 /** Something round the car can't drive through: a player, a tree trunk. */
@@ -1094,7 +1096,7 @@ export class Car {
       this.speed *= k;
     }
     const [fx, fz] = this.forward;
-    Car.onCrash({ x: this.x, y: this.y + 0.1, z: this.z, nx: fx, nz: fz, speed, what: mat ?? '', land: true });
+    Car.onCrash({ x: this.x, y: this.y + 0.1, z: this.z, nx: fx, nz: fz, speed, what: mat ?? '', land: true, wheels: [this.axle.base / 2, this.axle.track / 2] });
   }
 
   private free(x: number, z: number, yaw: number, others: Obstacle[]): boolean {
@@ -1573,9 +1575,9 @@ export class Car {
     if (local) this.flying = this.air;
     if (jump || this.still < 30) this.ground(dt, jump, local);
     else this.settle(dt); // standing still: it keeps the plane it found
-    // Someone else's car stopping dead (it hit something): a thump from it.
+    // Someone else's car stopping dead with something before it: it hit that, with a thump. With nothing there it only came
+    // down off a jump, or its way was put right (a quad on the track left a white ball of a wall's dust behind each time).
     if (!local && along < -18 && this.knock <= 0) {
-      this.noise.thump(this.x, this.y, this.z, Math.min(10, -along / 4));
       this.knock = 0.4;
       // Its front (or back, reversing) went into something: what is there.
       const [fx, fz] = this.forward;
@@ -1584,7 +1586,10 @@ export class Car {
       const z = this.z + fz * way * this.halfL;
       const at = this.world.touching(x + fx * way * 0.3, z + fz * way * 0.3, this.y + CLEAR, this.y + this.spec.height, 0.4, this.key);
       const tree = this.trees.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + 0.6);
-      Car.onCrash({ x, y: this.y + 0.55, z, nx: -fx * way, nz: -fz * way, speed: Math.min(20, -along / 6), what: tree ? 'tree' : at?.key ?? at?.mat ?? at?.name ?? '' });
+      if (tree || at) {
+        this.noise.thump(this.x, this.y, this.z, Math.min(10, -along / 4));
+        Car.onCrash({ x, y: this.y + 0.55, z, nx: -fx * way, nz: -fz * way, speed: Math.min(20, -along / 6), what: tree ? 'tree' : at?.key ?? at?.mat ?? at?.name ?? '' });
+      }
     }
     // How hard the tyres slide: at the wheel from the tyres themselves (world/carGrip.ts), from 0.4 m/s of
     // slide to all out at 4.4 m/s; others' cars from how they move.

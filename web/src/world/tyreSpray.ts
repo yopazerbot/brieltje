@@ -8,15 +8,17 @@ import { waterLevel } from './water';
 /**
  * Spray from the tyres on a wet road (world/weather.ts: mood.wet, which it only reads): behind each
  * wheel of a car or a bike that goes faster than a walk, a fine grey mist drawn along after it and a
- * few drops thrown up from the tread. More the wetter it is and the faster it goes; a little on grass,
- * none through a ford (world/splashes.ts throws the water there). From the shared particle pools
- * (world/particles.ts), fewer on Low; the mist takes the day's light, so at night it is dark.
+ * few drops thrown up from the tread. More the wetter it is and the faster it goes; a little on grass and
+ * earth, there a wider and thinner mist with the earth's colour in it (few small puffs show as separate balls), and
+ * none where snow lies on that; none through a ford (world/splashes.ts throws the water there). From the
+ * shared particle pools (world/particles.ts), fewer on Low, and there no wider ones; the mist takes the day's light, so at night it is dark.
  */
 
 const MIST = new THREE.Color('#ccd2d6');
+const MUDDY = new THREE.Color('#a39c8f');
 const DROP = new THREE.Color('#dfe7e8');
 /** Paved or not, by the material the ground under it is (as world/car.ts tells rough ground) */
-const ROUGH = /grass|lawn|meadow|field|earth|soil|mud|gravel|sand|hedge|leaves|moss|forest/i;
+const ROUGH = /grass|lawn|meadow|field|earth|soil|mud|gravel|sand|hedge|leaves|moss|forest|track|dirt/i;
 
 interface Wheels {
   x: number;
@@ -59,6 +61,7 @@ export class TyreSpray {
       w.rough = waterLevel(x, z) !== null || ROUGH.test(this.world.groundAt(x, z, y + 0.5, 0.3).mat ?? 'grass');
     }
     if (waterLevel(x, z) !== null) return; // a ford: world/splashes.ts
+    if (w.rough && mood.snow > 0.4) return; // powder: world/wheelFx.ts
     const fast = Math.min(1, (speed - 3) / 17);
     // Per second over all its wheels: up to about 280 for a car flat out in a downpour, a quarter of it on grass.
     w.owed += dt * (bike ? 70 : 280) * wet * fast * (w.rough ? 0.25 : 1) * this.particles.budget;
@@ -67,7 +70,7 @@ export class TyreSpray {
     w.owed -= n;
     const fx = -Math.sin(yaw);
     const fz = -Math.cos(yaw);
-    const s = this.s;
+    const s = this.s, haze = w.rough && this.particles.budget > 0.5;
     for (let i = 0; i < n; i++) {
       // A wheel: the rear ones throw most, the front ones some; the bike's back wheel.
       const rear = bike || Math.random() < 0.7;
@@ -88,16 +91,16 @@ export class TyreSpray {
         s.vy = 0.4 + Math.random() * 0.9;
         s.vz = vz * 0.3 - fz * speed * 0.12 + fx * out;
         s.life = 0.4 + Math.random() * 0.5;
-        s.size0 = bike ? 0.1 : 0.16;
-        s.size1 = (bike ? 0.4 : 0.65) + speed * 0.02;
-        s.alpha = (0.06 + 0.08 * fast) * wet;
+        s.size0 = (bike ? 0.1 : 0.16) * (haze ? 2.5 : 1);
+        s.size1 = ((bike ? 0.4 : 0.65) + speed * 0.02) * (haze ? 2.2 : 1);
+        s.alpha = (0.06 + 0.08 * fast) * wet * (haze ? 0.45 : 1);
         s.cell = PARTICLE.puff;
         s.drag = 2.4;
         s.gravity = 0.3;
         s.spin = (Math.random() - 0.5) * 2;
         s.stretch = 0;
-        s.c0.copy(MIST);
-        s.c1.copy(MIST);
+        s.c0.copy(haze ? MUDDY : MIST);
+        s.c1.copy(s.c0);
       } else {
         // Drops off the tread, up and back, falling.
         s.x = wx - fx * 0.25;
