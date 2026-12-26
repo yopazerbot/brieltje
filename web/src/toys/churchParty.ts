@@ -102,7 +102,10 @@ export class ChurchSwitch extends PartyLever<ChurchParty> {
       this.leads = leads;
       this.moves = new ChurchLeads(dances);
       for (const f of Object.values(leads)) (f.group.visible = false), deps.group.add(f.group);
-    }).catch(() => (this.asked = false));
+    }).catch((e) => {
+      console.warn('the church party:', e); // (once: it is asked for again when somebody comes by)
+      this.asked = false;
+    });
   }
 
   private drop(): void {
