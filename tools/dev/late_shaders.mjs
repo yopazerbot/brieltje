@@ -16,6 +16,7 @@
 // (three's own order; the last numbers but a few are sets of bits: normals, copies, shadow maps, both sides, ...).
 import { readFileSync } from 'node:fs';
 import { CHALETS, TABLES } from '../../web/shared/christmasMarket.mjs';
+import { CHURCH_FLOOR, CHURCH_SWITCH, toMap } from '../../web/shared/churchParty.mjs';
 import { atStall, BEFORE } from '../../web/shared/marketPeople.mjs';
 import { BOARDS, DRUMS, KEYBOARDS, KICKERS, POOLS, SWITCHES, throwSpot } from '../../web/shared/toyPlaces.mjs';
 import { launch, options, startGame } from './cdp.mjs';
@@ -230,6 +231,20 @@ try {
     const go = (what) => `const c = briel.church().church, q = ${what}; briel.teleport(q.x, q.z, q.y, briel.player.yaw, 0); ${round}`;
     for (const [u, n, y] of [[-21, 0, 0], [-16, 0, 0.3], [-11.6, 0, 0.3], [0, 0, 0.3], [4, 4.4, 0.3], [8, 0, 0.8]]) await step(`in the church, at ${u}, ${n}`, go(`c.point([${u}, ${n}, ${y}])`), 4500);
     await step('a candle', 'briel.churchLife.setAll([[0, 60000], [5, 60000]]);', 2500);
+    // The hidden party there: the lever behind the altar, the lamps, the mirror ball, everybody dancing, you too, and back.
+    const plan = (u, n, yaw, pitch = 0) => { const [x, z] = toMap(u, n); return `briel.teleport(${x}, ${z}, ${CHURCH_FLOOR.up(x, z)}, ${yaw}, ${pitch});`; };
+    const lever = plan(10.22, 0.78, CHURCH_SWITCH.yaw, -0.6), up = CHURCH_SWITCH.yaw + Math.PI;
+    await step('round behind the altar', lever, 9000);
+    const old = await js('return briel.toys()?.play.near?.kind');
+    await step('the lever pulled', use, 1500);
+    await step('the lamps out, and the turn', plan(2, 0, up, 0.25), 6500);
+    await step('the party round you', `${plan(3.6, 0.5, up)} ${round}`, 9000);
+    await step('from the door', plan(-12.5, 0, up, 0.1), 5000);
+    await step('dancing there', `${plan(5, 1.9, up)} setTimeout(() => ${use.replace(';', '')}, 1500);`, 8000);
+    await step('back to the old lever', lever, 2500);
+    await step('the lights as they were', use, 7000);
+    console.log(`${old === 'lever' ? '     ' : 'FAIL '}the old lever: ${old === 'lever' ? 'pulled' : 'not offered'}`);
+    if (old !== 'lever') versions++;
     // Over the roofs round the square (src/roofs/), fetched when you come near: up a ladder, over a rope bridge, by the cat on
     // the ridge, along the single rope and off it, and down the cable.
     await b.waitFor('!!briel.roofs?.ways?.cat', 60000).catch(() => console.log('the ways over the roofs never came'));

@@ -4,9 +4,10 @@
 // one that isn't a move at all.
 // (pool in December: ?day=2027-04-20 behind the address, as for tools/dev/cafe_mp.mjs)
 // (the café's regular, who plays against whoever is alone: --game regular at the dart board, regularpool at the table)
-//   node tools/dev/games_mp.mjs --url http://localhost:5742/ --ports 9926,9927 [--game darts|pool|regular|regularpool|kicker|drums|keys|party|dance] [--quality medium] [--out <folder>]
+//   node tools/dev/games_mp.mjs --url http://localhost:5742/ --ports 9926,9927 [--game darts|pool|regular|regularpool|kicker|drums|keys|party|dance|church] [--quality medium] [--out <folder>]
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { CHURCH_FLOOR, CHURCH_SWITCH, greetsAt, jesusAt, toMap, toPlan } from '../../web/shared/churchParty.mjs';
 import { arrived, landed, launch, localOnly, options } from './cdp.mjs';
 
 const o = options({ url: 'http://localhost:5742/', ports: '9926,9927', out: '', quality: 'medium', game: 'darts' });
@@ -843,25 +844,121 @@ const regular = (kind, id, spawn, cafe) => ({
   },
 });
 
-const GAMES = { regular: regular('darts', 'sparrenhof', 'sparrenhof', 'briel.sparrenhof()'), regularpool: regular('pool', 'keet-pool', 'church', KEET), darts: DARTS, pool: POOL, kicker: KICKER, drums: DRUMS, keys: KEYS, party: PARTY, dance: DANCE };
+/** The hidden party in the church: the lever behind the altar, one and the same party on both pages, and what the server must not take. */
+const CHURCH = {
+  spawn: 'church',
+  cafe: 'briel.church()',
+  open: true, // its doors stand open
+  async run(alice, bob) {
+    const party = `briel.toys().play.tables.get('${CHURCH_SWITCH.id}')`, floor = `briel.toys().play.tables.get('${CHURCH_FLOOR.id}')`;
+    const state = (page) => page.evaluate(`(() => { const t = ${party}, l = t?.leads; return !t ? { t: null } : { t: t.t, offer: t.offer(), lever: t.lever, hi: t.hi, j: l && [l.jesus.group.position.x, l.jesus.group.position.z, l.jesus.group.visible], p: l?.priest.group.visible, crowd: t.crowd?.mesh?.count ?? null, show: { ...t.show } }; })()`);
+    const both = () => Promise.all([state(alice), state(bob)]);
+    const send = (page, m) => page.evaluate(`briel.toys().play.send({ t: 'toy', at: '${CHURCH_SWITCH.id}', do: 'party', ...${JSON.stringify(m)} })`, false);
+    const go = (page, u, n, yaw, pitch = 0) => walk(page, ...toMap(u, n), CHURCH_FLOOR.up(...toMap(u, n)), yaw, pitch);
+    const near = (page, kind) => page.waitFor(`briel.toys().play.near?.kind === '${kind}'`, 20000).then(() => true, () => false);
+    const down = CHURCH_SWITCH.yaw; // a camera that looks down the nave
+
+    for (const b of [alice, bob]) await b.waitFor(`Math.hypot(briel.player.x - ${CHURCH_SWITCH.x}, briel.player.z - ${CHURCH_SWITCH.z}) < 90`, 90000); // the trip to where they start
+    await landed(alice, bob);
+    ok('Bob walks in to the crossing', (await go(bob, 4.6, 0.6, down + Math.PI)) < 0.1);
+    ok('Alice walks round behind the altar', (await go(alice, CHURCH_SWITCH_AT[0] + 0.62, CHURCH_SWITCH_AT[1], down, -0.6)) < 0.1);
+    ok('the lever is offered to her', await near(alice, 'lever'), await alice.evaluate('briel.toys().play.offer?.line ?? "nothing"'));
+    ok('and not to him before the altar', (await bob.evaluate('briel.toys().play.near?.kind ?? null')) === null);
+    await send(bob, { on: 1 });
+    await bob.sleep(900);
+    let [p, q] = await both();
+    ok('nor does the server take it from him there', p.t === null && q.t === null, JSON.stringify([p.t, q.t]));
+    for (const on of [2, -1, 0.5, '1', null, true, [], {}]) await send(alice, { on });
+    await alice.sleep(900);
+    ok('made-up values do nothing', (await both()).every((e) => e.t === null));
+    await use(alice);
+    // (her hand goes there first, and the lever over slowly)
+    await Promise.all([alice, bob].map((b) => b.waitFor(`${party}?.t > 1.2`, 20000).catch(() => {})));
+    [p, q] = await both();
+    ok('Alice pulls it: it has begun for both, as far along', p.t > 0.3 && Math.abs(p.t - q.t) < 0.35 && p.lever === 1 && q.lever === 1, `${p.t?.toFixed(2)} s and ${q.t?.toFixed(2)} s`);
+    await shot(bob, 'church-bob-dark');
+    await alice.sleep(10000);
+    /** How far each page's Jesus is from where the rules have him at that page's own moment. */
+    const off = (e) => { const j = jesusAt(e.t * 1000, {}); return Math.hypot(e.j[0] - j.x, e.j[1] - j.z); };
+    [p, q] = await both();
+    ok('Jesus and the priest dance on both pages', !!p.j?.[2] && !!q.j?.[2] && p.p && q.p, JSON.stringify([p.j, q.j]));
+    if (p.j && q.j) ok('he is where he should be on both', off(p) < 0.05 && off(q) < 0.05, `${(100 * off(p)).toFixed(1)} and ${(100 * off(q)).toFixed(1)} cm`);
+    ok('the same light', Math.abs(p.show.spots - q.show.spots) < 0.05 && Math.abs(p.show.ball - q.show.ball) < 0.1, JSON.stringify([p.show.spots, q.show.spots]));
+    await Promise.all([shot(alice, 'church-alice'), shot(bob, 'church-bob')]);
+    // Who comes later: Bob goes off to the Sparrenhof and back, and finds the same party, as far along. (To the school it is 78 m: there he is still told of it.)
+    await bob.evaluate("briel.travel('sparrenhof')");
+    await bob.waitFor(`${party}?.t == null`, 30000).catch(() => {});
+    ok('at the Sparrenhof he hears no more of it', (await state(bob))?.t == null);
+    await bob.evaluate("briel.travel('church')");
+    await landed(bob);
+    ok('back in the crossing', (await go(bob, 4.6, 0.6, down + Math.PI)) < 0.1);
+    await bob.sleep(1500);
+    [p, q] = await both();
+    ok('who comes later is in the same party, as far along', q?.t != null && Math.abs(p.t - q.t) < 0.35 && !!q.j && off(q) < 0.05, `${p.t?.toFixed(2)} and ${q?.t?.toFixed(2)} s`);
+
+    // Bob stands before him where he dances next: he raises his hand to him, and Alice is told the same.
+    let leg = jesusAt(p.t * 1000 + 9000, {}).leg;
+    while (greetsAt(leg) < p.t * 1000 + 9000) leg++;
+    const at = jesusAt(greetsAt(leg), {}), before = [at.x + Math.sin(at.yaw) * 1.1, at.z + Math.cos(at.yaw) * 1.1], [bu, bn] = toPlan(...before);
+    await go(bob, bu, bn, Math.atan2(before[0] - at.x, before[1] - at.z), 0);
+    await bob.waitFor(`${party}?.t * 1000 > ${greetsAt(leg) + 1500}`, 40000).catch(() => {});
+    [p, q] = await both();
+    ok('he raises his hand to Bob, on both pages', p.hi?.[0] === B && q.hi?.[0] === B && p.hi[1] === leg && q.hi[1] === leg, JSON.stringify([p.hi, q.hi, leg]));
+    await shot(bob, 'church-bob-hand');
+
+    // Bob dances himself.
+    ok('there is dancing to join', await near(bob, 'dance'));
+    await use(bob);
+    await bob.sleep(2500);
+    ok('he dances, and Alice sees it', (await bob.evaluate(`${floor}?.on`)) && (await alice.evaluate(`${floor}?.who.has('${B}')`)));
+    await shot(alice, 'church-alice-sees-bob');
+
+    // Sixty pulls at once: one of them counts, and it is off for both.
+    for (let i = 0; i < 60; i++) await send(alice, { on: i % 2 });
+    await alice.sleep(2500);
+    [p, q] = await both();
+    ok('of sixty pulls at once one counts: it is off', p.t === null && q.t === null && !p.lever && !q.lever, JSON.stringify([p.t, q.t]));
+    ok('and the dancing with it', !(await bob.evaluate(`${floor}?.on`)));
+    await alice.sleep(4500);
+    [p, q] = await both();
+    ok('all as it was on both', [p, q].every((e) => !e.j?.[2] && !e.p && !e.show.any && e.show.doors === 1 && e.show.altar === 1), JSON.stringify([p.show, q.show]));
+
+    // On again, and everybody goes out: over within a minute or so.
+    await near(alice, 'lever');
+    await use(alice);
+    await alice.sleep(1500);
+    ok('on again', (await both()).every((e) => e.t !== null));
+    const out = Date.now();
+    await Promise.all([walk(alice, ...toMap(-24, 1), CHURCH_OUT, down + Math.PI, 0), walk(bob, ...toMap(-26, -1), CHURCH_OUT, down + Math.PI, 0)]);
+    const left = Date.now();
+    await shot(bob, 'church-from-outside');
+    await alice.waitFor(`${party}?.t === null`, 100000).catch(() => {});
+    ok('nobody in it any more: over by itself', (await alice.evaluate(`${party}?.t ?? null`)) === null, `${((Date.now() - left) / 1000).toFixed(0)} s after they were out (${((left - out) / 1000).toFixed(0)} s on the way)`);
+  },
+};
+/** Where the lever is on the church's plan, and the ground before its door. */
+const CHURCH_SWITCH_AT = toPlan(CHURCH_SWITCH.x, CHURCH_SWITCH.z), CHURCH_OUT = 5.9;
+
+const GAMES = { regular: regular('darts', 'sparrenhof', 'sparrenhof', 'briel.sparrenhof()'), regularpool: regular('pool', 'keet-pool', 'church', KEET), darts: DARTS, pool: POOL, kicker: KICKER, drums: DRUMS, keys: KEYS, party: PARTY, dance: DANCE, church: CHURCH };
 const game = GAMES[o.game];
 if (!game) throw new Error(`--game is one of ${Object.keys(GAMES).join(', ')}`);
 const [alice, bob] = await Promise.all([player(pa, A, game.spawn), new Promise((r) => setTimeout(r, 4000)).then(() => player(pb, B, game.spawn))]);
 try {
-  await arrived(game.cafe, alice, bob);
+  if (!game.open) await arrived(game.cafe, alice, bob);
   await landed(alice, bob);
-  await Promise.all([['Alice', alice], ['Bob', bob]].map(([n, b]) => b.waitFor(`!!${game.cafe}?.drawn && !!briel.toys()`, 150000).catch(async (e) => {
+  await Promise.all([['Alice', alice], ['Bob', bob]].map(([n, b]) => b.waitFor(`!!${game.cafe}${game.open ? '' : '?.drawn'} && !!briel.toys()`, 150000).catch(async (e) => {
     console.log(n, 'has', await b.evaluate(`JSON.stringify({ drawn: ${game.cafe}?.drawn, installed: ${game.cafe}?.installed, toys: !!briel.toys(), at: [briel.player.x, briel.player.feet, briel.player.z].map((v) => +v.toFixed(1)), play: document.body.className })`));
     throw e;
   })));
   for (const b of [alice, bob]) await b.evaluate(HOOK, false);
   // The front door, opened with the use key if it is shut.
-  const door = await alice.evaluate(`(() => {
+  const door = !game.open && await alice.evaluate(`(() => {
     const c = ${game.cafe}.cafe, d = c.doors.find((e) => e.panels.some((p) => p.outside)), p = d.panels;
     const from = p[0].a, to = p.length > 1 ? p[1].a : p[0].b, at = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2];
     const l = Math.hypot(to[0] - from[0], to[1] - from[1]), n = [(to[1] - from[1]) / l, -(to[0] - from[0]) / l], inwards = c.contains(at[0] + n[0] * 1.8, at[1] + n[1] * 1.8) ? n : [-n[0], -n[1]];
     return { id: d.id, at, inwards, floor: c.floor };
   })()`);
+  if (door) {
   // On a busy PC the trip to where they start comes after they stood at home for a moment.
   await Promise.all([alice, bob].map((b) => b.waitFor(`Math.hypot(briel.player.x - ${door.at[0]}, briel.player.z - ${door.at[1]}) < 90`, 90000)));
   await landed(alice, bob);
@@ -876,6 +973,7 @@ try {
   const through = `briel.world.boxFree(${door.at[0]}, ${door.at[1]}, 0, 0.24, 0.24, ${door.floor + 0.35}, ${door.floor + 1.7})`;
   const free = await Promise.all([alice, bob].map((b) => b.waitFor(through, 20000).then(() => true, () => false)));
   ok('and one can walk through it', free.every(Boolean), free.join(' '));
+  }
   await game.run(alice, bob);
   ok('both are still in the game', (await alice.evaluate('briel.net().rtt')) !== undefined && (await bob.evaluate('briel.net().rtt')) !== undefined);
   for (const [n, b] of [['Alice', alice], ['Bob', bob]]) {
