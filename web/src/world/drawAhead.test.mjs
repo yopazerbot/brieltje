@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import * as THREE from 'three';
-import { asFloats, Handful, samples } from './drawAhead.ts';
+import { asFloats, drawAhead, Handful, samples } from './drawAhead.ts';
 
 /** three's bookkeeping, as far as samples looks at it: a material's program, ready or not. */
 const books = (programs) => ({ get: (o) => (programs.has(o) ? { currentProgram: programs.get(o) } : {}) });
@@ -68,6 +68,23 @@ test('everything goes once, however many go at a time', () => {
     hand.size = 3;
   }
   assert.deepEqual(got, [1, 2, 3, 4, 5, 6, 7]);
+});
+
+test('what comes in while the game is on: only that is drawn, once, and it is out of the scene again', async () => {
+  const [old, fresh] = [material(), material()];
+  const programs = new Map([[old, { id: 9001 }], [fresh, { id: 9002 }]]);
+  const scene = new THREE.Scene().add(new THREE.Mesh(box, old));
+  const stand = new THREE.Group().add(new THREE.InstancedMesh(box, fresh, 1));
+  const drawn = [];
+  const renderer = {
+    properties: books(programs), shadowMap: { autoUpdate: true, needsUpdate: false }, getRenderTarget: () => null, setRenderTarget: () => undefined, initTexture: () => undefined,
+    render: (s, eye) => s.traverseVisible((o) => o.isMesh && o.layers.test(eye.layers) && drawn.push(o.material)),
+  };
+  const ahead = () => drawAhead({ renderer, scene, camera: new THREE.PerspectiveCamera(), target: null, extra: [stand], only: true, done: () => Promise.resolve() });
+  assert.equal(await ahead(), 1);
+  assert.deepEqual(drawn, [fresh]);
+  assert.equal(stand.parent, null);
+  assert.equal(await ahead(), 0, 'once');
 });
 
 test('quick ones make the next handful bigger, slow ones smaller, never none', async () => {

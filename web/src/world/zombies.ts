@@ -637,9 +637,10 @@ export class Zombies {
 
   /**
    * `world`: the blocks a fallen one lands on and against (world/collision.ts); `cheap`: whether to
-   * spare the processor (a phone, or Low): fewer ragdolls falling at once, fewer passes.
+   * spare the processor (a phone, or Low): fewer ragdolls falling at once, fewer passes; `drawn`: draws what came in during the
+   * game once where nobody sees it (world/drawAhead.ts).
    */
-  constructor(private floorAt: (x: number, z: number, y: number) => { y: number; mat?: string }, private world?: RagdollWorld, private cheap: () => boolean = () => false, private renderer?: THREE.WebGLRenderer, private compile?: (root: THREE.Object3D) => Promise<unknown>) {
+  constructor(private floorAt: (x: number, z: number, y: number) => { y: number; mat?: string }, private world?: RagdollWorld, private cheap: () => boolean = () => false, private renderer?: THREE.WebGLRenderer, private compile?: (root: THREE.Object3D) => Promise<unknown>, private drawn?: (root: THREE.Object3D) => Promise<unknown>) {
     this.group.name = 'zombies';
     this.group.add(this.patches);
     this.hits.name = 'zombie-hits';
@@ -995,6 +996,8 @@ export class Zombies {
 
   /** The crews' figures (world/beach.ts, world/ward.ts, on Low beachLow.ts and wardLow.ts): fetched during the wave before theirs. */
   private crew: Partial<Record<Look, (HordeKind | null)[] | 'coming' | 'missing'>> = {};
+  /** One of each of a crew's materials, until it was drawn ahead (wear). */
+  private stands: Partial<Record<Look, THREE.Group | null>> = {};
   private clothes = new Clothes();
   private game: Dressed | null = null;
   private blood = { value: 0 }; // for all the night shift's materials
@@ -1031,7 +1034,7 @@ export class Zombies {
         : look === 'ward' ? await (await import('./ward')).loadWard(base(), renderer, this.blood)
           : look === 'beachLow' ? await (await import('./beachLow')).loadBeachLow(...low()) : await (await import('./wardLow')).loadWardLow(...low(), this.blood);
       if (!got) return;
-      await this.fit(got);
+      this.stands[look] = await this.fit(got);
       this.crew[look] = got;
     }).catch((e) => console.warn(`zombies: ${look} not loaded`, e)).finally(() => {
       if (this.crew[look] === 'coming') this.crew[look] = 'missing'; // the usual ones stay
@@ -1048,6 +1051,7 @@ export class Zombies {
         geo.dispose();
       }
       delete this.crew[look];
+      delete this.stands[look];
     }
   }
 
@@ -1082,7 +1086,7 @@ export class Zombies {
   private nearHorde = LOD_FAR;
 
   /** Makes shapes that came in ready for the instanced meshes, and builds their shaders. */
-  private async fit(got: (HordeKind | null)[]): Promise<void> {
+  private async fit(got: (HordeKind | null)[]): Promise<THREE.Group | null> {
     if (!this.plain.length) this.plain = this.kinds.map((k) => ({ shapes: k.meshes.map((m) => m.geometry), materials: k.meshes.map((m) => m.material as THREE.Material) }));
     got.forEach((h, k) => h?.shapes.forEach((geo, lod) => {
       const was = this.plain[k].shapes[lod];
@@ -1091,7 +1095,7 @@ export class Zombies {
       geo.setAttribute('aLook', was.attributes.aLook);
       geo.boundingSphere = was.boundingSphere;
     }));
-    if (!this.compile) return;
+    if (!this.compile) return null;
     const stand = new THREE.Group(), made = new Set<string>();
     for (const h of got) {
       if (!h || made.has(h.material.customProgramCacheKey())) continue;
@@ -1102,6 +1106,7 @@ export class Zombies {
       stand.add(one);
     }
     await this.compile(stand);
+    return stand;
   }
 
   /** Puts on what they should look like now (world/zombieLook.ts), and has the next crew fetched. */
@@ -1132,6 +1137,13 @@ export class Zombies {
       k.skinWeight = near.attributes.skinWeight as THREE.BufferAttribute;
     });
     this.stones?.refit(this.kinds[HURLER].rest);
+    // The driver finishes a shader and takes its pictures in the first draw, up to a second in which the picture stands still:
+    // now, in the break with nobody in sight, not as they come round the corner.
+    for (const c of worn) {
+      const own = figuresOf(c, low), stand = this.stands[own];
+      delete this.stands[own];
+      if (stand) void this.drawn?.(stand);
+    }
   }
 
   /** The pictures the shaders read (the bone matrices, the paint), to upload before a wave comes. */

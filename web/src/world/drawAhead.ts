@@ -75,6 +75,8 @@ export interface Ahead {
   target: THREE.WebGLRenderTarget;
   /** Things outside the scene that will be in it: put there for the moment of their drawing */
   extra?: THREE.Object3D[];
+  /** Just those: they come in while the game is on, the scene itself was drawn long ago */
+  only?: boolean;
   /** Waits until the chip is done, the page going on (startWarm.ts chipDone) */
   done: () => Promise<unknown>;
   /** Programs are still being made: what gets ready meanwhile is drawn at once, until this is over */
@@ -94,7 +96,7 @@ export function drawAhead(a: Ahead): Promise<number> {
   return mine;
 }
 
-async function drawAll({ renderer, scene, camera, target, extra = [], done, making, stop = () => false }: Ahead): Promise<number> {
+async function drawAll({ renderer, scene, camera, target, extra = [], only = false, done, making, stop = () => false }: Ahead): Promise<number> {
   const kept = (renderer as unknown as { properties: Kept }).properties;
   const eye = camera.clone() as THREE.Camera;
   eye.layers.set(LAYER);
@@ -106,7 +108,7 @@ async function drawAll({ renderer, scene, camera, target, extra = [], done, maki
   const things = new Handful(2);
   for (;;) {
     const more = busy;
-    const { meshes, textures } = samples(scene, kept);
+    const { meshes, textures } = only ? samples(new THREE.Group(), kept) : samples(scene, kept);
     for (const one of extra) {
       const also = samples(one, kept);
       meshes.push(...also.meshes);

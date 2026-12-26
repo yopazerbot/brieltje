@@ -1375,7 +1375,7 @@ scene.add(clowns.group);
 notInGlass.push(clowns.group); // the windows lay what stands near the eye flat over the ground: a clown on the lawn was a gaudy streak in them
 let localClown = 1000; // ids for clowns placed alone
 // The Zombies game's zombies (our own models, world/zombies.ts): the server's together, this page's alone.
-const zombies = new Zombies((x, z, y) => world.groundAt(x, z, y, 0), world, () => quality === 'low' || phone, renderer, (root) => precompile(root));
+const zombies = new Zombies((x, z, y) => world.groundAt(x, z, y, 0), world, () => quality === 'low' || phone, renderer, (root) => precompile(root), (root) => drawnOnce(root));
 scene.add(zombies.group, zombies.hits);
 zombies.onTread = (x, y, z, yaw, size, left, mat) => void (takesSnow(mat) && snowPrints.print('people', 'shoe', x, y, z, yaw, size, left));
 // The controller's aim assist against zombies only (src/controls/aimAssist.ts): no snap through a wall.
@@ -7127,6 +7127,12 @@ async function firstDrawings(stop = () => false, extra: THREE.Object3D[] = []): 
   performance.mark('briel:ahead');
   const n = await drawAhead({ renderer, scene, camera, target: composer.readBuffer, extra, done: () => chipDone(gl2), stop }).catch(() => 0);
   performance.mark(`briel:ahead done ${n}`);
+}
+/** The same for what comes in while the game is on: only that. */
+async function drawnOnce(root: THREE.Object3D): Promise<void> {
+  if (phone) return;
+  const n = await drawAhead({ renderer, scene, camera, target: composer.readBuffer, extra: [root], only: true, done: () => chipDone(gl2) }).catch(() => 0);
+  performance.mark(`briel:came in, drawn ${n}`);
 }
 THREE.DefaultLoadingManager.itemEnd('main');
 if (mode === 'auto') void autoDetect().catch(loaded);
