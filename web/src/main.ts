@@ -1555,6 +1555,7 @@ const sunk = new Sunk(); // how long the car you ride in has been well under the
 // The bikes (world/bike.ts): against the main house, at the bungalow, in racks by the village's portals.
 const bikes = new Bikes(world, trunks, () => avatars.figure(me?.username ?? '', myColour()));
 bikes.onRoll = (...on) => snowPrints.bike(...on);
+bikes.light = () => phone || quality === 'low'; // the mountain bikes' simple model
 bikes.onSaddle = (at, up, mine) => saddle('bike', at, up, mine);
 scene.add(bikes.group);
 const carPeople = new CarPeople((c) => avatars.figure(me?.username ?? '', c)); // who sits in the Teslas (world/carPeople.ts)
@@ -5412,7 +5413,8 @@ renderer.setAnimationLoop((now: number) => {
         rumble(Math.min(1, hit / 8), 0.4, 100);
         camWeight.quake(Math.min(0.3, hit / 25));
       }
-      if (frame.jumpPressed) {
+      if ((frame === polled && input.heli.view) || frame.squarePressed) bikes.eyes = !bikes.eyes; // V: from the rider's own eyes, or from behind
+      if (frame.jumpPressed && !bikes.hop()) {
         bikes.bell();
         net.send({ t: 'bell' });
       }
@@ -5575,7 +5577,9 @@ renderer.setAnimationLoop((now: number) => {
           : t('prompt.horse', { speed: kmh(horses.ridden.speed), gallop: key('sprint', mode), jump: key('jump', mode), view: key('horseView', mode), use })),
         use: () => getOffHorse(),
       },
-      bikeOff: onBike && { line: () => (bikeHint > 0 ? t('prompt.cycling', { speed: kmh(bikes.ridden?.speed ?? 0), bell: key('bell', mode), use }) : ''), use: () => getOffBike() },
+      bikeOff: onBike && { line: () => (bikeHint <= 0 ? ''
+        : bikes.ridden?.kind === 'mtb' ? mode === 'touch' ? t('prompt.mtbTouch', { speed: kmh(bikes.ridden.speed), use }) : t('prompt.mtbRiding', { speed: kmh(bikes.ridden.speed), jump: key('jump', mode), view: key('horseView', mode), use })
+        : t('prompt.cycling', { speed: kmh(bikes.ridden?.speed ?? 0), bell: key('bell', mode), use })), use: () => getOffBike() },
       seat: toys?.sitting && { line: toyLine, use: () => toys!.stand() },
       door: target && {
         click: !action, // in Explore a click opens doors too
@@ -5614,7 +5618,7 @@ renderer.setAnimationLoop((now: number) => {
       car: nearCar && (carTaken && !seatFree ? { line: () => t('prompt.carFull', { a: car.driver ?? '', b: car.passenger ?? '', car: carLabel }) }
         : { line: () => (carTaken ? t('prompt.rideAlong', { use, name: car.driver ?? '' }) : t('prompt.drive', { use, car: carLabel })), use: () => (wantCar ? undefined : getIn()) }),
       horse: nearHorse >= 0 && { line: () => t('prompt.mount', { use }), use: () => mountHorse(nearHorse) },
-      bike: nearBike && (bikeTaken ? { line: () => t('prompt.bikeTaken', { name: nearBike.rider ?? '' }) } : { line: () => t('prompt.bike', { use }), use: () => getOnBike(nearBike.id) }),
+      bike: nearBike && (bikeTaken ? { line: () => t('prompt.bikeTaken', { name: nearBike.rider ?? '' }) } : { line: () => t(nearBike.kind === 'mtb' ? 'prompt.mtb' : 'prompt.bike', { use }), use: () => getOnBike(nearBike.id) }),
       heli: nearHeli && {
         line: () => helis.line(mode, nearHeli, heliWhy),
         use: heliWhy || helis.full(nearHeli) ? undefined : () => {
@@ -5761,7 +5765,7 @@ renderer.setAnimationLoop((now: number) => {
     player.carry = weapon.carrySpeed; // a heavy gun slows your walk, aiming more
     // The torch: from dusk on, with a gun in your hands and on your feet.
     torch?.update(footCam.sight(camera, 12), (weapon.enabled || (watching && partTwo.horror?.on)) && !dead && !inCar ? Math.max(0, Math.min(1, (mood.night - 0.35) / 0.35)) : 0, dt, weapon.light.flame, weapon.light.flame > 0 ? weapon.muzzlePoint() : undefined, mood.night, weapon.light.warmth);
-    touch.setState(action, inCar, player.chute === null ? null : player.canopy === null ? 'fall' : 'canopy', onBike, driving, helis.aboard, onHorse);
+    touch.setState(action, inCar, player.chute === null ? null : player.canopy === null ? 'fall' : 'canopy', onBike, driving, helis.aboard, onHorse, bikes.ridden?.kind === 'mtb');
     let prompt = hand?.line() ?? '';
     hud.setRing(helping ? (helping.start ? (now - helping.start) / helping.ms : 0) : null);
     if (!pad && !stallAim && !portals.shut && (!inCar || onBike) && portalNear(player.x, player.z) && (onHorse || onBike || (!rules.portals && !prompt))) prompt = t(onHorse ? 'prompt.horsePortal' : onBike ? 'prompt.bikePortal' : 'prompt.portalsOff');
@@ -6065,7 +6069,7 @@ renderer.setAnimationLoop((now: number) => {
   jumping.enabled = !games.active && !solo && !watching;
   jumping.update(dt, camera.position, combat.alive ? horses.body(horses.mounted) : null, horses.riders());
   if (frame.speedStep > 0) goals.press(); // the controller's race button: the D-pad's right, free while playing (K and a tap: world/goals.ts)
-  goals.update(dt, camera, { x: player.x, z: player.z, feet: player.feet, yaw: player.yaw, by: driving ? 'car' : bikes.mounted ? 'bike' : onFoot ? 'foot' : null, on: goals.group.visible && !menu.open && !trip && combat.alive && !player.flying && player.chute === null && !toys?.play.busy });
+  goals.update(dt, camera, { x: player.x, z: player.z, feet: player.feet, yaw: player.yaw, by: driving ? 'car' : bikes.ridden ? (bikes.ridden.kind === 'mtb' ? 'mtb' : 'bike') : onFoot ? 'foot' : null, on: goals.group.visible && !menu.open && !trip && combat.alive && !player.flying && player.chute === null && !toys?.play.busy });
   football.update(dt, camera.position, onFoot ? { x: player.x, z: player.z, feet: player.feet, name: me?.username ?? '' } : null, net.connected);
   // The others, after the horses and bikes: a rider sits in the saddle where it is drawn this frame.
   avatars.zoom = Math.tan(THREE.MathUtils.degToRad(camera.getEffectiveFOV()) / 2) / Math.tan(THREE.MathUtils.degToRad(weapon.baseFov) / 2); // a scope: the figures as near as they look

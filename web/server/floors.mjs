@@ -80,7 +80,7 @@ function resample(pts, ds) {
 export const footTime = (pts) => lengthOf(pts) / RUN;
 
 /** Seconds riding a line flat out (`height(x, z)`: the ground), from a flying start at the pedalling speed. */
-export function bikeTime(pts, height, { pedal, max }) {
+export function bikeTime(pts, height, { pedal, max, accel = BIKE.ACCEL, power = BIKE.POWER }) {
   const cap = (slope) => pedal * (1 - clamp(slope * 8, -0.3, 0.35)); // bike.ts pedalCap
   const line = resample(pts, 1);
   let v = pedal, t = 0;
@@ -93,7 +93,7 @@ export function bikeTime(pts, height, { pedal, max }) {
       const dt = Math.min(0.01, left / Math.max(v, 0.5));
       let a = -G * slope;
       const c = cap(slope);
-      if (v < c + 0.15) a += Math.min(BIKE.ACCEL, BIKE.POWER / (BIKE.MASS * Math.max(v, 1))) * Math.min(1, (c + 0.15 - v) / 0.35);
+      if (v < c + 0.15) a += Math.min(accel, power / (BIKE.MASS * Math.max(v, 1))) * Math.min(1, (c + 0.15 - v) / 0.35);
       a -= BIKE.ROLL + BIKE.DRAG * v * v;
       v = clamp(v + a * dt, 0.5, max);
       left -= v * dt;
@@ -141,11 +141,11 @@ export function carTime(pts, { top }) {
  * it); by car well under (the point model is rough, the car's route counts for tonight only). `models`: { height,
  * bike: { pedal, max }, car: { top } }.
  */
-export function floors(routes, models, slack = { foot: 0.97, bike: 1, car: 0.9 }) {
+export function floors(routes, models, slack = { foot: 0.97, bike: 1, car: 0.9, mtb: 0.9, quad: 0.9 }) {
   const out = {};
   for (const r of routes) {
     const cut = cutPath(r);
-    const s = r.by === 'foot' ? footTime(cut.pts) : r.by === 'bike' ? bikeTime(cut.pts, models.height, models.bike) : carTime(cut.pts, models.car);
+    const s = r.by === 'foot' ? footTime(cut.pts) : r.by === 'bike' || r.by === 'mtb' ? bikeTime(cut.pts, models.height, models[r.by]) : carTime(cut.pts, models[r.by]);
     out[r.id] = { ms: Math.ceil(s * 1000 * slack[r.by]), model: Math.round(s * 1000), length: cut.length };
   }
   return out;

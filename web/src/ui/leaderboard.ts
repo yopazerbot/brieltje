@@ -7,7 +7,7 @@ import { ARENAS } from '../../shared/arenas.mjs';
 import { cleanTime, formatTime } from '../../shared/goals.mjs';
 import { onDevice } from '../world/goals';
 import { bestRound } from '../world/jumping';
-import { ROUTE_LIST } from '../world/routes';
+import { byName, ROUTE_LIST, routeName } from '../world/routes';
 
 /** The places a Zombies game is played at (shared/arenas.mjs), for the board's filter. */
 const PLACES = ARENAS.map((a) => a.id);
@@ -288,17 +288,18 @@ export class Leaderboard {
   }
 
   private races(): HTMLElement[] {
-    const route = { id: ROUTE_IDS.includes(this.route) ? this.route : ROUTE_IDS[0] };
+    const id = ROUTE_IDS.includes(this.route) ? this.route : ROUTE_IDS[0];
+    const route = { id, by: ROUTE_LIST.find((r) => r.id === id)?.by };
     const jumps = JUMPS.includes(route.id); // a round's points come first, then its time
-    const by = (id: string) => (id === 'bike' ? t('route.by.bike') : id === 'car' ? t('route.by.car') : JUMPS.includes(id) ? t(id === 'jumps1' ? 'lb.jumps1' : 'lb.jumps0') : t('route.by.foot'));
-    const routeName = (id: string) => (id === 'bike' ? t('route.bike') : id === 'car' ? t('route.car') : JUMPS.includes(id) ? `${t('jump.name')} · ${t(id === 'jumps1' ? 'jump.big' : 'jump.small')}` : t('route.foot'));
+    const by = (id: string) => (JUMPS.includes(id) ? t(id === 'jumps1' ? 'lb.jumps1' : 'lb.jumps0') : byName(ROUTE_LIST.find((r) => r.id === id)?.by ?? 'foot'));
+    const title = jumps ? `${t('jump.name')} · ${t(id === 'jumps1' ? 'jump.big' : 'jump.small')}` : routeName(id);
     const result = (r: { ms: number; points: number }) => (jumps ? `${r.points ? t(r.points === 1 ? 'jump.points1' : 'jump.points', { n: r.points }) : t('jump.clear')} · ${this.time(r.ms)}` : this.time(r.ms));
     const parts: HTMLElement[] = [
       this.el('h3', 'lb-title', t('lb.races')),
       this.picker('lb-routes', ROUTE_IDS.map((id) => ({ id, text: by(id) })), route.id, (id) => (this.route = id)),
-      this.el('p', 'lb-sub', routeName(route.id)),
+      this.el('p', 'lb-sub', title),
     ];
-    const tonightOnly = route.id === 'car'; // the car route counts for tonight only (server/goals.mjs): its list stays empty
+    const tonightOnly = route.by === 'car' || route.by === 'quad'; // the car's and the quad's route count for tonight only (server/goals.mjs): its list stays empty
     if (!this.boards) parts.push(...this.unavailable());
     else {
       const rows = this.boards.races.get(route.id) ?? [];

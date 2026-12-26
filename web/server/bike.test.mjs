@@ -156,6 +156,27 @@ test('only a rider moves at a bike speed: on foot the run budget holds, whatever
   assert.ok(Math.abs(game.bikes.house.z - r2) < 1e-9, 'the bike stays where it was left');
 });
 
+test('each bike has a top speed of its own: a mountain bike\'s is not lent to another', () => {
+  const { game, player, send, ask } = setup();
+  const at = BIKES.bikes.track1.park;
+  const ben = player('ben', { x: at.x - 0.9, y: at.y, z: at.z });
+  ask('ben', ben, { t: 'bike', op: 'on', id: 'track1' });
+  assert.equal(game.bikes.track1.rider, 'ben');
+  const top = BIKES.bikes.track1.maxSpeed * 1.3;
+  assert.ok(top > BIKE_SPEED && top < 17);
+  const a = ben.state.z;
+  ben.budget = 0;
+  const b = move(send, 'ben', ben, 40, 500);
+  assert.ok(b - a <= top * 0.5 + 0.5 + 1e-9 && b - a > BIKE_SPEED * 0.5, `${b - a} m in 0.5 s on a mountain bike`);
+  // What the page says of the bike it is on changes nothing.
+  const anna = player('anna');
+  ask('anna', anna, { t: 'bike', op: 'on', id: 'house', kind: 'mtb', maxSpeed: 99 });
+  const c = anna.state.z;
+  anna.budget = 0;
+  const d = move(send, 'anna', anna, 40, 500, { kind: 'mtb', maxSpeed: 99 });
+  assert.ok(d - c <= BIKE_SPEED * 0.5 + 0.5 + 1e-9, `${d - c} m in 0.5 s on the village's bike`);
+});
+
 test('a rider can\'t shoot but can be shot (a bike is no cover, server/carHits.mjs); the others see the bike flag', () => {
   const { game, told, player, send, ask } = setup();
   const anna = player('anna');

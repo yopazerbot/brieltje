@@ -470,6 +470,7 @@ const FOOT_RISE = { rate: 3, store: 5 };
 const CAR_SPEED = Math.max(...Object.values(CARS.cars).map((c) => c.maxSpeed)) * 1.2; // m/s in a car, with room for network jitter
 const HORSE_SPEED = HORSES.gallop * 1.3; // m/s on horseback
 const BIKE_SPEED = BIKES.maxSpeed * 1.3; // m/s on a bike: its top speed (downhill), with room for network jitter
+const bikeSpeed = (id) => (BIKES.bikes[id]?.maxSpeed ?? BIKES.maxSpeed) * 1.3; // the mountain bikes at the track in the woods go faster
 /**
  * The timed routes and the gnomes the server notes itself (server/goals.mjs): the budgets above per way; the most a whole
  * run may average, the honest top and 5 % (running; pedalling flat out on this loop averages 7 m/s, a tenth over the
@@ -477,11 +478,12 @@ const BIKE_SPEED = BIKES.maxSpeed * 1.3; // m/s on a bike: its top speed (downhi
  * tonight only until its floor is shown to be solid against a page driven as fast as it goes.
  */
 const GOALS = readGoals();
-const GOAL_PACE = { foot: RUN_SPEED, bike: BIKE_SPEED, car: CAR_SPEED };
+const MTB = { pedal: 7.8, max: 12, accel: 2.8, power: 520 }; // the mountain bikes (src/world/mtb.ts)
+const GOAL_PACE = { foot: RUN_SPEED, bike: BIKE_SPEED, car: CAR_SPEED, mtb: MTB.max * 1.3, quad: CAR_SPEED };
 const CAR_TOP = Math.max(...Object.values(CARS.cars).map((c) => c.maxSpeed));
-const GOAL_AVG = { foot: (RUN_SPEED / 1.3) * 1.05, bike: BIKES.pedalSpeed * 1.1 * 1.05, car: CAR_TOP * 1.05 };
-const GOAL_MODELS = { bike: { pedal: BIKES.pedalSpeed, max: BIKES.maxSpeed }, car: { top: CAR_TOP } };
-const GOAL_ALL_TIME = ['foot', 'bike'];
+const GOAL_AVG = { foot: (RUN_SPEED / 1.3) * 1.05, bike: BIKES.pedalSpeed * 1.1 * 1.05, car: CAR_TOP * 1.05, mtb: MTB.max, quad: CAR_TOP };
+const GOAL_MODELS = { bike: { pedal: BIKES.pedalSpeed, max: BIKES.maxSpeed }, car: { top: CAR_TOP }, mtb: MTB, quad: { top: CAR_TOP } };
+const GOAL_ALL_TIME = ['foot', 'bike', 'mtb'];
 const TRAVEL_MS = 1500; // at most one trip through the portals this often
 const TRAVEL_SLACK = 3; // m: the server's idea of where you are may lag a little behind yours
 
@@ -1319,7 +1321,7 @@ export class Game {
       const cord = drop && !!player.drop.base; // a parachute they opened themselves on the way down (baseJump)
       // On a bike only while the server has them riding one, never on a page's say (a forged ride state is no speed-hack).
       // In a helicopter the flight's own caps (shared/heli.mjs HELI), the admin's too; going up has a budget of its own (climb).
-      const speed = heli ? HELI_SPEED : inCar ? CAR_SPEED : mount ? HORSE_SPEED : bike ? BIKE_SPEED : player.role === 'admin' ? ADMIN_SPEED : drop ? DROP_SPEED : RUN_SPEED;
+      const speed = heli ? HELI_SPEED : inCar ? CAR_SPEED : mount ? HORSE_SPEED : bike ? bikeSpeed(bike.id) : player.role === 'admin' ? ADMIN_SPEED : drop ? DROP_SPEED : RUN_SPEED;
       // A car goes up and down no faster than a walker may (it was the car's 67 m/s: a forged driver lifted it onto roofs).
       const vspeed = heli ? HELI_DOWN : mount || player.role === 'admin' ? speed : MAX_SPEED;
       const secs = (now - player.movedAt) / 1000;
@@ -1393,7 +1395,7 @@ export class Game {
       if (driving) this.carSeats.carry(car, prev, next, now); // never into a home the passenger may not enter; the passenger goes along
       // The routes and the gnomes (server/goals.mjs), from this step as the server has it, and the way of moving by its own lists.
       const free = player.alive && !next.flying && !drop && !heli && !this.modes.active && !this.lan?.holds(player); // nor from a helicopter's seat
-      this.goals?.moved(name, prev, next, !free ? null : driving ? 'car' : bike ? 'bike' : !inCar && !mount ? 'foot' : null, { gapMs: secs * 1000, seek: free && !(inCar && !driving) }); // a car's passenger finds no gnome
+      this.goals?.moved(name, prev, next, !free ? null : driving ? 'car' : bike ? (BIKES.bikes[bike.id].kind === 'mtb' ? 'mtb' : 'bike') : !inCar && !mount ? 'foot' : null, { gapMs: secs * 1000, seek: free && !(inCar && !driving) }); // a car's passenger finds no gnome
       if (drop) this.dropCheck(player, now); // on the ground, or not coming down: the drop ends
       this.stampState(player, m.ct);
       this.falls.moved(name, player, m, heli || next.flying ? 'air' : inCar || mount || bike || (drop && !cord) ? 'seat' : 'foot', now, cord); // down from a height: what it costs

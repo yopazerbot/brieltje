@@ -131,6 +131,40 @@ export class BikeSound {
     if (this.loop) beat(this.loop.at, v, rear, 0.7);
   }
 
+  /** Two fat tyres and their springs coming down on earth at `v` m/s: a dull thud, a breath of oil, a rattle when it is hard. */
+  land(x: number, y: number, z: number, v: number): void {
+    const c = sound.context();
+    const at = sound.at(x, y + 0.2, z, 2.5);
+    if (!c || !at || !(v > 0.6)) return;
+    const t = c.currentTime;
+    const loud = Math.min(1, v / 5);
+    const o = c.createOscillator();
+    o.frequency.setValueAtTime(96, t);
+    o.frequency.exponentialRampToValueAtTime(46, t + 0.12);
+    const og = c.createGain();
+    og.gain.setValueAtTime(0.0001, t);
+    og.gain.exponentialRampToValueAtTime(0.3 * loud, t + 0.006);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + 0.17);
+    o.connect(og).connect(at);
+    o.start(t);
+    o.stop(t + 0.2);
+    for (const [hz, q, gain, late, long] of [[420, 0.7, 0.22, 0, 0.1], [1500, 1.2, 0.07, 0.02, 0.16], [3100, 5, 0.05 * loud, 0.05, 0.07]] as const) {
+      const src = c.createBufferSource();
+      src.buffer = noiseBuffer(c);
+      const band = c.createBiquadFilter();
+      band.type = 'bandpass';
+      band.frequency.value = hz;
+      band.Q.value = q;
+      const g = c.createGain();
+      g.gain.setValueAtTime(0.0001, t + late);
+      g.gain.exponentialRampToValueAtTime(gain * loud + 0.0002, t + late + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + late + long);
+      src.connect(band).connect(g).connect(at);
+      src.start(t + late, Math.random() * 0.5);
+      src.stop(t + late + long + 0.02);
+    }
+  }
+
   /** A knock from (x, y, z): `strength` about the speed of the knock (m/s). */
   thump(x: number, y: number, z: number, strength: number): void {
     const c = sound.context();

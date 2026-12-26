@@ -34,7 +34,7 @@ import { floors } from './floors.mjs';
 
 /** Route and gnome ids: short, plain (they are keys in the store and in messages). */
 const ID = /^[a-z0-9]{1,12}$/;
-const WAYS = ['foot', 'bike', 'car'];
+const WAYS = ['foot', 'bike', 'car', 'mtb', 'quad']; // (mtb: a mountain bike, faster than the village's: a route and a board of its own)
 const MAX_ROUTES = 20;
 const MAX_GNOMES = 200;
 /** Feet more than this over the ground (m) stop a run: flying without the flag, a helicopter. */
@@ -145,7 +145,7 @@ export class GoalTracker {
 
   /**
    * A state taken (server/game.mjs, straight after the server's own checks): the step from `prev` to `next`, the server's
-   * positions. `by`: 'foot', 'bike', 'car' or null (a passenger, on a horse, flying, in a drop, down, a party game, frozen);
+   * positions. `by`: one of WAYS or null (a passenger, on a horse, flying, in a drop, down, a party game, frozen);
    * `gapMs`: since the state before; `seek`: gnomes may be found on it (alive, not flying, not in a drop, no party game
    * or freeze).
    */

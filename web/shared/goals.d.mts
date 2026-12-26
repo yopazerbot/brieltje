@@ -1,4 +1,5 @@
-export type By = 'foot' | 'bike' | 'car';
+/** 'mtb': on a mountain bike; the village's bikes are 'bike' */
+export type By = 'foot' | 'bike' | 'car' | 'mtb' | 'quad';
 
 export interface Route {
   id: string;
@@ -10,6 +11,10 @@ export interface Route {
   colour: string;
   gate: [number, number];
   checkpoints: [number, number][];
+  /** On the track in the woods (shared/trail.mjs): its way on the maps is the track */
+  trail?: boolean;
+  /** The checkpoints (from 0) that tell the time so far, against your best */
+  splits?: number[];
 }
 
 export interface Run {
@@ -31,7 +36,8 @@ export function readFound(text: unknown, ids: readonly string[]): { found: strin
 export function writeFound(found: Iterable<string>, told: boolean): string;
 export function cleanTime(ms: unknown): number | null;
 export function readBest(text: unknown, keys: readonly string[]): Record<string, number>;
-export function writeBest(best: Record<string, number>): string;
+export function readSplits(text: unknown, keys: readonly string[]): Record<string, number[]>;
+export function writeBest(best: Record<string, number>, splits?: Record<string, number[]>): string;
 export function bestKey(route: { id: string; rev: number }): string;
 export function passes(ax: number, az: number, bx: number, bz: number, cx: number, cz: number, r: number): boolean;
 export function pointsOf(route: Route): [number, number][];

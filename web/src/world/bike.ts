@@ -17,6 +17,7 @@ import { SADDLE_FAST, SADDLE_NEAR, Saddling, type BikeSeat, type Stood } from '.
 import { BikeSound, ringBell } from './bikeSound';
 import { pedalTilt, STAND, StandFoot } from './bikeStand';
 import { mood } from './mood';
+import { lowered, MTB, postAt, shockAt, Springs, swung, type BikeKind, type MtbMarks } from './mtb';
 import { knock } from './propSound';
 import { Joints, laid, rattle, type Tread, treadOf } from './roadFeel';
 import { waterLevel } from './water';
@@ -48,6 +49,9 @@ import { waterLevel } from './water';
  * or the bike stands back up when none comes). Getting on a lying bike stands it up. One left lying
  * unused goes back to its spot after KNOCK_HOME_MS (together the server sends it). A standing bike is
  * in the way of people walking and of other bikes, not of cars; a lying one is in nobody's way.
+ *
+ * The mountain bikes at the track in the woods (`kind` 'mtb' in shared/bike.json) are ridden and drawn by the same code with
+ * numbers, a height, springs and a rider's stance of their own (world/mtb.ts); their model comes in when one is near.
  */
 
 export interface BikeState {
@@ -97,7 +101,7 @@ export interface PedalInput {
   steer: number;
 }
 
-type Spec = (typeof BIKES.bikes)[keyof typeof BIKES.bikes];
+type Spec = { paint: string; village: boolean; park: { x: number; y: number; z: number; yaw: number }; kind?: string };
 
 const G = 9.81;
 const WB = 1.12; // m between the axles (tools/bike.py)
@@ -140,7 +144,13 @@ const LIE_LIFT = 0.2;
 const LIFT_FROM = Math.cos(0.6);
 const LIFT_PER = LIE_LIFT / (LIFT_FROM - Math.cos(KNOCK.lie));
 const PARTS = ['FramePaint', 'Frame', 'ForkPaint', 'Steer', 'WheelF', 'WheelR', 'Crank', 'PedalL', 'PedalR', 'Stand'] as const;
-type Part = (typeof PARTS)[number];
+
+/** The city bikes, in the same words as the mountain bikes' (world/mtb.ts). */
+const CITY: BikeKind = {
+  model: '/models/bike.glb', parts: PARTS, painted: ['FramePaint', 'ForkPaint'], shadows: ['FramePaint', 'Frame', 'WheelF', 'WheelR'],
+  wb: WB, wheel: WHEEL_R, gear: GEAR, crank: CRANK, sole: 0.014, pedal: PEDAL, max: MAX, accel: ACCEL, power: POWER, brake: BRAKE,
+  slope: 0.3, lean: LEAN_MAX, parked: PARK_LEAN, far: 3.6, farther: 0.07, over: 1.7,
+};
 
 const angle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -155,8 +165,10 @@ export function pedalCap(slope: number): number {
 
 /** The model's parts, each in its own space with the game's colours on its points, and where each sits on the bike. */
 interface Rig {
-  geometry: Record<Part, THREE.BufferGeometry>;
-  rest: Record<Part, THREE.Matrix4>;
+  geometry: Record<string, THREE.BufferGeometry>;
+  rest: Record<string, THREE.Matrix4>;
+  /** A mountain bike's: where its back triangle and shock turn */
+  marks: MtbMarks | null;
   /** The steering's rest matrix inverted: what turns with the bars is turned about the axis */
   steerInv: THREE.Matrix4;
   saddle: THREE.Vector3;
@@ -185,25 +197,37 @@ function partGeometry(node: THREE.Object3D): THREE.BufferGeometry {
   return merged;
 }
 
-async function loadRig(): Promise<Rig> {
-  const gltf = await new GLTFLoader().loadAsync('/models/bike.glb');
+/** All bikes of one kind that are drawn: a mesh a part, those near enough in a row from the first (`rows`), the others cost nothing. */
+interface Fleet {
+  kind: BikeKind;
+  rig: Rig | null;
+  meshes: Record<string, THREE.InstancedMesh>;
+  rows: (Bike | null)[];
+  /** How many are drawn this frame */
+  n: number;
+  asked: boolean;
+}
+
+async function loadRig(kind: BikeKind, light: boolean): Promise<Rig> {
+  const gltf = await new GLTFLoader().loadAsync(light && kind === MTB ? kind.model.replace('.glb', '_light.glb') : kind.model);
   const scene = gltf.scene;
   scene.updateMatrixWorld(true);
   const node = (name: string) => {
     const o = scene.getObjectByName(name);
-    if (!o) throw new Error(`bike.glb has no ${name}`);
+    if (!o) throw new Error(`${kind.model} has no ${name}`);
     return o;
   };
-  const geometry = {} as Record<Part, THREE.BufferGeometry>;
-  const rest = {} as Record<Part, THREE.Matrix4>;
-  for (const p of PARTS) {
+  const geometry: Rig['geometry'] = {};
+  const rest: Rig['rest'] = {};
+  for (const p of kind.parts) {
     const n = node(p);
     geometry[p] = partGeometry(n);
     rest[p] = n.matrixWorld.clone();
   }
   const at = (name: string) => node(name).getWorldPosition(new THREE.Vector3());
+  const marks = kind === MTB ? { pivot: at('Pivot'), shockA: at('ShockA'), shockB: at('ShockB'), arm: at('WheelR').sub(at('Pivot')) } : null;
   return {
-    geometry, rest, steerInv: rest.Steer.clone().invert(),
+    geometry, rest, marks, steerInv: rest.Steer.clone().invert(),
     saddle: at('Saddle'), grips: [at('GripL'), at('GripR')], bb: new THREE.Vector3().setFromMatrixPosition(rest.Crank),
   };
 }
@@ -264,6 +288,7 @@ class Bike {
   readonly noise = new BikeSound();
   readonly paint: THREE.Color;
   lastX = 0;
+  lastY = 0;
   lastZ = 0;
   lastYaw = 0;
   lastSpeed = 0;
@@ -281,6 +306,11 @@ class Bike {
   readonly pedals: [THREE.Vector3, THREE.Vector3] = [new THREE.Vector3(), new THREE.Vector3()];
   readonly tilt: [number, number] = [0, 0];
   readonly foot = new StandFoot();
+  readonly kind: BikeKind;
+  /** A mountain bike's height, springs and rider's stance (world/mtb.ts) */
+  readonly springs: Springs | null;
+  /** The hips of a rider standing on its pedals (world), only a mountain bike's */
+  readonly hips = new THREE.Vector3();
   shown = false;
   /** Out of this page's sight (ridden into, or left in, a home it may not see into): not drawn until a state comes */
   away = false;
@@ -290,6 +320,9 @@ class Bike {
     this.park = { ...spec.park };
     this.key = `bike-${id}`;
     this.ready = !spec.village;
+    this.kind = spec.kind === 'mtb' ? MTB : CITY;
+    this.springs = this.kind === MTB ? new Springs() : null;
+    this.lean = this.bend = this.kind.parked;
     this.paint = new THREE.Color(spec.paint);
   }
 
@@ -320,9 +353,11 @@ const _q = new THREE.Quaternion();
 const _e = new THREE.Euler();
 const _v = new THREE.Vector3();
 const _s = new THREE.Vector3(1, 1, 1);
+const _h = new THREE.Vector3();
 const _ball = new THREE.Sphere();
 /** Metres round its middle (0.5 m up) a bike takes, whichever way it lies. */
 const AROUND = 1.4;
+const _sl = new THREE.Matrix4();
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 const POSE = { x: 0, z: 0, yaw: 0, lean: 0, hop: 0 };
 
@@ -336,11 +371,14 @@ export class Bikes {
   onRoll: ((bike: object, x: number, front: number, back: number, z: number, yaw: number, down: boolean) => void) | null = null;
   private bikes: Bike[];
   private byId = new Map<string, Bike>();
-  private rig: Rig | null = null;
-  /** Its parts, each one mesh for all bikes drawn: those near enough stand in a row from the first (`rows`), the others cost nothing. */
-  private meshes: Partial<Record<Part, THREE.InstancedMesh>> = {};
-  private rows: (Bike | null)[] = [];
+  private fleets = new Map<BikeKind, Fleet>();
+  /** Seen from the rider's own eyes (V) */
+  eyes = false;
+  /** The mountain bikes' simple model (Low, a phone: main.ts) */
+  light: () => boolean = () => false;
   private material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.3 });
+  /** Rubber and plastic: the same shader, without the shine */
+  private dull = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.1 });
   // Your figure on the bike you ride (the others' figures are posed by net/avatars.ts from seat()).
   private own: Body | null = null;
   private ownRoot = new THREE.Group();
@@ -352,6 +390,10 @@ export class Bikes {
   private camPitch = CAM_PITCH;
   private lookIdle = 0;
   private camRoll = 0;
+  /** A mountain bike's height as the camera follows it: a jump shows as one */
+  private camY = NaN;
+  /** How near a wall or a trunk has the camera, eased out again (share of its distance) */
+  private camNear = 1;
   /** The view a little wider at speed (main.ts multiplies the player's field of view by it). */
   fovScale = 1;
   /** s: the bikes' own clock (update's frames), for the knocks */
@@ -372,20 +414,30 @@ export class Bikes {
     this.group.add(this.ownRoot);
     this.ownRoot.rotation.order = 'YXZ';
     this.ownRoot.visible = false;
-    void loadRig().then((rig) => {
-      this.rig = rig;
-      const n = this.bikes.length;
-      for (const p of PARTS) {
-        const mesh = new THREE.InstancedMesh(rig.geometry[p], this.material, n);
+    for (const kind of new Set(this.bikes.map((k) => k.kind))) this.fleets.set(kind, { kind, rig: null, meshes: {}, rows: [], n: 0, asked: false });
+    this.fetchModel(this.fleets.get(CITY)!);
+  }
+
+  /** A kind's model: the city bikes' at once, the mountain bikes' when one of them is near. */
+  private fetchModel(fleet: Fleet): void {
+    if (fleet.asked) return;
+    fleet.asked = true;
+    const { kind } = fleet;
+    void loadRig(kind, this.light()).then((rig) => {
+      fleet.rig = rig;
+      const mine = this.bikes.filter((k) => k.kind === kind);
+      const n = mine.length;
+      for (const p of kind.parts) {
+        const mesh = new THREE.InstancedMesh(rig.geometry[p], kind === MTB && /Wheel|Post|Pedal|Lower/.test(p) ? this.dull : this.material, n);
         mesh.name = `bike-${p}`;
-        mesh.intersectsFrustum = (frustum) => this.inView(frustum as THREE.Frustum); // spread over the map: bike by bike, not their bounds
-        mesh.castShadow = p === 'FramePaint' || p === 'Frame' || p === 'WheelF' || p === 'WheelR';
+        mesh.intersectsFrustum = (frustum) => this.inView(kind, frustum as THREE.Frustum); // spread over the map: bike by bike, not their bounds
+        mesh.castShadow = kind.shadows.includes(p);
         mesh.userData.ignoreRay = true; // shots go through (and the bikes take no paint)
         mesh.raycast = () => {};
         for (let i = 0; i < n; i++) mesh.setMatrixAt(i, ZERO);
-        if (p === 'FramePaint' || p === 'ForkPaint') for (const k of this.bikes) mesh.setColorAt(k.index, k.paint);
+        if (kind.painted.includes(p)) mine.forEach((k, i) => mesh.setColorAt(i, k.paint));
         mesh.count = 0;
-        this.meshes[p] = mesh;
+        fleet.meshes[p] = mesh;
         this.group.add(mesh);
       }
     }, () => {});
@@ -421,7 +473,7 @@ export class Bikes {
         if (!spec) continue;
         k.paint.set((spec.team === 'blue') !== swapped ? BLUE_PAINT : RED_PAINT);
       }
-      this.rows.length = 0; // painted again as they are drawn
+      for (const f of this.fleets.values()) f.rows.length = 0; // painted again as they are drawn
     }
     for (const k of this.bikes) {
       if (!Object.hasOwn(FLAG_BIKES, k.id) && !this.off.has(k.id) && !this.offBefore.has(k.id)) continue;
@@ -437,9 +489,9 @@ export class Bikes {
   }
 
   /** The bike you ride: where it is and how fast it goes. */
-  get ridden(): { x: number; y: number; z: number; yaw: number; speed: number; id: string } | null {
+  get ridden(): { x: number; y: number; z: number; yaw: number; speed: number; id: string; kind: 'city' | 'mtb'; air: number } | null {
     const k = this.mounted ? this.byId.get(this.mounted) : undefined;
-    return k ? { x: k.x, y: k.y, z: k.z, yaw: k.yaw, speed: k.speed, id: k.id } : null;
+    return k ? { x: k.x, y: k.y, z: k.z, yaw: k.yaw, speed: k.speed, id: k.id, kind: k.springs ? 'mtb' : 'city', air: k.springs?.air ?? 0 } : null;
   }
 
   /** Every bike being ridden that is drawn, yours and the others': for their splashes and what they knock over. */
@@ -448,7 +500,7 @@ export class Bikes {
   }
 
   /** The bike within reach of where you stand (its outline within reach, at your height), with who rides it; null for none. */
-  nearest(x: number, z: number, feet: number): { id: string; rider: string | null } | null {
+  nearest(x: number, z: number, feet: number): { id: string; rider: string | null; kind: 'city' | 'mtb' } | null {
     let best: Bike | null = null;
     let bd = BIKES.reach;
     for (const k of this.bikes) {
@@ -456,7 +508,7 @@ export class Bikes {
       const d = k.distanceTo(x, z);
       if (d < bd) [best, bd] = [k, d];
     }
-    return best ? { id: best.id, rider: best.rider } : null;
+    return best ? { id: best.id, rider: best.rider, kind: best.springs ? 'mtb' : 'city' } : null;
   }
 
   /** Someone gets on or off a bike (`mine`: you do) */
@@ -476,6 +528,8 @@ export class Bikes {
     this.onSaddle(k, true, true);
     k.speed = 0;
     k.track.clear();
+    k.springs?.rest();
+    this.camY = NaN;
     this.standUp(k); // a lying one stands up as you get on
     this.camHeading = k.yaw;
     this.camYaw = 0;
@@ -769,6 +823,7 @@ export class Bikes {
     const near = [...others, ...this.trees.filter((o) => Math.abs(o.x - k.x) < reach && Math.abs(o.z - k.z) < reach)];
     // The slope under the wheels: the rise from the back wheel to the front one.
     const [fx, fz] = k.forward;
+    if (k.springs) return this.rideMtb(k, k.springs, dt, input, near);
     const front = this.world.groundAt(k.x + fx * WB / 2, k.z + fz * WB / 2, k.y + CLEAR + 0.2, CLEAR + 0.2).y;
     const back = this.world.groundAt(k.x - fx * WB / 2, k.z - fz * WB / 2, k.y + CLEAR + 0.2, CLEAR + 0.2).y;
     const slope = clamp((front - back) / WB, -0.3, 0.3);
@@ -783,8 +838,53 @@ export class Bikes {
     return impact;
   }
 
+  /** The ground under a mountain bike's two wheels at (x, z), as a height and a slope along `yaw`. */
+  private under(k: Bike, x: number, z: number, yaw: number): [number, number] {
+    const [fx, fz] = [(-Math.sin(yaw) * k.kind.wb) / 2, (-Math.cos(yaw) * k.kind.wb) / 2];
+    const front = this.world.groundAt(x + fx, z + fz, k.y + CLEAR + 0.2, CLEAR + 0.2).y;
+    const back = this.world.groundAt(x - fx, z - fz, k.y + CLEAR + 0.2, CLEAR + 0.2).y;
+    return [(front + back) / 2, (front - back) / k.kind.wb];
+  }
+
+  /** The jump key on a mountain bike: a hop (true); a city bike has a bell instead. */
+  hop(): boolean {
+    const k = this.mounted ? this.byId.get(this.mounted) : undefined;
+    k?.springs?.hop();
+    return !!k?.springs;
+  }
+
+  /** One frame on a mountain bike: as `ride`, with its height from world/mtb.ts, so it leaves the ground over a lip. */
+  private rideMtb(k: Bike, m: Springs, dt: number, input: PedalInput, near: Obstacle[]): number {
+    const steps = Math.max(1, Math.ceil(dt * 120));
+    const h = dt / steps;
+    let impact = 0;
+    let slope = 0;
+    m.landed = 0;
+    this.atEdge = false;
+    // How the ground banks: a bend on the outside of a bank turns in sharper, so the speed can stay.
+    const [fx, fz] = k.forward;
+    const right = this.world.groundAt(k.x - fz * 0.4, k.z + fx * 0.4, k.y + CLEAR + 0.2, CLEAR + 0.2).y;
+    const left = this.world.groundAt(k.x + fz * 0.4, k.z - fx * 0.4, k.y + CLEAR + 0.2, CLEAR + 0.2).y;
+    const bank = clamp((right - left) / 0.8, -1.2, 1.2); // + rises to its right: helps a bend to the left
+    for (let i = 0; i < steps; i++) {
+      slope = clamp(this.under(k, k.x, k.z, k.yaw)[1], -k.kind.slope, k.kind.slope);
+      const flies = m.air > 0.05;
+      impact = Math.max(impact, this.step(k, h, flies ? { throttle: 0, brake: 0, steer: input.steer * 0.35 } : input, near, flies ? 0 : slope, bank));
+      const [line, along] = this.under(k, k.x, k.z, k.yaw);
+      k.y = m.rise(k.y, line, clamp(along, -k.kind.slope, k.kind.slope), k.speed, h);
+    }
+    k.pedalling = m.air < 0.05 && input.throttle > 0.05 && k.speed > -0.1 && k.speed < (pedalCap(slope) * k.kind.pedal) / PEDAL + 0.3;
+    if (m.landed > 0) {
+      k.noise.land(k.x, k.y, k.z, m.landed);
+      k.speed *= 1 - clamp((m.landed - 2.5) * 0.045, 0, 0.3); // flat on the ground it costs speed, on a slope down hardly any
+    }
+    if (impact > 1.5) k.noise.thump(k.x, k.y, k.z, impact);
+    return Math.max(impact, m.landed * 0.5);
+  }
+
   private free(k: Bike, x: number, z: number, yaw: number, others: Obstacle[]): boolean {
     if (!this.world.boxFree(x, z, yaw, HALF_L, HALF_W, k.y + CLEAR, k.y + RIDER_H, k.key)) return false;
+    if (k.springs && this.under(k, x, z, yaw)[0] - k.y > 0.24) return false; // a step in the ground (the end of a ramp from below): no riding up it
     // A standing bike is only in the way of people and bikes (a car knocks it aside): its block is a walking one, so here.
     for (const o of this.bikes) {
       if (o === k || !o.ready || o.rider || o.lie || o.fall || Math.abs(o.y - k.y) > 1.1 || Math.abs(o.x - x) > 2.5 || Math.abs(o.z - z) > 2.5) continue;
@@ -801,16 +901,18 @@ export class Bikes {
     });
   }
 
-  private step(k: Bike, dt: number, input: PedalInput, others: Obstacle[], slope: number): number {
+  /** `bank`: how the ground rises to its right (a mountain bike's: it turns in sharper on the outside of a banked bend). */
+  private step(k: Bike, dt: number, input: PedalInput, others: Obstacle[], slope: number, bank = 0): number {
+    const c = k.kind;
     let v = k.speed;
     // Pedalling: a rider's power (more pull at a crawl), easing off towards 25 km/h on the flat (less
     // uphill, more downhill: pedalCap), none past it. Gravity along the slope on top.
     let a = -G * slope;
-    const cap = pedalCap(slope);
-    if (input.throttle > 0 && v < cap + 0.15) a += input.throttle * Math.min(ACCEL, POWER / (MASS * Math.max(v, 1))) * Math.min(1, (cap + 0.15 - v) / 0.35);
+    const cap = (pedalCap(slope) * c.pedal) / PEDAL;
+    if (input.throttle > 0 && v < cap + 0.15) a += input.throttle * Math.min(c.accel, c.power / (MASS * Math.max(v, 1))) * Math.min(1, (cap + 0.15 - v) / 0.35);
     a -= Math.sign(v) * (ROLL + DRAG * v * v);
     if (input.brake > 0) {
-      if (v > 0.15) a -= BRAKE * input.brake;
+      if (v > 0.15) a -= c.brake * input.brake;
       else if (v > -BACK) a -= 1.5 * input.brake; // standing: walking it back
     }
     const was = v;
@@ -818,11 +920,11 @@ export class Bikes {
     if (was > 0 && v < 0 && input.brake > 0 && was > 0.15) v = 0; // braking stops it; walking back is a new start
     // Standing or at a crawl with nothing pressed: a foot goes down (it doesn't roll off by itself).
     if (input.throttle <= 0 && input.brake <= 0 && Math.abs(v) < 0.4) v *= Math.exp(-dt * 6);
-    v = clamp(v, -BACK, MAX);
+    v = clamp(v, -BACK, c.max);
     // Full lock at a crawl, about a third of it at 15 km/h: sharp round a gate, steady along a road.
-    const lock = STEER / (1 + (Math.abs(v) / 3.5) ** 1.5);
+    const lock = (STEER / (1 + (Math.abs(v) / 3.5) ** 1.5)) * (1 + 1.7 * Math.max(0, -bank * Math.sign(input.steer)));
     k.steer += (-input.steer * lock - k.steer) * (1 - Math.exp(-dt * 10));
-    let yaw = angle(k.yaw + (v / WB) * Math.tan(k.steer) * dt);
+    let yaw = angle(k.yaw + (v / c.wb) * Math.tan(k.steer) * dt);
     if (Math.abs(v) < 0.5) yaw = angle(yaw - input.steer * TURN_SLOW * (1 - Math.abs(v) / 0.5) * dt); // walked round, standing
     const x = k.x - Math.sin(yaw) * v * dt;
     const z = k.z - Math.cos(yaw) * v * dt;
@@ -874,21 +976,42 @@ export class Bikes {
     this.camHeading += angle(k.yaw - this.camHeading) * (1 - Math.exp(-Math.min(dt, 0.1) * 4));
     const h = this.camHeading + this.camYaw + (back ? Math.PI : 0); // C or R3 held: behind you at once (as in a car)
     // Over the rider's head: the road ahead shows above it.
-    const dist = 3.6 + 0.07 * Math.abs(k.speed);
-    const target: Point = { x: k.x, y: k.y + 1.7, z: k.z };
+    const dist = k.kind.far + k.kind.farther * Math.abs(k.speed);
+    const soft = k.springs ? 1 - Math.exp(-Math.min(dt, 0.1) * 7) : 1;
+    this.camY = Number.isNaN(this.camY) || Math.abs(k.y - this.camY) > 3 ? k.y : this.camY + (k.y - this.camY) * soft;
+    const target: Point = { x: k.x, y: this.camY + k.kind.over, z: k.z };
     const want: Point = {
       x: target.x + Math.sin(h) * Math.cos(this.camPitch) * dist,
       y: target.y + Math.sin(this.camPitch) * dist,
       z: target.z + Math.cos(h) * Math.cos(this.camPitch) * dist,
     };
     // Something between you and the camera (a wall, a hedge): it comes closer.
-    const c = Math.max(0.12, this.world.clearance(target, want, k.key) - 0.3 / dist);
+    let c = Math.max(0.12, this.world.clearance(target, want, k.key) - 0.3 / dist);
+    if (k.springs) {
+      // Among the trees: never in a trunk, and over the ground behind (a bank, a jump's far side).
+      for (const o of this.trees) c = Math.min(c, before(o, target, want));
+      this.camNear = c < this.camNear ? this.camNear + (c - this.camNear) * (1 - Math.exp(-Math.min(dt, 0.1) * 16)) : this.camNear + (c - this.camNear) * (1 - Math.exp(-Math.min(dt, 0.1) * 2.5));
+      c = Math.max(0.12, Math.min(this.camNear, c + 0.12));
+    }
     camera.position.set(target.x + (want.x - target.x) * c, target.y + (want.y - target.y) * c, target.z + (want.z - target.z) * c);
+    if (k.springs) camera.position.y = Math.max(camera.position.y, this.world.groundAt(camera.position.x, camera.position.z, k.y + 1, 0.3).y + 0.45);
     camera.lookAt(target.x, target.y, target.z);
     this.camRoll += (-0.25 * sway.by * k.bend - this.camRoll) * (1 - Math.exp(-Math.min(dt, 0.1) * 4));
     const quick = 1 - Math.exp(-Math.max(0, Math.abs(k.speed) - 2.5) / 4);
     this.fovScale += (1 + 0.06 * sway.by * quick - this.fovScale) * (1 - Math.exp(-Math.min(dt, 0.1) * 2));
     camera.rotateZ(this.camRoll);
+    if (this.eyes && this.own && (this.saddling?.way.sits ?? false)) {
+      // From the rider's own eyes (V): over the hips as they are drawn, leaning half with the bike.
+      const r = this.ownRoot;
+      const [fx, fz] = k.forward;
+      const bow = k.springs ? k.springs.bow : 0.3;
+      const s = Math.sin(bow), u = Math.cos(bow);
+      const side = Math.sin(k.lean) * 0.5;
+      // (On a mountain bike a little behind them and looking further down, so that its bars and your hands show.)
+      const [on, over] = k.springs ? [0.74 * s - 0.2, 0.74 * u + 0.02] : [0.74 * s + 0.1, 0.74 * u];
+      camera.position.set(r.position.x + fx * on - fz * side, r.position.y + HIPS + over, r.position.z + fz * on + fx * side);
+      camera.rotation.set((k.springs ? -0.43 : -0.2) + k.pitch * 0.6 - (this.camPitch - CAM_PITCH), k.yaw + this.camYaw + (back ? Math.PI : 0), -k.lean * 0.45, 'YXZ');
+    }
   }
 
   /**
@@ -899,7 +1022,7 @@ export class Bikes {
    */
   update(dt: number, eye: THREE.Vector3, you: Stood | null = null): void {
     if (dt > 0) this.clock += Math.min(dt, 0.25);
-    let row = 0; // how many are drawn
+    for (const f of this.fleets.values()) f.n = 0; // how many are drawn
     for (const k of this.bikes) {
       const mine = k.id === this.mounted;
       if (!k.ready) {
@@ -925,14 +1048,16 @@ export class Bikes {
       if (!mine && !k.fall && !(k.lie && !k.rider) && k.track.at(netClock.time, k.pose)) {
         const [x, y, z, yaw] = k.pose;
         const v = dt > 0 ? ((x - k.x) * -Math.sin(yaw) + (z - k.z) * -Math.cos(yaw)) / dt : 0;
-        k.speed += (clamp(v, -BACK, MAX * 1.3) - k.speed) * (1 - Math.exp(-dt * 8));
+        k.speed += (clamp(v, -BACK, k.kind.max * 1.3) - k.speed) * (1 - Math.exp(-dt * 8));
         Object.assign(k, { x, y, z, yaw });
       }
       if (!mine && !k.rider) k.speed *= Math.exp(-dt * 4); // standing: settles at once
       this.feel(k, dt, mine);
       k.shown = !k.away && (k.x - eye.x) ** 2 + (k.z - eye.z) ** 2 < DRAW * DRAW;
       if (k.shown) {
-        this.row(k, row++);
+        const fleet = this.fleets.get(k.kind)!;
+        this.fetchModel(fleet);
+        this.row(k, fleet, fleet.n++);
         this.place(k);
         k.noise.update({ x: k.x, y: k.y, z: k.z, speed: Math.abs(k.speed), coasting: !k.pedalling && !!k.rider, tread: k.tread, wet: mood.wet, snow: mood.snow }, dt);
       } else k.noise.stop();
@@ -942,10 +1067,12 @@ export class Bikes {
       this.world.setMoving(k.key, k.rider ? k.footprint() : null, k.y, k.y + RIDER_H);
       this.world.setMoving(k.key, stands ? k.footprint() : null, k.y, k.y + 1.1, true);
     }
-    for (const m of Object.values(this.meshes)) {
-      m.count = row;
-      m.visible = row > 0;
-      m.instanceMatrix.needsUpdate = row > 0;
+    for (const f of this.fleets.values()) {
+      for (const m of Object.values(f.meshes)) {
+        m.count = f.n;
+        m.visible = f.n > 0;
+        m.instanceMatrix.needsUpdate = f.n > 0;
+      }
     }
     this.poseOwn(dt, eye, you);
   }
@@ -956,15 +1083,17 @@ export class Bikes {
     const d = Math.min(dt, 0.1);
     const ease = (rate: number) => 1 - Math.exp(-d * rate);
     const turned = angle(k.yaw - k.lastYaw);
-    const jump = k.fresh || Math.hypot(k.x - k.lastX, k.z - k.lastZ) > 3 + MAX * dt * 1.5;
+    const c = k.kind;
+    const jump = k.fresh || Math.hypot(k.x - k.lastX, k.z - k.lastZ) > 3 + c.max * dt * 1.5;
     k.fresh = false;
+    if (jump) k.springs?.rest();
     if (jump) k.yawRate = 0;
     else k.yawRate += (turned / dt - k.yawRate) * ease(10);
     const v = k.speed;
     if (!mine) {
       // The others': the bars from the turn, the pedals turning while it speeds up or holds its speed.
-      k.steer += (clamp(Math.atan((k.yawRate * WB) / Math.max(Math.abs(v), 1.5)), -STEER, STEER) - k.steer) * ease(8);
-      k.pedalling = !!k.rider && v > 0.5 && v - k.lastSpeed > -0.6 * dt && v < PEDAL + 0.5;
+      k.steer += (clamp(Math.atan((k.yawRate * c.wb) / Math.max(Math.abs(v), 1.5)), -STEER, STEER) - k.steer) * ease(8);
+      k.pedalling = !!k.rider && v > 0.5 && v - k.lastSpeed > -0.6 * dt && v < c.pedal + 0.5 && !(k.springs && k.springs.air > 0.05);
     }
     // Standing with someone on it: on their left foot (bikeStand.ts).
     if (k.rider && !k.fall) k.foot.move(d, v, k.lastSpeed, k, (x, z) => this.world.groundAt(x, z, k.y + CLEAR, CLEAR).y);
@@ -973,26 +1102,42 @@ export class Bikes {
     // (Turning right the heading goes down: a negative yaw rate leans it right.)
     // Knocked over: falling, its lean is the fall's; lying, on its side, turned with the ground across it.
     if (!k.fall) {
-      const want = k.rider ? clamp(-Math.atan((v * k.yawRate) / G), -LEAN_MAX, LEAN_MAX) * Math.min(1, Math.abs(v) / 1.5) : k.lie ? k.lie * KNOCK.lie + this.across(k) : PARK_LEAN;
+      // A mountain bike has no stand: out of its rack it is laid on its left side, its chain up.
+      const laidDown = !!k.springs && !k.rider && !k.lie && Math.hypot(k.x - k.park.x, k.z - k.park.z) > 0.5;
+      const want = k.rider ? clamp(-Math.atan((v * k.yawRate) / G), -c.lean, c.lean) * Math.min(1, Math.abs(v) / 1.5)
+        : k.lie || laidDown ? (k.lie || -1) * KNOCK.lie + this.across(k) : c.parked;
       const was = k.rider ? k.bend : k.lean;
       k.bend = was + (want - was) * ease(k.rider ? 7 : k.lie ? 12 : 3);
       k.lean = k.bend - STAND.lean * k.foot.rests; // and onto the foot on the ground
     }
     k.fold += ((k.rider || k.lie || k.fall ? 1 : 0) - k.fold) * ease(k.rider || k.fall ? 10 : 4);
-    const turn = (v / WHEEL_R) * dt;
+    const turn = (v / c.wheel) * dt;
     k.spin -= Math.sign(turn) * Math.min(Math.abs(turn), SPIN_STEP);
-    if (k.pedalling) k.crank -= Math.sign(turn) * Math.min(Math.abs(turn) / GEAR, SPIN_STEP);
+    if (k.pedalling) k.crank -= Math.sign(turn) * Math.min(Math.abs(turn) / c.gear, SPIN_STEP);
+    else if (k.springs && Math.abs(v) > 0.8) k.crank += (Math.round(k.crank / Math.PI) * Math.PI - k.crank) * ease(9); // level, for a rider who stands on them
     else k.crank += k.foot.brings(k.crank, d);
     // The nose up or down with the ground under the wheels.
     const [fx, fz] = k.forward;
     if (k.shown || mine) {
-      const front = this.world.groundAt(k.x + fx * WB / 2, k.z + fz * WB / 2, k.y + CLEAR + 0.2, CLEAR + 0.2);
-      const back = this.world.groundAt(k.x - fx * WB / 2, k.z - fz * WB / 2, k.y + CLEAR + 0.2, CLEAR + 0.2).y;
-      k.pitch += (clamp(Math.atan2(front.y - back, WB), -0.3, 0.3) - k.pitch) * ease(12);
-      this.rolls(k, front.mat);
-      this.onRoll?.(k, k.x, front.y, back, k.z, k.yaw, !k.fall && !k.lie);
+      const front = this.world.groundAt(k.x + fx * c.wb / 2, k.z + fz * c.wb / 2, k.y + CLEAR + 0.2, CLEAR + 0.2);
+      const back = this.world.groundAt(k.x - fx * c.wb / 2, k.z - fz * c.wb / 2, k.y + CLEAR + 0.2, CLEAR + 0.2).y;
+      const line = (front.y + back) / 2;
+      const flies = !!k.springs && k.y - line > 0.05;
+      const lies = Math.atan2(front.y - back, c.wb);
+      if (!k.springs) k.pitch += (clamp(lies, -0.3, 0.3) - k.pitch) * ease(12);
+      else {
+        // In the air the nose follows the way it flies, and near the ground the ground it comes down on.
+        const vy = (k.y - k.lastY) / dt;
+        const near = clamp((k.y - line) / 0.5, 0, 1);
+        const flown = clamp(Math.atan2(vy, Math.max(4, Math.abs(v))) * 0.7, -0.5, 0.45);
+        k.pitch += ((flies ? lies + (flown - lies) * near : clamp(lies, -0.75, 0.75)) - k.pitch) * ease(flies ? 6 : 16);
+        k.springs.feel(d, flies ? k.y : line, [front.y, back], v, !!k.rider, k.pedalling, front.mat !== 'road' && front.mat !== 'paving', clamp((front.y - back) / c.wb, -1, 1));
+      }
+      this.rolls(k, flies ? undefined : front.mat);
+      this.onRoll?.(k, k.x, front.y, back, k.z, k.yaw, !k.fall && !k.lie && !flies);
     }
     k.lastX = k.x;
+    k.lastY = k.y;
     k.lastZ = k.z;
     k.lastYaw = k.yaw;
     k.lastSpeed = v;
@@ -1004,7 +1149,7 @@ export class Bikes {
     const [fx, fz] = k.forward;
     k.beat = 0;
     for (const axle of [0, 1] as const) {
-      const d = axle ? -WB / 2 : WB / 2;
+      const d = axle ? -k.kind.wb / 2 : k.kind.wb / 2;
       const on = mat === 'road' && v > 0.5 ? laid.roads?.at(k.x + fx * d, k.z + fz * d) ?? null : null;
       if (axle === 0) k.tread = on?.tread ?? treadOf(mat);
       if (!k.joints.over(axle, on) || v < 1 || k.fall) continue;
@@ -1029,20 +1174,24 @@ export class Bikes {
     // Leaning past a ridden bike's most (knocked over, falling or lying), it is lifted onto its bars and pedal; in the air thrown.
     const lean = Math.abs(angle(k.lean));
     const lift = Math.max(0, LIFT_FROM - Math.cos(lean)) * LIFT_PER + k.hop;
-    k.matrix.compose(_v.set(k.x, k.y + lift, k.z), _q.setFromEuler(_e.set(k.pitch, k.yaw, -k.lean, 'YXZ')), _s);
+    k.matrix.compose(_v.set(k.x, k.y + lift + (k.springs?.sink ?? 0), k.z), _q.setFromEuler(_e.set(k.pitch + (k.springs?.nod ?? 0), k.yaw, -k.lean, 'YXZ')), _s);
     k.up.set(0, 1, 0).applyQuaternion(_q);
-    const rig = this.rig;
+    const fleet = this.fleets.get(k.kind)!;
+    const rig = fleet.rig;
     if (!rig) return;
-    const set = (p: Part, m: THREE.Matrix4) => this.meshes[p]?.setMatrixAt(k.row, m);
+    const set = (p: string, m: THREE.Matrix4) => fleet.meshes[p]?.setMatrixAt(k.row, m);
     set('FramePaint', _m.multiplyMatrices(k.matrix, rig.rest.FramePaint));
     set('Frame', _m.multiplyMatrices(k.matrix, rig.rest.Frame));
     // The steering: about the head tube's axis (the part's own y).
     k.steerMatrix.multiplyMatrices(k.matrix, rig.rest.Steer).multiply(_n.makeRotationY(k.steer));
     set('Steer', k.steerMatrix);
-    set('ForkPaint', k.steerMatrix);
     // What turns with the bars, from its rest place: the front wheel, the grips.
     const bars = _n.copy(k.steerMatrix).multiply(rig.steerInv);
-    set('WheelF', _m.multiplyMatrices(bars, rig.rest.WheelF).multiply(_r.makeRotationX(k.spin)));
+    if (k.springs && rig.marks) this.placeSprung(k, k.springs, rig, rig.marks, set);
+    else {
+      set('ForkPaint', k.steerMatrix);
+      set('WheelF', _m.multiplyMatrices(bars, rig.rest.WheelF).multiply(_r.makeRotationX(k.spin)));
+    }
     k.grips[0].copy(rig.grips[0]).applyMatrix4(bars);
     k.grips[1].copy(rig.grips[1]).applyMatrix4(bars);
     k.bars.forEach((b, i) => {
@@ -1051,7 +1200,7 @@ export class Bikes {
       b.palm.set(-s * 0.75, -0.66, 0).transformDirection(bars);
       b.along.set(s * 0.66, -0.75, 0).transformDirection(bars);
     });
-    set('WheelR', _m.multiplyMatrices(k.matrix, rig.rest.WheelR).multiply(_n.makeRotationX(k.spin)));
+    if (!k.springs) set('WheelR', _m.multiplyMatrices(k.matrix, rig.rest.WheelR).multiply(_n.makeRotationX(k.spin)));
     set('Crank', _m.multiplyMatrices(k.matrix, rig.rest.Crank).multiply(_n.makeRotationX(k.crank)));
     // The pedals go round with the cranks and stay level.
     const c = Math.cos(k.crank);
@@ -1064,13 +1213,42 @@ export class Bikes {
       _v.set(rig.bb.x + _v.x, rig.bb.y + y, rig.bb.z + z);
       _m.makeTranslation(_v.x, _v.y, _v.z).premultiply(k.matrix);
       set(p, _m);
-      k.pedals[i].setFromMatrixPosition(_m).addScaledVector(k.up, 0.014);
-      k.tilt[i] = pedalTilt(-z / CRANK, y / CRANK);
+      k.pedals[i].setFromMatrixPosition(_m).addScaledVector(k.up, k.kind.sole);
+      k.tilt[i] = pedalTilt(-z / k.kind.crank, y / k.kind.crank);
     });
     k.foot.blend(k.pedals[0]);
     k.tilt[0] += (STAND.heel - k.tilt[0]) * k.foot.rests;
-    set('Stand', _m.multiplyMatrices(k.matrix, rig.rest.Stand).multiply(_n.makeRotationFromQuaternion(_q.slerpQuaternions(NO_TURN, FOLD, k.fold))));
-    k.saddle.copy(rig.saddle).applyMatrix4(k.matrix);
+    if (!k.springs) set('Stand', _m.multiplyMatrices(k.matrix, rig.rest.Stand).multiply(_n.makeRotationFromQuaternion(_q.slerpQuaternions(NO_TURN, FOLD, k.fold))));
+    k.saddle.copy(rig.saddle);
+    if (k.springs) {
+      lowered(k.saddle, k.springs.drop);
+      // Someone standing on the pedals: over the bike's middle by their own balance, not turned with its nose; out to the
+      // high side as it leans under them.
+      const w = k.springs;
+      const p = k.pitch * (k.pitch > 0 ? 0.65 : 0.55);
+      const [fx, fz] = k.forward;
+      const up = w.hipY + w.sink + w.give, back = w.hipBack;
+      const ahead = -back * Math.cos(p) - up * Math.sin(p), high = up * Math.cos(p) - back * Math.sin(p);
+      const side = Math.sin(k.lean) * (high - 0.1);
+      k.hips.set(k.x + fx * ahead - fz * side, k.y + 0.1 + (high - 0.1) * Math.cos(k.lean), k.z + fz * ahead + fx * side);
+    }
+    k.saddle.applyMatrix4(k.matrix);
+  }
+
+  /** A mountain bike's parts that move with its springs: the fork's legs and both wheels, the back triangle, the shock, the saddle's post. */
+  private placeSprung(k: Bike, w: Springs, rig: Rig, marks: MtbMarks, set: (p: string, m: THREE.Matrix4) => void): void {
+    // The fork's legs slide up along the steering axis (the part's own y), the wheel in them.
+    const slide = _sl.copy(k.steerMatrix).multiply(_r.makeTranslation(0, w.comp[0] * 1.09, 0));
+    set('Lower', slide);
+    slide.multiply(rig.steerInv);
+    set('WheelF', _m.multiplyMatrices(slide, rig.rest.WheelF).multiply(_r.makeRotationX(k.spin)));
+    for (const p of ['SwingPaint', 'Swing', 'WheelR'] as const) {
+      swung(marks, rig.rest[p], w.comp[1], _m).premultiply(k.matrix);
+      if (p === 'WheelR') _m.multiply(_r.makeRotationX(k.spin));
+      set(p, _m);
+    }
+    set('Shock', shockAt(marks, w.comp[1], _m).premultiply(k.matrix));
+    set('Post', postAt(rig.rest.Post, w.drop, _m).premultiply(k.matrix));
   }
 
   /** A lying bike: the slope of the ground across it (rad, rising to its right lessens a lean to the right), when drawn. */
@@ -1086,20 +1264,20 @@ export class Bikes {
   }
 
   /** Whether a picture has any of them in view, a sun's map too; asked for each of their parts. */
-  private inView(frustum: THREE.Frustum): boolean {
+  private inView(kind: BikeKind, frustum: THREE.Frustum): boolean {
     if (behind.all) return true; // before you play each part is drawn, so that its shader is ready
     const { walls } = behind;
-    return this.bikes.some((k) => k.shown && frustum.intersectsSphere(_ball.set(_v.set(k.x, k.y + 0.5, k.z), AROUND))
+    return this.bikes.some((k) => k.shown && k.kind === kind && frustum.intersectsSphere(_ball.set(_v.set(k.x, k.y + 0.5, k.z), AROUND))
       && !(walls && walls.hides(k.x - AROUND, k.z - AROUND, k.x + AROUND, k.z + AROUND, k.y + 0.5 + AROUND)));
   }
 
-  /** Bike `k` takes place `i` in the meshes this frame, in its own colour. */
-  private row(k: Bike, i: number): void {
+  /** Bike `k` takes place `i` in its kind's meshes this frame, in its own colour. */
+  private row(k: Bike, fleet: Fleet, i: number): void {
     k.row = i;
-    if (!this.rig || this.rows[i] === k) return;
-    this.rows[i] = k;
-    for (const p of ['FramePaint', 'ForkPaint'] as const) {
-      const mesh = this.meshes[p]!;
+    if (!fleet.rig || fleet.rows[i] === k) return;
+    fleet.rows[i] = k;
+    for (const p of k.kind.painted) {
+      const mesh = fleet.meshes[p];
       mesh.setColorAt(i, k.paint);
       mesh.instanceColor!.needsUpdate = true;
     }
@@ -1115,16 +1293,19 @@ export class Bikes {
     const root = _v.copy(k.saddle).addScaledVector(k.up, SIT_UP - HIPS - STAND.slide[1] * rests);
     root.x += (fz * STAND.slide[0] + fx * STAND.slide[2]) * rests;
     root.z += (-fx * STAND.slide[0] + fz * STAND.slide[2]) * rests;
+    // Up on a mountain bike's pedals: the hips where its rider's own balance has them.
+    const w = k.springs?.stand ?? 0;
+    if (w > 0) root.lerp(_h.copy(k.hips).addScaledVector(k.up, -HIPS), w);
     return {
-      x: k.saddle.x, y: k.saddle.y, z: k.saddle.z, yaw: k.yaw - Math.PI, roll: -k.lean, pitch: k.pitch,
-      root: { x: root.x, y: root.y, z: root.z }, bike: { pedals: k.pedals, tilt: k.tilt, stands: rests, grips: k.grips, bars: k.bars, at: { x: k.x, y: k.y, z: k.z, yaw: k.yaw, v: k.speed } },
+      x: k.saddle.x, y: k.saddle.y, z: k.saddle.z, yaw: k.yaw - Math.PI, roll: -k.lean, pitch: k.pitch * (1 - 0.7 * w),
+      root: { x: root.x, y: root.y, z: root.z }, bike: { lean: k.springs?.bow, out: w > 0 ? [0.3 * w, 0.3 * w] : undefined, pedals: k.pedals, tilt: k.tilt, stands: rests, grips: k.grips, bars: k.bars, at: { x: k.x, y: k.y, z: k.z, yaw: k.yaw, v: k.speed } },
     };
   }
 
   /** Your figure on the bike you ride, posed as the others see you. */
   private poseOwn(dt: number, eye: THREE.Vector3, you: Stood | null): void {
     const s = this.saddling;
-    if (!s || !this.own || !this.rig) return;
+    if (!s || !this.own || !this.fleets.get(s.k.kind)!.rig) return;
     if (!this.mounted && (!you || s.way.ends)) return this.noOwn();
     const seat = this.mounted ? s.way.on(dt, this.seatOf(s.k)) : s.way.off(dt, you!);
     const yaw = seat.yaw + Math.PI;
@@ -1133,10 +1314,24 @@ export class Bikes {
     this.ownRoot.visible = s.way.sits || Math.hypot(eye.x - seat.root.x, eye.y - seat.root.y - 1.6, eye.z - seat.root.z) > 0.6; // (not round your own eyes)
     const pose: Pose = {
       speed: 0, forward: 0, side: 0, armed: false, alive: true, crouch: false, flying: false, pitch: 0, weapon: 'pistol',
-      yaw, air: 0, vy: 0, seat: yaw, far: eye.distanceTo(s.k.saddle), bike: seat.bike,
+      yaw, air: 0, vy: 0, seat: yaw, far: eye.distanceTo(s.k.saddle), bike: seat.bike, headless: this.eyes && !!this.mounted && s.way.sits,
     };
     this.own.animate(dt, pose);
   }
 }
 
 const PEDALS = ['PedalL', 'PedalR'] as const;
+
+/** How far along the way from `a` to `b` (0..1) a camera may go before the trunk `o`: 1, it stands beside it. */
+function before(o: Obstacle, a: Point, b: Point): number {
+  const dx = b.x - a.x, dz = b.z - a.z;
+  const ox = o.x - a.x, oz = o.z - a.z;
+  const len2 = dx * dx + dz * dz;
+  const reach = o.r + 0.22;
+  if (len2 < 1e-6 || ox * ox + oz * oz > (Math.sqrt(len2) + reach) ** 2) return 1;
+  const t = (ox * dx + oz * dz) / len2;
+  if (t <= 0) return 1; // ahead of the bike
+  const off2 = ox * ox + oz * oz - t * t * len2;
+  if (off2 >= reach * reach) return 1;
+  return Math.max(0.12, Math.min(1, t - Math.sqrt((reach * reach - off2) / len2)));
+}

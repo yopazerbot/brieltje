@@ -60,6 +60,7 @@ export class TouchControls {
   private runOn = false;
   private state: TouchState | '' = '';
   private horse = false;
+  private shows = '';
   private els = new Map<Button, HTMLElement>();
 
   constructor() {
@@ -176,10 +177,12 @@ export class TouchControls {
    * Which buttons show: in a drop (its free fall or under the canopy), fighting on foot, walking, in a car (`wheel`: at the
    * wheel), on a bike, or flying the helicopter. On a horse (`horse`) as on foot, with the View button besides (world/horseCam.ts).
    */
-  setState(action: boolean, inCar: boolean, drop: 'fall' | 'canopy' | null = null, bike = false, wheel = false, heli = false, horse = false): void {
+  setState(action: boolean, inCar: boolean, drop: 'fall' | 'canopy' | null = null, bike = false, wheel = false, heli = false, horse = false, hops = false): void {
     const state: TouchState = drop ?? (heli ? 'heli' : bike ? 'bike' : inCar ? (wheel ? 'drive' : 'car') : action ? 'fight' : 'walk');
     const riding = horse && (state === 'walk' || state === 'fight');
-    if (state === this.state && riding === this.horse) return;
+    const name = `${state}${hops && state === 'bike' ? ':hops' : ''}`; // (a mountain bike: the bell's button jumps)
+    if (name === this.shows && riding === this.horse) return;
+    this.shows = name;
     this.state = state;
     this.horse = riding;
     this.root.classList.toggle('horse', riding); // its View button's place: ui/horseBreath.css
@@ -188,7 +191,7 @@ export class TouchControls {
     this.root.classList.toggle('heli', state === 'heli'); // its layout: ui/heliHud.css
     for (const [name, labels] of BUTTONS) {
       const el = this.els.get(name)!;
-      const k = labels[state];
+      const k = hops && labels[state] === 'touch.bell' ? 'touch.jump' : labels[state];
       const shown = k ?? (riding && name === 'view' ? 'touch.view' : undefined);
       el.classList.toggle('hidden', !shown);
       if (shown) el.textContent = label(shown);

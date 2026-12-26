@@ -8,7 +8,7 @@ export const TIME_MAX = 3600000;
 /** A run stops after this long without a checkpoint. */
 export const TIMEOUT_MS = 120000;
 /** The longest step of one frame that keeps a run going (longer: a teleport, a portal, a respawn). */
-export const STEP_MAX = { foot: 5, bike: 8, car: 20 };
+export const STEP_MAX = { foot: 5, bike: 8, car: 20, mtb: 9, quad: 14 };
 /** The most items of a stored list that are looked at. */
 const LIST_MAX = 200;
 
@@ -66,13 +66,25 @@ export function readBest(text, keys) {
   return best;
 }
 
-export function writeBest(best) {
+/** The best runs' times at their route's split points (route.splits), from storage text: rising whole numbers under an hour. */
+export function readSplits(text, keys) {
+  const out = {};
+  const v = parse(text);
+  if (!v || !v.splits || typeof v.splits !== 'object' || Array.isArray(v.splits)) return out;
+  for (const key of keys) {
+    const list = typeof key === 'string' && Object.hasOwn(v.splits, key) ? v.splits[key] : null;
+    if (Array.isArray(list) && list.length <= 9 && list.every((t, i) => Number.isInteger(t) && t > (i ? list[i - 1] : 0) && t <= TIME_MAX)) out[key] = [...list];
+  }
+  return out;
+}
+
+export function writeBest(best, splits = {}) {
   const out = {};
   for (const [key, ms] of Object.entries(best)) {
     const t = cleanTime(ms);
     if (t !== null) out[key] = t;
   }
-  return JSON.stringify({ v: 1, best: out });
+  return JSON.stringify(Object.keys(splits).length ? { v: 1, best: out, splits } : { v: 1, best: out });
 }
 
 /** The key a route's best time is kept under: a changed layout (a higher rev) starts fresh. */
@@ -91,7 +103,8 @@ export function passes(ax, az, bx, bz, cx, cz, r) {
 export const pointsOf = (route) => [...route.checkpoints, route.gate];
 
 /**
- * One frame of a run along `route`, the step from `from` to `to` ({ x, z }) moving `by` ('foot', 'bike', 'car' or null).
+ * One frame of a run along `route`, the step from `from` to `to` ({ x, z }) moving `by` ('foot', 'bike', 'car', 'mtb': a
+ * mountain bike, 'quad', or null).
  * `run`: null, or { id, next (index into pointsOf), t0, last } (ms). Returns the run after it and what happened:
  * 'start' (through the gate, from outside it, in a step no longer than STEP_MAX, towards the first checkpoint, moving as the route asks), 'checkpoint',
  * 'finish' (with `time` in ms), 'stop' (moved another way, a step too long, or too long since the last point), or null.
@@ -137,9 +150,8 @@ export const newRace = () => ({ armed: null, done: 0, by: null, offer: null, off
 
 /** The route the race key starts now: the car's or the bike's in it or on it, on foot the walking one on a visit to its start. */
 export function startable(race, routes, by) {
-  if (by === 'car' || by === 'bike') return routes.find((r) => r.by === by) ?? null;
-  if (by === 'foot' && race.visit) return routes.find((r) => r.by === 'foot') ?? null;
-  return null;
+  if (!by || (by === 'foot' && !race.visit)) return null;
+  return routes.find((r) => r.by === by) ?? null;
 }
 
 /**
@@ -161,7 +173,7 @@ export function stepRace(race, routes, me, pressed, nowMs, shownMs = 0) {
     r.offer = route ? route.id : null;
     r.offerLeft = route ? OFFER_MS : 0;
   };
-  if (me.by !== r.by && (me.by === 'car' || me.by === 'bike') && !r.armed) offer(startable(r, routes, me.by));
+  if (me.by !== r.by && me.by && me.by !== 'foot' && !r.armed) offer(startable(r, routes, me.by));
   if (me.by === 'foot' && dFoot < OFFER_NEAR && !r.visit) {
     r.visit = true;
     if (!r.armed) offer(foot);

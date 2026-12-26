@@ -7,7 +7,8 @@ import { loadBounds } from './bounds.mjs';
 import { homeAt, inEndGarden } from './homes.mjs';
 import { PORTALS } from './portals.mjs';
 import { noShoot } from './zones.mjs';
-import { DONE_MS, dropRace, finishRace, formatTime, newRace, OFFER_AWAY, OFFER_MS, passes, pointsOf, readBest, readFound, startable, stepRace, stepRun, TIMEOUT_MS, writeBest, writeFound } from './goals.mjs';
+import { DONE_MS, dropRace, finishRace, formatTime, newRace, OFFER_AWAY, OFFER_MS, passes, pointsOf, readBest, readFound, readSplits, startable, stepRace, stepRun, TIMEOUT_MS, writeBest, writeFound } from './goals.mjs';
+import { alongTrail, trailAt } from './trail.mjs';
 
 const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url)));
 const GNOMES = read('./gnomes.json');
@@ -60,8 +61,8 @@ test('no route point on the school grounds', () => {
   for (const s of spots) if (!s.gnome) assert.equal(noShoot(s.x, s.z), null, s.name);
 });
 
-test('routes: three, by foot, bike and car, each leg from 8 to 260 m', () => {
-  assert.deepEqual(ROUTES.map((r) => r.by).sort(), ['bike', 'car', 'foot']);
+test('routes: one for each way of going, each leg from 8 to 260 m', () => {
+  assert.deepEqual(ROUTES.map((r) => r.by).sort(), ['bike', 'car', 'foot', 'mtb']);
   assert.equal(new Set(ROUTES.map((r) => r.id)).size, ROUTES.length);
   for (const r of ROUTES) {
     assert.ok(Number.isInteger(r.rev) && r.rev >= 1, r.id);
@@ -72,6 +73,37 @@ test('routes: three, by foot, bike and car, each leg from 8 to 260 m', () => {
       assert.ok(d >= 8 && d <= 260, `${r.id} leg ${i}: ${d.toFixed(1)} m`);
     }
   }
+});
+
+test('the routes in the woods: every point on the track in its order, their splits, and the way along it for the maps', () => {
+  for (const r of ROUTES.filter((q) => q.trail)) {
+    let last = 0;
+    for (const [x, z] of r.checkpoints) {
+      const at = trailAt(x, z);
+      assert.ok(at?.on && at.line === 'loop' && Math.abs(at.t) < 0.3, `${r.id} ${x}, ${z}`);
+      assert.ok(at.s > last, `${r.id}: ${at.s} after ${last}`);
+      last = at.s;
+    }
+    assert.equal(r.splits.length, 3);
+    assert.ok(r.splits.every((n, i) => Number.isInteger(n) && n > (r.splits[i - 1] ?? -1) && n < r.checkpoints.length));
+    const pts = [r.gate, ...pointsOf(r)];
+    let all = 0;
+    for (let i = 1; i < pts.length; i++) {
+      const way = alongTrail(pts[i - 1], pts[i]);
+      assert.deepEqual(way.at(-1), pts[i]);
+      for (let k = 1; k < way.length; k++) all += Math.hypot(way[k][0] - way[k - 1][0], way[k][1] - way[k - 1][1]);
+      for (const [x, z] of way) assert.ok(trailAt(x, z)?.on);
+    }
+    assert.ok(all > 620 && all < 645, `${r.id}: ${all.toFixed(0)} m round`);
+  }
+});
+
+test('the times so far are read back only as rising whole numbers of a route the game knows', () => {
+  const keys = ['mtb@1'];
+  assert.deepEqual(readSplits(writeBest({ 'mtb@1': 90000 }, { 'mtb@1': [20000, 41000, 70000] }), keys), { 'mtb@1': [20000, 41000, 70000] });
+  assert.deepEqual(readBest(writeBest({ 'mtb@1': 90000 }, { 'mtb@1': [20000] }), keys), { 'mtb@1': 90000 });
+  for (const bad of [[2, 1], [1.5], ['1'], [0], [-1], [4000000], 'x', {}, null, Array(10).fill(0).map((_, i) => i + 1)]) assert.deepEqual(readSplits(JSON.stringify({ v: 1, best: {}, splits: { 'mtb@1': bad } }), keys), {}, JSON.stringify(bad));
+  for (const text of [null, 'x', '{"v":1}', '{"v":1,"splits":[]}', '{"v":1,"splits":{"__proto__":[1]}}']) assert.deepEqual(readSplits(text, keys), {});
 });
 
 test('readFound keeps known ids only, once each, and nothing from junk', () => {

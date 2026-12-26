@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { bestKey, cleanTime, dropRace, finishRace, formatTime, newRace, pointsOf, readBest, readFound, stepRace, writeBest, writeFound, type By, type Race } from '../../shared/goals.mjs';
+import { bestKey, cleanTime, dropRace, finishRace, formatTime, newRace, pointsOf, readBest, readFound, readSplits, stepRace, writeBest, writeFound, type By, type Race, type Route } from '../../shared/goals.mjs';
 import { lengthOf, onLine } from '../../shared/roadPath.mjs';
 import { dist, lang, onLang, plural, t } from '../i18n';
 import { typing } from '../keys';
@@ -11,7 +11,8 @@ import type { RaceWay } from '../ui/minimap';
 import { ROADS } from '../ui/route';
 import { GNOME_IDS, Gnomes, SPOTS } from './gnomes';
 import type { Particles } from './particles';
-import { ROUTE_LIST, Routes, type RunResult } from './routes';
+import { alongTrail, trailAt } from '../../shared/trail.mjs';
+import { byName, ROUTE_LIST, routeName, Routes, type RunResult } from './routes';
 
 /**
  * Something to do alone in the open world (Yoshi, 14 Nov 2026): garden gnomes to find (world/gnomes.ts) and timed routes
@@ -29,6 +30,8 @@ const INTRO_AFTER = 8;
 const BEST_KEYS = ROUTE_LIST.map(bestKey);
 /** The line says the race stopped this long (ms) */
 const NOTICE_MS = 3000;
+/** The time so far stays in the line this long after a split (ms) */
+const SPLIT_MS = 4000;
 /** The server's word on a result (a time or a gnome on the board) stays in the line this long (ms) */
 const BOARD_MS = 4000;
 /** A finish while playing together with no word from the server this long after it (ms): not counted for the board */
@@ -169,6 +172,7 @@ export class Goals {
     this.list = kept.found;
     this.told = kept.told;
     this.routes.best = readBest(load(BEST_KEY), BEST_KEYS);
+    this.routes.splits = readSplits(load(BEST_KEY), BEST_KEYS);
     this.gnomes.setFound(this.list);
     this.gnomes.setGolden(this.allFound());
     this.showCount();
@@ -201,9 +205,13 @@ export class Goals {
 
   /** Save the best times, keeping a better one another tab saved meanwhile. */
   private saveBest(): void {
-    const kept = readBest(load(BEST_KEY), BEST_KEYS);
-    for (const [key, ms] of Object.entries(kept)) if (!(this.routes.best[key] <= ms)) this.routes.best[key] = ms;
-    save(BEST_KEY, writeBest(this.routes.best));
+    const kept = readBest(load(BEST_KEY), BEST_KEYS), splits = readSplits(load(BEST_KEY), BEST_KEYS);
+    for (const [key, ms] of Object.entries(kept)) {
+      if (this.routes.best[key] <= ms) continue;
+      this.routes.best[key] = ms;
+      if (splits[key]) this.routes.splits[key] = splits[key];
+    }
+    save(BEST_KEY, writeBest(this.routes.best, this.routes.splits));
   }
 
   /**
@@ -305,6 +313,17 @@ export class Goals {
     return ROADS.route(from, to).line;
   }
 
+  /** The way from where you are to a route's point: along the track in the woods when you are on it, else along the roads. */
+  private to(route: Route, p: P): P[] {
+    return route.trail && trailAt(this.at[0], this.at[1]) ? alongTrail(this.at, p, !this.routes.run) : this.road(this.at, p);
+  }
+
+  /** The way along the track in the woods, as it is ridden (shared/trail.mjs), counted with the others. */
+  private track(from: P, to: P): P[] {
+    this.ways++;
+    return alongTrail(from, to);
+  }
+
   /**
    * The race's way for the maps: before the start from where you are to the gate; during a run from where you are to
    * the next checkpoint and on through the two after it. Worked out again only for a new next point, or when you
@@ -326,16 +345,16 @@ export class Goals {
       for (let k = Math.max(0, from); k + 1 < Math.min(all.length, from + POINTS_AHEAD) && from >= 0; k++) {
         const id = `${route.id}:${k}`;
         let leg = this.legs.get(id);
-        if (!leg) this.legs.set(id, (leg = this.road(all[k], all[k + 1])));
+        if (!leg) this.legs.set(id, (leg = route.trail ? this.track(all[k], all[k + 1]) : this.road(all[k], all[k + 1])));
         rest.push(...(rest.length ? leg.slice(1) : leg));
       }
-      this.way = { key, first: this.road(this.at, points[0]), rest, points };
+      this.way = { key, first: this.to(route, points[0]), rest, points };
       this.offCheck = 0;
       return;
     }
     if ((this.offCheck += dt) < OFF_EVERY) return;
     this.offCheck = 0;
-    if (onLine(this.way.first, this.at[0], this.at[1]).d > OFF_LINE) this.way.first = this.road(this.at, this.way.points[0]);
+    if (onLine(this.way.first, this.at[0], this.at[1]).d > OFF_LINE) this.way.first = this.to(route, this.way.points[0]);
   }
 
   /**
@@ -351,6 +370,9 @@ export class Goals {
     const ahead: P[] = [[x, z], on.p, ...way.first.slice(on.i + 1)];
     return { line: [...ahead, ...way.rest.slice(1)], next: way.points[0], later: way.points.slice(1), toNext: lengthOf(ahead) };
   }
+
+  /** The time so far at one of the run's splits, in the line at the top until then (ms) */
+  private split: { n: number; ms: number; behind: number | null; until: number } | null = null;
 
   /** The controller's race button (main.ts: the D-pad's right), as the K key and a tap on the line. */
   press(): void {
@@ -370,7 +392,7 @@ export class Goals {
     const route = this.race.offer ? ROUTE_LIST.find((r) => r.id === this.race.offer) : undefined;
     if (text || !route || !this.enabled || !this.group.visible) return text;
     this.shown = true;
-    const name = this.routeName(route.id);
+    const name = routeName(route.id);
     return mode === 'touch' ? t('route.offerTouch', { route: name }) : t('route.offer', { key: key('race', mode), route: name });
   }
 
@@ -396,6 +418,7 @@ export class Goals {
   private report(r: RunResult | null): void {
     if (!r) return;
     const comma = lang() === 'nl';
+    if (r.split) this.split = { ...r.split, until: performance.now() + SPLIT_MS };
     if (r.event === 'stop') this.o.announce(t('route.stopped'), t('route.stoppedSub'));
     else if (r.event === 'finish') {
       const time = formatTime(r.time ?? 0, comma);
@@ -438,14 +461,6 @@ export class Goals {
     this.boardUntil = performance.now() + BOARD_MS;
   }
 
-  private routeName(id: string): string {
-    return id === 'bike' ? t('route.bike') : id === 'car' ? t('route.car') : t('route.foot');
-  }
-
-  private byName(by: By): string {
-    return by === 'bike' ? t('route.by.bike') : by === 'car' ? t('route.by.car') : t('route.by.foot');
-  }
-
   /** The arrow's turn towards (x, z): turning left is a positive yaw; on screen it turns clockwise for a point to the right. */
   private turn(camera: THREE.Camera, me: Me, x: number, z: number): number {
     camera.getWorldDirection(this.look);
@@ -464,6 +479,14 @@ export class Goals {
       const clock = formatTime(performance.now() - run.t0, lang() === 'nl');
       const step = target.finish ? t('route.toFinish') : t('route.next', { n: target.n, total: target.total });
       const d = Math.hypot(target.x - me.x, target.z - me.z);
+      const s = this.split;
+      if (s && performance.now() < s.until) {
+        // The time so far, and how much of it is over or under your best run's.
+        const comma = lang() === 'nl';
+        const behind = s.behind === null ? '' : ` (${s.behind < 0 ? '−' : '+'}${(Math.abs(s.behind) / 1000).toFixed(1).replace('.', comma ? ',' : '.')} s)`;
+        this.hud.set(clock, `${t('route.split', { n: s.n, time: formatTime(s.ms, comma) })}${behind}`, this.turn(camera, me, target.x, target.z), true);
+        return;
+      }
       this.hud.set(clock, `${step} · ${dist(d)}`, this.turn(camera, me, target.x, target.z), true);
       return;
     }
@@ -478,8 +501,8 @@ export class Goals {
     if (armed && !this.race.done) {
       const [gx, gz] = armed.gate;
       const d = Math.hypot(gx - me.x, gz - me.z);
-      const how = d < 15 ? (narrow ? t('route.startShort') : t('route.start', { by: this.byName(armed.by) })) : t('route.toStart');
-      this.hud.set('', `${this.routeName(armed.id)} · ${how} · ${dist(d)}`, this.turn(camera, me, gx, gz), true);
+      const how = d < 15 ? (narrow ? t('route.startShort') : t('route.start', { by: byName(armed.by) })) : t('route.toStart');
+      this.hud.set('', `${routeName(armed.id)} · ${how} · ${dist(d)}`, this.turn(camera, me, gx, gz), true);
       return;
     }
     if (this.board && performance.now() < this.boardUntil) {
@@ -496,7 +519,7 @@ export class Goals {
       this.hud.set('', '', null);
       return;
     }
-    const parts = [this.routeName(offered.id)];
+    const parts = [routeName(offered.id)];
     if (this.mode === 'touch') parts.push(t('route.offerTap'));
     const best = this.routes.best[bestKey(offered)];
     if (best !== undefined) parts.push(t('route.best', { time: formatTime(best, lang() === 'nl') }));
@@ -507,7 +530,7 @@ export class Goals {
   marks(): { x: number; z: number; color: string; name?: string; kind: 'coin' }[] {
     if (!this.enabled || !this.group.visible) return [];
     const out: { x: number; z: number; color: string; name?: string; kind: 'coin' }[] = SPOTS.filter((s) => this.list.includes(s.id)).map((s) => ({ x: s.x, z: s.z, color: '#d6453d', kind: 'coin' }));
-    if (this.villageIn) for (const r of ROUTE_LIST) out.push({ x: r.gate[0], z: r.gate[1], color: r.colour, name: this.routeName(r.id), kind: 'coin' });
+    if (this.villageIn) for (const r of ROUTE_LIST) out.push({ x: r.gate[0], z: r.gate[1], color: r.colour, name: routeName(r.id), kind: 'coin' });
     return out;
   }
 
@@ -522,6 +545,7 @@ export class Goals {
     this.list = [];
     this.told = false;
     this.routes.best = {};
+    this.routes.splits = {};
     this.routes.stop();
     this.race = newRace();
     this.routes.armed = null;

@@ -108,6 +108,8 @@ function keep(dst: BikeSeat, s: BikeSeat): void {
   Object.assign(dst.root, s.root);
   Object.assign(b.at!, now.at);
   b.stands = now.stands;
+  b.lean = now.lean; // (a mountain bike's rider: up on the pedals, further over the bars)
+  b.out = now.out;
   for (const i of [0, 1] as const) b.pedals[i].copy(now.pedals[i]), (b.tilt![i] = now.tilt?.[i] ?? 0);
 }
 
@@ -128,7 +130,7 @@ export function saddled(out: BikeSeat, seat: BikeSeat, from: Stood, t: number, s
   Object.assign(out, { x: seat.x, y: seat.y, z: seat.z, yaw: yaw - Math.PI, roll: (seat.roll ?? 0) * over, pitch: (seat.pitch ?? 0) * over });
   const b = out.bike;
   b.stands = (seat.bike.stands ?? 0) * over;
-  b.lean = LEAN.bars * smooth(0.3, 1, step) + LEAN.over * Math.sin(Math.PI * clamp(u / 0.95, 0, 1));
+  b.lean = (seat.bike.lean ?? LEAN.bars) * smooth(0.3, 1, step) + LEAN.over * Math.sin(Math.PI * clamp(u / 0.95, 0, 1));
   b.out = swings ? [0, smooth(0.04, 0.3, u) * (1 - smooth(0.6, 0.9, u))] : [smooth(0.04, 0.3, u) * (1 - smooth(0.6, 0.9, u)), 0];
   const cos = Math.cos(yaw), sin = Math.sin(yaw);
   const rolls = smooth(0.3, 0.9, Math.abs(at.v)); // it rolls off already: the foot they stand on is on its pedal

@@ -1,5 +1,5 @@
 {
-  "_note": "Bikes you can ride (src/world/bike.ts; our own city bike, tools/bike.py): where each stands on its stand (its front along -z turned by yaw, y the ground there) and its paint. village: in the village, in the game once the village has loaded. reach: how close to a bike you get on (m from its outline). length, width, height: the box it fills (m). pedalSpeed: pedalling adds nothing past it (25 km/h); maxSpeed: the most it goes at all, down the steepest slope (m/s; the server allows this, and only to its rider).",
+  "_note": "Bikes you can ride (src/world/bike.ts; our own city bike, tools/bike.py): where each stands on its stand (its front along -z turned by yaw, y the ground there) and its paint. village: in the village, in the game once the village has loaded. reach: how close to a bike you get on (m from its outline). length, width, height: the box it fills (m). pedalSpeed: pedalling adds nothing past it (25 km/h); maxSpeed: the most it goes at all, down the steepest slope (m/s; the server allows this, and only to its rider). kind mtb: a mountain bike (src/world/mtb.ts, tools/mtb.py), in the rack on the start deck of the track in the woods, with a maxSpeed of its own.",
   "reach": 1.0,
   "length": 1.85,
   "width": 0.62,
@@ -19,6 +19,10 @@
     "molenhoekMid": { "paint": "#d9d2bd", "village": true, "park": { "x": 1064.05, "y": 11.915, "z": -562.54, "yaw": 0 } },
     "molenhoekEnd": { "paint": "#1d2f55", "village": true, "park": { "x": 1501.57, "y": 9.28, "z": -364, "yaw": 0.785 } },
     "sparrenhof1": { "paint": "#0f1012", "village": true, "park": { "x": 644.82, "y": -6.972, "z": 941.61, "yaw": 0 } },
-    "sparrenhof2": { "paint": "#2d6b8f", "village": true, "park": { "x": 645.57, "y": -6.972, "z": 941.61, "yaw": 0 } }
+    "sparrenhof2": { "paint": "#2d6b8f", "village": true, "park": { "x": 645.57, "y": -6.972, "z": 941.61, "yaw": 0 } },
+    "track1": { "kind": "mtb", "maxSpeed": 12, "paint": "#c8471b", "village": true, "park": { "x": -327.83, "y": -0.204, "z": -119.23, "yaw": 0.703 } },
+    "track2": { "kind": "mtb", "maxSpeed": 12, "paint": "#0f6e74", "village": true, "park": { "x": -328.82, "y": -0.277, "z": -118.39, "yaw": 0.703 } },
+    "track3": { "kind": "mtb", "maxSpeed": 12, "paint": "#8a9a1e", "village": true, "park": { "x": -329.81, "y": -0.346, "z": -117.55, "yaw": 0.703 } },
+    "track4": { "kind": "mtb", "maxSpeed": 12, "paint": "#c4c8cc", "village": true, "park": { "x": -330.81, "y": -0.43, "z": -116.71, "yaw": 0.703 } }
   }
 }

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import ROUTES from '../../shared/routes.json';
 import { bestKey, cleanTime, pointsOf, stepRun, type By, type Route, type Run } from '../../shared/goals.mjs';
+import { t, type PlainKey } from '../i18n';
 
 /**
  * Timed routes (shared/routes.json, the rules in shared/goals.mjs): a start gate for each, an upright ring of light, and
@@ -10,7 +11,10 @@ import { bestKey, cleanTime, pointsOf, stepRun, type By, type Route, type Run } 
  * before the start, its first checkpoint faint.
  */
 
-export const ROUTE_LIST: readonly Route[] = ROUTES.routes as Route[];
+export const ROUTE_LIST: readonly Route[] = ROUTES.routes as unknown as Route[];
+/** A route's name, and how you go along it (`id` and `by` from this page's own list only). */
+export const routeName = (id: string) => t(`route.${ROUTE_LIST.some((r) => r.id === id) ? id : 'foot'}` as PlainKey);
+export const byName = (by: By) => t(`route.by.${by}` as PlainKey);
 /** A gate is drawn within this distance of the camera. */
 const GATE_SHOW = 300;
 /** The ring as drawn (m): smaller than the pass radius, so it stays clear of the houses by the road. */
@@ -23,6 +27,8 @@ export interface RunResult {
   time?: number;
   before?: number | null;
   newBest?: boolean;
+  /** At a checkpoint that tells the time so far: which (from 1), the time (ms), and how much slower than on your best run (ms, or null) */
+  split?: { n: number; ms: number; behind: number | null };
 }
 
 export class Routes {
@@ -34,6 +40,10 @@ export class Routes {
   canStart = false;
   /** Best times by bestKey(route), in ms */
   best: Record<string, number> = {};
+  /** That run's times at its route's splits */
+  splits: Record<string, number[]> = {};
+  /** This run's so far */
+  private times: number[] = [];
   private gates: THREE.Mesh[] = [];
   private next: THREE.Mesh;
   private after: THREE.Mesh;
@@ -154,15 +164,25 @@ export class Routes {
         const time = r.time ?? 0;
         const kept = cleanTime(time);
         const newBest = kept !== null && (before === null || kept < before);
-        if (newBest) this.best[key] = kept;
+        if (newBest) {
+          this.best[key] = kept;
+          if (route.splits) this.splits[key] = this.times;
+        }
         out = { event: 'finish', route, time, before, newBest };
       } else if (r.event) out = { event: r.event, route };
+      const n = r.event === 'checkpoint' ? route.splits?.indexOf(this.run!.next - 1) ?? -1 : -1;
+      if (out && n >= 0) {
+        const ms = Math.round(nowMs - this.run!.t0), old = this.splits[bestKey(route)]?.[n];
+        this.times[n] = ms;
+        out.split = { n: n + 1, ms, behind: old === undefined ? null : ms - old };
+      }
     } else if (this.canStart) {
       // Only the race asked for starts at its gate.
       const route = ROUTE_LIST.find((x) => x.id === this.armed);
       const r = route ? stepRun(null, route, from, me, me.by, nowMs) : null;
       if (route && r?.event === 'start') {
         this.run = r.run;
+        this.times = [];
         out = { event: 'start', route };
       }
     }

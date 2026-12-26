@@ -8,7 +8,7 @@ import type { World } from './collision';
 import type { Prism } from './houseData';
 import { mood } from './mood';
 import { powerLeft } from './power';
-import { ROUTE_LIST } from './routes';
+import { ROUTE_LIST, routeName } from './routes';
 import { menu } from '../start';
 
 /**
@@ -83,7 +83,6 @@ function count(v: unknown): number {
 
 const PLACES: string[] = ARENAS.map((a) => a.id);
 const placeName = (id: string) => (PLACES.includes(id) ? t(`portal.${id}` as PlainKey) : '');
-const routeName = (id: string) => (id === 'bike' ? t('route.bike') : id === 'car' ? t('route.car') : t('route.foot'));
 /** A day as the server writes it (YYYY-MM-DD), else ''. */
 const day = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '');
 const rec = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
