@@ -2,6 +2,7 @@ import { familyName, oddLayout } from '../controls/padFamily';
 import { lang, t } from '../i18n';
 import { paintball, weaponName } from '../paintball';
 import type { WeaponId } from '../weapon';
+import { BigLine } from './bigLine';
 import { ScopeView, type ScopePicture } from './scope';
 
 /** On-screen text while playing: where you are, controller status, frame rate and (together) the ping. */
@@ -23,7 +24,14 @@ export class Hud {
     // The crosshair's four ticks (style.css shows them with a gun in your hands).
     for (let i = 0; i < 4; i++) this.crosshair.appendChild(document.createElement('i'));
   }
-  private toastTimer = 0;
+  private line = new BigLine((line) => {
+    if (line) {
+      const small = document.createElement('small');
+      small.textContent = line.small;
+      this.toast.replaceChildren(line.big, small);
+    }
+    this.toast.classList.toggle('show', !!line);
+  });
   private frames = 0;
   private fpsTime = 0;
 
@@ -182,26 +190,21 @@ export class Hud {
     this.lastPlace = label;
     this.place.textContent = label;
     if (levelChanged) {
-      const small = document.createElement('small');
-      small.textContent = area;
-      this.toast.replaceChildren(level, small);
-      this.toast.classList.add('show');
-      this.toastTimer = 3;
+      this.line.say(level, area);
     }
   }
 
-  /** The big italic name for a few seconds, with a small line under it (where you arrived through a portal). */
-  announce(big: string, small: string): void {
-    const s = document.createElement('small');
-    s.textContent = small;
-    this.toast.replaceChildren(big, s);
-    this.toast.classList.add('show');
-    this.toastTimer = 3;
+  /**
+   * The big italic name for a few seconds, with a small line under it (where you arrived through a portal). `hold`: it has
+   * to be read, so what comes after it waits that many seconds (ui/bigLine.ts).
+   */
+  announce(big: string, small: string, hold = 0): void {
+    this.line.say(big, small, hold);
   }
 
   /** Every frame; `ping`: the time there and back to the server in multiplayer (ms), null alone. */
   tick(dt: number, drawCalls: number, scale = 1, quality = '', ping: number | null = null): void {
-    if (this.toastTimer > 0 && (this.toastTimer -= dt) <= 0) this.toast.classList.remove('show');
+    this.line.tick(dt);
     this.padLeft -= dt;
     this.frames++;
     this.fpsTime += dt;

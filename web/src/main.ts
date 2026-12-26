@@ -19,6 +19,7 @@ import { BUDGET_MS, FAR_PHONE, gpuName, guessFromName, keepAuto, lastAuto, loadM
 import { phone } from './device'; // a phone or tablet (src/device.ts)
 import { HEIGHT as BODY_HEIGHT, Player, STEP_UP } from './player';
 import { Hud } from './ui/hud';
+import { READ } from './ui/bigLine';
 import { Speedometer } from './ui/speedometer';
 import { HorseBreath } from './ui/horseBreath';
 import { SEAT_WAIT_MS, SeatAsk, seatStep, Sunk } from './carSeat';
@@ -2418,9 +2419,9 @@ chat.onSend = (text) => {
 };
 games.onSend = (msg) => net.send(msg);
 // Zombies: a short banner as each wave begins (the big italic line, as on arriving through a portal).
-games.onWave = (z) => hud.announce(...waveBanner(z));
+games.onWave = (z) => hud.announce(...waveBanner(z), READ);
 games.onBeaten = (wave, mine, whole) => {
-  hud.announce(...beatenBanner(wave, mine, whole));
+  hud.announce(...beatenBanner(wave, mine, whole), READ);
   if (weapon.enabled) combat.waveBeaten();
 };
 const bigLine = new BigLine();
@@ -3139,7 +3140,7 @@ function gameName(kind: unknown): string {
   return typeof kind === 'string' && Object.hasOwn(GAME_NAMES, kind) ? t(GAME_NAMES[kind as keyof typeof GAME_NAMES]) : String(kind ?? '');
 }
 function runnersComing(line: boolean, who: 'runners' | 'throwers' = 'runners'): void {
-  hud.announce(t(`z.${who}`), t(`z.${who}Sub`));
+  hud.announce(t(`z.${who}`), t(`z.${who}Sub`), READ);
   if (line) chat.system(() => t(who === 'runners' ? 'srv.zRunners' : 'srv.zThrowers'));
 }
 /**
@@ -3828,7 +3829,7 @@ net.onStatus = (text) => {
 };
 /** Horror night and blood as this game has them (partTwo.ts): with each state of the game, and once more when they are fetched. */
 function followPartTwo(view: ModeView): void {
-  if (partTwo.follow(view)) hud.announce(t('horror.title'), t('horror.sub'));
+  if (partTwo.follow(view)) hud.announce(t('horror.title'), t('horror.sub'), READ);
   weather.hold(partTwo.horror?.on ? 'night' : null);
 }
 /** The menu opens at the team picker the first time after the teams game starts (see openMenu). */
@@ -3845,7 +3846,7 @@ function followGame(view: ModeView): void {
   resultsPanel.set(games.view, games.me, !watching); // a team game's results moment (ui/results.ts); none in a watch view
   combat.setCalm(games.view.kind === 'free' && games.view.calm === true); // a hosted evening's free play: the heading names no round
   combat.setWhole(games.hardcore ? HARDCORE.health : 100);
-  if (games.hardcore && !(before.hardcore && before.kind === view.kind)) hud.announce(t('hc.title'), t('hc.sub', { n: HARDCORE.health })); // said again in the chat, by the server
+  if (games.hardcore && !(before.hardcore && before.kind === view.kind)) hud.announce(t('hc.title'), t('hc.sub', { n: HARDCORE.health }), READ); // said again in the chat, by the server
   homeLocks.setClosed(view.kind === 'hide' || view.kind === 'tag'); // no hiding inside a home (server/homeGate.mjs shut)
   document.getElementById('set-blood-row')!.classList.toggle('hidden', view.blood !== true);
   if (view.blood === true && before.blood !== true && !watching) chat.system(() => t('blood.on'));
