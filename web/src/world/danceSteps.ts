@@ -32,19 +32,29 @@ export class Steps {
   /** How far it has gone over from `was` to `act` (0 to 1) */
   k = 1;
   private readonly last = new Float32Array(KEPT);
+  /** As it was drawn last, going over; and as it stood when something else came in the middle of that: it goes on from there */
+  private readonly drawn = new Moment();
+  private readonly stood = new Moment();
+  private high = 0;
+  private stoodHigh = 0;
+  private still = false;
 
   /** Something else from now on: out of what it does (`over`), or at once. */
   to(act: Act | null, over: boolean): void {
-    this.was = over ? this.act : null;
+    const half = over && this.k > 0 && this.k < 1;
+    if (half) this.stood.copy(this.drawn), (this.stoodHigh = this.high);
+    if (over && this.k > 0) this.still = half; // (at 0 nothing of the last one was seen yet)
+    if (!over) this.still = false;
+    if (!over || this.k > 0) this.was = over && !half ? this.act : null;
     this.act = act;
-    this.k = this.was ? 0 : 1;
+    this.k = this.was || this.still ? 0 : 1;
     this.last.fill(0);
   }
 
   /** `dt` s on, of the `long` s that going over takes. */
   step(dt: number, long: number): void {
     this.k = Math.min(1, this.k + dt / long);
-    if (this.k >= 1) this.was = null;
+    if (this.k >= 1) (this.was = null), (this.still = false);
   }
 
   /**
@@ -55,10 +65,12 @@ export class Steps {
     const { act, was } = this;
     const m = this.moment(d, act!, since, now, _a);
     let high = rig.stands(d, act!.clip);
-    if (was) {
+    if (was || this.still) {
       const k = soft(this.k);
-      blend(this.moment(d, was, since, now, _b), m, k, m, this.last);
-      high = rig.stands(d, was.clip) * (1 - k) + high * k;
+      blend(was ? this.moment(d, was, since, now, _b) : this.stood, m, k, m, this.last);
+      high = (was ? rig.stands(d, was.clip) : this.stoodHigh) * (1 - k) + high * k;
+      this.drawn.copy(m);
+      this.high = high;
     }
     m.hips[2] += (ahead * m.leg) / rig.leg;
     return rig.fit(m, high + up, out);

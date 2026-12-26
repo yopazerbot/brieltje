@@ -5446,8 +5446,8 @@ renderer.setAnimationLoop((now: number) => {
     // or sits you down; not while a team game is on.
     const idle = !toys || !onFeet || games.zombies || games.flagOn || games.teamsOn || player.flying || player.chute !== null || player.water || player.feet > player.ground.y + 0.05 ? null : toys;
     const pace = Math.hypot(player.velocity.x, player.velocity.z);
-    const nearPlay = idle ? idle.play.look(player, pace) : null;
     const nearRest = idle ? idle.rest.look(player, pace, now / 1000) : null;
+    const nearPlay = idle ? idle.play.look(player, pace, !!nearRest) : null;
     const nearTreat = idle ? idle.treats.look(player, pace) : null; // at a counter of the Christmas market, or a table to put it down on (toys/treats.ts)
     if (toys) {
       toys.rest.outside = footCam.third;
@@ -6504,6 +6504,7 @@ async function buildVillage(): Promise<void> {
     toys.play.dye = (...a) => indoorLight.dye(...a);
     toys.play.music = () => music.level;
     toys.play.eyes = () => footCam.behind < 0.5;
+    toys.play.sway = () => player.motion.strength;
     toys.play.ready = () => footCam.ready();
     villagers.seatBusy = (x, z) => !!toys?.rest.sitAt(x, z);
     toys.onBounce = (speed) => rumble(Math.min(0.5, speed / 14), Math.min(0.5, speed / 12), 90);

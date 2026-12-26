@@ -57,6 +57,13 @@ export class Moment {
   readonly face = new Float32Array(6);
   leg = 1;
   wide = 0.1;
+
+  copy(m: Moment): this {
+    for (const k of ['turns', 'hips', 'ankles', 'knees', 'long', 'gap', 'face'] as const) this[k].set(m[k]);
+    this.leg = m.leg;
+    this.wide = m.wide;
+    return this;
+  }
 }
 
 /**

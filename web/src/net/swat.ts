@@ -2057,6 +2057,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           const w = 1 - smooth(0, LETGO.time, letT);
           for (let i = 0; i < letBones.length; i++) letBones[i].quaternion.slerp(letSnap[i], w);
         } else for (let i = 0; i < letBones.length; i++) letSnap[i].copy(letBones[i].quaternion);
+        if (playW > 0.01) playOf?.body?.(root, playW); // PLAY: all of it moves by itself (a dance)
       };
 
       // Dying: the fall plays from its start and takes over in a sixth of a second.

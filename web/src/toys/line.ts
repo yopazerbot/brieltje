@@ -5,7 +5,7 @@ import type { Offered } from './play';
 
 /** The line at the bottom of the screen by a trampoline, a swing or a bench (toys/toys.ts): what the keys do while it is new to you, what you just did after. */
 
-export type ToyHint = 'climb' | 'bounce' | 'sit' | 'swing' | 'rest' | 'up' | Offered | null;
+export type ToyHint = 'climb' | 'bounce' | 'sit' | 'swing' | 'rest' | 'up' | 'dance.how' | 'dance.how.kbm' | Offered | null;
 
 export function toyLine(hint: ToyHint, news: { kind: 'high' | 'far'; m: number; turns: number; best: boolean } | 'robin' | null, control: Control): string {
   const keys = { jump: key('jump', control), down: key('down', control), use: key('use', control) };

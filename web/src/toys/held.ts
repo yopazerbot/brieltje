@@ -148,6 +148,8 @@ export interface AtPlay {
   level?: number;
   /** Your own figure, filmed from so near that it would be in the way: not drawn; 'head': only that, you look out from where it is */
   hidden?: boolean | 'head';
+  /** The whole of `figure` moves by itself: laid on it after all the rest of its pose, `w` of the way (0 to 1; toys/danceBody.ts) */
+  body?(figure: Object3D, w: number): void;
 }
 
 /** Someone sitting on a swing, for their figure (net/swat.ts SWING). */
