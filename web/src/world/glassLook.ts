@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { EVENING, eveningClock } from './evening';
+import { DRAPES_GLSL } from './drapes';
 import { cardsBuilt } from './leafCards';
 import { mood } from './mood';
 import { paneRooms } from './paneRooms';
@@ -71,6 +72,7 @@ uniform float wetAmount;
 uniform float wetRain;
 uniform float wetTime;
 ${GLASS_HASH}
+${DRAPES_GLSL}
 // The street round the probe as a box: where a ray from p leaves it, as seen from the probe.
 vec3 glassBox( vec3 p, vec3 r ) {
   r = vec3( abs( r.x ) < 1e-4 ? 1e-4 : r.x, abs( r.y ) < 1e-4 ? 1e-4 : r.y, abs( r.z ) < 1e-4 ? 1e-4 : r.z );
@@ -255,13 +257,17 @@ float grShut = 0.0; // 1 where a roller shutter outside covers the glass: lit by
   #elif defined( GLASS_DRAWN )
     // Every curtain drawn: linen in folds a hand behind the glass, and no room to look into. In a flat roof a milky dome.
     float gdX = grO.x + grD.x / grD.z * 0.16;
-    float gdAt = gdX / 0.13 + 0.25 * sin( gdX * 2.1 ) + 0.2 * sin( gdX * 5.3 );
-    float gdFold = mix( 0.74 + 0.26 * cos( gdAt * 6.28318 ), 0.76, clamp( fwidth( gdAt ) * 1.6, 0.0, 1.0 ) );
+    float gdFold = drapeFolds( gdX, grO.y, 0.37 );
     vec3 gdLinen = abs( grN.y ) > 0.5 ? vec3( 0.6 ) : vec3( 0.62, 0.57, 0.48 ) * gdFold;
     diffuseColor.rgb = gdLinen * 0.45;
     // Lit from behind by lamps standing about: brighter where one is near, softly, and the folds dark where the linen lies double.
     float gdNear = 0.5 + 0.5 * sin( gdX * 0.9 + grWall ) * sin( gdX * 0.37 + 2.0 );
-    glassRoomLight = gdLinen * gdFold * ( 0.18 + 0.62 * gdNear * gdNear );
+    float gdGlow = 0.18 + 0.62 * gdNear * gdNear;
+    #ifdef GLASS_ROOMS
+      // In a window of its own: from one lamp, darker to the sides and the hem (world/drapes.ts).
+      if ( grPane && abs( grN.y ) < 0.5 ) gdGlow = 0.62 * drapeGlow( vec2( gdX - grMid + 0.5 * vPaneSize.x, grO.y - vPaneAt.y ), vPaneSize, vPaneSize * vec2( 0.3 + 0.4 * grH.z, 0.5 ) );
+    #endif
+    glassRoomLight = gdLinen * gdFold * gdGlow;
     grLamp = eveningLamp( 0.35 );
   #else
     vec3 grWallC = mix( vec3( 0.72, 0.68, 0.6 ), vec3( 0.5, 0.52, 0.55 ), grH.x );
@@ -412,15 +418,13 @@ float grShut = 0.0; // 1 where a roller shutter outside covers the glass: lit by
       }
       #ifdef GLASS_ROOMS
       if ( grPane && grShut < 0.5 && abs( grO.x - grMid ) >= 0.5 * vPaneSize.x * ( 1.0 - grEve.w ) && grEve.w > 0.0 ) {
-        // Drawn for the evening: two curtains that slide to the middle, brightest where a lamp stands behind them.
+        // Drawn for the evening: two curtains that slide to the middle, brightest where a lamp stands behind them (world/drapes.ts).
         float k = fract( grS * 29.7 );
         vec3 cloth = k < 0.35 ? vec3( 0.62, 0.55, 0.44 ) : k < 0.55 ? vec3( 0.5, 0.48, 0.45 ) : k < 0.7 ? vec3( 0.42, 0.16, 0.12 ) : k < 0.85 ? vec3( 0.6, 0.46, 0.26 ) : vec3( 0.26, 0.32, 0.24 );
-        float g = grO.x / 0.12 + 0.3 * sin( grO.x * 5.1 );
-        float fold = mix( 0.72 + 0.28 * cos( g * 6.28318 ), 0.74, clamp( fwidth( g ) * 1.6, 0.0, 1.0 ) );
-        float from = ( grO.x - grMid ) / vPaneSize.x - 0.6 * ( fract( grS * 5.3 ) - 0.5 );
+        float fold = drapeFolds( grO.x - grMid, grO.y, grS );
         grCover = cloth * fold * 0.45;
         grCoverA = 1.0;
-        grThrough = fold * ( 0.35 + 1.0 * exp( - 3.0 * from * from ) );
+        grThrough = fold * drapeGlow( vec2( grO.x - grMid + 0.5 * vPaneSize.x, grO.y - vPaneAt.y ), vPaneSize, vPaneSize * vec2( 0.2 + 0.6 * fract( grS * 5.3 ), 0.5 ) );
       }
       #endif
       if ( grDyedA > 0.5 ) {

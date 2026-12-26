@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { probeOn, usesProbe } from './glassLook';
 import { powerLeft } from './power';
+import { DRAPES_GLSL } from './drapes';
 import { EVENING, EVENING_STRENGTH, eveningClock, eveningTime } from './evening';
 import { setWindowLight } from './windowLight';
 
@@ -430,6 +431,7 @@ export function paneMaterial(): THREE.MeshStandardMaterial {
         varying vec2 vPane;
         flat varying vec4 vFrame;
         flat varying vec4 vEvening; // how its lamps burn, how white, a television, how far its curtains are drawn (world/evening.ts)
+${DRAPES_GLSL}
         #ifdef ROOMS
         varying vec3 vRay;
         #endif
@@ -469,9 +471,11 @@ export function paneMaterial(): THREE.MeshStandardMaterial {
           vec3 cover = texture2D(coverings, (vec2(mod(cellNo, 4.0), floor(cellNo * 0.25)) + (roller ? vec2(p.x, min(p.y + 0.5 * shut, 0.97)) : p)) * vec2(0.25, 0.5)).rgb;
           float through = venetian ? 0.2 : 1.0; // light through the covering at night
           float slit = 0.0; // where they don't quite meet
+          float hung = 0.0; // 1: cloth drawn before the room (world/drapes.ts)
           if (venetian) cover.r = max(cover.r, shut);
           else if (!roller && abs(p.x - 0.5) >= 0.5 * (1.0 - shut)) {
-            cover = vec3(1.0, 0.0, 0.62 + 0.38 * (0.5 + 0.5 * cos(p.x * 50.0 + r.y * 6.0)));
+            cover = vec3(1.0, 0.0, drapeFolds(p.x * vRoom.x, p.y * vRoom.y, r.y));
+            hung = 1.0;
             float wide = max(0.012, frameWide.x);
             slit = step(fract(seed * 7.7), 0.45) * step(0.99, shut) * max(0.0, 1.0 - abs(p.x - 0.5) * vRoom.x / wide) * 0.012 / wide;
           }
@@ -589,6 +593,7 @@ export function paneMaterial(): THREE.MeshStandardMaterial {
           // behind them, their folds dark where the cloth lies double, with a line of light where they don't quite meet.
           vec2 fromLamp = (p - vec2(mix(0.25, 0.75, fract(r.x * 5.3)), over > 0.5 ? 0.9 : mix(0.3, 0.55, fract(r.y * 3.7)))) * vRoom.xy;
           float behind = 0.35 + 1.1 * exp((over > 0.5 ? -0.8 : -2.5) * dot(fromLamp, fromLamp));
+          if (hung > 0.5) behind = drapeGlow(p * vRoom.xy, vRoom.xy, vRoom.xy * vec2(mix(0.25, 0.75, fract(r.x * 5.3)), over > 0.5 ? 0.85 : mix(0.3, 0.55, fract(r.y * 3.7))));
           vec3 cloth2 = (mix(vColor.rgb, vec3(dot(vColor.rgb, vec3(0.3, 0.6, 0.1))), 0.3) * 0.75 + 0.05) * cover.b * cover.b * through;
           vec3 lit = albedo * (lamp * glow + screen * beam) + lamp * spot * 2.5 + picture;
           lit = mix(lit, (lamp + screen) * 0.3 * cover.b, cover.g * 0.6);
