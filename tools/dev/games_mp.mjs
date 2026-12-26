@@ -41,7 +41,7 @@ async function player(port, name, spawn) {
   const b = await launch({ port, width: 1100, height: 700 });
   console.log(name, 'browser PID:', b.pid);
   const keep = { graphics: o.quality, lang: 'en', look: 'b0s3o1c0h0', spawn, playMode: 'explore', steps: 'done', auto: '0', thirdPerson: 'true', feedback: 'later' };
-  await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `for (const [k, v] of Object.entries(${JSON.stringify(keep)})) localStorage.setItem('briel.' + k, v);` });
+  await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `if (location.protocol === 'http:') for (const [k, v] of Object.entries(${JSON.stringify(keep)})) localStorage.setItem('briel.' + k, v);` });
   await b.send('Page.navigate', { url: o.url });
   await b.waitFor("!!document.querySelector('#choose-kbm')");
   await b.sleep(6000); // the dev build attaches the start screen's handlers late
@@ -780,8 +780,9 @@ const regular = (kind, id, spawn, cafe) => ({
     };
     const theirs = (s) => s.players.find(([n]) => n === '*');
     const off = (s) => Math.hypot(s.at[0] - s.home[0], s.at[1] - s.home[1]);
-    await walk(alice, ...spot, b.floor, b.yaw, darts ? -0.1 : -0.25);
-    await walk(bob, ...by, b.floor, darts ? b.yaw : b.yaw - Math.PI / 2, darts ? -0.05 : -0.2);
+    const went = await walk(alice, ...spot, b.floor, b.yaw, darts ? -0.1 : -0.25);
+    const came = await walk(bob, ...by, b.floor, darts ? b.yaw : b.yaw - Math.PI / 2, darts ? -0.05 : -0.2);
+    ok('Alice walks up to it, and Bob stands by', went < 0.1 && came < 0.1, `${went.toFixed(2)} and ${came.toFixed(2)} m off`);
     await alice.waitFor('!!briel.toys().play.near', 20000).catch(() => {});
     ok('the game is offered', await alice.evaluate('!!briel.toys().play.near'));
     let [a, c] = await until((x, y) => x?.shown && y?.shown);
@@ -870,6 +871,10 @@ try {
   if (!(await alice.evaluate(`briel.doors.isOpen('${door.id}')`))) await use(alice);
   await alice.sleep(1500);
   ok('it stands open on both pages', (await alice.evaluate(`briel.doors.isOpen('${door.id}')`)) && (await bob.evaluate(`briel.doors.isOpen('${door.id}')`)));
+  // Open is what it is told to be: on a busy PC it still swings, and nobody finds a way in.
+  const through = `briel.world.boxFree(${door.at[0]}, ${door.at[1]}, 0, 0.24, 0.24, ${door.floor + 0.35}, ${door.floor + 1.7})`;
+  const free = await Promise.all([alice, bob].map((b) => b.waitFor(through, 20000).then(() => true, () => false)));
+  ok('and one can walk through it', free.every(Boolean), free.join(' '));
   await game.run(alice, bob);
   ok('both are still in the game', (await alice.evaluate('briel.net().rtt')) !== undefined && (await bob.evaluate('briel.net().rtt')) !== undefined);
   for (const [n, b] of [['Alice', alice], ['Bob', bob]]) {
