@@ -136,7 +136,7 @@ try {
 echo %*>>"%FAKE%\calls.txt"
 if "%1"=="info" ( if exist "%FAKE%\running" exit 0
   exit 1 )
-if "%1"=="build" ( findstr /c:"FAIL" "%~7" >nul && exit 1
+if "%1"=="build" ( findstr /c:"FAIL" "%~8\a.txt" >nul && exit 1
   echo %5>>"%FAKE%\images.txt"
   exit 0 )
 if "%1 %2"=="image inspect" ( findstr /x /c:"%3" "%FAKE%\images.txt" >nul 2>nul && exit 0
@@ -149,7 +149,7 @@ exit 0
   Set-Content (Join-Path $src 'lan\start.ps1') @'
 param([string]$Image, [switch]$Open, [switch]$Monitor, [int]$MonitorPort, [int]$StopAfter, [scriptblock]$OnReady)
 Add-Content "$env:FAKE\starts.txt" "$Image open=$Open monitor=$Monitor"
-if (Test-Path "$PSScriptRoot\broken") { exit 3 }
+if (Test-Path "$PSScriptRoot\..\web\broken") { exit 3 }
 & $OnReady
 '@
   Copy-Item (Join-Path $lan 'launch.ps1') (Join-Path $src 'lan\launch.ps1')
@@ -191,17 +191,17 @@ if (Test-Path "$PSScriptRoot\broken") { exit 3 }
     & $run @()
     Check 'with internet: the newest version' ("$script:started" -match $v2) "$script:started / $script:saidText"
 
-    Set-Content (Join-Path $src 'lan\Dockerfile') 'FAIL'; $v3 = & $commit 'three: does not build'
+    Set-Content (Join-Path $src 'web\a.txt') 'FAIL'; $v3 = & $commit 'three: does not build'
     & $run @()
     Check 'a version that does not build: the last one that worked starts' ($script:started.Count -eq 1 -and "$script:started" -match $v2 -and $script:saidText -match 'could not be built') "$script:started / $script:saidText"
     & $run @()
     Check 'and that version is not tried again at every start' (@(Get-Content (Join-Path $tmp 'calls.txt') | Where-Object { $_ -match "^build.*$v3" }).Count -eq 1 -and "$script:started" -match $v2)
 
-    Set-Content (Join-Path $src 'lan\Dockerfile') 'FROM scratch'; Set-Content (Join-Path $src 'lan\broken') 'x'; $v4 = & $commit 'four: does not start'
+    Set-Content (Join-Path $src 'web\a.txt') 'd'; Set-Content (Join-Path $src 'web\broken') 'x'; $v4 = & $commit 'four: does not start'
     & $run @()
     Check 'a version that does not start: the last one that worked starts' ($script:started.Count -eq 2 -and $script:started[0] -match $v4 -and $script:started[1] -match $v2) "$script:started"
 
-    & $git rm -q lan/broken; Set-Content (Join-Path $src 'web\a.txt') 'e'; $v5 = & $commit 'five'
+    & $git rm -q web/broken; Set-Content (Join-Path $src 'web\a.txt') 'e'; $v5 = & $commit 'five'
     & $run @('-Version', 'stay')
     Check 'staying: a newer version changes nothing' ("$script:started" -match $v2 -and $script:saidText -match 'Staying on the version') "$script:started / $script:saidText"
     & $run @('-Version', 'newest')
@@ -209,6 +209,42 @@ if (Test-Path "$PSScriptRoot\broken") { exit 3 }
     & $run @('-Version', 'previous')
     Check 'going back: the version before it, and it stays there' ("$script:started" -match $v2 -and (Get-Content -Raw (Join-Path $own 'launcher.json')) -match 'true') "$script:started / $script:saidText"
     Check 'the images of older versions are removed, the last two stay' (@(Get-Content (Join-Path $tmp 'calls.txt') | Where-Object { $_ -match "^image rm brieltje-lan:$v1" }).Count -ge 1 -and -not @(Get-Content (Join-Path $tmp 'calls.txt') | Where-Object { $_ -match "^image rm brieltje-lan:($v2|$v5)" }))
+
+    # A version whose own start scripts are other ones: they run on this computer, so somebody has to say yes.
+    & $run @('-Version', 'newest')
+    $mine = Join-Path $own 'launch.ps1'
+    Add-Content (Join-Path $src 'lan\launch.ps1') '# another launcher'; $v6 = & $commit 'six: other start scripts'
+    & $run @()
+    Check 'other start scripts and nobody there: the last version that worked, and the launcher stays as it was' ("$script:started" -match $v5 -and $script:started.Count -eq 1 -and $script:saidText -match 'changes the start scripts themselves \(files changed in lan: 1\)' -and (Get-Content -Raw $mine) -notmatch 'another launcher') "$script:started / $script:saidText"
+    # The launcher's own functions, with somebody at the keyboard who types $script:typed.
+    $launcher = [Management.Automation.Language.Parser]::ParseFile((Join-Path $lan 'launch.ps1'), [ref]$null, [ref]$null)
+    $person = {
+      param([string]$typed, [string]$sha, [string]$good)
+      foreach ($fn in $launcher.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] }, $false)) { . ([scriptblock]::Create($fn.Extent.Text)) }
+      function Read-Host { $script:asked++; $typed }
+      function Write-Host { }
+      $game = $copy; $settingsFile = Join-Path $own 'launcher.json'; $log = Join-Path $own 'launch.log'; $interactive = $true; $settings = Read-Settings
+      Confirm-Scripts $sha $good
+    }
+    $script:asked = 0
+    $full = { param($short) (& git -C $src rev-parse $short) }
+    Check 'the same start scripts: no question' ((& $person 'n' (& $full $v5) '') -and $script:asked -eq 0)
+    Check 'other ones and Enter: no' (-not (& $person '' (& $full $v6) (& $full $v5)) -and $script:asked -eq 1)
+    Check 'other ones and y: yes, and not asked again' ((& $person 'y' (& $full $v6) (& $full $v5)) -and (& $person 'n' (& $full $v6) '') -and $script:asked -eq 2)
+    & $run @()
+    Check 'agreed: it starts, and the launcher renews itself' ("$script:started" -match $v6 -and (Get-Content -Raw $mine) -match 'another launcher') "$script:started / $script:saidText"
+    & $run @('-Version', 'previous')
+    Check 'going back one asks nothing: that version was agreed to' ("$script:started" -match $v5 -and $script:saidText -notmatch 'start scripts') "$script:started / $script:saidText"
+    & $run @('-Version', 'newest')
+
+    # A second folder that is the same one to Windows (LAN beside lan) would put its files over the agreed ones.
+    $blob = 'exit 9' | & git -C $src hash-object -w --stdin
+    & $git update-index --add --cacheinfo "100644,$blob,LAN/start.ps1"
+    & $git commit -q -m 'seven: LAN beside lan'
+    $v7 = (& git -C $src rev-parse HEAD).Substring(0, 12)
+    & $run @()
+    Check 'LAN beside lan: it does not run' ((& git -C $src ls-tree --name-only HEAD) -ccontains 'LAN' -and "$script:started" -match $v6 -and $script:started.Count -eq 1 -and $script:saidText -match "can't be checked") "$script:started / $script:saidText"
+    & $git reset -q --hard HEAD~1
 
     # Docker isn't running: the launcher starts it and waits.
     Remove-Item (Join-Path $tmp 'running')

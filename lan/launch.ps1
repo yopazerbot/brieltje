@@ -10,6 +10,10 @@
 #      start gives way to the last one that did;
 #   4. runs lan/start.ps1, which opens the host page and the dashboard once the server answers.
 # M in the first seconds shows the choices: stay on this version for the night, go back one, the admin password.
+#
+# The game runs in its container, but the scripts in lan/ run on Windows itself, as you, and say what the container may
+# see. So whoever can put something on main would get this computer with it (supply chain). That is why a version whose
+# lan/ is another one than you agreed to asks first; Enter, or nobody there, starts the last version that worked.
 param(
   [switch]$Http,
   [ValidateRange(1024, 65535)][int]$Port = 8080,
@@ -173,11 +177,45 @@ function Remove-OldImages([string[]]$keep) {
 # --------------------------------------------------------------------------------------------- the choices
 
 function Read-Settings {
-  $s = @{ stay = $false }
-  try { $j = Get-Content -Raw $settingsFile -ErrorAction Stop | ConvertFrom-Json; $s.stay = [bool]$j.stay } catch {}
+  $s = @{ stay = $false; agreed = @() } # agreed: the lan/ folders (git's name for what is in them) that may run here
+  try {
+    $j = Get-Content -Raw $settingsFile -ErrorAction Stop | ConvertFrom-Json
+    $s.stay = [bool]$j.stay
+    $s.agreed = @($j.agreed | Where-Object { $_ -match '^[0-9a-f]{40,64}$' })
+  } catch {}
   return $s
 }
-function Save-Settings { @{ stay = $settings.stay } | ConvertTo-Json | Set-Content -Path $settingsFile -Encoding ASCII }
+function Save-Settings { @{ stay = $settings.stay; agreed = @($settings.agreed) } | ConvertTo-Json | Set-Content -Path $settingsFile -Encoding ASCII }
+
+# What is in a version's lan/, as one name: any change in any file there gives another one. '' when it can't be told.
+# Also '' when there is a second folder that Windows takes for the same one (LAN beside lan): its files would land on top
+# of the ones that were agreed to.
+function Get-ScriptsOf([string]$sha) {
+  if ((Invoke-Git @('ls-tree', '--name-only', $sha)) -ne 0) { return '' }
+  if (@(Get-Content $log | Where-Object { $_ -match '^"?lan\W*$' }).Count -ne 1) { return '' }
+  if ((Invoke-Git @('rev-parse', '--verify', '--quiet', "${sha}:lan")) -ne 0) { return '' }
+  return "$(Get-Content $log -TotalCount 1)".Trim()
+}
+
+function Add-Agreed([string]$sha) {
+  $tree = Get-ScriptsOf $sha
+  if ($tree -and $settings.agreed -notcontains $tree) { $settings.agreed = @($settings.agreed) + $tree; Save-Settings }
+}
+
+# Whether a version's own start scripts may run on this computer: the same as before, or a typed yes. Nobody there: no.
+function Confirm-Scripts([string]$sha, [string]$good) {
+  $tree = Get-ScriptsOf $sha
+  if (-not $tree) { Warn "The start scripts of the version $(Format-Version $sha) can't be checked, so they don't run."; return $false }
+  if ($settings.agreed -contains $tree) { return $true }
+  $how = 'has start scripts you have not agreed to yet'
+  if ($good -and (Invoke-Git @('diff', '--name-only', $good, $sha, '--', 'lan')) -eq 0) { $how = "changes the start scripts themselves (files changed in lan: $(@(Get-Content $log).Count))" }
+  Warn "The version $(Format-Version $sha) $how. They run on this computer itself, outside Docker."
+  if (-not $interactive) { return $false }
+  Say 'What changed: https://github.com/yopazerbot/brieltje/commits/main/lan'
+  if ((Read-Host 'Run them? Only say yes when you expected this change. [y/N]') -notmatch '^(y|j)') { return $false }
+  Add-Agreed $sha
+  return $true
+}
 
 # True when M is pressed within $seconds.
 function Test-MenuKey([int]$seconds) {
@@ -301,6 +339,11 @@ function Start-Launcher {
   }
   if (-not $want) { Warn 'There is no version of the game here yet, and no internet to fetch one. Connect this computer once, then try again.'; return }
 
+  if (-not (Confirm-Scripts $want $good)) {
+    if (-not $good -or $good -eq $want -or -not (Confirm-Scripts $good '')) { Warn 'Nothing was started. Make the icon again (lan\shortcut.cmd), or start it yourself and answer y.'; return }
+    Say 'Starting the last version that worked.'
+    $want = $good
+  }
   Say "Version $(Format-Version $want)"
   $code = 3
   if (Use-Version $want) { $code = Start-Server $want } else { Warn "This version could not be built. Why: $(Join-Path $own 'build.log.err')" }
@@ -308,7 +351,7 @@ function Start-Launcher {
     # Without internet a build can fail for that alone: then it isn't the version's fault.
     if ($online) { Set-Version 'refs/lan/failed' $want }
     Warn "`nStarting the last version that worked instead: $(Format-Version $good)"
-    if (Use-Version $good) { $null = Start-Server $good } else { Warn 'That one could not be prepared either. See the folder %LOCALAPPDATA%\brieltje-lan.' }
+    if ((Confirm-Scripts $good '') -and (Use-Version $good)) { $null = Start-Server $good } else { Warn 'That one could not be prepared either. See the folder %LOCALAPPDATA%\brieltje-lan.' }
   }
 }
 
@@ -326,6 +369,7 @@ if ($Prepare) {
   $sha = Get-Version 'refs/lan/newest'
   if (-not $sha) { Warn 'No version of the game could be fetched.'; exit 1 }
   if ((Invoke-Git @('checkout', '--force', '--detach', $sha) 600) -ne 0) { Warn "The files could not be written. Why: $log.err"; exit 1 }
+  Add-Agreed $sha # a person makes the icon, and agrees with that to the scripts that come with it
   Say "The copy is on the version $(Format-Version $sha), in $game"
   if ($Build -and -not ((Start-Docker) -and (Use-Version $sha))) { Warn "It could not be built. Why: $(Join-Path $own 'build.log.err')"; exit 1 }
   exit 0
