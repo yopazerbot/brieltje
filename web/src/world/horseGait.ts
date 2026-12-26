@@ -325,9 +325,12 @@ export class HorseGait {
     this.legs.forEach((l, i) => {
       this.leg(l, h);
       // Braking, the ground comes slower than reckoned: a hoof lands as far ahead as the leg reaches, no further.
-      for (let k = 0; k < 4 && l.carries && l.p < 0.12 && l.late > 0.002; k++) {
+      // (Not where the ground falls away under it: there it is short downwards, and closer by it is no nearer.)
+      const came = this.landed.some((o) => o.leg === i);
+      for (let k = 0; k < 4 && came && l.late > 0.002; k++) {
         const c = Math.cos(yaw), s = Math.sin(yaw), root = l.fore ? this.rest.Chest.z + 0.1 : this.rest.Hips.z, z = s * (l.spot.x - at.x) + c * (l.spot.z - at.z) - root;
-        const by = -Math.sign(z) * Math.min(2 * l.late, Math.abs(z));
+        if (Math.abs(z) < 0.2) break;
+        const by = -Math.sign(z) * Math.min(2 * l.late, Math.abs(z) - 0.2);
         l.spot.x += s * by;
         l.spot.z += c * by;
         l.spot.y = ground(l.spot.x, l.spot.z);

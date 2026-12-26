@@ -225,3 +225,23 @@ test('braking to a stop a hoof is let go of before the leg has to drag it', () =
     assert.ok(slide < 0.025, `from ${from} m/s at ${brake} m/s2: ${(slide * 100).toFixed(1)} cm`);
   }
 });
+
+test('over ruts and on a rutted bank a hoof stays put too: where the ground falls away it hangs a little, it is not dragged under the body', () => {
+  for (const [name, ground] of [['ruts', (x, z) => 0.04 * Math.sin(z * 2.1) + 0.03 * Math.sin(z * 7.3 + 1)], ['a bank', (x, z) => 0.06 * x + 0.05 * Math.sin(z * 4)]]) for (const speed of [1.9, 4.5]) {
+    const h = horse();
+    h.ground = ground;
+    h.go(4, { speed });
+    const down = [];
+    let slide = 0;
+    for (let i = 0; i < 900; i++) {
+      h.step();
+      h.gait.legs.forEach((l, k) => {
+        const toe = h.toe(k);
+        if (!l.carries) return void (down[k] = null);
+        down[k] ??= toe.clone();
+        slide = Math.max(slide, Math.hypot(toe.x - down[k].x, toe.z - down[k].z));
+      });
+    }
+    assert.ok(slide < 0.045, `${name} at ${speed} m/s: ${(slide * 100).toFixed(1)} cm`);
+  }
+});
