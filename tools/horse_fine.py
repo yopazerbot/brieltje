@@ -98,7 +98,6 @@ PULL = {
     "ForeL": (P3(0.514, 0.900, 0.146), P3(0.524, 0.560, 0.135), 0.066), "KneeL": (P3(0.522, 0.510, 0.135), P3(0.522, 0.480, 0.135), 0.046), "FCannonL": (P3(0.521, 0.430, 0.135), P3(0.520, 0.250, 0.135), 0.038),
     "FFetL": (P3(0.521, 0.205, 0.135), P3(0.523, 0.195, 0.135), 0.036), "FPastL": (P3(0.545, 0.160, 0.135), P3(0.583, 0.105, 0.135), 0.034), "FHoofL": (P3(0.606, 0.062, 0.135), P3(0.625, 0.02, 0.135), 0.050),
     "Neck1": (P3(0.56, 1.36), P3(0.77, 1.52), 0.175), "Neck2": (P3(0.81, 1.56), P3(0.95, 1.71), 0.135), "Neck3": (P3(0.985, 1.75), P3(1.105, 1.835), 0.115), "Head": (HD(0.09, -0.10), HD(0.58, -0.07), 0.125),
-    "Tail1": (P3(-0.735, 1.495), P3(-0.825, 1.435), 0.035), "Tail2": (P3(-0.840, 1.41), P3(-0.875, 1.20), 0.035),
 }
 
 
@@ -242,15 +241,23 @@ def weights(co, tri):
         if b.endswith("L"):
             w = w * step(0.0, 0.05, co[:, 0])
             w = w * (step(0.05, 0.14, z) if b[0] in "BAFK" else step(-0.14, -0.24, z))
-        if b.startswith("Tail"):
-            # The dock alone: what is behind the buttocks, close to it.
-            w = np.where(seg(co, p, q) < 0.045, w, 0) * step(-0.745, -0.775, z)
         if b == "Head":
             w = w * step(0.86, 0.98, z)
         pull[:, IX[b]] = w
     pull /= pull.sum(axis=1, keepdims=True)
     small = step(0.62, 0.50, y) * (z < 1.0)
     pull = spread(tri, n, pull, 26, 0.5, keep=(0.75 * small)[:, None])
+    # The dock, which hangs free behind the buttocks: with the hair on it, all of it goes where the tail goes.
+    path = np.array([P3(-0.715, 1.500), P3(-0.775, 1.488), P3(-0.830, 1.43), P3(-0.852, 1.32), P3(-0.858, 1.18)])
+    near, along, gone = np.full(n, 9.0), np.zeros(n), 0.0
+    for p, q in zip(path, path[1:]):
+        far = seg(co, p, q)
+        t = np.clip((co - p) @ (q - p) / ((q - p) @ (q - p)), 0, 1)
+        along = np.where(far < near, gone + t * np.linalg.norm(q - p), along)
+        near = np.minimum(near, far)
+        gone += np.linalg.norm(q - p)
+    pull = move(pull, None, "Tail1", step(0.062, 0.046, near) * step(0.015, 0.075, along))
+    pull = move(pull, "Tail1", "Tail2", step(0.11, 0.18, along))
     a, b, x = unhead(co)
     # The lower jaw: what is under the line of the mouth, back to the cheek.
     line = np.interp(a, (0.05, 0.25, 0.42, 0.50, 0.565, 0.60, 0.625), (-0.235, -0.175, -0.118, -0.108, -0.1265, -0.1275, -0.1225))
