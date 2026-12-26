@@ -109,10 +109,13 @@ const MARK_BODY = /* glsl */ `{
     // Brook water running out over the ground in long streaks, a line of foam along either side: the way the wave takes.
     float s = n(vec2(m.x * 0.10 - uTime * 0.55, m.y * 0.33 + uSeed));
     float t = n(vec2(m.x * 0.31 - uTime * 1.1, m.y * 0.9));
-    float lace = smoothstep(0.42, 0.08, texture2D(uPlates, vec2(m.x * 0.27 - uTime * 0.5, m.y * 0.5) + (vec2(b, c) - 0.5) * 0.3).r);
-    float side = smoothstep(0.30, 0.04, abs(ragged - 0.84));
-    float foam = max(smoothstep(0.60, 0.8, s * 0.6 + t * 0.4) * 0.8, side * (0.35 + 0.65 * lace));
-    col = mix(vec3(0.020, 0.020, 0.013), vec3(0.62, 0.60, 0.53), foam * (0.65 + 0.35 * c));
+    // The foam: small cells of it on large ones, in clumps, thickest at the very edge.
+    vec2 run = vec2(m.x * 0.62 - uTime * 0.55, m.y * 0.85) + (vec2(b, c) - 0.5) * 0.5;
+    float lace = smoothstep(0.34, 0.04, texture2D(uPlates, run).r) * 0.6 + smoothstep(0.40, 0.05, texture2D(uPlates, run * 2.3 + 0.4).r) * 0.55;
+    float side = smoothstep(0.26, 0.03, abs(ragged - 0.86));
+    float clump = smoothstep(0.30, 0.62, s * 0.5 + c * 0.5);
+    float foam = max(smoothstep(0.60, 0.8, s * 0.6 + t * 0.4) * 0.5 * (0.4 + 0.6 * lace), side * (0.40 + 0.75 * lace) * (0.6 + 0.4 * clump));
+    col = mix(vec3(0.026, 0.024, 0.016), vec3(0.60, 0.58, 0.51), clamp(foam, 0.0, 1.0));
     own = uTint * uGlow * 0.06 * side * lace; // (at night: the light that lives in the brook)
     al = (0.6 + 0.4 * foam) * smoothstep(0.0, 0.25, uP + 0.05);
   } else if (uKind == 3.0) {
