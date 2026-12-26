@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { AtPlay, PlayHand } from '../toys/held';
-import { HANG, type WayRope } from './rope';
+import type { WayRope } from './rope';
 
 /**
  * How someone goes over a rope, for their figure (net/swat.ts PLAY): foot before foot on it; on a bridge a hand sliding on
@@ -10,9 +10,25 @@ import { HANG, type WayRope } from './rope';
 
 /** m from one foot to the next, the same for the hands on a bridge and under the rope */
 const STEP = { single: 0.4, bridge: 0.48, hand: 0.34, hang: 0.3 };
-/** The share of a stride a foot (a hand) is on its way */
+/** The share of a stride a foot (a hand) is on its way, and the longest that takes (s) */
 const AIR = 0.45;
+const LAST = 0.5;
+/** Turning round on it, feet where they are: how fast (1/s), and seen from your own eyes, which are round at once */
+const ROUND = { turn: 4.8, eyes: 12 };
+/**
+ * The arms on a single rope: from the shoulders, `up` high (m) and `wide` from the middle, out to the side and a little ahead
+ * (`ahead`, rad; from your own eyes further, or you wouldn't see them), the elbows soft (`long`, m from the shoulder to the palm). While it
+ * is calm the hands are held low (rad under the shoulders); as the rope swings or you lean they come up and further out: `calm`
+ * and `busy`. They tilt as one against a fall, by how far you lean and by how fast (`lean`, `quick`), and near the edge of it
+ * they go round (`wave` rad, `beat` 1/s). `in` and `off`: s to put them out in, m before an end they come down in.
+ * (No study gives the arms' angles on a rope. Slackliners who can do it hold theirs out and move both together; the rest is what
+ * looked right.)
+ */
+const ARMS = { up: 1.4, wide: 0.17, ahead: [0.3, 0.92], long: [0.585, 0.61], calm: -0.68, busy: 0.08, eyes: -0.1, lean: 1.05, quick: 0.5, wave: 0.36, beat: 9, in: 0.6, off: 0.45 } as const;
+/** What makes the arms busy: a lean (1/rad), how fast it goes (s/rad), the rope under you going aside (s/m); how fast they get so, and calm again (1/s) */
+const BUSY = { lean: 2.1, quick: 0.8, rope: 1.5, comes: 4, goes: 0.8 };
 
+const clamp = (v: number, a: number, b: number): number => Math.max(a, Math.min(b, v));
 const ease = (k: number): number => (k <= 0 ? 0 : k >= 1 ? 1 : k * k * (3 - 2 * k));
 const lerp = (a: number, b: number, k: number): number => a + (b - a) * k;
 
@@ -21,16 +37,104 @@ const newHand = (): PlayHand & { curl: Curl } => ({ w: 0, at: new THREE.Vector3(
 
 const P = { x: 0, y: 0, z: 0 };
 const V = new THREE.Vector3();
+const FROM = new THREE.Vector3();
+
+/** Something that jumps, shown without the jump: what it was goes on into what it is (a critically damped spring). */
+class Carried {
+  private was = NaN;
+  private off = 0;
+  private speed = 0;
+
+  /** `v` as it is shown; faster than `most` a second is a jump. */
+  step(dt: number, v: number, most: number, rate: number): number {
+    if (Math.abs(v - this.was) > most * dt + 0.02) this.off += this.was - v;
+    this.was = v;
+    const fall = Math.exp(-rate * dt), push = this.speed + rate * this.off;
+    this.off = (this.off + push * dt) * fall;
+    this.speed = (this.speed - rate * push * dt) * fall;
+    return v + this.off;
+  }
+
+  fresh(): void {
+    [this.was, this.off, this.speed] = [NaN, 0, 0];
+  }
+}
+
+/**
+ * Two feet, or two hands, along a rope (m from its start). Each stays where it was put until you have gone on from it, then
+ * goes past the other one. Whoever stops finishes the step, whoever goes backwards steps back. (By the way gone alone a foot
+ * stayed in the air for as long as somebody stood still, and slid along the rope on the way back.)
+ */
+class Pair {
+  readonly at: [number, number] = [0, 0];
+  private readonly k: [number, number] = [1, 1];
+  private readonly from: [number, number] = [0, 0];
+  private readonly to: [number, number] = [0, 0];
+  private was = 0;
+  private v = 0;
+  private way = 1;
+
+  /** Both put down round `mid`, `apart` from each other: the second one ahead (+ along the rope). */
+  put(mid: number, apart: number): void {
+    [this.at[0], this.at[1]] = [mid - apart / 2, mid + apart / 2];
+    this.k[0] = this.k[1] = 1;
+    [this.was, this.v] = [mid, 0];
+  }
+
+  /** How high one is on its way (0 to 1). */
+  arc(i: 0 | 1): number {
+    return this.k[i] < 1 ? Math.sin(Math.PI * this.k[i]) : 0;
+  }
+
+  step(dt: number, mid: number, stride: number): void {
+    if (dt <= 0) return;
+    this.v += ((mid - this.was) / dt - this.v) * (1 - Math.exp(-dt * 10));
+    this.was = mid;
+    const { v } = this;
+    const goes = Math.abs(v) > 0.08;
+    if (goes) this.way = Math.sign(v);
+    const half = stride * (1 - AIR) * this.way;
+    const rate = Math.max(Math.abs(v) / (2 * AIR * stride), 1 / LAST);
+    for (const i of [0, 1] as const) {
+      if (this.k[i] >= 1) continue;
+      this.k[i] = Math.min(1, this.k[i] + rate * dt);
+      this.to[i] += (mid + half + (v * (1 - this.k[i])) / rate - this.to[i]) * (1 - Math.exp(-dt * 16));
+      this.at[i] = lerp(this.from[i], this.to[i], ease(this.k[i]));
+    }
+    if (!goes || this.k[0] < 1 || this.k[1] < 1) return;
+    const i = (this.at[0] - this.at[1]) * this.way < 0 ? 0 : 1; // the one behind
+    if ((mid - this.at[i] - half) * this.way <= 0) return;
+    [this.from[i], this.to[i], this.k[i]] = [this.at[i], mid + half + v / rate, 0];
+  }
+}
 
 export class RopeWalker {
   private readonly left = newHand();
   private readonly right = newHand();
   private readonly feet: [[number, number, number], [number, number, number]] = [[0, 0, 0], [0, 0, 0]];
   readonly pose: AtPlay & { lean: [number, number] } = { yaw: 0, hands: [this.left, this.right], lean: [0, 0], twist: 0, feet: this.feet, hang: 0 };
-  /** m come along it, and where they were */
-  private gone = 0;
+  /** Where they were along it (NaN: not on it), and s on it */
   private was = NaN;
+  private on = 0;
   private clock = Math.random() * 10;
+  private readonly tread = new Pair();
+  private readonly holds = new Pair();
+  /** The way they face, rad round from the rope's own way: now, how fast it goes, and where to */
+  private face = 0;
+  private faced = 0;
+  private to = 0;
+  private dir = 1;
+  /** Their lean as it is shown (rad, + to the rope's right), a frame ago, how fast it goes, and how busy the arms are with it (0 to 1) */
+  private readonly tip = new Carried();
+  private leant = 0;
+  private leans = 0;
+  private busy = 0;
+
+  /** Off it: the next time starts afresh. */
+  off(): null {
+    this.was = NaN;
+    return null;
+  }
 
   /**
    * Someone `d` m along `rope`, their feet at (x, y, z), going over it one way or the other (`dir`), leaning by `lean`
@@ -39,51 +143,79 @@ export class RopeWalker {
    */
   step(dt: number, rope: WayRope, d: number, x: number, y: number, z: number, dir: 1 | -1, lean: number, hang: number, eyes = false): AtPlay {
     this.clock += dt;
-    if (!Number.isNaN(this.was)) this.gone += Math.min(0.3, Math.abs(d - this.was));
-    this.was = d;
     const { way, right, length, spec } = rope;
-    const [wx, wz] = [way[0] * dir, way[1] * dir];
-    const [rx, rz] = [right[0] * dir, right[1] * dir]; // to their own right
-    const own = lean * dir;
+    const bridge = spec.kind === 'bridge';
+    if (!(Math.abs(d - this.was) < 0.4)) {
+      this.on = this.faced = this.leans = this.busy = 0;
+      this.dir = dir;
+      this.face = this.to = dir > 0 ? 0 : Math.PI;
+      this.leant = lean;
+      this.tip.fresh();
+      this.tread.put(d, 0.8 * STEP.single * dir);
+      this.holds.put(d, 0);
+    }
+    this.was = d;
+    this.on += dt;
+    // Turning round: over the side they don't lean to, and back the way they came if they think better of it.
+    if (dir !== this.dir) {
+      const left = this.to - this.face;
+      this.to += Math.PI * (Math.abs(left) > 0.4 ? -Math.sign(left) : lean * dir > 0 ? 1 : -1);
+      this.dir = dir;
+    }
+    const turn = eyes ? ROUND.eyes : ROUND.turn;
+    const pull = this.faced + turn * (this.face - this.to);
+    this.face = this.to + (this.face - this.to + pull * dt) * Math.exp(-turn * dt);
+    this.faced = (this.faced - turn * pull * dt) * Math.exp(-turn * dt);
+    const [cos, sin] = [Math.cos(this.face), Math.sin(this.face)];
+    const [wx, wz] = [way[0] * cos + right[0] * sin, way[1] * cos + right[1] * sin]; // the way they face
+    const [rx, rz] = [right[0] * cos - way[0] * sin, right[1] * cos - way[1] * sin]; // to their own right
     const p = this.pose;
     p.yaw = Math.atan2(-wx, -wz);
     p.hang = hang;
-    const bridge = spec.kind === 'bridge';
-    const stride = hang > 0.5 ? STEP.hang : bridge ? STEP.bridge : STEP.single;
+    // Their lean, how fast it goes, and what the rope does under them.
+    const tip = this.tip.step(dt, lean, 2.2, 9);
+    if (dt > 0) this.leans += ((tip - this.leant) / dt - this.leans) * (1 - Math.exp(-dt * 12));
+    this.leant = tip;
+    const own = tip * cos;
+    const u = clamp(d / length, 0, 1);
+    const busy = Math.min(1, Math.abs(tip) * BUSY.lean + Math.abs(this.leans) * BUSY.quick + Math.abs(rope.swung) * 4 * u * (1 - u) * BUSY.rope);
+    this.busy += (busy - this.busy) * (1 - Math.exp(-dt * (busy > this.busy ? BUSY.comes : BUSY.goes)));
     // The feet: one before the other on the rope, the one on its way past the other round the outside.
+    if (hang > 0.9) this.tread.put(d, 0.8 * STEP.single * dir);
+    else this.tread.step(dt, d, bridge ? STEP.bridge : STEP.single);
+    const under = ease(hang * 1.6);
     for (const [i, s] of [[0, -1], [1, 1]] as const) {
-      const c = this.gone / (2 * stride) + (i ? 0.5 : 0);
-      const f = c - Math.floor(c);
-      const m = f < AIR ? ease(f / AIR) : 1;
-      const arc = f < AIR ? Math.sin((Math.PI * f) / AIR) : 0;
-      const ahead = stride * (2 * (m - f) - (1 - AIR));
-      const t = (d + ahead * dir) / length;
+      const arc = this.tread.arc(i);
+      const along = this.tread.at[i];
       const foot = this.feet[i];
-      if (t > 0 && t < 1) rope.point(t, P);
+      if (along > 0 && along < length) rope.point(along / length, P);
       else {
-        P.x = x + wx * ahead;
-        P.y = rope.floor(d + ahead * dir);
-        P.z = z + wz * ahead;
+        P.x = x + way[0] * (along - d);
+        P.y = rope.floor(along);
+        P.z = z + way[1] * (along - d);
       }
       const out = s * (0.02 + 0.09 * arc);
       // Under it the legs hang, one a little before the other, and swing after the body.
-      const h = ease(hang * 1.6);
       const swing = 0.07 * Math.sin(this.clock * 2.1 + i * 2.4) + (i ? 0.08 : -0.05);
-      foot[0] = lerp(P.x + rx * out, x + wx * swing + rx * s * 0.09, h);
-      foot[1] = lerp(P.z + rz * out, z + wz * swing + rz * s * 0.09, h);
-      foot[2] = lerp(P.y - y + 0.05 * arc, (i ? 0.1 : 0.02) + 0.03 * Math.sin(this.clock * 2.1 + i * 2), h);
+      foot[0] = lerp(P.x + rx * out, x + wx * swing + rx * s * 0.09, under);
+      foot[1] = lerp(P.z + rz * out, z + wz * swing + rz * s * 0.09, under);
+      foot[2] = lerp(P.y - y + 0.05 * arc, (i ? 0.1 : 0.02) + 0.03 * Math.sin(this.clock * 2.1 + i * 2), under);
     }
-    // The hands.
-    const hurry = Math.min(1, Math.abs(own) / 0.6) ** 2;
-    const tilt = -1.35 * own + 0.1 * Math.sin(this.clock * 1.7) + hurry * 0.5 * Math.sin(this.clock * 11);
-    for (const [hand, s] of [[this.left, -1], [this.right, 1]] as const) {
-      hand.w = 1;
+    // The hands: out as they step on, down again before the end; round on a bridge they let go of one rope and take the other.
+    const put = ease(this.on / ARMS.in) * ease(Math.min(d, length - d) / ARMS.off);
+    const lead = bridge ? (eyes ? 0.38 : 0.24) : eyes ? 0.36 : 0.04;
+    const holds = bridge ? ease((Math.abs(cos) - 0.3) / 0.5) : 1;
+    if (bridge ? holds < 0.02 || this.on <= dt : hang <= 0) this.holds.put(d + lead * cos, (bridge ? -STEP.hand : STEP.hang) * 0.5 * Math.sign(cos));
+    else this.holds.step(dt, d + lead * cos, bridge ? STEP.hand : STEP.hang);
+    const hurry = Math.min(1, Math.abs(own) / 0.6) ** 2 * (1 - hang);
+    const tilt = clamp(-ARMS.lean * own - ARMS.quick * this.leans * cos, -0.9, 0.9) + hurry * ARMS.wave * Math.sin(this.clock * ARMS.beat);
+    const mid = lerp(eyes ? ARMS.eyes : ARMS.calm, ARMS.busy, this.busy);
+    const long = lerp(ARMS.long[0], ARMS.long[1], this.busy);
+    for (const [hand, s, i] of [[this.left, -1, 0], [this.right, 1, 1]] as const) {
+      const arc = this.holds.arc(i);
       if (bridge) {
-        const c = this.gone / (2 * STEP.hand) + (s < 0 ? 0.25 : 0.75);
-        const f = c - Math.floor(c);
-        const m = f < AIR ? ease(f / AIR) : 1;
-        const arc = f < AIR ? Math.sin((Math.PI * f) / AIR) : 0;
-        rope.hand((d + ((eyes ? 0.38 : 0.24) + STEP.hand * (2 * (m - f) - (1 - AIR))) * dir) / length, s * dir, P);
+        hand.w = put * holds;
+        rope.hand(this.holds.at[i] / length, s * (cos < 0 ? -1 : 1), P);
         hand.at.set(P.x - rx * s * 0.02 * arc, P.y + 0.012 + 0.035 * arc, P.z - rz * s * 0.02 * arc);
         hand.along.set(wx * 0.6 + rx * s * 0.75, -0.12, wz * 0.6 + rz * s * 0.75);
         hand.palm.set(-rx * s * 0.25, -1, -rz * s * 0.25);
@@ -91,32 +223,50 @@ export class RopeWalker {
         hand.curl.fill(1.25 - 0.75 * arc);
         continue;
       }
-      // Out to the side at the shoulders' height, the one they lean away from higher.
-      const up = Math.sin(s * tilt);
-      const wide = (eyes ? 0.6 : 0.7) * Math.cos(tilt);
-      const front = eyes ? 0.42 : 0.05;
-      hand.at.set(x + rx * (s * wide + own * 0.35) + wx * front, y + 1.4 + 0.52 * up, z + rz * (s * wide + own * 0.35) + wz * front);
-      hand.along.set(rx * s + wx * 0.12, up * 0.8 + 0.12, rz * s + wz * 0.12);
+      // Out to the side, the one they lean away from higher; each a little by itself too.
+      hand.w = Math.max(put, ease(hang * 3));
+      const e = clamp(mid + s * tilt + (0.035 + 0.05 * this.busy) * Math.sin(this.clock * (1.3 + 0.24 * i) + i * 2.2), -1.15, 1.2);
+      const ahead = ARMS.ahead[eyes ? 1 : 0] + s * hurry * 0.3 * Math.cos(this.clock * ARMS.beat);
+      // Where the hand is from the shoulder: round (rad, 0 straight out to its side, + up), forward (of 1), how far (m).
+      let [round, front, far] = [e, Math.cos(e) * Math.sin(ahead), long];
+      FROM.set(x + rx * s * ARMS.wide + right[0] * tip * 0.35, y + ARMS.up, z + rz * s * ARMS.wide + right[1] * tip * 0.35);
+      const up = Math.sin(e);
+      hand.along.set(rx * s + wx * 0.25, up * 0.4 + 0.2, rz * s + wz * 0.25);
       hand.palm.set(rx * s * up * 0.5, -1, rz * s * up * 0.5);
-      hand.elbow.set(x + rx * s * 0.6 - wx * 0.4, y + 0.9 + 0.3 * up, z + rz * s * 0.6 - wz * 0.4);
-      hand.curl.fill(-0.25);
-      if (hang <= 0) continue;
-      // Down off it: both hands to the rope over them, hand over hand along it.
-      const c = this.gone / (2 * STEP.hang) + (s < 0 ? 0 : 0.5);
-      const f = c - Math.floor(c);
-      const m = f < AIR ? ease(f / AIR) : 1;
-      const arc = f < AIR && hang > 0.9 ? Math.sin((Math.PI * f) / AIR) : 0;
-      rope.point((d + ((eyes ? 0.36 : 0.04) + STEP.hang * (2 * (m - f) - (1 - AIR))) * dir) / length, P);
-      const k = ease(hang * 2.2);
-      hand.at.lerp(V.set(P.x + rx * s * 0.015, P.y + 0.05 * arc, P.z + rz * s * 0.015), k);
-      hand.along.lerp(V.set(rx * s * 0.12 + wx * 0.15, 1, rz * s * 0.12 + wz * 0.15), k);
-      hand.palm.lerp(V.set(-rx * s, 0.1, -rz * s), k);
-      hand.elbow.lerp(V.set(x + rx * s * 0.5 + wx * 0.25, y + HANG - 0.55, z + rz * s * 0.5 + wz * 0.25), k);
-      hand.curl.fill(lerp(-0.25, 1.2 - 0.7 * arc, k));
+      const open = lerp(-0.1, -0.25, this.busy);
+      hand.curl.fill(open);
+      if (hang > 0) {
+        // Down off it: both hands down to the rope, which goes up past the chest till it is over them; hand over hand along it.
+        const k = ease(hang * 1.8);
+        rope.point(this.holds.at[i] / length, P);
+        V.set(P.x + rx * s * 0.015, P.y + 0.05 * arc, P.z + rz * s * 0.015).sub(FROM);
+        const reach = V.length();
+        let there = Math.atan2(V.y, (V.x * rx + V.z * rz) * s);
+        if (there > Math.PI / 2) there -= 2 * Math.PI; // round under the shoulder and up on the inside, not over it
+        round = lerp(round, there, k);
+        front = lerp(front, (V.x * wx + V.z * wz) / Math.max(reach, 0.01), k);
+        far = lerp(far, reach, k);
+        hand.along.lerp(V.set(rx * s * 0.12 + wx * 0.15, 1, rz * s * 0.12 + wz * 0.15), k);
+        hand.palm.lerp(V.set(-rx * s, 0.1, -rz * s), k);
+        hand.curl.fill(lerp(open, 1.2 - 0.7 * arc, k));
+      }
+      const flat = Math.sqrt(1 - Math.min(1, front * front));
+      const [side, high] = [Math.cos(round) * flat, Math.sin(round) * flat];
+      hand.at.set((rx * side * s + wx * front) * far, high * far, (rz * side * s + wz * front) * far);
+      // The elbow under and behind a hand out to the side, outside and behind one over or under the shoulder, behind one before
+      // the chest: never in line with it, there it whips round.
+      const [level, upright] = [Math.max(0, side), Math.abs(high)];
+      const [out, back] = [0.25 * upright * (1 - level), -0.1 * level - 0.25 * upright * (1 - level) - 0.35 * Math.max(0, -side)];
+      hand.elbow.copy(hand.at).multiplyScalar(0.5).add(FROM);
+      hand.elbow.x += rx * s * out + wx * back;
+      hand.elbow.y -= 0.32 * level;
+      hand.elbow.z += rz * s * out + wz * back;
+      hand.at.add(FROM);
     }
-    const over = own * (1 - hang) * 0.8;
-    p.lean[0] = rx * over + wx * (bridge ? 0.07 : 0.02) * (1 - hang);
-    p.lean[1] = rz * over + wz * (bridge ? 0.07 : 0.02) * (1 - hang);
+    const over = tip * (1 - hang) * 0.8;
+    const fore = (bridge ? 0.07 : 0.02) * (1 - hang);
+    p.lean[0] = right[0] * over + wx * fore;
+    p.lean[1] = right[1] * over + wz * fore;
     return p;
   }
 }

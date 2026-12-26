@@ -509,10 +509,10 @@ export class Ways {
       this.leave(on);
       this.on = null;
       this.again = this.clock + 0.5;
-      this.play = null;
+      this.play = this.walker.off();
       return out;
     }
-    this.play = over ? this.walker.step(dt, way, on.d, out.x, out.feet, out.z, on.dir, lean, ease(on.k), !this.outside) : null;
+    this.play = this.walker.step(dt, way, on.d, out.x, out.feet, out.z, on.dir, lean, ease(on.k), !this.outside); // from the last of the staging on: the foot ahead goes for the rope, not for what is under it
     this.hint = on.how === 'hang' || on.how === 'slip' ? 'hang' : over && this.tells > 0 ? (single ? 'rope' : 'bridge') : null;
     return out;
   }

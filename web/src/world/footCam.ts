@@ -538,7 +538,7 @@ export class FootCam {
     // Over a kerb or a stair its feet go up with your eyes, not in one frame; in a jump and as it comes down exactly (eased
     // under 10 cm it lagged 6 cm behind on the way up and caught up in one frame, and sank on for a tenth of a second after).
     const gap = s.feet - this.root.position.y;
-    const y = jumped || s.air > 0 || Math.abs(gap) > 0.6 || s.ladder || s.slide ? s.feet : this.root.position.y + gap * soft(dt, 20); // on the ladder or slide exactly: eased it lags
+    const y = jumped || s.air > 0 || Math.abs(gap) > 0.6 || s.ladder || s.slide || s.play?.hang ? s.feet : this.root.position.y + gap * soft(dt, 20); // on the ladder or slide exactly, and down off a rope: eased it lags
     this.root.position.set(s.x, y, s.z);
     this.root.rotation.set(0, this.face, 0, 'YXZ');
     if (eyes) s.hold!.see?.(camera);

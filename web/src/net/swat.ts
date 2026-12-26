@@ -2571,7 +2571,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       foldY = Infinity; // none, until the legs are placed again (below)
       // Not in water over half a metre deep: past the bed you see a pond goes on down unseen (world/water.ts), so the bed
       // under a foot is over the floor they walk on and would bend the knees. Bit by bit, from a third of a metre.
-      if (ikLegs && p.ground && alive && !riding && !flying && airW < 0.5 && swimW < 0.5 && ladW < 0.5 && !(lad && lad.hold > 0.5) && sitW < 0.5 && !onSeat && !(sitW > 0.01 && inAir) && wet < 0.5) { // (on a swing's seat, or leapt from it, and from the first rung on, the feet look for no ground)
+      if (ikLegs && p.ground && alive && !riding && !flying && airW < 0.5 && swimW < 0.5 && ladW < 0.5 && !(lad && lad.hold > 0.5) && sitW < 0.5 && !onSeat && !(sitW > 0.01 && inAir) && wet < 0.5 && play?.hang === undefined) { // (on a swing's seat, or leapt from it, from the first rung on, and on a rope, the feet look for no ground: over a roof close under it the hips went 30 cm down to that, and letting themselves down to their hands they stayed up to a metre over the rope)
         const floor = root.matrixWorld.elements[13];
         const bed = 1 - smooth(0.3, 0.5, wet);
         treads = true;
@@ -2668,7 +2668,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         for (const l of legs) {
           l.off += (0 - l.off) * k(FOOTING.ease);
           l.stood = NaN;
-          if ((wet >= 0.5 || onSeat) && Math.abs(l.off) > 0.005) footing = true;
+          if ((wet >= 0.5 || onSeat || play?.hang !== undefined) && Math.abs(l.off) > 0.005) footing = true;
         }
       }
       if (ikLegs && deathW < 0.99 && (crouchW > 0.005 || airW > 0.005 || flyW > 0.005 || swimW > 0.005 || ladW > 0.005 || sitW > 0.005 || riding || dip > 0 || footing || lockW > 0.01 || playW > 0.005 || kick)) {
@@ -2705,7 +2705,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         const rests = sets && airW < 0.01;
         if (rests) step = -Math.min(legs[0].off, legs[1].off);
         const even = e0[13] - level.to(e0[13] - step, rests, dt);
-        step = even + (step - even) * (onSeat ? smooth(0, 0.3, sitW) : 0); // (the way up onto a seat is no stair: the hips waited under it)
+        step = even + (step - even) * (onSeat ? smooth(0, 0.3, sitW) : smooth(0, 0.1, play?.hang ?? 0)); // (the way up onto a seat is no stair, nor the way down off a rope: the hips waited under it, and over it)
         if (crouchW > 0.01 && kneeMost < step) step += (kneeMost - step) * crouchW;
         const drop = (CROUCH_DROP * crouchW * ownCrouch + dip + sitDrop + step + PIVOT.drop * pivot.size * roundW + recoil.sink + jolt.sink + (playOf?.drop ?? 0) * playW + (kick?.sink ?? 0) - hipsUp) * live;
         const ride = riding ? 1 : 0;

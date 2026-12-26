@@ -51,7 +51,7 @@ export class WayRope {
   readonly loads: Load[] = [];
   /** How far it is swung aside halfway (m, + to the right of its way), and how fast */
   swing = 0;
-  private swung = 0;
+  swung = 0;
   /** It quivers up and down after a step or when somebody lets go (m) */
   bob = 0;
   private bobbed = 0;
