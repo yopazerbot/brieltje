@@ -165,7 +165,7 @@ def body():
         fender(b, sx, 1)
         fender(b, sx, -1)
         # A blade over each front lamp, from the nose back along the fender: the face's sharp line.
-        shell(b, [[Vector((sx * (0.095 + 0.30 * f), 0.985 - 0.17 * f - 0.17 * g, 0.683 + 0.02 * f + 0.052 * g)) for f in (0, 0.33, 0.66, 1)] for g in (0, 0.5, 1)], PAINT, 0.007, D["plastic"])
+        shell(b, [[Vector((sx * (0.095 + 0.30 * f), 0.985 - 0.17 * f - 0.17 * g * (1 - 0.6 * f), 0.683 + 0.02 * f + 0.052 * g * (1 - f) - 0.012 * g * f)) for f in (0, 0.33, 0.66, 1)] for g in (0, 0.5, 1)], PAINT, 0.007, D["plastic"])
     # ---- The tank's cover between the knees and the side panels under the seat.
     loft(b, [(0.20, 0.80, 0.135, 0.07), (0.12, 0.82, 0.135, 0.075), (0.02, 0.81, 0.13, 0.065), (-0.08, 0.785, 0.125, 0.05)][::-1], PAINT, n=20, p=3)
     b.lathe((0, 0.105, 0.888), [(0, 0.0), (0.0, 0.036), (0.012, 0.036), (0.016, 0.031), (0.016, 0.0)], D["black"], segs=18, axis=Z)
