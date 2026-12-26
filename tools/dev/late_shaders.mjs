@@ -11,7 +11,9 @@
 //   --places: also whether all that is drawn on this tour stands where three.js has it (places.mjs); slower
 //
 // Needs a page with window.briel (the dev server, or a build made with NODE_ENV=development), about 5 minutes for all of it.
-// Exits 1 when anything was built or made in play, 2 when the start's time ran out before all was ready (a very busy PC:
+// NO LINK: a shader the graphics chip won't have (too many pictures or attributes: 16 of each is all there is). A production
+// build says nothing about it and draws the thing wrong or not at all.
+// Exits 1 when anything was built or made in play or a shader doesn't link, 2 when the start's time ran out before all was ready (a very busy PC:
 // src/main.ts START_WAIT): then play began without it, and the walk says nothing. "nearest": the program most like it that was there, and where their keys differ
 // (three's own order; the last numbers but a few are sets of bits: normals, copies, shadow maps, both sides, ...).
 import { readFileSync } from 'node:fs';
@@ -64,8 +66,9 @@ const HOOK = `{ const wait = setInterval(() => {
     for (const q of all.slice(0, -1)) {
       const k = q.cacheKey.split(',');
       if (k.length !== mine.length || k[0] !== mine[0] || k[1] !== mine[1]) continue;
-      const d = k.flatMap((v, i) => (v === mine[i] ? [] : [i + ': ' + v.slice(0, 20) + ' > ' + mine[i].slice(0, 20)]));
-      if (!near || d.length < near.length) near = d;
+      const d = k.flatMap((v, i) => { if (v === mine[i]) return []; let c = 0; while (v[c] === mine[i][c]) c++; c = Math.max(0, c - 4); return [i + ': ' + v.slice(c, c + 20) + ' > ' + mine[i].slice(c, c + 20)]; });
+      const far = d.length + (k.at(-1) === mine.at(-1) ? 0 : 5); // rather one with the same change of its text (the last of the key)
+      if (!near || far < near.far) near = Object.assign(d, { far });
     }
     const target = r.getRenderTarget();
     late.push({ ms: Math.round(performance.now() - t), what: path(object), material: material.type + (material.name ? ' ' + material.name : '') + (material.map ? ', a picture' : ''), target: target ? target.width + ' x ' + target.height : 'the screen', near });
@@ -75,7 +78,7 @@ const HOOK = `{ const wait = setInterval(() => {
 const b = await launch({ port: Number(o.port), width: 960, height: 540, extra: ['--autoplay-policy=no-user-gesture-required'] });
 console.log('browser PID:', b.pid);
 const js = (s) => b.evaluate(`(() => { ${s} })()`);
-let seen = 0, count = 0, versions = 0, total = 0, cut = false, placed = true;
+let seen = 0, count = 0, versions = 0, total = 0, cut = false, placed = true, broken = [];
 const elsewhere = new Set();
 /** One step of the walk, then `ms` to look; what it built. */
 const step = async (name, code, ms = 1500) => {
@@ -327,9 +330,11 @@ try {
     await step('beaten', 'briel.combat.hurt(200);', 3500);
   }
   if (o.places) placed = told(await b.evaluate(SAID));
+  broken = [...new Set(b.logs.filter((l) => /WebGLProgram: Shader Error/.test(l)).map((l) => l.replace(/\s+/g, ' ').slice(0, 260)))];
+  for (const l of broken) console.log(`NO LINK ${l}`);
   if (cut) console.log("??   the start's time ran out before all was ready: run this again when the PC is less busy");
-  else console.log(`${count || versions ? 'FAIL' : 'ok  '} ${count} built in play on ${o.preset}, ${total} ms of waiting; ${versions} versions made inside a draw`);
+  else console.log(`${count || versions || broken.length ? 'FAIL' : 'ok  '} ${count} built in play on ${o.preset}, ${total} ms of waiting; ${versions} versions made inside a draw; ${broken.length} that don't link`);
 } finally {
   b.close();
 }
-process.exit(cut ? 2 : count || versions || !placed ? 1 : 0);
+process.exit(cut ? 2 : count || versions || broken.length || !placed ? 1 : 0);
