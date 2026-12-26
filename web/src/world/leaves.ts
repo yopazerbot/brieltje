@@ -198,9 +198,22 @@ export function leafy(material: THREE.MeshStandardMaterial, metres: number, ragg
         #if defined(USE_COLOR) || defined(USE_INSTANCING_COLOR)
         float bLum = dot(vColor.rgb, vec3(0.3, 0.59, 0.11));
         if (bHash < max(0.06, ${spruceShareGlsl('instanceMatrix[3].xz')})) {
-          // The evergreens keep their leaves all year, the dark green of holly and spruce, and never turn.
+          // The evergreens keep their leaves all year, the dull olive green of a spruce, and never turn. The ball is drawn up
+          // into a spruce's cone, in uneven tiers, as they stand on Medium and up (world/cardTrees.ts spruceCrown).
           vLeafBare = 0.0;
-          vColor.rgb = vec3(0.045, 0.085, 0.055) * clamp(bLum / 0.14, 0.7, 1.3);
+          vColor.rgb = vec3(0.047, 0.07, 0.033) * clamp(bLum / 0.14, 0.7, 1.3);
+          float bUp = clamp((position.y + 0.77) / 1.58, 0.0, 1.0); // (from its foot to its top: world/vegetation.ts treeCrown)
+          float bCone = 0.8 * pow(1.0 - bUp, 0.9) * (1.14 - 0.3 * fract(bUp * 4.3 + bHash * 40.0)) / max(length(position.xz), 0.28);
+          transformed *= vec3(bCone, 1.0, bCone);
+          transformed.y = bUp * 2.1 - 1.06;
+          vLeafAt *= vec3(bCone, 1.3, bCone);
+          vColor.rgb *= 0.72 + 0.4 * bUp; // darker low down, where the tiers above keep the light off
+          vec3 bOut = normalize(vec3(position.x, 0.42 * length(position.xz) + 0.04, position.z) * 0.8 + normal * 0.2);
+          vLeafFacing = bOut;
+          #ifndef FLAT_SHADED
+          bOut /= vec3(dot(instanceMatrix[0].xyz, instanceMatrix[0].xyz), dot(instanceMatrix[1].xyz, instanceMatrix[1].xyz), dot(instanceMatrix[2].xyz, instanceMatrix[2].xyz));
+          vNormal = normalize(normalMatrix * (mat3(instanceMatrix) * bOut));
+          #endif
         } else {
           // Bare: grey-brown twigs.
           vColor.rgb = mix(vColor.rgb, vec3(0.13, 0.11, 0.095) * clamp(bLum / 0.14, 0.8, 1.2), smoothstep(0.35, 0.9, vLeafBare));
@@ -252,6 +265,6 @@ export function leafy(material: THREE.MeshStandardMaterial, metres: number, ragg
       );
   };
   const key = material.customProgramCacheKey.bind(material);
-  material.customProgramCacheKey = () => `${key()}|leafy${metres}|${ragged}|${through}${falling ? '|falling2' : ''}`;
+  material.customProgramCacheKey = () => `${key()}|leafy${metres}|${ragged}|${through}${falling ? '|falling3' : ''}`;
   material.needsUpdate = true;
 }
