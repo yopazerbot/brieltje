@@ -3,6 +3,8 @@ import { phone } from '../device';
 import data from '../data/roadDetail.json';
 import type { Bed } from './roadFeel';
 import type { Verged } from './roadVerges';
+import type { Paved } from './seamStrips';
+import { pathSides } from './edgeStrips';
 import type { Prism, Surroundings } from './houseData';
 import type { GroundCutter } from './groundCutter';
 import { GroundLayers, groundLayers, RANK, runNow, runSoon, weightsIn, type Cuts, type Pt } from './groundLayers';
@@ -220,6 +222,7 @@ const TAG: Record<Surface, string> = { concrete: 'road', asphalt: 'road', pavers
 
 const KERB = 0.12; // m: the kerb's width (tools/road_detail.py measures the pavement from its back)
 const LIFT = 0.006; // m: the paint, joints and iron above the surface they lie on
+const ROAD_LIFT = 0.02; // m: the road over the lawn (tools/build_house.py)
 /** m: how close the strips lie to the relief (world/groundSheet.ts); a carriageway lies 2 cm over the lawn */
 const STREET: Fit = { rise: 0.01, fall: 0.02 };
 const PATCH_LIFT = 0.03; // m: the bays and the forecourt above the village's paving (its blocks follow the relief more coarsely)
@@ -468,9 +471,9 @@ class Builder {
     this.paint = paint;
   }
 
-  /** The old road surface's top above the relief (tools/build_house.py lays the road 2 cm over the lawn). */
+  /** The old road surface's top above the relief. */
   get road(): number {
-    return this.ground + 0.02;
+    return this.ground + ROAD_LIFT;
   }
 
   material(s: Surface | 'kerb'): THREE.Material {
@@ -1355,6 +1358,31 @@ export const vergedRuns = (): Verged[] =>
     const pf = PROFILES[r.pf] ?? PROFILES.asphalt;
     const st = pf.setts && pf.gutter ? pf.gutter.w : 0; // the setts outside the carriageway
     return pf.path || !pf.shoulder ? [] : [{ p: r.p, w: r.w, k: r.k, q: r.q.map((q) => Math.max(st, q)), verge: pf.shoulder.w, kerbs: !!pf.kerb, loose: pf.road === 'gravel' }];
+  });
+
+/**
+ * Where the streets' hard paving ends at the grass (world/pavingSeams.ts): the pavements' backs, the kerbs with none behind
+ * them and the footpaths, each with its height over the lawn. A side with an earth verge has none (vergedRuns).
+ */
+export const pavedEdges = (): Paved[] =>
+  OFF ? [] : streetRuns().flatMap((r) => {
+    const pf = PROFILES[r.pf] ?? PROFILES.asphalt;
+    if (pf.road === 'gravel') return [];
+    const n = r.p.length / 2;
+    return ([0, 1] as const).flatMap((side) => {
+      const kerb = (k: number) => !!pf.kerb && !!(r.k[k] & (1 << side));
+      if (!pf.kerb && !pf.path) return [];
+      return spans(n, kerb).filter(([, , kerbed]) => kerbed || pf.path).map(([a, b, kerbed]): Paved => {
+        const wide = (k: number) => r.w[2 * k + side] + Math.max(0, r.q[2 * k + side]) + (kerbed ? KERB : 0);
+        const up = (k: number) => {
+          const h = kerbed ? (r.k[k] & (4 << side) ? 0.025 : pf.kerb!.h) : 0;
+          return ROAD_LIFT + (kerbed && r.q[2 * k + side] > 0 ? Math.max(0.025, h - 0.04) : h); // as the pavement's back lies
+        };
+        const line = pathSides(r.p.slice(2 * a, 2 * b + 2), (k) => wide(a + k))[side];
+        const lift = Array.from({ length: b - a + 1 }, (_, k) => up(a + k));
+        return { line, closed: false, lift: side === 0 ? lift.reverse() : lift }; // the + side runs back (world/edgeStrips.ts)
+      });
+    });
   });
 
 /** The surroundings without the road blocks (and footpaths' gravel) drawn here instead; they stay for walking on. */

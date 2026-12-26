@@ -5,6 +5,7 @@ import { groundNoise } from './groundNoise';
 import type { GroundShade } from './groundShade';
 import type { Prism } from './houseData';
 export { vergeEdges } from './roadVerges';
+export { pavingSeams } from './pavingSeams';
 import { patchMeadowLook } from './meadowLook';
 import { TORN_GLSL } from './edgeTear';
 
@@ -13,7 +14,7 @@ import { TORN_GLSL } from './edgeTear';
  * paths ended against the lawn on a line cut with a knife, and so did the woods' floor. Along each of those edges, wherever
  * open grass lies beside it, a strip of the lawn itself is laid over the first few hands of the ground, its far side torn
  * into tufts and tongues, as grass grows into a path nobody edges and over the headland a plough leaves. So does a road's
- * earth verge where it has no kerb. Hard paving keeps its clean line.
+ * earth verge where it has no kerb. Hard paving has a narrower seam of its own (world/pavingSeams.ts).
  */
 
 /**
@@ -30,19 +31,22 @@ const LOOSE: Record<string, typeof FIELD> = { field_soil: FIELD, field_dark: FIE
 /** Metres from the eye the strips are drawn: further off the edge is a line anyway. */
 export const REACH = 130;
 
+/** Whether a spot lies in loose ground (a field, a wood, gravel, worn earth): no lawn there, though it claims none of it (world/groundLayers.ts). */
+export function looseGround(prisms: Prism[]): (x: number, z: number) => boolean {
+  return inCovers(prisms.filter((p) => LOOSE[p.m]).map((p) => (p.p as Pt[][]).filter((r, k) => k === 0 || r.length > 2)));
+}
+
 /** The strips' meshes, each a square of the map. `prisms`: every cover of the map, for a field and a wood claim no spot (world/groundLayers.ts), so only their outlines tell what lies beside another; `paths`: the gravel footpaths (a middle line, and half widths in turn); `verges`: the roads' (world/roadVerges.ts). Made between frames. */
 export async function grassEdges(prisms: Prism[], paths: { p: number[]; w: number[] }[], verges: Edge[], height: (x: number, z: number) => number, grass: THREE.MeshStandardMaterial, shade: GroundShade, between: () => Promise<unknown>): Promise<THREE.Mesh[]> {
   const edges: Edge[] = [...verges];
-  const loose: Pt[][][] = [];
   for (const p of prisms) {
     const how = LOOSE[p.m];
     if (!how) continue;
     const rings = (p.p as Pt[][]).filter((r, k) => k === 0 || r.length > 2);
     rings.forEach((line, k) => edges.push({ line, closed: true, gap: k > 0, ...how }));
-    loose.push(rings);
   }
   for (const { p, w } of paths) for (const line of pathSides(p, (k, side) => w[2 * k + side])) edges.push({ line, closed: false, ...GRAVEL });
-  const inLoose = inCovers(loose);
+  const inLoose = looseGround(prisms);
   /** Open grass: no field, no wood, and nothing laid over the lawn there (world/groundLayers.ts: a speck of it isn't cut). */
   const open = (x: number, z: number) => {
     if (inLoose(x, z)) return false;

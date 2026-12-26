@@ -246,7 +246,7 @@ import { gardenProps } from './world/gardenProps';
 import { TOY_PLACES } from './toys/places';
 import { tidyPaving } from './world/pavingTidy';
 import { Streets } from './world/plots';
-import { streetBeds, streetRuns, vergedRuns } from './world/roadDetail';
+import { streetBeds, streetRuns, pavedEdges, vergedRuns } from './world/roadDetail';
 import { laid, Roads } from './world/roadFeel';
 import { RoadLife } from './world/roadLife';
 import { looseProps, type Mover } from './world/looseProps';
@@ -6464,7 +6464,10 @@ async function buildVillage(): Promise<void> {
   const roads = await roadsJob;
   // The grass over the edges of fields, gravel yards and gravel paths, while what lies over the lawn is still known. Not on a phone.
   const edgeMod = phone ? null : await import('./world/grassEdges').catch(() => null);
-  const grassOver = (await edgeMod?.grassEdges([...(drawn.prisms ?? []), ...(ringDrawn.prisms ?? [])], streetRuns().filter((r) => r.pf === 'path_gravel'), edgeMod.vergeEdges(vergedRuns(), [...streetRuns()]), (x, z) => house.ground + terrain.height(x, z), grassMat, groundShade, between)) ?? [];
+  const covers = [...(drawn.prisms ?? []), ...(ringDrawn.prisms ?? [])];
+  const lawnAt = (x: number, z: number) => house.ground + terrain.height(x, z);
+  const grassOver = (await edgeMod?.grassEdges(covers, streetRuns().filter((r) => r.pf === 'path_gravel'), edgeMod.vergeEdges(vergedRuns(), [...streetRuns()]), lawnAt, grassMat, groundShade, between)) ?? [];
+  grassOver.push(...((await edgeMod?.pavingSeams(covers, [...drawn.roofs, ...ringDrawn.roofs], pavedEdges(), house.ground, lawnAt, edgeMod.looseGround(covers), grassMat, groundShade, between)) ?? [])); // and where hard paving meets the lawn
   // A set of its own, apart from the ring's (no shadow pass: the sun's shadow is round the house); Molenhoek's far
   // stretch (tile columns from x 904 on) too, as each set draws one run of tiles along the line from the house to the church.
   // Seen from the portal the stretch is a long row of houses down the road: its tiles are drawn within 350 m (the haze
@@ -6536,7 +6539,7 @@ async function buildVillage(): Promise<void> {
   await bakes;
   for (const m of grassOver) {
     scene.add(m);
-    tiles.track(m, undefined, edgeMod!.REACH);
+    tiles.track(m, undefined, m.userData.reach ?? edgeMod!.REACH);
   }
   layRuts(ruts, [...ruts, ...ringRuts]);
   for (const m of models) {
