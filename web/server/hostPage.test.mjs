@@ -16,3 +16,10 @@ test('the chip at the top names the Zombies rooms and the duel before it says fr
   const line = file('host.js').split('\n').find((l) => l.includes("$('chip-game').textContent"));
   assert.ok(line.indexOf('v.duel ?') > 0 && line.indexOf('v.duel ?') < line.indexOf('Free play'));
 });
+
+test('on a phone the running game with Stop and Next comes before the list of people', () => {
+  const html = file('index.html');
+  const second = html.slice(html.indexOf('class="cols"')).split('<section')[2];
+  assert.ok(second.includes('id="stop"') && second.includes('id="next"'), 'the second column is the game\'s');
+  assert.match(file('host.css'), /max-width: 720px\) \{[^\n]*\.cols > :nth-child\(2\) \{ order: -1; \}/);
+});
