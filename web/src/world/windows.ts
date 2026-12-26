@@ -519,7 +519,7 @@ export function paneMaterial(): THREE.MeshStandardMaterial {
               vec2 tv = vec2(q.x - px, y - 1.06) / vec2(0.52, 0.29);
               if (vEvening.z > 0.5 && r.y > 0.45 && max(abs(tv.x), abs(tv.y)) < 1.0) {
                 float cut = fract(screen.g * 37.0);
-                picture = mix(screen, screen.brg, 0.35 * cut) * mix(2.6, 0.7, step(tv.y, 1.2 * cut - 0.6 + 0.3 * sin(tv.x * 3.0 + cut * 9.0)));
+                picture = mix(screen, screen.brg, 0.35 * cut) * mix(6.0, 1.8, step(tv.y, 1.2 * cut - 0.6 + 0.3 * sin(tv.x * 3.0 + cut * 9.0)));
                 albedo = vec3(0.02);
               }
             } else if (t == t3.x) {

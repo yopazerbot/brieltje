@@ -72,10 +72,11 @@ float eveningGlow( float night ) {
 vec3 eveningLamp( float white ) {
   return white < 0.5 ? mix( vec3( 1.0, 0.37, 0.08 ), vec3( 1.0, 0.5, 0.17 ), white * 2.0 ) : mix( vec3( 1.0, 0.5, 0.17 ), vec3( 1.0, 0.68, 0.38 ), white * 2.0 - 1.0 );
 }
-// A television's light: another with every cut, a second or a few apart, and hardly moving in between.
+// A television's light in the room: another with every cut, a second or a few apart, and hardly moving in between. Dim, and
+// more green in it than a screen has: brighter or bluer the picture's tone curve made it a lilac sheet.
 vec3 eveningScreen( float seed, float time ) {
   float shot = evHash( floor( time * 0.41 + seed * 31.0 ) * 1.7 + floor( time * 0.67 + seed * 57.0 ) * 2.9 + seed * 61.0 );
   float light = ( 0.35 + 0.65 * evHash( shot * 61.0 + 1.3 ) ) * ( 0.96 + 0.04 * sin( time * 7.0 + seed * 40.0 ) );
-  return light * mix( vec3( 0.16, 0.36, 1.0 ), vec3( 0.5, 0.72, 1.0 ), shot );
+  return light * mix( vec3( 0.026, 0.115, 0.23 ), vec3( 0.09, 0.175, 0.245 ), shot );
 }
 `;

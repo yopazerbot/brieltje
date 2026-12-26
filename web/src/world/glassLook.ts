@@ -53,6 +53,13 @@ export const glass = {
   xmas: { value: 0 },
 };
 
+/** A room's own numbers, from where its window is (world/modelLight.ts lights the ground by the same). */
+export const GLASS_HASH = /* glsl */ `
+float glassHash( vec2 p ) {
+  vec3 q = fract( vec3( p.xyx ) * 0.1031 );
+  q += dot( q, q.yzx + 33.33 );
+  return fract( ( q.x + q.y ) * q.z );
+}`;
 const PARS = /* glsl */ `
 uniform samplerCube glassProbe;
 uniform vec3 glassProbeAt;
@@ -63,11 +70,7 @@ uniform float glassFine;
 uniform float wetAmount;
 uniform float wetRain;
 uniform float wetTime;
-float glassHash( vec2 p ) {
-  vec3 q = fract( vec3( p.xyx ) * 0.1031 );
-  q += dot( q, q.yzx + 33.33 );
-  return fract( ( q.x + q.y ) * q.z );
-}
+${GLASS_HASH}
 // The street round the probe as a box: where a ray from p leaves it, as seen from the probe.
 vec3 glassBox( vec3 p, vec3 r ) {
   r = vec3( abs( r.x ) < 1e-4 ? 1e-4 : r.x, abs( r.y ) < 1e-4 ? 1e-4 : r.y, abs( r.z ) < 1e-4 ? 1e-4 : r.z );
@@ -426,6 +429,9 @@ float grShut = 0.0; // 1 where a roller shutter outside covers the glass: lit by
         grThrough = 0.7;
         grShut = 0.0;
       }
+      #ifdef GLASS_ROOMS
+      glassScreenAt *= ( 1.0 - grCoverA ) * ( 1.0 - grBlind ); // a screen stands behind what hangs there: the cloth takes its glow, not its picture
+      #endif
       diffuseColor.rgb = mix( diffuseColor.rgb, grCover, grCoverA );
       // At night a lit room's lamp shines through nets and curtains, dimly through blinds, not through a shutter.
       glassRoomLight = mix( glassRoomLight, ( grCover * 2.0 + vec3( 0.06 ) ) * grThrough, grCoverA );
@@ -436,6 +442,7 @@ float grShut = 0.0; // 1 where a roller shutter outside covers the glass: lit by
         float k = glassHash( vec2( floor( grMid * 7.0 ), floor( vPaneAt.y * 5.0 ) ) + grWall );
         vec4 thing = glassOnSill( s, vPaneSize, k );
         diffuseColor.rgb = mix( diffuseColor.rgb, thing.rgb * 0.42, thing.a );
+        glassScreenAt *= 1.0 - thing.a;
         glassRoomLight *= 1.0 - 0.94 * thing.a; // dark against a lit room
       }
       #endif
@@ -447,7 +454,7 @@ float grShut = 0.0; // 1 where a roller shutter outside covers the glass: lit by
     glassRoomLight *= 0.6; // at full strength a room burnt out to one cream colour, its furniture gone
   #endif
   #ifdef GLASS_ROOMS
-    if ( grEve.z > 0.5 ) glassRoomLight += eveningScreen( grH.y, glassTime ) * 2.0 * glassScreenAt * eveningGlow( glassNight );
+    if ( grEve.z > 0.5 ) glassRoomLight += eveningScreen( grH.y, glassTime ) * 5.0 * glassScreenAt * eveningGlow( glassNight );
     glassRoomLight += glassFestive * mix( 0.35, 1.0, glassNight );
   #endif
   glassRoomLight *= glassPower; // dark on a horror night (power.ts)
