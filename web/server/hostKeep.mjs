@@ -34,7 +34,7 @@ const count = (v) => (Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
 /** The part of the host's state an evening keeps (a plain object). */
 export function eveningOf(h) {
   return {
-    locked: h.locked, admitted: [...h.admitted], lockGuests: [...h.lockGuests], lockAt: Object.fromEntries(h.lockAt), lockAny: [...h.lockAny], muted: [...h.muted], chatOff: h.chatOff,
+    locked: h.locked, admitted: [...h.admitted], lockGuests: [...h.lockGuests], lockAt: Object.fromEntries(h.lockAt), lockAny: [...h.lockAny], muted: [...h.muted], chatOff: h.chatOff, churchShut: h.churchShut,
     teamCount: h.teamCount, teams: { ...h.teams }, programme: h.programme, nextIndex: h.nextIndex,
     scores: { ...h.scores }, teamPoints: h.teamPoints, history: h.history, awards: h.awards, form: { ...h.form.rows }, evenDue: h.evenDue,
     starts: h.starts, marks: h.marks, markN: h.markN, hosted: h.hosted, hostedAt: h.hostedAt,
@@ -69,6 +69,7 @@ export function restore(h, e, stale = false, at = 0) {
   }
   h.muted = new Set(names(e.muted));
   h.chatOff = e.chatOff === true;
+  h.churchShut = e.churchShut === true;
   h.teamCount = [0, 2, 3, 4].includes(e.teamCount) ? e.teamCount : 0;
   h.teams = table();
   for (const [n, i] of Object.entries(e.teams ?? {}).slice(-NAMES)) if (Number.isInteger(i) && i >= 0 && i < EVENING_TEAMS.length) h.teams[n] = i;

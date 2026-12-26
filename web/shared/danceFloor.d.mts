@@ -13,8 +13,8 @@ export interface Dancer {
   to: [number, number] | null;
 }
 export class DanceFloor {
-  constructor(guests: GuestClock);
-  guests: GuestClock;
+  constructor(guests: Pick<GuestClock, 'on' | 'at'> | { readonly on: boolean } | null, free?: ((x: number, z: number) => boolean) | null);
+  guests: { readonly on: boolean } | null;
   players: Dancer[];
   now: number;
   static free(x: number, z: number, edge?: number): boolean;

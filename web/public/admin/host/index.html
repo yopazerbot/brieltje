@@ -47,6 +47,8 @@
         <input type="text" id="freeze-text" maxlength="120" placeholder="Why everyone stands still (optional)" />
         <button class="btn ghost" type="button" id="bring-all">Bring everyone to me</button>
         <button class="btn ghost" type="button" id="chat"></button>
+        <!-- The lever behind the altar (server/toyTables.mjs, op churchParty): on by default -->
+        <label class="switch" title="An old lever behind the altar turns the village church into a disco. Off: the lever is stuck, and a party that is on ends."><input type="checkbox" id="church-party" checked /> Secret party in the church</label>
         <!-- How many may play at once: empty for as many as the server carries (server/capacity.mjs), or any whole number from 2 up. A line under it past what was tested (host.js limitField). -->
         <div class="limit-box"><label class="limit"><span>Players at once</span>
           <input type="number" id="limit" min="0" step="1" placeholder="No limit" inputmode="numeric" aria-describedby="limit-note" /></label>

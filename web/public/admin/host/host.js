@@ -193,6 +193,7 @@
     showLimit();
     $('chat').textContent = v.chatOff ? '💬 Chat is off' : '💬 Chat is on';
     $('chat').classList.toggle('off', v.chatOff);
+    $('church-party').checked = v.churchParty !== false;
     if (document.activeElement !== $('words')) $('words').value = v.words.join('\n');
     if (stale('quick', recent)) {
       const list = [...new Set([...recent, ...READY])].slice(0, 6);
@@ -787,6 +788,7 @@
   });
   $('bring-all').addEventListener('click', () => act({ op: 'bring', name: '*' }, 'Everyone is on the way to you'));
   $('chat').addEventListener('click', () => act({ op: 'chat', on: v.chatOff }, v.chatOff ? 'Chat on' : 'Chat off'));
+  $('church-party').addEventListener('change', (e) => act({ op: 'churchParty', on: e.target.checked }, e.target.checked ? 'The lever in the church works' : 'The lever in the church is stuck'));
   for (const b of $('team-count').querySelectorAll('button')) b.addEventListener('click', () => act({ op: 'teams', count: Number(b.dataset.n) }, Number(b.dataset.n) ? `${b.dataset.n} teams, shuffled` : 'No teams'));
   for (const b of $('sort').querySelectorAll('button')) {
     b.addEventListener('click', () => {

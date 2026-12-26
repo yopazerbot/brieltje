@@ -33,6 +33,11 @@
 //   where. The server takes the player's own place as it has it, picks the guest who comes and the spot they come to, on
 //   the open floor only. Who walks a step away, or a party that ends, ends the dance; DANCERS at once, a new dance twice a
 //   second at most. The guests who are up for the party are no target (server/game.mjs villagersHit).
+// - The hidden party in the church (shared/churchParty.mjs) goes by the same rules, with three of its own. Position forgery:
+//   by the server's own position whoever pulls stands behind the altar, not only near it. Griefing and noise for others: it
+//   ends when nobody has been in the church for a minute by the server's own list, and a page can't say who is greeted.
+//   Broken access control: only the host page keeps it shut (server/host.mjs `churchParty`, the admin's session); a page
+//   that asks meanwhile is told so once a second at most, and nobody else hears of it.
 // - Holding a place: who walks off, sits in a car, goes down or leaves the game is out of it at the next tick, and whoever
 //   doesn't play for `idle` ms when it is their turn too, so nobody keeps the others waiting. A game that is won stands for
 //   half a minute; when none of its players asks for another by then, they are out of it and the place is free.
@@ -46,6 +51,7 @@
 //   what is sent on is the server's own state and numbers it has checked.
 
 import { playedOf, Seat, SOUNDS as ATONCE } from '../shared/band.mjs';
+import { behindAltar, CHURCH_AT, CHURCH_FLOOR, CHURCH_HEARD, CHURCH_SWITCH, ChurchParty, inChurch } from '../shared/churchParty.mjs';
 import { DanceFloor } from '../shared/danceFloor.mjs';
 import { Darts, FAR } from '../shared/darts.mjs';
 import { FPS, Kicker, movesOf } from '../shared/kicker.mjs';
@@ -74,7 +80,10 @@ const SILENT = 180;
  * a turn out of a message, checked and played: what everyone hears of it, or null. `runs`: it never stands still (the table
  * football); `enter`: how one joins it, when their name isn't all there is to it; `asleep`: who has left their place.
  * `regular`: somebody of the café plays against whoever is alone (shared/regular.mjs), and how their turn goes: what
- * everyone hears of it. `rests`: nobody plays, but it goes on for whoever comes near. `notes`: an instrument, and which (shared/band.mjs playedOf); `sits`: m from its middle to be heard; `sounds`: how many a
+ * everyone hears of it.
+ * `rests`: nobody plays, but it goes on for whoever comes near; `heard`: m around it who hears of it, when that isn't HEAR.
+ * `from`: whether somebody at (x, z) can get at it from there; `shut`: the host keeps it shut.
+ * `notes`: an instrument, and which (shared/band.mjs playedOf); `sits`: m from its middle to be heard; `sounds`: how many a
  * second, and at once after a hitch.
  */
 const KINDS = {
@@ -127,6 +136,12 @@ const KINDS = {
     asleep: (g, q, now, s) => Math.hypot(s.x - q.x, s.z - q.z) > 1.3,
   },
 };
+KINDS.church = {
+  ...KINDS.party, make: () => new ChurchParty(), heard: CHURCH_HEARD,
+  from: (x, z) => behindAltar(x, z, 0.35),
+  shut: (game) => game.host?.churchShut === true,
+};
+KINDS.churchDance = { ...KINDS.dance, make: () => new DanceFloor(null, CHURCH_FLOOR.free), reach: CHURCH_FLOOR.r, stay: CHURCH_FLOOR.r + 1 };
 
 /** Takes `cost` out of `p`'s bucket `key`, which fills up by `rate` a second to `most`; false when there isn't that much in it. */
 function pours(p, key, [rate, most], cost, now) {
@@ -156,6 +171,18 @@ export class ToyTables {
     this.party = this.tables.get(SWITCHES[0].id).game;
     add(FLOOR.id, KINDS.dance, FLOOR.x, FLOOR.z, FLOOR.floor);
     this.tables.get(FLOOR.id).game.guests = this.party.guests;
+    add(CHURCH_SWITCH.id, KINDS.church, CHURCH_SWITCH.x, CHURCH_SWITCH.z, CHURCH_SWITCH.floor);
+    const church = this.tables.get(CHURCH_SWITCH.id).game;
+    church.inside = () => this.inChurch();
+    add(CHURCH_FLOOR.id, KINDS.churchDance, CHURCH_FLOOR.x, CHURCH_FLOOR.z, CHURCH_FLOOR.floor);
+    this.tables.get(CHURCH_FLOOR.id).game.guests = { get on() { return church.dances; } };
+  }
+
+  /** Who is in the church, by where the server has them: not on its roof, not over it. */
+  inChurch() {
+    const here = [];
+    for (const [name, { state: s, alive }] of this.game.players) if (s && alive && s.y > CHURCH_AT.ground - 1 && s.y < CHURCH_AT.ground + 5 && inChurch(s.x, s.z)) here.push({ name, x: s.x, z: s.z });
+    return here;
   }
 
   /** On their own feet and free to play. */
@@ -211,7 +238,12 @@ export class ToyTables {
       }
       return true;
     }
-    if (!kind.play || m.do !== kind.does || now < (p.playAt ?? 0)) return false;
+    if (!kind.play || m.do !== kind.does || now < (p.playAt ?? 0) || (kind.from && !kind.from(p.state.x, p.state.z))) return false;
+    if (kind.shut?.(this.game)) {
+      p.playAt = now + kind.pace;
+      this.game.send(p.ws, { ...this.state(e), shut: 1 });
+      return false;
+    }
     const did = kind.play(e.game, name, m, now);
     if (!did) return false;
     p.playAt = now + kind.pace;
@@ -242,7 +274,7 @@ export class ToyTables {
   tick(now) {
     this.door(now);
     for (const e of this.tables.values()) {
-      if (e.game.on && this.game.modes?.active && e.game.stop(now)) this.tell(e); // no party while a team game is fought
+      if (e.game.on && (this.game.modes?.active || e.kind.shut?.(this.game)) && e.game.stop(now)) this.tell(e); // no party while a team game is fought, or when the host wants none
       const rests = e.kind.rests?.(e.game, now);
       if (e.game.players.length || rests) {
         let changed = false;
@@ -268,7 +300,7 @@ export class ToyTables {
       if (now < e.look || !(e.game.players.length || rests)) continue;
       e.look = now + LOOK_MS;
       for (const p of this.game.players.values()) {
-        const here = this.near(p, { ...e, floor: p.state?.y ?? 0 }, HEAR);
+        const here = this.near(p, { ...e, floor: p.state?.y ?? 0 }, e.kind.heard ?? HEAR);
         if (here && !e.told.has(p)) {
           e.told.add(p);
           this.game.send(p.ws, this.state(e));
@@ -305,7 +337,7 @@ export class ToyTables {
   tell(e, did) {
     const msg = this.state(e, did);
     for (const p of this.game.players.values()) {
-      if (!this.near(p, { ...e, floor: p.state?.y ?? 0 }, HEAR)) continue;
+      if (!this.near(p, { ...e, floor: p.state?.y ?? 0 }, e.kind.heard ?? HEAR)) continue;
       e.told.add(p);
       this.game.send(p.ws, msg);
     }

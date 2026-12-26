@@ -101,6 +101,7 @@ test("the host's reset clears the evening and writes the cleared one at once; no
   a.h.teams.gone = 1; // played earlier, not here now
   a.h.programme = [a.h.entry({ kind: 'hide', place: 'house' })];
   a.h.chatOff = true;
+  a.h.churchShut = true;
   a.h.history.push({ kind: 'teams', at: t, winners: ['ann'] });
   a.h.awards.push({ game: 'teams', n: 1, list: [] });
   a.keeper.check();
@@ -117,6 +118,7 @@ test("the host's reset clears the evening and writes the cleared one at once; no
   assert.equal(h.teamCount, 0, 'and their number: no teams until the host or a team game sets them again');
   assert.equal(h.programme.length, 1, 'the programme');
   assert.equal(h.chatOff, true, 'and the chat switch');
+  assert.equal(h.churchShut, true, 'and the hidden party in the church is still shut');
   // A restart now starts clean.
   const b = server(meta, () => t);
   await b.keeper.load();

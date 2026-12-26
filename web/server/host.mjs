@@ -110,6 +110,7 @@ export class Host {
     // under another name in a second, an account can't. In memory only; the names are kept (server/hostKeep.mjs).
     this.mutedBrowsers = new Map();
     this.chatOff = false;
+    this.churchShut = false; // the hidden party in the church (server/toyTables.mjs): kept shut
     this.teamCount = 0;
     this.teams = table(); // name -> index into EVENING_TEAMS
     this.programme = []; // { kind, place, minutes, goal, look }
@@ -493,7 +494,7 @@ export class Host {
     return {
       ...(load ? { load: { busy: load.busy } } : {}),
       players, away, max: this.game.rules.maxPlayers, most: this.game.most, locked: this.locked, knocking: [...this.knocking.keys()],
-      frozen: this.frozen, chatOff: this.chatOff, words: words.list(),
+      frozen: this.frozen, chatOff: this.chatOff, churchParty: !this.churchShut, words: words.list(),
       teams: { count: this.teamCount, list: EVENING_TEAMS },
       programme: this.programme, next: this.nextIndex, countdown: this.countdown ? { kind: this.countdown.kind, ms: Math.max(0, this.countdown.until - now), ...(this.countdown.open ? { open: true } : {}) } : null,
       mode: this.game.modes.view(now), board: this.board(), kinds: KINDS, places: [...PLACES],
@@ -612,6 +613,10 @@ export class Host {
       case 'chat':
         this.chatOff = !b.on;
         this.everywhere({ t: 'system', text: this.chatOff ? 'The host turned the chat off' : 'The chat is on again', code: this.chatOff ? 'chatOffAll' : 'chatOnAll' });
+        return { ok: true };
+      case 'churchParty': // whether the lever in the church does something: on or off, no more. One that is on ends at the next tick
+        if (typeof b.on !== 'boolean') return { error: 'Out of range', code: 'badValue' };
+        this.churchShut = !b.on;
         return { ok: true };
       case 'words':
         words.set(b.list);

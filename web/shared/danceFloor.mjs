@@ -1,7 +1,8 @@
 // The players who dance at a party in the Sparrenhof's hall, as the page (src/toys/dance.ts) and the server
 // (server/toyTables.mjs) both have it: who, which dance, where they stand, and which of the café's guests has come to dance
 // facing them. That one is picked here, so everybody sees the same guest cross the floor to the same spot. A page only says
-// "I dance, number 3" and "I stop".
+// "I dance, number 3" and "I stop". The church's hidden party has such a floor too (shared/churchParty.mjs CHURCH_FLOOR),
+// where nobody comes over: its villagers dance on where they are.
 
 import { FLOOR, GUESTS, guestAt, onFloor } from './partyGuests.mjs';
 
@@ -22,9 +23,11 @@ const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const cm = (v) => Math.round(v * 100);
 
 export class DanceFloor {
-  /** `guests`: the party's clock for them (shared/party.mjs). */
-  constructor(guests) {
+  /** `guests`: the party's clock for them (shared/party.mjs), `on` while there is dancing; `free`: room on another floor than the hall's, where nobody comes over. */
+  constructor(guests, free = null) {
     this.guests = guests;
+    this.room = free ?? DanceFloor.free;
+    this.meets = !free;
     this.players = [];
     this.now = 0;
     this.look = 0;
@@ -36,7 +39,7 @@ export class DanceFloor {
 
   /** `name` dances dance `d` where they stand (`at`: x, z and yaw, a camera's). False: no party, no room, not a dance. */
   join(name, d, at, now) {
-    if (!this.guests.on || !whole(d) || this.find(name) || this.players.length >= DANCERS || !DanceFloor.free(at.x, at.z)) return false;
+    if (!this.guests.on || !whole(d) || this.find(name) || this.players.length >= DANCERS || !this.room(at.x, at.z)) return false;
     const q = { name, d, x: at.x, z: at.z, yaw: at.yaw || 0, from: now, guest: -1, to: null };
     this.players.push(q);
     this.now = now;
@@ -66,6 +69,7 @@ export class DanceFloor {
 
   /** The guest who comes to dance with `q`: the nearest grown-up who is on the floor and with nobody yet, where there is room before them. */
   meet(q) {
+    if (!this.meets) return false;
     const ms = this.guests.at(this.now), at = [q.x, q.z];
     const taken = new Set(this.players.map((o) => o.guest));
     const here = GUESTS.filter((g) => !g.child && !taken.has(g.id) && guestAt(g, ms, false, {}).there && far(g.at, at) < COMES).sort((a, b) => far(a.at, at) - far(b.at, at));
