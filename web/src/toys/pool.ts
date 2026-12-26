@@ -441,10 +441,11 @@ export class PoolTable implements Table {
       } else if (at) this.struckAs = { slope: at.slope, rail: at.rail, top: at.top };
       const face = left > 0.5 ? Math.atan2(-gx, -gz) : up ? this.yaw : Math.atan2(x - b.x, z - b.z);
       this.mine = me.body.step(dt, x, z, b.floor, face, at);
-      // As you aim your figure goes there by itself, out of the picture; bent over the shot you see its hand and the cue.
+      // As you aim your figure goes there by itself, out of the picture; bent over the shot you see its hand and the cue. Not
+      // with that hand on the rail: your head is where the camera is, your sleeve filled the picture and the hand hid the white.
       // As the balls roll it stands by the table, unless the camera passes right by its head.
       const close = this.cam.set && Math.hypot(this.cam.p.x - x, this.cam.p.z - z) < 1.05;
-      this.mine.hidden = this.film.w > 0.6 && (up ? !this.there || me.body.down < 0.8 || this.view > OVER : close);
+      this.mine.hidden = this.film.w > 0.6 && (up ? !this.there || me.body.down < 0.8 || this.view > OVER || me.body.raised : close);
       // With your figure out of the picture the cue goes off the table by itself, once it has followed through.
       if (at && this.under && this.mine.hidden) at.back += 1.7 * smooth((this.under.t - 0.14) / 0.2);
       const line = at ?? (up ? { white: _white.set(b.x + wx, b.floor + b.cloth + R, b.z + wz), dir: _dir.set(ax, 0, az), back: this.back(k), top: this.top, slope } : null);
