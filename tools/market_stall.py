@@ -95,13 +95,23 @@ def cloth_shade(nt, colour, rough):
     return c, rough
 
 
+def skirt_shade(nt, colour, rough):
+    """Undyed canvas, faded and clouded, a red border woven in above its hem, dirt splashed up from the street."""
+    z = position(nt).outputs["Z"]
+    c = mix(nt, colour, srgb("#8d7c5f"), math_(nt, "MULTIPLY", smooth(nt, noise(nt, 2.6, 5.0), 0.42, 0.72), 0.35))
+    band = math_(nt, "MULTIPLY", smooth(nt, z, 0.245, 0.249), math_(nt, "SUBTRACT", 1.0, smooth(nt, z, 0.300, 0.304)))
+    thin = math_(nt, "MULTIPLY", smooth(nt, z, 0.318, 0.320), math_(nt, "SUBTRACT", 1.0, smooth(nt, z, 0.327, 0.329)))
+    c = mix(nt, c, srgb("#8c3227"), math_(nt, "MULTIPLY", math_(nt, "MAXIMUM", band, thin), 0.85))
+    return cloth_shade(nt, c, rough)
+
+
 canvas = tex_material("canvas", "rough_linen", 0.27, (1, 1, 1, 1), sat=0.0, bright=1.25, rough=1.0, nstrength=0.8, shade=canvas_shade)
 valance = canvas  # one cloth
-skirt = tex_material("skirt", "rough_linen", 0.27, srgb("#3a5a3c"), sat=0.0, bright=1.1, nstrength=0.8, shade=cloth_shade)
+skirt = tex_material("skirt", "rough_linen", 0.27, srgb("#c2b08c"), sat=0.0, bright=1.1, nstrength=0.8, shade=skirt_shade)
 tarp = tex_material("tarp", "rough_linen", 0.35, srgb("#5f6340"), sat=0.0, bright=1.0, rough=0.95, nstrength=1.0, shade=cloth_shade)
 woods = [tex_material(f"plank{i}", "wood_table_worn", 0.55, srgb(h), sat=0.5, bright=b, rough=1.6, shade=wood_shade)
-         for i, (h, b) in enumerate((("#d9c3a4", 1.0), ("#cdb293", 0.92), ("#e0ccb0", 1.05)))]
-trestle = tex_material("trestle", "wood_table_worn", 0.55, srgb("#b59a7c"), sat=0.5, bright=0.8, rough=1.6, shade=wood_shade)
+         for i, (h, b) in enumerate((("#e2d0b4", 1.75), ("#d6bf9f", 1.5), ("#e8d8bf", 1.9)))]
+trestle = tex_material("trestle", "wood_table_worn", 0.55, srgb("#b59a7c"), sat=0.5, bright=1.2, rough=1.6, shade=wood_shade)
 crate = tex_material("crate", "rough_wood", 0.5, srgb("#e8d2b0"), sat=0.6, bright=1.15, rough=1.4, shade=wood_shade)
 steel = tex_material("steel", "metal_plate_02", 0.8, srgb("#c4c9cb"), sat=0.0, bright=1.8, rough=1.1, metal=0.3, nstrength=0.4, shade=steel_shade)
 rope = tex_material("rope", "rough_linen", 0.06, srgb("#b49a72"), sat=0.0, bright=1.0, nstrength=1.6)
@@ -368,7 +378,7 @@ for x in (-0.51, 0.51):
 # rifle is the game's own model (lasergun.glb), laid on the cradle here by stall.ts.
 GOOD_KINDS = ["medkit", "nades", "claymore", "armor", "gun", "turret", "laser", "tray"]  # the grenades' tray apart: paintball paints them, not it
 GOODS = {k: [] for k in GOOD_KINDS}
-bag_red = tex_material("bag_red", "rough_linen", 0.12, srgb("#b02a2c"), sat=0.0, bright=1.15, nstrength=1.2)
+bag_green = tex_material("bag_green", "rough_linen", 0.12, srgb("#1c7a48"), sat=0.0, bright=1.15, nstrength=1.2)
 patch_white = tex_material("patch_white", "rough_linen", 0.1, srgb("#ece8de"), sat=0.0, bright=1.2, nstrength=0.8)
 webbing = tex_material("webbing", "rough_linen", 0.05, srgb("#2a2a2a"), sat=0.0, bright=1.0, nstrength=1.5)
 navy = tex_material("navy", "rough_linen", 0.1, srgb("#28385a"), sat=0.0, bright=1.1, nstrength=1.4)
@@ -392,9 +402,9 @@ def good_cuboid(kind, name, x, y, z, w, h, d, mat, bev=0.003, segs=1, rot=(0, 0,
 T = TOP_Y
 ZC = ITEM_Z
 
-# 1. A red first-aid bag: padded, rounded, a zip round its lid, a white cross on its front and top, a webbing handle.
+# 1. A green first-aid bag: padded, rounded, a zip round its lid, a white cross on its front and top, a webbing handle.
 cx = ITEM_X[0]
-good_cuboid("medkit", "Bag", cx, T + 0.068, ZC, 0.25, 0.136, 0.16, bag_red, bev=0.035, segs=4)
+good_cuboid("medkit", "Bag", cx, T + 0.068, ZC, 0.25, 0.136, 0.16, bag_green, bev=0.035, segs=4)
 for nm_, (w, h) in (("CrossV", (0.024, 0.07)), ("CrossH", (0.07, 0.024))):
     good_cuboid("medkit", f"Front{nm_}", cx, T + 0.068, ZC - 0.0805, w, h, 0.003, patch_white, bev=0.001)
     good_cuboid("medkit", f"Top{nm_}", cx, T + 0.1365, ZC + 0.01, w, 0.003, h, patch_white, bev=0.001)

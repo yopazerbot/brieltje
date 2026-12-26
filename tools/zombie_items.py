@@ -8,7 +8,7 @@ is made in the frame rewards.ts gives that part, so it drops in where the built 
 -z; one unit a metre):
 - sign_ammo, sign_scope, sign_medkit, sign_armor, sign_nades, sign_gun: the signs turning over a reward, centred on
   the origin at the sizes of the built ones (a little larger than life, to read from across a garden): an ammo can
-  with a yellow band, a rifle scope, a red first-aid bag, a plate carrier, three frag grenades, a weapons crate.
+  with a yellow band, a rifle scope, a green first-aid bag, a plate carrier, three frag grenades, a weapons crate.
 - claymore: the mine set down, its foot at the origin, its convex face to the front, on scissor legs; the blinking
   light (drawn by the game) sits on its fuze at (0, 0.2, 0.01). Also the claymore's sign, scaled.
 - turret_legs (the tripod and hub, its frame before TURRET_SIZE) and turret_head (in the head's pitch frame: the
@@ -48,7 +48,7 @@ steel = tex_material("steel", "metal_plate_02", 0.5, srgb("#c4c9cb"), sat=0.0, b
 gunmetal = tex_material("gunmetal", "metal_plate_02", 0.3, srgb("#3a3d40"), sat=0.0, bright=2.0, rough=0.7, metal=0.5, nstrength=0.3)
 lens = plain_material("lens", "#2c6f86", 0.06, 0.2)
 eyehouse = plain_material("eyehouse", "#1d2022", 0.5)
-bag_red = tex_material("bag_red", "rough_linen", 0.12, srgb("#b02a2c"), sat=0.0, bright=1.15, nstrength=1.2)
+bag_green = tex_material("bag_green", "rough_linen", 0.12, srgb("#1c7a48"), sat=0.0, bright=1.15, nstrength=1.2)
 patch_white = tex_material("patch_white", "rough_linen", 0.1, srgb("#ece8de"), sat=0.0, bright=1.2, nstrength=0.8)
 webbing = tex_material("webbing", "rough_linen", 0.05, srgb("#2a2a2a"), sat=0.0, bright=1.0, nstrength=1.5)
 navy = tex_material("navy", "rough_linen", 0.1, srgb("#28385a"), sat=0.0, bright=1.1, nstrength=1.4)
@@ -136,9 +136,9 @@ box(n, "MountBase", 0, -0.048, 0, 0.026, 0.01, 0.17, gunmetal, bev=0.002)
 for z in (-0.161, 0.161):
     cyl(n, f"Lens{z}", (0, 0, z - 0.0005 * (1 if z > 0 else -1)), (0, 0, z + 0.0015 * (1 if z > 0 else -1)), 0.031 if z < 0 else 0.024, lens, seg=24)
 
-# ---- sign_medkit: a padded red first-aid bag, white crosses on its front, back and top, a zip and a handle.
+# ---- sign_medkit: a padded green first-aid bag, white crosses on its front, back and top, a zip and a handle.
 n = "sign_medkit"
-box(n, "Bag", 0, 0, 0, 0.26, 0.15, 0.17, bag_red, bev=0.035, segs=4)
+box(n, "Bag", 0, 0, 0, 0.26, 0.15, 0.17, bag_green, bev=0.035, segs=4)
 for nm_, (w, h) in (("V", (0.026, 0.08)), ("H", (0.08, 0.026))):
     for s in (-1, 1):
         box(n, f"Cross{nm_}{s}", 0, 0, s * 0.0855, w, h, 0.003, patch_white, bev=0.001)

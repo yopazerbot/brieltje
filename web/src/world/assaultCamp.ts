@@ -140,9 +140,9 @@ function crate(kind: CrateKind, x: number, y: number, z: number, yaw: number, te
   const m = at(x, y, z, yaw);
   const long = kind === 'bazooka' || kind === 'sniper';
   const w = long ? 1.3 : 0.9, h = long ? 0.42 : 0.6, d = long ? 0.5 : 0.6;
-  const body = kind === 'bazooka' || kind === 'sniper' || kind === 'claymore' ? C.olive : kind === 'med' ? C.white : C.wood;
+  const body = kind === 'bazooka' || kind === 'sniper' || kind === 'claymore' ? C.olive : kind === 'med' ? '#1f8a4c' : C.wood;
   const out = [box(w, h, d, 0, 0, 0, body, m), box(w + 0.02, 0.07, d + 0.02, 0, h * 0.62, 0, team, m), box(0.06, h + 0.02, d + 0.02, -w / 2 + 0.08, -0.01, 0, C.woodDark, m), box(0.06, h + 0.02, d + 0.02, w / 2 - 0.08, -0.01, 0, C.woodDark, m)];
-  if (kind === 'med') out.push(box(0.36, 0.02, 0.1, 0, h, 0, '#2e9e5a', m), box(0.1, 0.02, 0.36, 0, h, 0, '#2e9e5a', m)); // a green first-aid cross
+  if (kind === 'med') out.push(box(0.36, 0.02, 0.1, 0, h, 0, C.white, m), box(0.1, 0.02, 0.36, 0, h, 0, C.white, m)); // first aid: a white cross on green
   if (kind === 'bazooka') out.push(part(new THREE.CylinderGeometry(0.08, 0.08, 1.1, 10).rotateZ(Math.PI / 2), '#4a5a3a', new THREE.Matrix4().makeTranslation(0, h + 0.08, 0).premultiply(m)), box(0.12, 0.06, 0.14, 0.45, h + 0.05, 0, '#d0642a', m));
   if (kind === 'sniper') out.push(box(1.05, 0.05, 0.06, 0, h, 0, C.dark, m), box(0.22, 0.08, 0.08, -0.05, h + 0.05, 0, C.dark, m), box(0.3, 0.1, 0.12, -0.42, h, 0, C.woodDark, m));
   const s = SIGNS[kind];
