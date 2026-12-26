@@ -477,6 +477,7 @@ const LIGHT = /* glsl */ `
   ${LIT}
   vec3 world_ = ( vec4( geometryNormal, 0.0 ) * viewMatrix ).xyz, look = ( vec4( - geometryViewDir, 0.0 ) * viewMatrix ).xyz;
   float facing = saturate( dot( geometryNormal, geometryViewDir ) );
+  spSheen *= pow2( 1.0 - saturate( fwidth( facing ) ) ); // less where a fold turns away within a dot: its last sliver shone, a row of light dots
   light *= 1.0 + spSheen * pow( 1.0 - facing, 3.0 );
   iblIrradiance = vec3( 0.0 );
   irradiance = light;
@@ -501,6 +502,9 @@ const LIGHT = /* glsl */ `
     for ( int i = 0; i < 4; i ++ ) radiance += 0.25 * spMirror( spRoom, vRoom, normalize( r + over * ( float( i ) - 1.5 ) * 0.42 ), 0.62 );
     radiance = mix( radiance * open, light * RECIPROCAL_PI, 0.45 );
   } else radiance = spMirror( spRoom, vRoom, r, material.roughness ) * open;
+  // An edge that turns away within a dot of the picture shows all it mirrors run together (the roughness three adds for it), but no less
+  // of it: on metal, with nothing under its shine, every worn edge was a dark line.
+  material.roughness = mix( material.roughness, max( roughnessFactor, 0.0525 ), spMetal );
   #ifdef SP_GLASS
   // Seen through its rim the room lies turned about: bright and dark by turns, as glass draws itself.
   spRim = pow( 1.0 - facing, 1.4 );
