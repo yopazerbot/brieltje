@@ -290,6 +290,27 @@ test('what was kept with the positions comes along, from the edge to the ground'
   assert.ok(got.marks[0] <= first && got.marks.at(-1) >= last - 1, `${got.marks[0]}..${got.marks.at(-1)} for ${first}..${last}`);
 });
 
+test('into the slope of a roof on a slow page, and lifted out of it onto the roof: the fall counts', () => {
+  // Off the church's roof walk onto the roof under it, as the server got it (26 Dec 2026, about 20 pictures a second): ms and m.
+  const way = [
+    [0, 22.14], [83, 21.94], [1532, 21.9], [1566, 21.88], [1632, 21.83], [1682, 21.76], [1732, 21.66], [1765, 21.59], [1815, 21.45], [1865, 21.3], [1932, 21.05],
+    [1982, 20.83], [2032, 20.59], [2065, 20.42], [2115, 20.14], [2182, 19.72], [2215, 19.5], [2265, 19.14], [2331, 18.63], [2382, 18.21], [2415, 17.93], [2481, 17.32],
+    [2515, 17], [2581, 16.32], [2615, 15.97], [2665, 15.42], [2731, 14.65], [2764, 14.24], [2831, 13.4], [2864, 12.97], [2914, 12.3], [2981, 11.36], [3014, 10.88],
+    [3081, 9.88], [3131, 9.11], [3164, 8.59], [3231, 8.37], [3281, 8.55], [3331, 8.62], [3364, 8.65], [3414, 8.68], [3464, 8.7], [3514, 8.7], [3564, 8.7], [3614, 8.7],
+  ].map(([t, y]) => ({ t, y }));
+  const [m, ...more] = seen(way);
+  assert.ok(m > 13 && m < 14 && !more.length, `${m} ${more}`);
+  // And lifted out of what a picture's way across can have gone in, at 4 m/s (player.ts RISE), wherever the pictures fall.
+  for (const fps of [20, 25, 30, 60, 144]) for (const deep of [0.1, 0.2, 0.3]) for (let seed = 1; seed <= 12; seed++) {
+    let into = false;
+    const [a, ...rest] = seen(page((dt, s) => {
+      if (into) s.y = Math.min(0, s.y + 4 * dt);
+      else into = drops(dt, s, -deep);
+    }, { fps, seed, y: 9 }));
+    assert.ok(Math.abs(a - 9) < 0.5 && !rest.length, `${deep} m deep, ${fps}, ${seed}: ${a} ${rest}`);
+  }
+});
+
 test('a trampoline takes any fall, and throws you up again: nothing', () => {
   for (const from of [5, 7, 9, 12]) {
     for (const fps of [144, 60, 45, 30, 20]) {

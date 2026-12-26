@@ -47,8 +47,13 @@ const OFF_S = 0.05;
 const JUMP = 3.5;
 /** s along the curve before it is a fall: a walk down leaves it sooner, 3 m of falling take longer */
 const LEAST = 0.35;
-/** m/s up between two positions after a landing: faster than anyone jumps, and slower than a trampoline throws whoever came from over 3 m */
+/**
+ * m/s up after a landing: faster than anyone jumps or runs up a roof, and slower than a trampoline throws whoever came from over
+ * 3 m. For THROW_MS at least: whoever lands on a roof's slope goes on up it for a picture, on a slow page 0.18 m between two
+ * positions, and that was taken for a trampoline. A fall of 13 m off the church's roof walk cost nothing (26 Dec 2026).
+ */
 const THROWN = 3.4;
+const THROW_MS = 80;
 
 /**
  * How long a page's player moved between two positions `d` ms apart by its clock. A page at 20 pictures a second or more
@@ -143,8 +148,8 @@ export class FallWatch {
     if (hit) {
       hit.n++;
       if (w >= 0.75 * hit.v) this.hit = null; // it went on: one slow picture
-      else if (w < -THROWN) this.drop(); // a trampoline
-      else if (hit.n < 2) hit.w = w;
+      else if (w < -THROWN && this.sinking(THROW_MS) < -THROWN) this.drop(); // a trampoline
+      else if (hit.n < 2 || w < -THROWN) hit.w = w;
       // The same way twice: standing still, running on over a slope, or jumping off again, slower and slower up. (Or never the
       // same for ten positions, on a stair: they are down.)
       else if (hit.n >= 10 || (w - hit.w > -0.5 && w - hit.w < 0.12 * hit.v)) return this.landed(w);
