@@ -249,10 +249,13 @@ export const landed = (...pages) => Promise.all(pages.map((b) => b.waitFor(LANDE
  * Waits until these pages have come to the start place by a café (`it`: how the page hands it over). The trip there follows
  * the server's welcome; until then a page stands on the ground at the house, and the café's rooms can be drawn already. It
  * stands on the ground there too until the server's answer lifts it into its drop: walking off before that ends the drop
- * behind the houses. (With the drops switched off none comes: then on after a minute.)
+ * behind the houses. (With the drops switched off none comes: then on after a minute.) Only once the loading screen is
+ * gone: behind it the start hangs you under a parachute for half a second, to have its shaders ready (main.ts), and a check
+ * that took that for the drop walked off in the real one.
  */
 export const arrived = (it, ...pages) => Promise.all(pages.map(async (b) => {
   await b.waitFor(`(() => { const a = ${it}?.cafe?.doors[0].panels[0].a; return !!a && Math.hypot(a[0] - briel.player.x, a[1] - briel.player.z) < 200; })()`, 180000);
+  await b.waitFor("document.getElementById('overlay').classList.contains('hidden')", 180000);
   await b.waitFor('briel.player.chute !== null', 60000).catch(() => {});
 }));
 
