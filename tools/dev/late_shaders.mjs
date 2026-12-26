@@ -7,7 +7,7 @@
 // shader inside that first draw, some 100 ms in which nothing at all is drawn. Drawn once ahead (src/world/drawAhead.ts) or
 // given as floats, it costs nothing in play.
 //
-//   node tools/dev/late_shaders.mjs [--url http://localhost:5200/] [--port 9447] [--preset high] [--parts home,ride,jumps,guns,hits,places,hearts,toys,church,market,spirit,sky,zombies] [--places]
+//   node tools/dev/late_shaders.mjs [--url http://localhost:5200/] [--port 9447] [--preset high] [--parts home,ride,jumps,track,guns,hits,places,hearts,toys,church,market,spirit,sky,zombies] [--places]
 //   --places: also whether all that is drawn on this tour stands where three.js has it (places.mjs); slower
 //
 // Needs a page with window.briel (the dev server, or a build made with NODE_ENV=development), about 5 minutes for all of it.
@@ -24,7 +24,7 @@ import { launch, options, startGame } from './cdp.mjs';
 import { SAID, told, WATCH } from './places.mjs';
 import { show } from './spirit_show.mjs';
 
-const o = options({ url: 'http://localhost:5200/', port: '9447', preset: 'high', parts: 'home,ride,jumps,guns,hits,places,hearts,toys,church,market,spirit,sky,zombies', places: false });
+const o = options({ url: 'http://localhost:5200/', port: '9447', preset: 'high', parts: 'home,ride,jumps,track,guns,hits,places,hearts,toys,church,market,spirit,sky,zombies', places: false });
 const parts = o.parts.split(',');
 const JUMPS = makeCourse(JSON.parse(readFileSync(new URL('../../web/shared/jumping.json', import.meta.url), 'utf8')));
 
@@ -157,6 +157,18 @@ try {
       await step(`over fence ${i + 1} of 13`, `Object.assign(briel.horses.horses[0], { x: ${x}, z: ${z}, y: briel.world.groundAt(${x}, ${z}, 60, 0).y, yaw: ${f.yaw}, speed: 6 }); briel.hold({ throttle: 1 });`, 3500);
     }
     await step('off the horse there', 'briel.hold({}); once({ usePressed: true });', 2500);
+  }
+  // The track in the woods: its earth and stand, a quad ridden off its first bends and stood, a mountain bike, both with a helmet on.
+  if (parts.includes('track')) {
+    await step('to the quads', beside(`briel.carById('quad1')`, 1.3), 6000);
+    await step('on the quad', use, 4000);
+    await step('riding the quad', 'briel.hold({ throttle: 1, steer: 0.15 });', 4000);
+    await step('off the quad', 'briel.hold({ brake: 1 });', 2500);
+    await step('beside it', use, 3000);
+    await step('to the mountain bikes', beside(`briel.bikes.bikes.find((k) => k.id === 'track1')`, 1), 3000);
+    await step('on a mountain bike', use, 3000);
+    await step('riding it', 'briel.hold({ throttle: 1 });', 4000);
+    await step('off it', use, 2500);
   }
   if (parts.includes('guns')) {
     await step('an open street', 'at(640, 165, 0.15);', 7000);
