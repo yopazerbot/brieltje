@@ -3,47 +3,22 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import * as J from './jumping.mjs';
 import { JumpRide } from '../src/world/jumpRide.ts';
-import { Follower, ridingLine } from './testRide.mjs';
+import { ride } from './testRide.mjs';
 
 const course = J.makeCourse(JSON.parse(readFileSync(new URL('./jumping.json', import.meta.url), 'utf8')));
-/**
- * A rider in plain numbers: rides the course along its line with the same speeds and turns as the game's horse
- * (world/horses.ts), and tells the rules what the page would tell the server. `press(near)`: whether to press the key.
- */
-function rideCourse({ size = 0, fps = 60, hz = 15, press = (n) => n.s < 0.35, gallop = false, stopAt = 300, wander = 0 } = {}) {
-  const ride = new JumpRide(course), dt = 1 / fps, r = J.newRound(size, 0), F = course.fences, events = [], R = gallop ? 8.6 : 7;
-  ride.size = size;
-  ride.down = r.down;
-  const h = { x: course.start.x - F[0].dx * 6, z: course.start.z - F[0].dz * 6, yaw: F[0].yaw, speed: 0, jump: 0 };
-  const pose = () => ({ x: h.x, z: h.z, a: Math.PI / 2 - h.yaw });
-  let line = new Follower(ridingLine(course, pose(), 0, R)), sent = { ...h }, since = 0, held = false, top = 0, back = 0;
-  for (let t = 0; t < stopAt; t += dt) {
-    if (ride.halt && h.speed < 0.3 && back <= 0) back = 3; // it stopped: a few steps back, then round and at it again
-    let want = { throttle: 1, brake: 0, steer: line.steer(h.x, h.z, h.yaw, h.speed) + wander * Math.sin(t * 2.1) };
-    if (back > 0) {
-      want = { throttle: 0, brake: 1, steer: 0 };
-      if ((back -= dt) <= 0) line = new Follower(ridingLine(course, pose(), Math.min(r.next, F.length - 1), R));
-    }
-    const near = !ride.air && ride.near, key = !!near && press(near, t);
-    const s = ride.step(dt, h.x, h.z, h.yaw, h.speed, { ...want, gallop, jump: key && !held });
-    held = key;
-    if (s.event) events.push(s.event === 'off' ? { type: 'jump', i: ride.air.f.i, how: ride.air.how } : { type: s.event });
-    h.speed += Math.sign(s.want - h.speed) * Math.min(Math.abs(s.want - h.speed), s.rate * dt);
-    h.yaw += (s.turn - (ride.air ? 0 : want.steer * (1.9 - 0.11 * Math.abs(h.speed)))) * dt;
-    h.x += Math.sin(h.yaw) * h.speed * dt;
-    h.z += Math.cos(h.yaw) * h.speed * dt;
-    h.jump = s.height;
-    top = Math.max(top, h.jump);
-    if ((since += dt) < 1 / hz) continue;
-    const now = { x: +h.x.toFixed(2), z: +h.z.toFixed(2), yaw: +h.yaw.toFixed(3), speed: +h.speed.toFixed(2), jump: +h.jump.toFixed(2) };
-    for (const e of J.stepRound(course, r, sent, now, since, t * 1000)) {
+/** A test rider round the course (shared/testRide.mjs), with the rules counting what it does. */
+function rideCourse({ size = 0, ...o } = {}) {
+  const r = J.newRound(size, 0), events = [];
+  let end = null;
+  const tell = (was, now, secs, t) => {
+    for (const e of J.stepRound(course, r, was, now, secs, t * 1000)) {
       events.push(e);
-      if (e.type === 'end' || e.type === 'off') return { r, events, end: e, top, h };
+      if (e.type === 'end' || e.type === 'off') end = e;
     }
-    since = 0;
-    sent = now;
-  }
-  return { r, events, end: null, top, h };
+    return !end;
+  };
+  const top = ride(course, new JumpRide(course), { size, down: r.down, next: () => r.next, tell, saw: (e) => events.push(e), ...o });
+  return { r, events, end, top };
 }
 
 const count = (o, type) => o.events.filter((e) => e.type === type).length;
@@ -191,12 +166,12 @@ test('a round quicker than a horse can is none', () => {
 });
 
 test('too crooked or too slow it stops before the poles, and turning away frees it', () => {
-  const ride = new JumpRide(course), f = course.fences[1], dt = 1 / 60;
+  const horse = new JumpRide(course), f = course.fences[1], dt = 1 / 60;
   for (const [turned, speed] of [[0.8, 6], [0, 2]]) {
-    ride.clear();
+    horse.clear();
     let d = 7, v = speed, yaw = f.yaw + turned, x = f.x - Math.sin(yaw) * d, z = f.z - Math.cos(yaw) * d, refused = false, least = 9;
     for (let k = 0; k < 400; k++) {
-      const s = ride.step(dt, x, z, yaw, v, { throttle: speed / 6.6 / 1.2, brake: 0, steer: 0.11, gallop: false, jump: k === 5 });
+      const s = horse.step(dt, x, z, yaw, v, { throttle: speed / 6.6 / 1.2, brake: 0, steer: 0.11, gallop: false, jump: k === 5 });
       refused ||= s.event === 'refuse';
       assert.notEqual(s.event, 'off');
       v += Math.sign(s.want - v) * Math.min(Math.abs(s.want - v), s.rate * dt);
@@ -206,7 +181,7 @@ test('too crooked or too slow it stops before the poles, and turning away frees 
     }
     assert.ok(refused && Math.abs(v) < 0.05, `stopped: ${v}`);
     assert.ok(least > 0.6, `before the poles: ${least}`);
-    ride.step(dt, x, z, yaw + 2.2, 1, { throttle: 1, brake: 0, steer: 0, gallop: false, jump: false });
-    assert.equal(ride.halt, null);
+    horse.step(dt, x, z, yaw + 2.2, 1, { throttle: 1, brake: 0, steer: 0, gallop: false, jump: false });
+    assert.equal(horse.halt, null);
   }
 });

@@ -14,6 +14,7 @@
 // echoes what a request sent.
 
 import { NAME_RE } from './auth.mjs';
+import { readScore } from '../shared/jumping.mjs';
 import { GAME_KINDS } from './store.mjs';
 
 const CACHE_MS = 15_000;
@@ -31,7 +32,8 @@ const day = (at) => {
 
 export class Boards {
   /**
-   * `routes`: the game's routes ({ id, key }); `gnomeTotal`: how many gnomes there are; `json(res, status, data)`,
+   * `routes`: the game's routes ({ id, key }, and the jumping course's two with `points`: their rows hold the points and the
+   * time in one number, shared/jumping.mjs packScore); `gnomeTotal`: how many gnomes there are; `json(res, status, data)`,
    * `readJson(req)`: server.mjs's; `known(name)`: an account or a reserved name; `log(event, req, extra)`: the login log.
    */
   /** `forget(name, board, routeId)`: the live tracker forgets what it holds for a removed name (server/goals.mjs). */
@@ -96,7 +98,7 @@ export class Boards {
     const top = (rows) => rows.filter((r) => typeof r?.username === 'string' && NAME_RE.test(r.username)).slice(0, TOP);
     const races = {};
     for (const route of this.routes) {
-      races[route.id] = top(await this.store.raceBoard(route.key, TOP + 5)).map((r) => ({ username: r.username, ms: r.ms, at: day(r.at) }));
+      races[route.id] = top(await this.store.raceBoard(route.key, TOP + 5)).map((r) => ({ username: r.username, ...(route.points ? readScore(r.ms) : { ms: r.ms }), at: day(r.at) }));
     }
     const gnomes = top(await this.store.gnomeBoard(TOP + 5)).map((r) => ({ username: r.username, n: r.n, at: day(r.at) }));
     const games = top(await this.store.gameBoard(TOP + 5)).map((r) => ({ username: r.username, wins: r.wins, ...Object.fromEntries(GAME_KINDS.map((k) => [k, r[k]])) }));
@@ -122,7 +124,7 @@ export class Boards {
     const races = {};
     for (const route of this.routes) {
       const ms = times.get(route.key);
-      if (ms !== undefined) races[route.id] = { ms, place: await this.store.racePlace(route.key, ms) };
+      if (ms !== undefined) races[route.id] = { ...(route.points ? readScore(ms) : { ms }), place: await this.store.racePlace(route.key, ms) };
     }
     const gnomes = (await this.store.gnomesOf(name)).length;
     return { races, gnomes, games: await this.store.gamesOf(name) };

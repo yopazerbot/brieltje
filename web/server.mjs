@@ -35,6 +35,7 @@ import { Feedback } from './server/feedback.mjs';
 import { Game, warmZombieGrounds } from './server/game.mjs';
 import { Boards } from './server/boards.mjs';
 import { readGoals } from './server/goals.mjs';
+import { jumpBoards, readCourse } from './server/jumping.mjs';
 import { bestKey } from './shared/goals.mjs';
 import { Homes } from './server/homes.mjs';
 import { packFor, roomsFor } from './server/insides.mjs';
@@ -135,7 +136,7 @@ await store.zombieBestForAccountsOnly(); // a run saved as its account was delet
 // The boards of the routes, the gnomes and the party games (server/goals.mjs): rows of a name that is no account any more go
 // (never by route or gnome: a route that didn't load or a layout rolled back keeps its rows).
 const GOALS = readGoals();
-const goalRoutes = GOALS.routes.map((r) => ({ id: r.id, key: bestKey(r) }));
+const goalRoutes = [...GOALS.routes.map((r) => ({ id: r.id, key: bestKey(r) })), ...jumpBoards(readCourse())]; // and the jumping course's (server/jumping.mjs)
 await store.boardsForAccountsOnly();
 const auth = new Auth(store, SECURE);
 await auth.loadSessions();

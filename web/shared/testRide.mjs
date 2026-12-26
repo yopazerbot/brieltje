@@ -85,3 +85,43 @@ export class Follower {
     return this.i >= this.points.length - 3;
   }
 }
+
+/**
+ * A rider in plain numbers: rides the course along its line with the same speeds and turns as the game's horse
+ * (world/horses.ts) on `horse` (world/jumpRide.ts), and tells `hz` times a second where it is, rounded as the page's
+ * messages are: `tell(was, now, secs, t)`, false when the round is over. `press(near)`: whether to press the key; `next()`: the fence to
+ * begin again at after a stop; `saw(event)`: what the horse did. Returns how high it went (m).
+ */
+export function ride(course, horse, { size = 0, down, next, tell, saw = () => {}, fps = 60, hz = 15, press = (n) => n.s < 0.35, gallop = false, stopAt = 300, wander = 0 }) {
+  const dt = 1 / fps, F = course.fences, R = gallop ? 8.6 : 7;
+  horse.size = size;
+  horse.down = down;
+  const h = { x: course.start.x - F[0].dx * 6, z: course.start.z - F[0].dz * 6, yaw: F[0].yaw, speed: 0, jump: 0 };
+  const said = () => ({ x: +h.x.toFixed(2), z: +h.z.toFixed(2), yaw: +h.yaw.toFixed(3), speed: +h.speed.toFixed(2), jump: +h.jump.toFixed(2) });
+  const pose = () => ({ x: h.x, z: h.z, a: Math.PI / 2 - h.yaw });
+  let line = new Follower(ridingLine(course, pose(), 0, R)), sent = said(), since = 0, held = false, top = 0, back = 0;
+  for (let t = 0; t < stopAt; t += dt) {
+    if (horse.halt && h.speed < 0.3 && back <= 0) back = 3; // it stopped: a few steps back, then round and at it again
+    let want = { throttle: 1, brake: 0, steer: line.steer(h.x, h.z, h.yaw, h.speed) + wander * Math.sin(t * 2.1) };
+    if (back > 0) {
+      want = { throttle: 0, brake: 1, steer: 0 };
+      if ((back -= dt) <= 0) line = new Follower(ridingLine(course, pose(), Math.min(next(), F.length - 1), R));
+    }
+    const near = !horse.air && horse.near, key = !!near && press(near, t);
+    const s = horse.step(dt, h.x, h.z, h.yaw, h.speed, { ...want, gallop, jump: key && !held });
+    held = key;
+    if (s.event) saw(s.event === 'off' ? { type: 'jump', i: horse.air.f.i, how: horse.air.how } : { type: s.event });
+    h.speed += Math.sign(s.want - h.speed) * Math.min(Math.abs(s.want - h.speed), s.rate * dt);
+    h.yaw += (s.turn - (horse.air ? 0 : want.steer * (1.9 - 0.11 * Math.abs(h.speed)))) * dt;
+    h.x += Math.sin(h.yaw) * h.speed * dt;
+    h.z += Math.cos(h.yaw) * h.speed * dt;
+    h.jump = s.height;
+    top = Math.max(top, h.jump);
+    if ((since += dt) < 1 / hz) continue;
+    const now = said();
+    if (!tell(sent, now, since, t)) break;
+    since = 0;
+    sent = now;
+  }
+  return top;
+}
