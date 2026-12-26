@@ -157,6 +157,8 @@ export function snowOn(shader: Shader, open = '1.0', amount: number | string = 1
 export interface SnowLook {
   amount?: number;
   steep?: boolean;
+  /** 0 to 1: how much less the straw-coloured parts take of it (a tuft of grass among sills and copings: no snow stays on a blade). */
+  blades?: number;
 }
 
 /**
@@ -202,15 +204,25 @@ const patched = new WeakSet<THREE.Material>();
 export function snowy<T extends THREE.Material>(m: T, look: SnowLook = {}): T {
   if (patched.has(m)) return m;
   patched.add(m);
-  const { amount = 1, steep = false } = look;
+  const { amount = 1, steep = false, blades = 0 } = look;
   const before = m.onBeforeCompile;
   const key = m.customProgramCacheKey.bind(m);
   m.onBeforeCompile = (shader, renderer) => {
     before.call(m, shader, renderer);
     shader.uniforms.snowAmount = { value: amount };
     shader.uniforms.snowSteep = { value: steep ? 1 : 0 };
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform float snowAmount;\nuniform float snowSteep;');
-    snowOn(shader, '1.0', 'snowAmount', 'snowSteep');
+    shader.uniforms.snowBlades = { value: blades };
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float snowAmount;\nuniform float snowSteep;\nuniform float snowBlades;')
+      .replace('void main() {', `float snowHere() {
+        #ifdef USE_COLOR
+          return snowAmount * ( 1.0 - snowBlades * smoothstep( 0.03, 0.12, vColor.r - vColor.b ) );
+        #else
+          return snowAmount;
+        #endif
+      }
+      void main() {`);
+    snowOn(shader, '1.0', 'snowHere()', 'snowSteep');
   };
   m.customProgramCacheKey = () => `${key()}|snow`;
   m.needsUpdate = true;
@@ -228,10 +240,10 @@ const MODEL_PARTS: [RegExp, SnowLook][] = [
   [/^mh_foliage(_g)?$/, { amount: 0.9, steep: true }], // the conifers, clipped hedges and box balls
   [/^mh_detail(_[ewmg])?$|^mh_(stone|render)_g$|^mh_tiles$/, {}], // walls, posts, cabinets, sills; a garden's walls and tiles
   [/^school_yard$/, { amount: 0.85 }], // the playground
-  [/^school_fittings$/, {}], // the square's beds and their grasses, signs, the goal's net
+  [/^school_fittings$/, { blades: 0.65 }], // the square's beds and their grasses, signs, the goal's net
   [/^school_(wood|steel|plastic)_fittings$/, {}], // the playground's things, baked: the play tower, benches, goal, shelters' steel
   [/^far_(roof|brick|render)$/, {}], // the far houses round the square
-  [/^near_trim$/, {}], // the near ones' sills, copings and beds of grasses
+  [/^near_trim$/, { blades: 0.65 }], // the near ones' sills, copings and beds of grasses
   [/^near_foliage$/, { amount: 0.9, steep: true }], // the shrubs in the square's planters and beds
   [/^caf_slabs$/, { amount: 0.85 }], // the café's path of slabs
   [/^caf_fittings$/, {}], // its metal roofs, the terrace's tables, the posts

@@ -34,7 +34,7 @@ import { outside } from './roomHoles';
 type Pole = NonNullable<Surroundings['poles']>[number];
 
 /** Warm white of the lamps (linear, under the half floats' end by far). */
-const LAMP = new THREE.Color(1.0, 0.66, 0.34);
+const LAMP = new THREE.Color(1.0, 0.7, 0.38);
 patchLampLight(LAMP);
 /**
  * The pools brighten what is drawn by a factor: the ground's own colour times the night's light on it, which is
