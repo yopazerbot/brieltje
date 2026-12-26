@@ -17,12 +17,15 @@ import type { Plugin } from 'vite';
  *   standard one: the numbers are the same.
  * - "Seen through or not" and "how much it glares at a low angle" (world/noGlare.ts) are numbers, not other shaders.
  * - High's and Ultra's sun shadow is left out of every lit shader while the sun says so (`plainShadow`; main.ts plainSun).
+ * - three's own lit shader, with no line of ours in it, always reads a colour per corner; a number says to count it as white where
+ *   the material has none. (Never more than 15 of the 16 attributes one may have; with our lines in it, it stays as it was.)
+ * - "It has normals" is only said to a shader that asks: the shadow maps' and the unlit ones came twice over it.
  * What a material or the sun says of itself for this (`colorAlpha`, `glareEdge`) stands in its `userData`: a copy of it takes that along.
  *
  * Left out on purpose, as what a rule goes by must stand in the material alone, not in the thing it is on:
  * - The shader without shadows for a thing that takes none. It made 13 more shaders for the same total size, and a stand-in that
  *   asks for a shader ahead of time without `receiveShadow` got one its thing is never drawn with: late in play.
- * - White for what has no colours per corner or copy. It saved 11 shaders, and pushed the zombies' over the 16 attributes one may have.
+ * - White for every thing without colours per corner or copy. It saved 11 shaders, and pushed the zombies' over the 16 attributes.
  *
  * `npm run dev` runs three as it comes: more shaders, the same picture.
  */
@@ -39,6 +42,13 @@ function plainPhysical( material ) {
 
 	return material.isMeshPhysicalMaterial === true && material.ior === 1.5 && material.specularIntensity === 1 && material.specularColor.r === 1 && material.specularColor.g === 1 && material.specularColor.b === 1 && ! material.specularIntensityMap && ! material.specularColorMap
 		&& ! ( material.clearcoat > 0 || material.sheen > 0 || material.transmission > 0 || material.iridescence > 0 || material.anisotropy > 0 || material.dispersion > 0 || material.retroreflectivity > 0 );
+
+}
+
+/** (web/leanThree.ts) Whether its shader is three's own as it comes. */
+function unpatched( material ) {
+
+	return material.isMeshStandardMaterial === true && ! Object.hasOwn( material, 'onBeforeCompile' );
 
 }
 
@@ -67,10 +77,14 @@ export const CHANGES: [string, number, string][] = [
   ['#ifdef OPAQUE\\ndiffuseColor.a = 1.0;\\n#endif', 1, '#ifdef OPAQUE\\ndiffuseColor.a = 1.0;\\n#elif defined( STANDARD )\\ndiffuseColor.a = mix( diffuseColor.a, 1.0, opaqueK );\\n#endif'],
   ['uniform float opacity;\\n#ifdef IOR\\n', 1, 'uniform float opacity;\\nuniform float opaqueK;\\nuniform float glareEdge;\\n#ifdef IOR\\n'],
   ['diffuseColor.rgb, metalnessFactor );\\n\\tmaterial.specularF90 = 1.0;\\n#endif', 1, 'diffuseColor.rgb, metalnessFactor );\\n\\tmaterial.specularF90 = glareEdge;\\n#endif'],
-  ['envMapIntensity: { value: 1 }\n\t\t\t}\n\t\t] ),\n\n\t\tvertexShader: ShaderChunk.meshphysical_vert', 1, 'envMapIntensity: { value: 1 },\n\t\t\t\topaqueK: { value: 0 },\n\t\t\t\tglareEdge: { value: 1 }\n\t\t\t}\n\t\t] ),\n\n\t\tvertexShader: ShaderChunk.meshphysical_vert'],
-  ['uniforms.roughness.value = material.roughness;\n', 1, 'uniforms.roughness.value = material.roughness;\n\t\tuniforms.opaqueK.value = properties.get( material ).opaqueK;\n\t\tuniforms.glareEdge.value = material.userData.glareEdge !== undefined ? material.userData.glareEdge : 1;\n'],
+  ['envMapIntensity: { value: 1 }\n\t\t\t}\n\t\t] ),\n\n\t\tvertexShader: ShaderChunk.meshphysical_vert', 1, 'envMapIntensity: { value: 1 },\n\t\t\t\topaqueK: { value: 0 },\n\t\t\t\tglareEdge: { value: 1 },\n\t\t\t\tcolorless: { value: 0 }\n\t\t\t}\n\t\t] ),\n\n\t\tvertexShader: ShaderChunk.meshphysical_vert'],
+  ['uniforms.roughness.value = material.roughness;\n', 1, 'uniforms.roughness.value = material.roughness;\n\t\tuniforms.opaqueK.value = properties.get( material ).opaqueK;\n\t\tuniforms.glareEdge.value = material.userData.glareEdge !== undefined ? material.userData.glareEdge : 1;\n\t\tuniforms.colorless.value = material.vertexColors === true ? 0 : 1;\n'],
   ['materialProperties.instancingColor = parameters.instancingColor;', 1, 'materialProperties.instancingColor = parameters.instancingColor;\n\t\t\tmaterialProperties.opaqueK = parameters.opaqueK;'],
   ["'#define SHADER_NAME ' + parameters.shaderName,", 4, "'',"],
+  ['vertexNormals: !! geometry.attributes.normal,', 1, 'vertexNormals: !! geometry.attributes.normal && ( material.isMeshStandardMaterial === true || material.isMeshLambertMaterial === true || material.isMeshPhongMaterial === true || material.isMeshToonMaterial === true || material.isShadowMaterial === true || material.lights === true ),'],
+  ['vertexColors: material.vertexColors,', 1, 'vertexColors: material.vertexColors || unpatched( material ),'],
+  ['#elif defined( USE_COLOR )\\n\\tvColor.rgb *= color;\\n#endif', 1, '#elif defined( USE_COLOR ) && defined( STANDARD )\\n\\tvColor.rgb *= mix( color, vec3( 1.0 ), colorless );\\n#elif defined( USE_COLOR )\\n\\tvColor.rgb *= color;\\n#endif'],
+  ['defined( USE_BATCHING_COLOR )\\n\\tvarying vec4 vColor;\\n#endif";\n\nvar color_vertex', 1, 'defined( USE_BATCHING_COLOR )\\n\\tvarying vec4 vColor;\\n#endif\\n#if defined( USE_COLOR ) && defined( STANDARD )\\n\\tuniform float colorless;\\n#endif";\n\nvar color_vertex'],
   ['let numDirectionalShadows = 0;', 1, 'let numDirectionalShadows = 0;\n\t\tlet plainSun = false;'],
   ['numDirectionalShadows ++;', 1, 'numDirectionalShadows ++;\n\t\t\t\t\tif ( light.userData.plainShadow === true ) plainSun = true;'],
   ['hash.numDirectionalShadows !== numDirectionalShadows ||', 1, 'hash.numDirectionalShadows !== numDirectionalShadows ||\n\t\t\thash.plainSun !== plainSun ||'],

@@ -21,7 +21,7 @@ test('the changed three.js loads, and its rules hold', async () => {
   try {
     writeFileSync(join(dir, 'three.core.js'), readFileSync(join(three, 'three.core.js'), 'utf8'));
     writeFileSync(join(dir, 'package.json'), '{"type":"module"}');
-    writeFileSync(join(dir, 'three.module.js'), `${lean(source)}\nexport { readsColorAlpha, plainPhysical, standardDefines };\n`);
+    writeFileSync(join(dir, 'three.module.js'), `${lean(source)}\nexport { readsColorAlpha, plainPhysical, standardDefines, unpatched };\n`);
     const T = await import(pathToFileURL(join(dir, 'three.module.js')).href);
     const m = new T.MeshStandardMaterial();
     assert.equal(T.readsColorAlpha(m), false);
@@ -31,6 +31,9 @@ test('the changed three.js loads, and its rules hold', async () => {
     assert.equal(T.plainPhysical(new T.MeshPhysicalMaterial()), true);
     for (const own of [{ clearcoat: 1 }, { sheen: 0.2 }, { transmission: 0.5 }, { ior: 1.45 }, { specularIntensity: 0.5 }]) assert.equal(T.plainPhysical(new T.MeshPhysicalMaterial(own)), false, Object.keys(own)[0]);
     assert.equal(T.plainPhysical(m), false);
+    assert.equal(T.unpatched(m), true);
+    assert.equal(T.unpatched(Object.assign(new T.MeshStandardMaterial(), { onBeforeCompile() {} })), false);
+    assert.equal(T.unpatched(new T.MeshBasicMaterial()), false);
     assert.deepEqual(T.standardDefines(new T.MeshPhysicalMaterial()), new T.MeshStandardMaterial().defines);
   } finally {
     rmSync(dir, { recursive: true, force: true });
