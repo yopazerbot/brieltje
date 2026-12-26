@@ -94,17 +94,18 @@
         { "at": [541.0, 1.5, -773.8], "look": [537.6, 1.9, -757], "lens": 26 },
         { "at": [540.85, 1.45, -773.1], "look": [537.5, 1.9, -757], "lens": 26 }
       ] },
-    { "name": "quad", "seconds": 1.1, "evening": 0.25, "base": "ground", "runUp": 1.5, "moments": 16,
+    { "name": "quad", "seconds": 1.1, "mood": "sunny", "base": "ground", "runUp": 1.5, "moments": 16,
       "js": "await stage.trail('quad1', { people: [{ name: 'Rood', look: 'b0s1o1c1h1' }, { name: 'Blauw', look: 'b1s2o1c5h2' }], from: 98.4, top: 9.5, lead: 2 });",
       "keys": [
         { "at": [-360.36, 0.75, -79.17], "look": [-368.1, 1.5, -73.8], "lens": 27 },
         { "at": [-359.85, 0.75, -79.54], "look": [-362.54, 1.3, -74.46], "lens": 27 }
       ] },
-    { "name": "bend", "seconds": 1.1, "evening": 0.25, "base": "ground", "runUp": 1.5, "moments": 16,
+    { "name": "bend", "seconds": 1.1, "mood": "sunny", "calm": { "speed": 12, "gain": 60, "turn": 120 }, "base": "ground", "runUp": 1.5, "moments": 16,
       "js": "await stage.trail('track1', { people: [{ name: 'Rood', look: 'b0s3o0c3h1' }], from: 137, top: 8.8, lead: 2 });",
       "keys": [
-        { "at": [-337.65, 0.6, -64.75], "look": [-335.05, 1.2, -72.27], "lens": 28 },
-        { "at": [-337.86, 0.6, -64.45], "look": [-334.3, 1.3, -65.02], "lens": 28 }
+        { "at": [-336.12, 1, -75.45], "look": [-335.46, 0.9, -71.57], "lens": 24 },
+        { "at": [-333.2, 1, -71.46], "look": [-334.5, 0.9, -67.69], "lens": 24 },
+        { "at": [-332.63, 1, -66.33], "look": [-335.62, 0.9, -63.84], "lens": 24 }
       ] },
     { "name": "table", "seconds": 1.1, "evening": 0.25, "base": "ground", "runUp": 1.5, "moments": 16,
       "js": "await stage.trail('track1', { people: [{ name: 'Rood', look: 'b0s3o0c3h1' }], from: 254.3, top: 9, lead: 2 });",
@@ -114,7 +115,7 @@
       ] },
     { "name": "jump", "seconds": 2.4, "evening": 1.8, "wet": 0.2, "base": "ground", "expose": 1.15, "runUp": 1.5, "moments": 16, "rate": [[0, 1], [0.75, 1], [1.0, 0.5], [1.5, 0.5], [1.8, 1]],
       "cast": [["child", -32.71, 390.74, [-37.81, 389.32], "Cheer", 0.3], ["woman", -33.31, 393.01, [-37.81, 389.32], "Cheer", 0.6]],
-      "js": "await stage.horse(1, null, { rider: 'Ruiter', look: 'b1s1o2c5h2', fence: 2, over: 1.15 });",
+      "js": "await stage.horse(1, null, { rider: 'Ruiter', look: 'b1s1o1c5h2', fence: 2, over: 1.15 });",
       "keys": [
         { "at": [-29.45, 1.3, 392.91], "look": [-37.94, 2.05, 389.8], "lens": 31 },
         { "at": [-29.63, 1.3, 393.17], "look": [-38.1, 2.05, 390.38], "lens": 31 }
@@ -131,7 +132,7 @@
         { "at": [543.1, 1.2, -772.0], "look": [536.4, 12.6, -738], "lens": 26 }
       ] },
     { "name": "cover", "off": true, "seconds": 0.5, "evening": 1.15, "wet": 0.9, "base": 5.9, "empty": true, "moments": 24,
-      "keys": [{ "at": [542.2, 1.1, -769.5], "look": [536.4, 4.9, -738], "lens": 23 }] }
+      "keys": [{ "at": [542.2, 1.1, -769.5], "look": [536.4, 4.3, -738], "lens": 23 }] }
   ],
   "cuts": [
     { "shot": "tower", "for": 4 }, { "shot": "nave", "for": 5 }, { "shot": "nave-night", "for": 3, "from": 0.1 }, { "shot": "climb", "for": 4 }, { "shot": "view", "for": 2 }, { "shot": "street", "for": 2 },
@@ -183,7 +184,7 @@
   ],
   "cover": { "picture": "cover-01.jpg", "at": 0.9, "words": [
     { "kind": "veil", "at": 0, "until": 9, "side": "bottom", "dark": 0.82, "reach": 76, "in": 0.01 },
-    { "kind": "card", "at": 0, "until": 9, "y": 548, "scale": 0.74, "tight": true, "lines": [["kicker", "BRIELTJE", 0], ["pill", "GAME NIGHT", 0], ["date", "{date}", 0], ["place", "{place}", 0], ["free", "Spelers en kijkers welkom", 0], ["web", "brieltje.be/inschrijven", 0]] },
-    { "kind": "card", "at": 0, "until": 9, "y": 1080, "scale": 0.8, "lines": [["with", "In samenwerking met", 0], ["logo", "brand/partners/gezinsbond-smetlede-impe-papegem.png", 0]] }
+    { "kind": "card", "at": 0, "until": 9, "y": 668, "scale": 0.78, "tight": true, "lines": [["kicker", "BRIELTJE", 0], ["pill", "GAME NIGHT", 0], ["date", "{date}", 0], ["place", "{place}", 0], ["free", "Spelers en kijkers welkom", 0], ["web", "brieltje.be/inschrijven", 0]] },
+    { "kind": "card", "at": 0, "until": 9, "y": 1312, "scale": 0.82, "lines": [["with", "In samenwerking met", 0], ["logo", "brand/partners/gezinsbond-smetlede-impe-papegem.png", 0]] }
   ] }
 }
