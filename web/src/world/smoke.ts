@@ -59,6 +59,9 @@ const fragmentShader = /* glsl */ `
     gl_FragColor = vec4(uColor, m * vAlpha);
   }`;
 
+/** The tops of the village's chimneys, x, y, z each: world/surroundings.ts adds those it builds. For world/villageSmoke.ts. */
+export const chimneyTops: number[] = [];
+
 /** Smoke or steam in the light there is now: see the note above. */
 export const paleGrey = (out: THREE.Color): THREE.Color => out.copy(DAY).lerp(GREY, mood.overcast).lerp(NIGHT, mood.night).multiplyScalar(daylight());
 

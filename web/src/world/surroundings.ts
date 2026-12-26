@@ -31,6 +31,7 @@ import { boardColour } from './outbuildings';
 import { GUTTER_OUT, PIPE_OFF, type EavePipe, type GutterPlan } from './gutterPlan';
 import { clearOfRoofs, eaveOf, flatEdgeSides, footOf, FRAME, type Downpipe, type Hole } from './housePlan';
 import { cutWall } from './wallCut';
+import { chimneyTops } from './smoke';
 import { bandedWalls, boxSides, chimney, COPING_DEEP, face, FASCIA, FASCIA_DEEP, flatEdge, flatRoofParts, flatStrip, openingTrim, roofEdges, roofExtras, roofFrame, type OpeningContext, type RoofEdges, type SolarArray } from './houseTrim';
 import { doorColour, FLAT_STRIP_SHARE, GARAGE_MADE_UP, garageColour, houseStyle, roofTile } from './houseStyle';
 import { roofRelief, TILE_BYTE } from './roofRelief';
@@ -975,6 +976,7 @@ export function buildTile(data: TileData, poles: Pole[], renderer: THREE.WebGLRe
     if (ch) {
       // The stack in the walls' brick and shade, as a wall; its cap and pots with the frames.
       const { stack, parts: cap } = chimney(r, roofFrame(r), ch, { aerial: style.aerial, dish: style.dish });
+      chimneyTops.push((stack.p[0][0][0] + stack.p[0][2][0]) / 2, stack.y1 + (ch.pots ? 0.36 : 0.06), (stack.p[0][0][1] + stack.p[0][2][1]) / 2); // some smoke in winter
       if (solid) {
         // Its top: solid down to the eaves, a small column on the ridge.
         const [a, b, c, d] = stack.p[0];

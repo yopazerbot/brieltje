@@ -234,6 +234,7 @@ import { setHomeClock } from './world/homeClock';
 import { HomeLife } from './world/homeLife';
 import { Football } from './world/football';
 import { Smoke } from './world/smoke';
+import type { VillageSmoke } from './world/villageSmoke';
 import { LOOT_LABELS, Tactics } from './ui/tactics';
 import { ZombieWaveControl } from './ui/zombieWave';
 import { chooseSoloWave, soloRecord } from './ui/soloWave';
@@ -5918,6 +5919,7 @@ renderer.setAnimationLoop((now: number) => {
   cats.update(dt, camera.position, mood.night, !phone && quality !== 'low'); // in their fur near you, on Medium and up
   life.update(dt, camera.position);
   villageSmoke?.follow(dt, camera.position, !phone && quality !== 'low');
+  stoves?.follow(dt, camera.position, quality !== 'low');
   // Alone, the strongmen fight here, going for you when you fight (in multiplayer the server runs them).
   police.tick(dt); // alone, the officers (world/police.ts); nothing before a misdeed
   if (alone()) clowns.stepAlone(dt, combat.alive && weapon.enabled && !driving && !riding && !helis.aboard && !games.peaceful ? { x: player.x, y: player.feet, z: player.z } : null);
@@ -6216,6 +6218,8 @@ function streetBakesNow(): void {
 }
 /** Wood smoke from two chimneys by the church square (world/smoke.ts), once the town's model is in. */
 let villageSmoke: Smoke | null = null;
+/** And thin smoke from the houses' chimneys in cold weather (world/villageSmoke.ts). Not on a phone. */
+let stoves: VillageSmoke | null = null;
 /** The village, once: later calls wait for the same load (a trip through a portal to it). */
 function loadVillage(): Promise<void> {
   // A load that failed (a deploy took the old files away, the network dropped) isn't kept: the next trip tries
@@ -6629,6 +6633,8 @@ async function buildVillage(): Promise<void> {
     villageSmoke = new Smoke([new THREE.Vector3(511.39, 13.95, -764.01), new THREE.Vector3(551.64, 16.79, -723.79)], 0.75);
     scene.add(villageSmoke.mesh);
   }
+  const stoveMod = phone ? null : await import('./world/villageSmoke').catch(() => null);
+  if (stoveMod) scene.add((stoves = new stoveMod.VillageSmoke(models)).mesh);
   // Their shaders compile first, out of the scene (in the background where the browser can): drawn at once, they
   // stopped the game for half a second while they compiled. Then they go back where they belong.
   const fresh = [...scene.children, ...tiles.group.children].filter((o) => !before.has(o));
