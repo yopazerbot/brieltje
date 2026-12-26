@@ -195,7 +195,14 @@ try {
       await step(`playing ${name}`, use, 4500);
       console.log(`${offered ? '     ' : 'FAIL '}${name}: ${offered ? 'played' : 'not offered'}`);
       if (!offered) versions++;
-      if (name === 'the party') await step('the party round you', `briel.teleport(${beside(b, -6, 5.6)}, ${b.floor}, ${yaw}, 0.1); ${round}`, 6000);
+      if (name === 'the party') {
+        await step('the party round you', `briel.teleport(${beside(b, -6, 5.6)}, ${b.floor}, ${yaw}, 0.1); ${round}`, 6000);
+        // The café's guests come and dance; you dance too, and one of them comes over; then it stops, and they applaud.
+        await step('the guests on the floor', '', 26000);
+        await step('dancing yourself', `briel.teleport(673.4, 960.4, ${b.floor}, -2.2, 0); setTimeout(() => ${use.replace(';', '')}, 1500);`, 9000);
+        await step('back to the lever', `briel.teleport(${x}, ${z}, ${b.floor}, ${yaw}, -0.2);`, 2500);
+        await step('the party over', use, 6000);
+      }
       else await step(`a go at ${name}`, 'briel.hold({ fireHeld: true }); setTimeout(() => briel.hold({}), 700);', 3000);
       await step(`away from ${name}`, `briel.teleport(${x}, ${z}, ${b.floor}, ${yaw + Math.PI}, 0);`, 1500);
     }

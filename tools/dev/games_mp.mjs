@@ -3,7 +3,7 @@
 // and the other sees it, then takes part. And what the server must not take: a move out of turn, one from far away, and
 // one that isn't a move at all.
 // (pool in December: ?day=2027-04-20 behind the address, as for tools/dev/cafe_mp.mjs)
-//   node tools/dev/games_mp.mjs --url http://localhost:5742/ --ports 9926,9927 [--game darts|pool|kicker|drums|keys|party] [--quality medium] [--out <folder>]
+//   node tools/dev/games_mp.mjs --url http://localhost:5742/ --ports 9926,9927 [--game darts|pool|kicker|drums|keys|party|dance] [--quality medium] [--out <folder>]
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { arrived, landed, launch, localOnly, options } from './cdp.mjs';
@@ -618,7 +618,104 @@ const PARTY = {
   },
 };
 
-const GAMES = { darts: DARTS, pool: POOL, kicker: KICKER, drums: DRUMS, keys: KEYS, party: PARTY };
+/** The café's guests at that party: the same people at the same place in the same dance for both, and one of them comes over to whoever dances. */
+const DANCE = {
+  spawn: 'sparrenhof',
+  cafe: 'briel.sparrenhof()',
+  async run(alice, bob) {
+    const [b, f] = await alice.evaluate(`import('/shared/toyPlaces.mjs').then(async (m) => [m.SWITCHES[0], (await import('/shared/partyGuests.mjs')).FLOOR])`, true);
+    const [c, s] = [Math.cos(b.yaw), Math.sin(b.yaw)];
+    const at = (x, z) => [b.x + x * c + z * s, b.z - x * s + z * c];
+    const floor = `briel.toys().play.tables.get('${f.id}')`;
+    const send = (page, m) => page.evaluate(`briel.toys().play.send({ t: 'toy', at: '${f.id}', ...${JSON.stringify(m)} })`, false);
+    ok('Alice walks to the switch', (await walk(alice, ...at(0.15, 0.95), b.floor, b.yaw, -0.2)) < 0.1);
+    ok('Bob stands in the hall', (await walk(bob, 673.4, 960.4, b.floor, -2.2, 0)) < 0.1);
+    await alice.waitFor(`briel.toys().play.near?.kind === 'party'`, 20000).catch(() => {});
+    await use(alice);
+    // Every picture on both pages: where each guest is, which dance, and where both hands are.
+    for (const page of [alice, bob]) {
+      await page.waitFor('!!briel.villagers.party', 30000).catch(() => {});
+      await page.evaluate(`(async () => {
+        const { BODY } = await import('/src/world/dances.ts'), { partyPeople } = await import('/src/world/partyPeople.ts'), q = briel.villagers.party, L = BODY.indexOf('HandL') * 3, R = BODY.indexOf('HandR') * 3;
+        const [begin, person, write] = ['begin', 'person', 'write'].map((n) => q[n].bind(q));
+        globalThis.SEEN = []; globalThis.PARTY = partyPeople; globalThis.LOOK = false;
+        let now = null;
+        q.begin = (...a) => { now = LOOK ? { t: Date.now(), g: {} } : null; if (now) SEEN.push(now); return begin(...a); };
+        q.person = (v, a, ...r) => { if (now) now.g[a.g.id] = [v.x, v.z, null, 0, 0, 0, 0, 0, 0, a.with?.who ?? null]; const row = person(v, a, ...r); if (now) now.g[a.g.id][2] = row < 0 ? null : q.doing[a.g.id].act?.clip.name + (q.doing[a.g.id].act?.flip ? '<' : '>'); return row; };
+        q.write = (k, id, b, ...r) => { if (now?.g[id]) [L, R].forEach((h, i) => [0, 1, 2].forEach((e) => (now.g[id][3 + i * 3 + e] = b.at[h + e]))); return write(k, id, b, ...r); };
+      })()`, true);
+    }
+    const on = (page) => page.evaluate('PARTY.clock.on');
+    ok('the party is on for both', (await on(alice)) && (await on(bob)));
+    await alice.sleep(16000);
+    await shot(bob, 'dance-bob-they-come');
+    ok('Alice comes in from the switch', (await walk(alice, 680.2, 958.2, b.floor, 1.05, -0.05)) < 0.1);
+    await alice.sleep(20000);
+    /** Both pages for `ms`: how many guests are up, and how far each is on one page from where they are on the other. */
+    const compare = async (ms) => {
+      for (const page of [alice, bob]) await page.evaluate('SEEN.length = 0; LOOK = true', false);
+      await alice.sleep(ms);
+      const [mine, his] = [await alice.evaluate('LOOK = false, SEEN'), await bob.evaluate('LOOK = false, SEEN')];
+      const near = (l, t) => { const i = l.findIndex((r) => r.t >= t); return i > 0 && l[i].t - l[i - 1].t < 200 ? [l[i - 1], l[i], (t - l[i - 1].t) / (l[i].t - l[i - 1].t || 1)] : null; };
+      const place = [], hands = [], ids = new Set();
+      let same = 0, all = 0;
+      for (const r of mine) {
+        const n = near(his, r.t);
+        if (n) for (const [id, g] of Object.entries(r.g)) {
+          const [p, q] = [n[0].g[id], n[1].g[id]];
+          if (!p || !q) continue;
+          ids.add(id), all++;
+          if (g[2] === p[2] || g[2] === q[2]) same++;
+          const m = (e) => p[e] + (q[e] - p[e]) * n[2];
+          place.push(Math.hypot(g[0] - m(0), g[1] - m(1)));
+          if (g[2] && p[2] && q[2]) for (const h of [3, 6]) hands.push(Math.hypot(g[h] - m(h), g[h + 1] - m(h + 1), g[h + 2] - m(h + 2)));
+        }
+      }
+      const part = (l, k) => l.sort((x, y) => x - y)[Math.floor((l.length - 1) * k)] ?? Infinity;
+      return { who: ids.size, same: same / all, place: [part(place, 0.5), part(place, 0.95)], hands: [part(hands, 0.5), part(hands, 0.95)], n: mine.length, m: his.length, last: [mine.at(-1), his.at(-1)] };
+    };
+    const told = (r) => `${r.who} guests, ${r.n} and ${r.m} pictures; the same dance ${(100 * r.same).toFixed(1)} %, ${r.place.map((v) => (100 * v).toFixed(1)).join(' to ')} cm, hands ${r.hands.map((v) => (100 * v).toFixed(1)).join(' to ')} cm apart (half, 95 %)`;
+    let r = await compare(9000);
+    ok('the same guests at the same place in the same dance', r.who === 12 && r.same > 0.97 && r.place[1] < 0.05 && r.hands[0] < 0.08 && r.hands[1] < 0.3, told(r));
+    await Promise.all([shot(alice, 'dance-alice'), shot(bob, 'dance-bob')]);
+
+    // Alice dances: Bob sees it, and one and the same guest comes to stand before her.
+    await alice.waitFor(`briel.toys().play.near?.kind === 'dance'`, 9000).catch(() => {});
+    await use(alice);
+    await alice.sleep(5000);
+    r = await compare(3000);
+    const to = r.last.map((l) => Object.keys(l.g).filter((id) => l.g[id][9] === A).join());
+    ok('she dances, and Bob sees it', (await alice.evaluate(`${floor}.on`)) && (await bob.evaluate(`${floor}.who.has('${A}')`)));
+    ok('the same guest came over to her on both pages', to[0] !== '' && to[0] === to[1] && r.place[1] < 0.05, `guest ${to.join(' and ')}; ${told(r)}`);
+    await key(alice, 'Digit4', '4', 52);
+    await alice.sleep(900);
+    ok('another dance of hers goes over to Bob', (await bob.evaluate(`${floor}.who.get('${A}')?.d`)) === 3);
+    await shot(bob, 'dance-bob-sees-her');
+    // Made-up dances, a flood of them, and one who doesn't dance.
+    for (const d of [-1, 8, 2.5, '1', null, true, [], {}]) await send(alice, { do: 'dance', d });
+    await alice.sleep(700);
+    ok('made-up dances do nothing', (await bob.evaluate(`${floor}.who.get('${A}')?.d`)) === 3);
+    for (let i = 0; i < 80; i++) await send(alice, { do: 'dance', d: i % 2 ? 5 : 6 });
+    for (let i = 0; i < 20; i++) await send(bob, { do: 'dance', d: 2 });
+    await alice.sleep(900);
+    ok('a flood of them neither, and who does not dance has none', [5, 6, 3].includes(await bob.evaluate(`${floor}.who.get('${A}')?.d`)) && !(await alice.evaluate(`${floor}.who.has('${B}')`)));
+    // It stops: they applaud and go back to table, for both.
+    await walk(bob, ...at(-0.55, 0.9), b.floor, b.yaw - 0.4, -0.2);
+    await bob.waitFor(`briel.toys().play.near?.kind === 'party'`, 9000).catch(() => {});
+    await use(bob);
+    await bob.sleep(1900);
+    await shot(alice, 'dance-applause');
+    r = await compare(1200);
+    ok('they applaud, on both pages', !(await on(alice)) && !(await on(bob)) && Object.values(r.last[1].g).some((g) => /applaud|cheer/.test(g[2] ?? '')), told(r));
+    r = await compare(9000);
+    ok('and go back the same way', r.who > 0 && r.place[1] < 0.08, told(r));
+    await alice.sleep(28000);
+    ok('until all are at table', !(await alice.evaluate('PARTY.on')) && !(await bob.evaluate('PARTY.on')) && !(await alice.evaluate(`${floor}.on`)));
+    await shot(bob, 'dance-over');
+  },
+};
+
+const GAMES = { darts: DARTS, pool: POOL, kicker: KICKER, drums: DRUMS, keys: KEYS, party: PARTY, dance: DANCE };
 const game = GAMES[o.game];
 if (!game) throw new Error(`--game is one of ${Object.keys(GAMES).join(', ')}`);
 const [alice, bob] = await Promise.all([player(pa, A, game.spawn), new Promise((r) => setTimeout(r, 4000)).then(() => player(pb, B, game.spawn))]);
