@@ -19,6 +19,8 @@ export interface Lever {
   fore: number;
   high: number;
   look: readonly [number, number];
+  /** Where they look once it is over (rad down), as the hand comes back: `look`'s, if not said */
+  after?: number;
   /** Where the elbow points: down and behind you; the fingers round the knob */
   elbow: readonly [number, number, number];
   curl: PlayHand['curl'];
@@ -140,7 +142,7 @@ export abstract class PartyLever<R extends Party> implements Table {
     this.fore += ((eyes && this.on ? how.fore : 0) - this.fore) * (1 - Math.exp(-dt * 11));
     return {
       x: p.x + dx * go, z: p.z + dz * go, feet: p.feet + (b.floor - p.feet) * (1 - Math.exp(-dt * 9)), vx: dt > 0 ? (dx * go) / dt : 0, vy: 0, vz: dt > 0 ? (dz * go) / dt : 0,
-      eye: [-Math.sin(p.yaw) * this.fore, 1.65 + (how.high - 1.65) * (how.fore ? this.fore / how.fore : 0), -Math.cos(p.yaw) * this.fore], mat: 'pave', turn: turnTo(p.yaw, b.yaw + how.look[0]) * k, nod: (how.look[1] - p.pitch) * k, upright: true, done: !this.on,
+      eye: [-Math.sin(p.yaw) * this.fore, 1.65 + (how.high - 1.65) * (how.fore ? this.fore / how.fore : 0), -Math.cos(p.yaw) * this.fore], mat: 'pave', turn: turnTo(p.yaw, b.yaw + how.look[0]) * k, nod: ((me?.over ? how.after ?? how.look[1] : how.look[1]) - p.pitch) * k, upright: true, done: !this.on,
     };
   }
 

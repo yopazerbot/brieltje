@@ -24,8 +24,8 @@ import { puff, ring } from './tones';
  * the hall's (toys/partySwitch.ts), its rules shared/churchParty.mjs.
  */
 
-/** On the lever's own plan: low down, so you bend to it */
-const LEVER: Lever = { stand: [-0.12, 0.62], fore: 0.2, high: 1.32, look: [-0.1, -0.62], elbow: [0.34, -0.1, 0.95], curl: [0.55, 1.05, 1.1, 1.1, 1.05], knobAt, lean: 0.2, up: [0.35, -0.35], gone: 78 };
+/** On the lever's own plan: low down, so you bend to it. Your own eyes look down on it past your chest (lower down they were in it), and up into the church as the lamps go. */
+const LEVER: Lever = { stand: [-0.12, 0.62], fore: 0.3, high: 1.62, look: [-0.05, -1.25], after: -0.06, elbow: [0.34, -0.1, 0.95], curl: [0.55, 1.05, 1.1, 1.1, 1.05], knobAt, lean: 0.2, up: [0.35, -0.35], gone: 78 };
 /** m from the lever at which what is needed is fetched, and from the church within which its people are drawn */
 const OURS = 24;
 const SEEN = 34;
