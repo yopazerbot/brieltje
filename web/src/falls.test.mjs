@@ -60,6 +60,14 @@ test('nobody falls faster than the shared number says', () => {
   assert.equal(FASTEST, FALL.top);
 });
 
+test('a page sends its place in the rhythm the watch counts on (falls.mjs moved)', () => {
+  // One every 50 ms while they move, 4 ms early at most, and after a late one so much sooner, 25 ms at most.
+  const main = read('./main.ts');
+  assert.match(main, /const every = changed \|\| sent\.moved \|\| now < sent\.quick \? 50 : 300;/);
+  assert.match(main, /now - sent\.at >= every - 4\)/);
+  assert.match(main, /at: Math\.max\(sent\.at \+ every, now - 25\)/);
+});
+
 test('off a roof at a run: the page and the server count the same metres, at any frame rate', () => {
   for (const high of [3.6, 5, 7.5, 9, 12, 20, 30]) for (const fps of [24, 30, 60, 144, 240]) {
     const { page, server } = play(roof(high), fps, 5, () => RUN, { feet: G + high });

@@ -13,8 +13,9 @@ const G = 9.81;
 /**
  * A page at `fps`, its pictures `uneven` (a share) longer or shorter: `move(dt, s)` moves `s` ({ y, vy }) on by a picture.
  * Gives the positions it sends: { t, y }. `slow(n)`: picture n takes this many ms instead. `keep(n)`: message n is sent.
+ * `through`: a page of today, on which a way down goes on through a slow picture (player.ts LATE).
  */
-function page(move, { fps = 60, uneven = 0, seconds = 8, seed = 7, slow = () => 0, keep = () => true, y = 0 } = {}) {
+function page(move, { fps = 60, uneven = 0, seconds = 8, seed = 7, slow = () => 0, keep = () => true, y = 0, through = false } = {}) {
   const rand = dice(seed);
   const s = { y, vy: 0, done: false };
   const out = [];
@@ -23,6 +24,7 @@ function page(move, { fps = 60, uneven = 0, seconds = 8, seed = 7, slow = () => 
     const ms = slow(n) || (1000 / fps) * (1 + uneven * (rand() * 2 - 1));
     now += ms;
     move(Math.min(ms / 1000, 0.05), s);
+    if (through) for (let rest = ms / 1000 - 0.05; rest > 1e-6 && rest <= 0.2 && s.vy < 0; rest -= 0.05) move(Math.min(rest, 0.05), s);
     const key = Math.round(s.y * 100) / 100;
     const changed = key !== was;
     const every = changed || moved ? 50 : 300;
@@ -337,4 +339,139 @@ test('a trampoline takes any fall, and throws you up again: nothing', () => {
       }
     }
   }
+});
+
+// Slow pages with uneven pictures: with the screen's rhythm 20 to 24 a second is a mix of 33, 50 and 67 ms, and a picture over
+// 50 ms moves nobody further than one of 50 does. Both kinds of page: of before (`through` false) and of today.
+
+/** Down along `ground(x)` at `pace` m/s, on their feet up to half a metre down, further down they fall (player.ts), and never so far that it counts. `jump`: off with a jump at this x. */
+const walks = (ground, pace, jump = Infinity) => {
+  let t = 0, x = 0, air = false, leap = jump, top = -Infinity;
+  return (dt, s) => {
+    t += dt;
+    if (t < 0.5) return void (s.y = ground(0));
+    x += pace * dt;
+    if (!air && x >= leap) (leap = Infinity), (air = true), (s.vy = 3.13);
+    if (!air && s.y - ground(x) > 0.5) air = true;
+    if (!air) return void (top = s.y = ground(x));
+    air = !drops(dt, s, ground(x));
+    top = Math.max(top, s.y);
+    assert.ok(top - s.y < FALL.free, `no fall that counts in this way down: ${top - s.y}`);
+  };
+};
+/** The furthest down a watch says they fell, in one page after another. */
+const furthest = (list) => Math.max(0, ...seen(list));
+
+test('a slow page with uneven pictures: the whole fall counts, and never a metre more', () => {
+  for (const through of [false, true]) {
+    for (const [uneven, slowest, most] of [[0.25, 12, 0.002], [0.5, 12, 0.002], [0.8, 20, 0.005], [0.8, 12, 0.02]]) {
+      for (const fps of [60, 45, 30, 24, 20, 16, 12].filter((n) => n >= slowest)) {
+        let short = 0, n = 0;
+        for (const from of [4, 6, 8, 10, 13]) {
+          for (let seed = 1; seed <= 200; seed++) {
+            const got = seen(page(off(from), { fps, uneven, seed, seconds: 5.5, through }));
+            assert.ok(got.length <= 1 && got.every((m) => m <= from + 0.02), `${from} m, ${fps} a second, uneven ${uneven}: ${got}`);
+            n++;
+            if (!(got[0] > from - 0.5)) short++;
+          }
+        }
+        assert.ok(short <= n * most, `${fps} a second, uneven ${uneven}, ${through}: ${short} of ${n} too little`);
+      }
+    }
+  }
+});
+
+test('uneven pictures, and down on foot: slopes, stairs, a hop onto either and a chute cost nothing', () => {
+  const ways = {
+    'a slope': () => walks((x) => Math.max(-14, -1.2 * x), 4.4),
+    'a steep one': () => walks((x) => Math.max(-14, -1.7 * x), 3.4),
+    'a stair': () => walks((x) => Math.max(-14, -0.2 * Math.floor(x / 0.25)), 4),
+    'a steep stair': () => walks((x) => Math.max(-14, -0.4 * Math.floor(x / 0.3)), 3.2),
+    'a drop, then a slope': () => walks((x) => (x < 1 ? 0 : Math.max(-14, -0.8 - 0.9 * (x - 1))), 2.6),
+    'a jump, then a slope': () => walks((x) => (x < 1 ? 0 : Math.max(-14, -0.4 - 0.6 * (x - 1))), 2.4, 0.8),
+    'a round roof': () => walks((x) => (x < 6 ? Math.sqrt(49 - x * x) - 7 : Math.max(-14, -3.4 - 1.7 * (x - 6))), 3.6),
+    'a chute': () => {
+      let t = 0, v = 0;
+      return (dt, s) => {
+        t += dt;
+        if (t < 0.5 || s.y <= -7) return;
+        v = Math.min(6, v + 4.5 * dt);
+        s.y = Math.max(-7, s.y - v * dt);
+      };
+    },
+  };
+  for (const [name, way] of Object.entries(ways)) {
+    for (const through of [false, true]) for (const every of [1, 2]) for (const uneven of [0.25, 0.5, 0.8]) for (const fps of [60, 30, 24, 20, 16]) for (let seed = 1; seed <= 40; seed++) {
+      const got = furthest(page(way(), { fps, uneven, seed, seconds: 7, through, keep: (n) => n % every === 0 }));
+      assert.ok(got <= FALL.free, `${name}, ${fps} a second, uneven ${uneven}, one message in ${every}, seed ${seed}: ${got}`);
+    }
+  }
+});
+
+test('uneven pictures: down onto a slope that faces them and on up it at a run, or jumping: the fall counts', () => {
+  for (const through of [false, true]) for (const jumping of [false, true]) {
+    let missed = 0, n = 0;
+    for (const from of [4.5, 7, 11]) for (const pace of [1.2, 2, 3]) for (const uneven of [0, 0.25, 0.5, 0.8]) for (const fps of [60, 30, 20, 16]) for (let seed = 1; seed <= 20; seed++) {
+      let t = 0, down = false, up = 0;
+      const got = furthest(page((dt, s) => {
+        t += dt;
+        if (t < 0.5) return;
+        if (!down) return void (down = drops(dt, s));
+        up = Math.min(3, up + pace * dt);
+        if (!jumping) s.y = up;
+        else if (drops(dt, s, up) && up < 3) s.vy = 3.13;
+      }, { fps, uneven, seed, y: from, seconds: 4.5, through }));
+      assert.ok(got <= from + 0.02, `${from} m: ${got}`);
+      n++;
+      if (got < from - 0.5) missed++;
+    }
+    assert.ok(missed <= n * 0.02, `${jumping ? 'jumping' : 'running'}, ${through}: ${missed} of ${n}`);
+  }
+});
+
+test('a trampoline on a slow page: nothing with even pictures, and hardly ever anything with uneven ones', () => {
+  for (const through of [false, true]) for (const [uneven, most] of [[0, 0], [0.25, 0.03], [0.5, 0.05], [0.8, 0.08]]) {
+    let hurt = 0, n = 0;
+    for (const from of [4, 5, 7, 9, 12]) for (const fps of [60, 30, 24, 20, 16, 12]) for (const held of [false, true]) for (let seed = 1; seed <= 30; seed++) {
+      const mat = new Spring();
+      let t = 0, on = false;
+      n++;
+      if (furthest(page((dt, s) => {
+        t += dt;
+        if (t < 0.4 + (seed % 9) * 0.013) return;
+        if (!on) {
+          const v = Math.max(-FALL.top, s.vy - G * dt);
+          if (!drops(dt, s, 0.9)) return;
+          on = true;
+          return void mat.land(-v);
+        }
+        const out = mat.step(dt, held, false);
+        s.y = 0.9 - mat.y;
+        if (out > 0) (on = false), (s.y = 0.9), (s.vy = out);
+      }, { fps, uneven, seed, y: from, seconds: 5, through })) > FALL.free) hurt++;
+    }
+    assert.ok(hurt <= n * most, `uneven ${uneven}, ${through}: ${hurt} of ${n}`);
+  }
+});
+
+test('the work for a position stays within bounds, however many a page has sent', () => {
+  const root = Math.sqrt;
+  let roots = 0, most = 0, falls = 0;
+  Math.sqrt = (x) => (roots++, root(x));
+  try {
+    // As many positions as are ever kept, 6 ms apart: from as high as anyone comes, at the fastest there is, down and still.
+    for (const ms of [6, 12, 23]) for (const from of [20, 60, 110]) {
+      const watch = new FallWatch(), v = { y: from, vy: 0 };
+      for (let k = 0; k < 900; k++) {
+        if (k > 9) drops(ms / 1000, v);
+        roots = 0;
+        if (watch.feed(k * ms, Math.round(v.y * 100) / 100)) falls++;
+        most = Math.max(most, roots);
+      }
+    }
+  } finally {
+    Math.sqrt = root;
+  }
+  assert.ok(falls > 0, 'a fall among them');
+  assert.ok(most > 0 && most <= 6 * 256 * 4, `${most} square roots for one position`);
 });

@@ -40,13 +40,6 @@ const KEEP = 7000;
  * server takes 30 positions a second at most (Game.handle), so 210 in that time, two seconds' worth of them in one heap.
  */
 const MOST = 256;
-/** m a position may be off the fall's own curve, and m more for each second of it: positions come in centimetres, times in ms */
-const OFF = 0.05;
-const OFF_S = 0.05;
-/** m/s up at which a jump leaves the ground, and a little: before that it was no fall yet */
-const JUMP = 3.5;
-/** s along the curve before it is a fall: a walk down leaves it sooner, 3 m of falling take longer */
-const LEAST = 0.35;
 /**
  * m/s up after a landing: faster than anyone jumps or runs up a roof, and slower than a trampoline throws whoever came from over
  * 3 m. For THROW_MS at least: whoever lands on a roof's slope goes on up it for a picture, on a slow page 0.18 m between two
@@ -54,54 +47,96 @@ const LEAST = 0.35;
  */
 const THROWN = 3.4;
 const THROW_MS = 80;
+/**
+ * A trampoline (toys/spring.ts), for whoever came down on it from high enough to be hurt. deep: m its mat gives way, nearly.
+ * over: m further up than any jump, and not as far as it throws them (1.58 at least). quick: m/s they may be going up by then,
+ * faster than anyone runs up a roof.
+ */
+const MAT = { deep: 0.7, over: 0.9, quick: 3.5 };
+/** m/s: nobody who jumps goes up faster, from one position to the next */
+const JUMP = 3.3;
+
+/** ms along the curve by the clock itself before it is a fall whose beginning nobody saw */
+const LEAST = 350;
+/** m of its height such a fall can have lost to what it brushed past: a rail, a parachute that did not open */
+const BRUSH = 0.1;
+/** m down that nobody falls: they stay on their feet, on a stair or off a kerb (player.ts STEP_UP) */
+const STEP = 0.5;
+/** ms a step may take more or less than it should: times come in whole ones, and a page adds a fall up picture by picture */
+const SLACK = 2.5;
+/** m a height may be off: they come in whole centimetres */
+const CM = 0.0055;
+/** s and m from rest to the fastest there is */
+const TOP_S = FALL.top / FALL.g;
+const TOP_M = (FALL.top * TOP_S) / 2;
+
+/** m down, `t` s after rest. (At the fastest there is it is all one how long: Infinity.) */
+const deep = (t) => (t < TOP_S ? (FALL.g * t * t) / 2 : t < Infinity ? TOP_M + (t - TOP_S) * FALL.top : t);
+/** The other way round: s after rest at which the next `d` m take `t` s. The quicker they go, the later it is. Below 0: quicker still from rest itself. */
+function when(d, t) {
+  const at = d / (FALL.g * t) - t / 2;
+  if (at + t <= TOP_S) return at;
+  const left = t - d / FALL.top;
+  return left > 0 ? TOP_S - Math.sqrt(2 * TOP_S * left) : Infinity;
+}
 
 /**
- * How long a page's player moved between two positions `d` ms apart by its clock. A page at 20 pictures a second or more
- * moves them in real time. A slower one moves them PICTURE ms for each picture, and sends each: its falls are slower than
- * the world's. About 20 pictures a second it is now one, now two pictures to a message.
+ * How long a page's player moved between two positions `gap` ms apart by its clock: [the least, the most] ms. `real`: a page
+ * that lets a fall go on through a slow picture (player.ts LATE): in real time. Any other moves nobody more than PICTURE ms for
+ * a picture, however long it took. Its message goes with the first picture past 46 ms, so it holds that one and what went
+ * before it. `late`: how late the message before was by the page's own rhythm (feed): so much sooner this one goes.
+ * `single`: a message for every picture (none came sooner than a full one after the one before).
  */
-const CLOCKS = [(d) => d, (d) => Math.min(d, PICTURE), (d) => (d <= 52 || (d > 70 && d <= 96) ? d : PICTURE)];
+function moved(gap, late, real, single) {
+  if (real && gap <= GAP) return [gap, gap];
+  return [Math.min(gap, PICTURE), Math.min(gap, single ? PICTURE : gap > GAP ? PICTURE * 1.3 : 46 - late + PICTURE)];
+}
+/** Has this page sent one for every picture, in what is kept of it? */
+const singles = (s) => s.every((p, k) => !k || p.t - s[k - 1].t >= 46);
 
 /**
- * Where the fall that ends at `s[i]` (the last position in the air) began: the height of its highest point and the place in
- * `s` it goes back to; null when it was none. A body in the air goes along one curve and no other: every position is held
- * against it, back from the end. Whoever walks down a roof, a stair, a ladder or along a rope leaves that curve within a
- * quarter of a second, however fast, and however few of their positions came.
+ * The heights from which a fall passes `a` and then `b` in `min` to `max` ms, as [lowest, highest]; [Infinity, Infinity]: `b` is
+ * further down than anyone falls in that time, [-Infinity, -Infinity]: not as far as from rest at `a` itself.
  */
-function began(s, i, clock) {
-  let slips = clock === CLOCKS[0] ? 3 : 0;
-  const speed = (k) => ((s[k - 1].y - s[k].y) * 1000) / clock(s[k].t - s[k - 1].t);
-  // So long at the fastest there is.
-  let end = i;
-  while (end > 0 && speed(end) > FALL.top - 0.7 && speed(end) < FALL.top + 1.5) end--;
-  let top = s[end].y;
-  let t = 0, tt = 0, ty = 0, v = 0, n = 0, from = end;
-  for (let k = end - 1; k >= 0; k--) {
-    const rise = s[k].y - s[end].y;
-    const gap = s[k + 1].t - s[k].t;
-    let on = t + clock(gap) / 1000;
-    if (!n) v = rise / on + (FALL.g * on) / 2;
-    if (v > FALL.top + 1.5) break;
-    const off = rise - (v * on - (FALL.g * on * on) / 2);
-    if (Math.abs(off) > OFF + OFF_S * on) {
-      // One slow picture in between: the page's time stood still for a part of it, never the other way round. What a message
-      // can hold then is that picture and one before it; after a long silence only when it was no more than the one.
-      const root = v * v - 2 * FALL.g * rise;
-      const then = root > 0 ? (v - Math.sqrt(root)) / FALL.g : NaN;
-      const took = (then - t) * 1000;
-      if (!n || --slips < 0 || !(took >= PICTURE * 0.6) || took > (gap > GAP ? PICTURE * 1.3 : Math.min(gap, PICTURE * 2))) break;
-      on = then;
-    } else if (gap > GAP) break;
-    if (v - FALL.g * on < -JUMP) break; // before the jump that began it
-    t = on;
-    tt += on * on;
-    ty += on * (rise + (FALL.g * on * on) / 2);
-    v = ty / tt;
-    n++;
-    from = k;
-    top = Math.max(top, s[k].y);
+function rests(a, b, min, max) {
+  const d = a.y - b.y;
+  const first = when(d - 2 * CM, (max + SLACK) / 1000), last = when(d + 2 * CM, (min - SLACK) / 1000);
+  if (last < 0 || first === Infinity) return last < 0 ? [-Infinity, -Infinity] : [Infinity, Infinity];
+  return [a.y - CM + deep(Math.max(0, first)), a.y + CM + deep(last)];
+}
+
+/**
+ * The fall that ends at `s[i]` (the last position in the air), or null when it was none: { top: the height of its highest
+ * position, from: the place in `s` it goes back to, lo, hi: the height they were at rest at lies in between }.
+ *
+ * A body in the air goes along one curve and no other: from rest at one height, faster by gravity. So every step says how high
+ * that was, between two bounds: how far it went, in no less and no more time than a page can have moved it (moved). It was a
+ * fall as long as one height is left that is right for every step, back to where they stood or were at the top of a jump.
+ * Whoever walks down a roof, a stair, a ladder or along a rope has another height at every step, and the first few already say
+ * so. One look at each position, however many there are.
+ */
+function fell(s, i, real, single) {
+  let lo = -Infinity, hi = Infinity, least = 0, most = 0, found = null, whole = real;
+  for (let k = i; ; k--) {
+    const [min, max] = k ? moved(s[k].t - s[k - 1].t, s[k - 1].late, real, single) : [0, 96];
+    // At rest here, or a moment ago: since the position before.
+    const rest = s[k].y + CM + deep((max + PICTURE / 2) / 1000);
+    // By the clock itself so long on the curve is enough: over a rail they go down with some speed already, and what a silence hid nobody knows.
+    if (i - k >= 3 && lo <= rest) found = { from: k, lo, hi: Math.min(hi, rest), up: Math.min(hi, rest) + CM };
+    else if (i - k >= 6 && whole && most >= LEAST) found = { from: k, lo, hi, up: hi + BRUSH };
+    if (!k) break;
+    least += min;
+    most += max;
+    whole &&= s[k].t - s[k - 1].t <= GAP;
+    const one = rests(s[k - 1], s[k], min, max), all = rests(s[k - 1], s[i], least, most);
+    lo = Math.max(lo, one[0], all[0]);
+    hi = Math.min(hi, one[1], all[1]);
+    if (!Number.isFinite(lo) || lo > hi) break;
   }
-  return n >= 3 && t >= LEAST ? { top, from } : null;
+  if (!found) return null;
+  // From the highest place on their way down that they really were at.
+  while (found.from && s[found.from - 1].y >= s[found.from].y && s[found.from - 1].y <= found.up && s[found.from].t - s[found.from - 1].t <= GAP) found.from--;
+  return { ...found, top: s[found.from].y };
 }
 
 /**
@@ -133,7 +168,9 @@ export class FallWatch {
     const s = this.s;
     const last = s[s.length - 1];
     if (last && t - last.t < 1) return null; // the same moment again
-    s.push({ t, y, mark });
+    // Its rhythm (main.ts): one every 50 ms, and after a late one so much sooner, 25 ms at most. How late this one is, or the least it can be.
+    const late = !last || t - last.t > GAP ? -4 : Math.max(-4, Math.min(25, last.late + t - last.t - 50));
+    s.push({ t, y, mark, late });
     while (s.length > MOST || s[0].t < t - KEEP || s[0].mark?.t < mark?.t - KEEP) {
       s.shift();
       if (this.hit) this.hit.i--;
@@ -147,9 +184,10 @@ export class FallWatch {
     const hit = this.hit;
     if (hit) {
       hit.n++;
-      if (w >= 0.75 * hit.v) this.hit = null; // it went on: one slow picture
-      else if (w < -THROWN && this.sinking(THROW_MS) < -THROWN) this.drop(); // a trampoline
-      else if (hit.n < 2 || w < -THROWN) hit.w = w;
+      const up = this.rise();
+      if (w >= 0.75 * hit.v && !hit.sure) this.hit = null; // it went on: one slow picture
+      else if ((w < -THROWN && this.sinking(THROW_MS) < -THROWN) || (hit.mat > 0 && up > MAT.over)) this.drop(); // a trampoline
+      else if (hit.n < 2 || w < -THROWN || (w < -0.6 && up < MAT.over && (hit.mat > 0 || (hit.mat > -2 && hit.n < 10)))) hit.w = w; // (or on their way up, and it may be one yet)
       // The same way twice: standing still, running on over a slope, or jumping off again, slower and slower up. (Or never the
       // same for ten positions, on a stair: they are down.)
       else if (hit.n >= 10 || (w - hit.w > -0.5 && w - hit.w < 0.12 * hit.v)) return this.landed(w);
@@ -162,8 +200,10 @@ export class FallWatch {
     const step = before.y - last.y;
     const v = (step * 1000) / (last.t - before.t);
     if (v < 3 || !(this.high(i) - y > FALL.free)) return null; // too slow or too low for a fall that counts
-    const falls = w >= 0.92 * v || (last.y - y >= 0.92 * step && t - last.t >= PICTURE - 6);
-    if (!falls) this.hit = { i, y, v, n: 0, w: 0 };
+    // The same again, or a slow picture: at the pace of the step before they came as far in PICTURE ms.
+    const falls = w >= 0.92 * v || (last.y - y >= 0.92 * step * Math.max(1, PICTURE / (last.t - before.t)) && t - last.t >= PICTURE - 6);
+    const on = falls ? null : this.on(i);
+    if (!falls && !on) this.hit = { i, y, v, n: 0, w: 0, sure: on === false, mat: 0 };
     return null;
   }
 
@@ -177,6 +217,37 @@ export class FallWatch {
     return 0;
   }
 
+  /**
+   * m they have come up since their lowest after a landing. As far as a mat is deep every position there says whether it is one
+   * (hit.mat, over 0): off a trampoline they start from standing still and go faster and faster, not half way up at half the
+   * time, and soon faster than anyone runs. Up a slope at a run it is as fast all along, and a jump is fastest as it begins. When
+   * one step was faster than another whichever way a page's pictures fell, that settles it.
+   */
+  rise() {
+    const { s, hit } = this, n = s.length - 1, now = s[n], single = singles(s);
+    let low = hit.i + 1;
+    for (let k = low; k <= n; k++) if (s[k].y <= s[low].y) low = k;
+    const up = now.y - s[low].y, half = (s[low].t + now.t) / 2;
+    if (low > n - 2 || up < 0.2 || up > MAT.deep || now.y <= s[n - 1].y) return up;
+    let k = low + 1;
+    while (s[k].t < half) k++;
+    const at = s[k - 1].y + ((s[k].y - s[k - 1].y) * (half - s[k - 1].t)) / (s[k].t - s[k - 1].t);
+    // m/s of each step but the first, which began on the way: [the slowest, the fastest] it can have been.
+    const pace = (j) => {
+      const [min, max] = moved(s[j].t - s[j - 1].t, s[j - 1].late, false, single), d = s[j].y - s[j - 1].y;
+      return [((d - 2 * CM) * 1000) / (max + 1), ((d + 2 * CM) * 1000) / (min - 1)];
+    };
+    const [slow, fast] = pace(n);
+    if (at - s[low].y > up * 0.44) hit.mat--;
+    else if (fast > MAT.quick) hit.mat++;
+    for (let j = low + 2; j < n && Math.abs(hit.mat) < 50; j++) {
+      const [a, b] = pace(j);
+      if (slow > Math.max(b, JUMP)) hit.mat = 99;
+      else if (fast < a && up < 0.55) hit.mat = -99; // (further up it is the mat's own height)
+    }
+    return up;
+  }
+
   /** The highest they were in what is kept, up to `i`. */
   high(i) {
     let y = -Infinity;
@@ -184,16 +255,37 @@ export class FallWatch {
     return y;
   }
 
+  /** Can the last position belong to the fall they were in at `s[i]`, whichever kind of page they have? null: they were in none. */
+  on(i) {
+    const s = this.s, single = singles(s);
+    let on = null;
+    for (const real of [true, false]) {
+      const f = fell(s, i, real, single);
+      if (!f) continue;
+      const [lo, hi] = rests(s[i], s[i + 1], ...moved(s[i + 1].t - s[i].t, s[i].late, real, single));
+      on ||= lo <= f.hi && hi >= f.lo;
+    }
+    return on;
+  }
+
   /** Down: how far, by the curve they came along. `on`: how fast they go on down (m/s). */
   landed(on) {
-    const { i, y } = this.hit;
-    const s = this.s;
+    const { i, v } = this.hit;
+    const s = this.s, single = singles(s), since = s[i + 1], now = s[s.length - 1];
+    const slope = Math.max(0, ((since.y - now.y) * 1000) / (now.t - since.t || 1));
     let height = 0, from = i;
     // The last position in the air may be the one at which they already stood.
     for (const end of [i, i - 1]) {
-      for (const clock of end > 1 ? CLOCKS : []) {
-        const b = began(s, end, clock);
-        if (b && b.top - y > height) [height, from] = [b.top - y, b.from];
+      if (end < 3) continue;
+      // Between that one and the next they came down, and went on from there as they do now: down a slope the next is lower than where they landed.
+      const a = s[end], b = s[end + 1], gap = (b.t - a.t) / 1000;
+      const ran = v > slope ? Math.min(a.y, Math.max(b.y, a.y - (v * (a.y - b.y - slope * gap)) / (v - slope))) : b.y;
+      for (const real of [true, false]) {
+        const f = fell(s, end, real, single);
+        if (!f) continue;
+        // Further down than they can have fallen in all that time: they landed, and went down a step as well.
+        const y = rests(a, b, b.t - a.t, b.t - a.t)[0] > f.hi ? Math.min(a.y, Math.max(ran, b.y + STEP)) : ran;
+        if (f.top - y > height) [height, from] = [f.top - y, f.from];
       }
     }
     const marks = s.slice(from, i + 2).map((p) => p.mark);
