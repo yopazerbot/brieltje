@@ -13,6 +13,8 @@ import { plural, t } from '../i18n';
 export class WatchView {
   /** The scores as the server last sent them (its tag's second line). */
   scores: Score[] = [];
+  /** Zombies: how many each player beat (the tag's second line instead of the kills); null in every other game. */
+  beaten: Record<string, number> | null = null;
   target = '';
   mode: WatchMode = 'behind';
   private following = '';
@@ -31,8 +33,12 @@ export class WatchView {
     parent.append(this.tag);
   }
 
-  /** `name`'s kills (tags in the paint look) and assists: "7 tags · 3 assists". */
+  /** `name`'s kills (tags in the paint look) and assists: "7 tags · 3 assists"; in Zombies the zombies they beat. */
   private tally(name: string, paint: boolean): string {
+    if (this.beaten) {
+      const z = Object.hasOwn(this.beaten, name) ? this.beaten[name] : 0;
+      return plural(z, 'watch.zombie', 'watch.zombies', { n: z });
+    }
     const s = this.scores.find((x) => x.name === name);
     const n = s?.kills ?? 0, a = s?.assists ?? 0;
     const kills = paint ? plural(n, 'watch.tag', 'watch.tags', { n }) : t('watch.kills', { n });

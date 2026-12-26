@@ -358,12 +358,13 @@
     const gameTeams = (mode.kind === 'teams' || mode.kind === 'flag') && mode.phase !== 'done' && mode.teams && typeof mode.teams === 'object' ? mode.teams : null;
     const evening = new Map((v.teams?.list ?? []).map((x) => [x.id, x.color]));
     const list = [];
+    const zombies = mode.kind === 'zombies' ? mode.zombies?.beaten ?? {} : null; // one group in the open world: who beats zombies is the action, not the tags of the free play before it
     for (const p of v.players) {
       if (p.role === 'admin' || typeof p.name !== 'string') continue;
       const g = gameTeams && typeof gameTeams[p.name] === 'string' ? gameTeams[p.name] : null;
       const team = g ?? (typeof p.team === 'string' ? p.team : null);
       const c = g ? colour(mode.colors?.[g], COLOURS[g]) : colour(evening.get(team), COLOURS[team]);
-      list.push({ name: p.name, team: sideName(team, mode), colour: c, duel: '', kills: num(p.kills), assists: num(p.assists), deaths: num(p.deaths), beaten: 0, inside: p.inside === true });
+      list.push({ name: p.name, team: sideName(team, mode), colour: c, duel: '', kills: zombies ? 0 : num(p.kills), assists: num(p.assists), deaths: num(p.deaths), beaten: zombies && Object.hasOwn(zombies, p.name) ? num(zombies[p.name]) : 0, inside: p.inside === true });
     }
     for (const p of Array.isArray(v.inDuel) ? v.inDuel : []) {
       if (typeof p.name !== 'string' || !SIDES.includes(p.side)) continue;

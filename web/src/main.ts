@@ -6043,6 +6043,7 @@ renderer.setAnimationLoop((now: number) => {
   grenades.inHands();
   // Watching: the camera on the player followed, and this page's own player with them (the place name, the map, what loads).
   if (watching && watchView) {
+    watchView.beaten = games.zombies ? games.view.zombies?.beaten ?? {} : null;
     const at = watchView.update(dt, camera, avatars, (n) => online.get(n) ?? '#fbf6ea', paintball.on || !!rules.paintball, (a, b) => world.clearance(a, b));
     if (at) player.place(at.x, at.z, at.y, player.yaw, 0);
   }
