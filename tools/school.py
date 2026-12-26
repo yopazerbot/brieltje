@@ -133,7 +133,7 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 SHARED = {
     "school_render": ("nb_brick", "#ece4cf", 0.45, "#d8cfba", 2.4),   # painted blocks: the brick texture at 2.4 times its size
     "school_brick": ("town_brick", "#a26454", 1.0, "#9a5643", 0.7),   # the long block's red-brown brick: the town's brick photo (2 m a tile in the game, so 1.4 m here)
-    "school_brick_dark": ("town_brick", "#5d4d54", 1.0, "#5d4746", 0.7),      # its end on the street: a dark purple-brown brick
+    "school_brick_dark": ("town_brick", "#48434b", 1.0, "#554547", 0.7),      # its end on the street: a dark purple-brown brick
     "school_brick_light": ("town_brick", "#b48c74", 1.0, "#a9684c", 0.7),     # its long side on the lane: a lighter orange-red one
     "school_siding": ("plaster", "#c6cac8", 0.3, "#bfc3c1", 1.0),     # light grey boards (their edges are geometry)
     "school_dark": ("concrete", "#686b6e", 0.5, "#4f5153", 1.0),       # anthracite plinths
