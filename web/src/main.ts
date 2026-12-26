@@ -2090,7 +2090,7 @@ addDiag(() => {
 });
 const avatars = new Avatars();
 avatars.setCasual(menu.playing === 'explore'); // no fight: everyday clothes, for whoever lets the game choose
-officerShaders.compile = precompile;
+Object.assign(officerShaders, { compile: precompile, shadows: precompileShadows });
 limpWorld(world);
 scene.add(avatars.group);
 Car.onFoot = () => (driving || riding ? avatars.obstacles() : [...avatars.obstacles(), player]);

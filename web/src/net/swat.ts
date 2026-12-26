@@ -814,6 +814,11 @@ export function shadowStandIn(): THREE.Object3D | null {
   if (!t) return null;
   return (standIn ??= new THREE.SkinnedMesh(t.near, new THREE.MeshDepthMaterial({ side: THREE.DoubleSide, map: NO_GLOW })));
 }
+/** The same for a figure in clothes of its own, whose hair is cut out of its picture (three gives that one an alpha test). */
+export function shadowOf(figure: THREE.SkinnedMesh): THREE.Object3D {
+  const m = figure.material as THREE.MeshStandardMaterial;
+  return new THREE.SkinnedMesh(figure.geometry, new THREE.MeshDepthMaterial({ side: THREE.DoubleSide, map: m.map, alphaTest: m.alphaToCoverage ? 0.5 : m.alphaTest }));
+}
 /** Everyday clothes to put on a figure (net/everyday.ts): the shapes, and what makes the material for a skin, hair and top. */
 export interface Clothes {
   of: Everyday;

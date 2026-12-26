@@ -22,7 +22,7 @@ import { signShare, solid, view } from './seeThrough';
 import type { Blow } from './limp';
 import { quick } from './quickBones';
 import { standApart } from './apart';
-import { bodyReady, buildSwat, figureRenderer, figuresPlain, hasBody, hasSwat, restSkeleton, SEAT_HIP, swatReady, type Body, type Clothes, type Outfit as SwatOutfit, type Pose, type TeamLook } from './swat';
+import { bodyReady, buildSwat, figureRenderer, figuresPlain, hasBody, hasSwat, restSkeleton, SEAT_HIP, shadowOf, swatReady, type Body, type Clothes, type Outfit as SwatOutfit, type Pose, type TeamLook } from './swat';
 import { FLAG_COLORS } from '../../shared/flagFields.mjs';
 import type { RiderFeel } from '../world/horses';
 import type { LadderHold } from '../world/playground';
@@ -31,6 +31,7 @@ import type { Guest } from '../toys/regular';
 import { GuestTrack } from './guestTrack';
 import { RopeTip, turnOver } from '../toys/turnOver';
 import { throwingHand } from '../world/inHand';
+import { asFloats } from '../world/drawAhead';
 import { ROLL } from '../../shared/falls.mjs';
 import { ROLL_TIME, rollOver, turned } from './landRoll';
 import { isOfficerName, onLang, playerName, t } from '../i18n';
@@ -166,7 +167,7 @@ export function loadOfficers(): Promise<boolean> {
 }
 let officerSettled = false;
 /** Has an officer's shader made beside the page's work, before the first is seen (main.ts). */
-export const officerShaders: { compile?: (root: THREE.Object3D) => Promise<unknown> } = {};
+export const officerShaders: { compile?: (root: THREE.Object3D) => Promise<unknown>; shadows?: (root: THREE.Object3D) => Promise<unknown> } = {};
 /** Whether loading the officer's model has ended (in, or given up), so an officer alone can come now. */
 export const officersSettled = (): boolean => officerSettled;
 /** An officer's figure, whoever's page draws it (also alone: world/police.ts): the patrol officer once its model is in, till then the uniform. */
@@ -686,6 +687,9 @@ export class Avatars {
   private dressed = 0;
   private clothes: (Clothes | null)[] = [];
   private fetching: (Promise<void> | undefined)[] = [];
+  private readonly models: THREE.Object3D[] = [];
+  /** Who is no player (guest): whether what they wear is in */
+  private readonly dressing = new Map<string, boolean>();
   /** Body `i`'s everyday clothes, or null on Low and until they are in (then the figures are made again in them). */
   private clothesOf(i: number): Clothes | null {
     const renderer = figureRenderer();
@@ -695,11 +699,15 @@ export class Avatars {
     this.fetching[i] = import('./everyday').then(async (m) => {
       const of = await m.loadEveryday(i, renderer, rest);
       if (!of) return;
+      for (const g of [of.near, of.mid]) asFloats(g); // no version of the shader made in the frame that shows the first (world/drawAhead.ts)
       const got: Clothes = { of, cloth: m.everydayCloth };
       // Its shader made beside the page's work, before the first is seen.
       const first = buildSwat('', '#ffffff', SUITS[0], hitMaterial, headBox, bodyBox, null, undefined, i, undefined, got);
-      await officerShaders.compile?.(first.root);
-      first.dispose?.();
+      const shade = shadowOf(first.root.getObjectByName('EverydayFigure') as THREE.SkinnedMesh);
+      await Promise.all([officerShaders.compile?.(first.root), officerShaders.shadows?.(shade)]);
+      // Kept for good: a shader goes when the last thing that wears it does, and the next figure had it built again in the
+      // middle of play (0.5 s, and 0.3 s for its shadow: tools/dev/late_shaders.mjs, 26 Dec 2026).
+      this.models.push(first.root, shade);
       this.clothes[i] = got;
       this.dressed++;
       this.redress();
@@ -804,6 +812,14 @@ export class Avatars {
   guest(name: string, look: string, at: Guest | null): void {
     if (!at) return this.remove(name);
     if (this.avatars.has(name)) return;
+    // Not before what they wear is in, with its shaders made: nobody changes clothes before your eyes.
+    const dressed = this.dressing.get(name);
+    if (dressed === undefined) {
+      this.setLook(name, look);
+      this.dressing.set(name, false);
+      void this.wearing(name).finally(() => this.dressing.set(name, true));
+    }
+    if (!dressed) return;
     this.setLook(name, look);
     this.add(name, '#c9b48a');
     const a = this.avatars.get(name)!;
