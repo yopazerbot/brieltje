@@ -121,7 +121,7 @@ const FAR = 90;
 const [HIPS, SHIN, FOOT, THIGH, LOWER, HAND, TOE] = ['Hips', 'LowerLegL', 'FootL', 'UpperLegL', 'LowerArmL', 'HandL', 'ToeL'].map((n) => (BODY as readonly string[]).indexOf(n));
 /** What of a leg the robe goes round: from which joint to which, how far along, and how thick it is there with a fold's depth (m) */
 const BALLS = [
-  [THIGH, SHIN, 0.6, 0.095], [THIGH, SHIN, 0.98, 0.09], [SHIN, FOOT, 0.3, 0.115], [SHIN, FOOT, 0.62, 0.1], [SHIN, FOOT, 1, 0.09],
+  [THIGH, SHIN, 0.6, 0.095], [THIGH, SHIN, 0.98, 0.09], [SHIN, FOOT, 0.3, 0.132], [SHIN, FOOT, 0.62, 0.125], [SHIN, FOOT, 1, 0.1],
   [TOE, FOOT, 1.35, 0.085], [FOOT, TOE, 1, 0.08], [FOOT, TOE, 1.55, 0.07],
 ] as const;
 
@@ -271,7 +271,7 @@ export async function loadLeads(renderer: THREE.WebGLRenderer, low: boolean): Pr
   const from = (name: string) => gltf.scene.getObjectByName(name) as THREE.Mesh | undefined;
   const one = (look: Lead): PartyFigure | null => {
     const of = (low ? [`${look}_low`] : [look, `${look}_mid`]).map(from);
-    return of.every((m) => m) ? new PartyFigure(look, of as THREE.Mesh[], pictures, { jaw: 0, smile: 0.9, brows: 0.2 }) : null;
+    return of.every((m) => m) ? new PartyFigure(look, of as THREE.Mesh[], pictures, { jaw: 0, smile: 0.1, brows: 0.1 }) : null;
   };
   const [priest, jesus] = [one('priest'), one('jesus')];
   return priest && jesus && { priest, jesus };

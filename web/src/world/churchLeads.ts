@@ -78,7 +78,7 @@ export class ChurchLeads {
     const b = f.rig.fit(m, f.rig.stands(d, clip) - 0.012 - 0.02 * on * thump(beat), f.body);
     // A bend over the decks, and his head going with the beat.
     const bar = Math.floor(beat / 4), phrase = bar % 8, nod = on * (still ? 0.05 : 0.16) * thump(beat);
-    this.lean(b, 0.1 + 0.03 * on, 0.18 + nod, f);
+    this.lean(b, 0.1 + 0.03 * on, (phrase === 7 ? 0.2 : -0.04) + nod, f); // (his eyes are on the dancers, but not while he scratches)
     // His right hand on the record: resting on its rim, and in the last bar of a phrase to and fro.
     const x = beat % 4, push = phrase === 7 ? Math.sin(x * Math.PI * 2) * Math.max(0, Math.sin(x * Math.PI * 0.5)) : 0.16 * Math.sin(beat * Math.PI * 0.5);
     this.scratch = on * push * 0.5;
@@ -93,9 +93,10 @@ export class ChurchLeads {
     if (w) this.raised(b, 0, 0.35 + 0.25 * thump(beat));
     else this.flat(b, 0, 0);
     f.rig.arm(b, 0, to[0], to[1], to[2]);
-    f.face.smile = 1;
-    f.face.jaw = still ? 0 : 0.12 * on * thump(beat / 2);
-    f.face.brows = 0.25 + 0.3 * air;
+    // (they laugh in the file: this comes on top of it)
+    f.face.smile = 0.1 + 0.15 * air;
+    f.face.jaw = still ? 0 : 0.14 * on * thump(beat / 2);
+    f.face.brows = 0.1 + 0.4 * air * thump(beat / 4);
     return b;
   }
 
@@ -125,9 +126,9 @@ export class ChurchLeads {
     const body = f.rig.fit(a, high, f.body);
     this.clapped = -1;
     if (meets && met) this.greet(f, body, g, met);
-    f.face.smile = 1;
-    f.face.jaw = still ? 0.05 : 0.16 * thump(beat / 2);
-    f.face.brows = 0.35;
+    f.face.smile = 0.1;
+    f.face.jaw = still ? 0 : 0.14 * thump(beat / 2);
+    f.face.brows = 0.3 * thump(beat / 4);
     return body;
   }
 

@@ -30,6 +30,7 @@ import crowd  # noqa: E402
 import hair_cuts  # noqa: E402
 import shod  # noqa: E402
 from crowd import SIDES, Mesh, smooth, tube  # noqa: E402
+from face_life import MAW  # noqa: E402
 from crowd_layout import CLOTH, FIXED, HAIR_AT, HANDS, PLAIN, SHOE_AT, SKIN_LAYER, hand_place, skin_place  # noqa: E402
 
 # The colour slots of web/src/world/churchParty.ts (2, 5 and 6 are cloth to the crowd's shader, 2 with folds at the elbows).
@@ -41,6 +42,10 @@ AT = (0.10, 0.40, 0.70)  # where a string's joints are, of the way down from the
 BONES = crowd.BONES + [f"Robe{k}_{j}" for k in range(STRINGS) for j in range(JOINTS)] + ["SleeveL", "SleeveR"]
 NEAR, MID, FEW = 21000, 5200, 2600
 MOST = 62000, 12000
+# How far they laugh in the file already, of MakeHuman's own widest: the corners of the mouth, how open it is, and the brows of both.
+GRIN = dict(priest=0.85, jesus=0.95)
+OPEN = dict(priest=0.75, jesus=0.95)
+GLAD = 0.5
 rnd = random.Random(24)
 
 
@@ -76,12 +81,13 @@ class Figure:
         self.hem = 0.112 if self.jesus else 0.104  # over the instep: a toe comes out under it, not through it
         self.face()
         self.alive = crowd.face_of(look, self.got, pack, self.size, "man")
+        self.glad()
         self.where = dict(marks=crowd.marks(self.got["body"]), woman=False, joints=[(T[b].x, T[b].z, -T[b].y) for b in ("Neck", "Head")])
         self.top()
         self.skin()
         self.skirt()
         (self.dressed_jesus if self.jesus else self.dressed_priest)()
-        self.alive.mouth_in(self.F)
+        self.mouth()
 
     def add(self, co, w, faces, slot):
         self.F.add(co, w if isinstance(w, list) else [w] * len(co), faces, [[(0.5, 0.5)] * len(f) for f in faces], slot, PLAIN)
@@ -115,8 +121,24 @@ class Figure:
                         p.y -= (0.0045 if self.jesus else 0.006) * k * g
                         p.z += 0.003 * k * g
                         p.z += 0.0013 * k * near(0.031, self.ez - 0.0085 * k, 0.008)  # and the lower lids with them
-                    p.z += (0.0036 * near(0.012, self.ez + 0.022 * k, 0.012) + 0.0015 * near(0.034, self.ez + 0.026 * k, 0.014)) * k
+                    p.z += ((0.0068 if self.jesus else 0.0056) * near(0.012, self.ez + 0.022 * k, 0.013) + 0.0015 * near(0.034, self.ez + 0.026 * k, 0.014)) * k
         self.head = head
+
+    def glad(self):
+        """A party: he laughs, his mouth a little open, the brows up. The page goes on from there with the beat (`ways`: tools/face_life.py)."""
+        self.still = [p.copy() for p in self.got["body"]["co"]]
+        self.laugh = lambda way: GRIN[self.look] * way["smile"] + OPEN[self.look] * way["jaw"]
+        for part, way in (("body", self.laugh(self.alive.ways) + GLAD * self.alive.ways["brow"]), ("brows", GLAD * self.alive.worn["brows"][1]["brow"])):
+            for p, (x, y, z) in zip(self.got[part]["co"], way):
+                p += Vector((x, -z, y))
+
+    def mouth(self):
+        """What shows between his lips: made between shut ones, and gone along with them."""
+        co, faces, places = self.alive.inside()
+        at, ways = self.alive.mouth
+        way = self.laugh(dict(jaw=ways[:, :3], smile=ways[:, 3:]))
+        self.alive.mouth = at + way, ways
+        self.F.add([Vector(p) + Vector((x, -z, y)) for p, (x, y, z) in zip(co, way)], [{"Head": 1} for _ in co], faces, [[(0.5, v)] * 4 for v in places], MAW, PLAIN)
 
     def top(self):
         """What covers the trunk and the arms: MakeHuman's jumper let out to a robe's width, without its picture, down to the waist."""
@@ -484,9 +506,9 @@ class Figure:
             self.add(c2, [w[(j // 6) * across + i] for j in range(len(c2))], f2, OVER)
 
     def tail(self):
-        """Its end: tucked under the cord at the right hip, it hangs from there over the robe in pleats."""
+        """Its end: tucked under the cord at the right hip, it hangs from there over the robe in pleats, and behind the hip too."""
         rows, across = 15, 21
-        for a0, a1, long, off in ((-168, -118, 0.33, 0.007), (-150, -106, 0.25, 0.012)):
+        for a0, a1, long, off in ((-226, -158, 0.29, 0.007), (-170, -118, 0.33, 0.009), (-150, -106, 0.25, 0.013)):
             co = []
             for r in range(rows):
                 t = r / (rows - 1)
@@ -501,7 +523,7 @@ class Figure:
             f = facing(co, quads(rows, across, False), lambda p: Vector((0, self.hip.y, p.z)))
             w = [self.hung(p) for p in co]
             self.add(co, w, f, OVER)
-            if off < 0.01:
+            if off < 0.008:
                 self.over.append(BVHTree.FromPolygons([p[:] for p in co], f))
             for pick in ([r * across for r in range(rows)], [r * across + across - 1 for r in range(rows)], [(rows - 1) * across + i for i in range(across)]):
                 c2, f2 = tube([co[i] for i in pick], 0.003, 6)
@@ -576,7 +598,7 @@ class Figure:
         BROAD = [(0.1 + 0.07 * i, 0.19 + 0.07 * i, 0.44, 0.71) for i in range(5)]
         spots = []
         for fa in b["faces"]:
-            pts = [b["co"][i] for i in fa]
+            pts = [self.still[i] for i in fa]  # (where it grows goes by the face at rest)
             if min(b["w"][i].get("Head", 0) for i in fa) < 0.35:
                 continue
             m = sum(pts, Vector()) / len(pts)
@@ -593,9 +615,9 @@ class Figure:
             mouth = abs(m.z - mz) < 0.0115 * k and x < 0.031
             edge = -0.061 - 0.027 * math.exp(-((x / 0.036) ** 2)) + 0.030 * smooth((x - 0.045) / 0.02)
             if dz < edge and not mouth and m.z < mz - 0.008 * k + 0.05 * k * smooth((x - 0.028) / 0.012):
-                spots.append((pts, nr, ar, "beard", tuple(fa)))
+                spots.append(([b["co"][i] for i in fa], nr, ar, "beard", tuple(fa)))
             elif mz + 0.0085 * k < m.z < nose.z - 0.005 * k and x < 0.031:
-                spots.append((pts, nr, ar, "lip", tuple(fa)))
+                spots.append(([b["co"][i] for i in fa], nr, ar, "lip", tuple(fa)))
         full = self.full = {}
         # Under the locks a ground of the same hair, close on the skin, so that none of it shows between them.
         ids, faces = {}, []
@@ -657,7 +679,7 @@ class Figure:
         for i in range(170):
             p, nr = pick("lip")
             sg = 1 if p.x > 0 else -1
-            card(p, nr, rnd.uniform(0.011, 0.019) * k, 0.0048 * k * rnd.uniform(0.8, 1.2), 0.3, False, side=sg * rnd.uniform(0.6, 1.4), segs=2)
+            card(p, nr, rnd.uniform(0.008, 0.013) * k, 0.0048 * k * rnd.uniform(0.8, 1.2), 0.3, False, side=sg * rnd.uniform(1.1, 2.2), segs=2)  # (off the lips: they laugh)
 
     # ---- The priest.
     def dressed_priest(self):
