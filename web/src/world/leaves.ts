@@ -111,17 +111,17 @@ export function leafTexture(): THREE.DataTexture {
  * (thin leaves glow yellow-green against the light; 0 for none). `wood`: a GLSL global, 1 where the pixel is a twig, which
  * lets nothing through and takes less of the sun.
  */
-export function leafLight(fragmentShader: string, through = 0, wood = ''): string {
+export function leafLight(fragmentShader: string, through: number | string = 0, wood = ''): string {
   return fragmentShader
     .replace(
       '#include <lights_physical_pars_fragment>',
       `#include <lights_physical_pars_fragment>
       void RE_Direct_Leaf(const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight) {
         float leafSun = dot(geometryNormal, directLight.direction);
-        ${through > 0
+        ${through !== 0
           ? `// Lit from behind, the light through the leaves: yellower, strongest looking towards the sun.
         float leafBack = max(0.0, -leafSun) * (0.35 + 0.65 * max(0.0, dot(-geometryViewDir, directLight.direction)));
-        reflectedLight.directDiffuse += leafBack * ${through.toFixed(3)}${wood && ` * (1.0 - ${wood})`} * directLight.color * BRDF_Lambert(material.diffuseContribution) * vec3(1.25, 1.3, 0.55);`
+        reflectedLight.directDiffuse += leafBack * ${typeof through === 'number' ? through.toFixed(3) : through}${wood && ` * (1.0 - ${wood})`} * directLight.color * BRDF_Lambert(material.diffuseContribution) * vec3(1.25, 1.3, 0.55);`
           : ''}
         ${wood && `// Twigs are round and stand in each other's shade: no side of a bare crown takes the sun as a ball does.
         leafSun = mix(leafSun, 0.1 + 0.3 * saturate(leafSun), ${wood});`}

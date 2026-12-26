@@ -680,23 +680,24 @@ export function clearGlass<T extends THREE.MeshStandardMaterial>(m: T, f0 = 0.08
   m.onBeforeCompile = (shader, renderer) => {
     before.call(m, shader, renderer);
     probeOn(shader);
-    shader.uniforms.glassClear = clear;
+    // Numbers, not text: one shader for every sort of this glass.
+    Object.assign(shader.uniforms, { glassClear: clear, glassF0: { value: f0 }, glassOwn: { value: clear === glass.clear ? 0 : 1 } });
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float glassClear;')
-      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\nmaterial.specularColor = vec3( ${f0.toFixed(3)} );\nmaterial.specularColorBlended = material.specularColor;`)
+      .replace('#include <common>', '#include <common>\nuniform float glassClear, glassF0, glassOwn;')
+      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularColor = vec3( glassF0 );\nmaterial.specularColorBlended = material.specularColor;')
       .replace(
         '#include <opaque_fragment>',
         `#include <opaque_fragment>
         {
           // As much is covered as is reflected (fresnel, with the glass's own tint on top); the rest shows through.
           float gcNV = saturate( dot( geometryNormal, geometryViewDir ) );
-          float gcF = glassClear * ( ${f0.toFixed(3)} + ${(1 - f0).toFixed(3)} * pow( 1.0 - gcNV, 5.0 ) );
+          float gcF = glassClear * ( glassF0 + ( 1.0 - glassF0 ) * pow( 1.0 - gcNV, 5.0 ) );
           float gcA = clamp( diffuseColor.a + ( 1.0 - diffuseColor.a ) * gcF + 0.25 * glassWater, 0.0, 1.0 );
-          gl_FragColor = vec4( ( totalDiffuse * diffuseColor.a${clear === glass.clear ? '' : ' * glassClear'} + totalSpecular * max( glassClear, 0.4 * glassWater ) + totalEmissiveRadiance ) / max( gcA, 0.01 ), gcA );
+          gl_FragColor = vec4( ( totalDiffuse * diffuseColor.a * mix( 1.0, glassClear, glassOwn ) + totalSpecular * max( glassClear, 0.4 * glassWater ) + totalEmissiveRadiance ) / max( gcA, 0.01 ), gcA );
         }`,
       );
   };
-  m.customProgramCacheKey = () => `${key}|clearGlass${f0 === 0.08 ? '' : f0}${clear === glass.clear ? '' : ' indoors'}`;
+  m.customProgramCacheKey = () => `${key}|clearGlass`;
   m.needsUpdate = true;
   return m;
 }

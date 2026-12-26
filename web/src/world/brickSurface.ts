@@ -76,7 +76,10 @@ const SURFACE = /* glsl */ `
     float brBrick = mix(clamp(brCover.x * brCover.y, 0.0, 1.0), 0.948 * 0.82, smoothstep(0.45, 0.75, brPx.y));
     float brNear = 1.0 - smoothstep(0.2, 0.55, max(brPx.x, brPx.y));
     // How much of it the wall's own colour takes: clay all, grey brick half, white paint and black little.
-    vec3 brWall = BR_WALL;
+    vec3 brWall = diffuse;
+    #ifdef USE_COLOR
+    brWall *= vColor.rgb;
+    #endif
     float brMax = max(brWall.r, max(brWall.g, brWall.b));
     float brMin = min(brWall.r, min(brWall.g, brWall.b));
     float brClay = smoothstep(0.08, 0.4, (brMax - brMin) / max(brMax, 1e-3));
@@ -203,8 +206,7 @@ export function brickSurface<T extends THREE.Material>(m: T, facade = false): T 
   if (detail) m.defines = { ...m.defines, BRICK_DETAIL: '' };
   const before = m.onBeforeCompile;
   const key = m.customProgramCacheKey.bind(m);
-  const wall = (m as unknown as THREE.MeshStandardMaterial).vertexColors ? '(diffuse * vColor.rgb)' : 'diffuse';
-  const surface = SURFACE.replace('BR_WALL', wall).replaceAll('BR_RENDER', facade ? 'vFacade' : '0.0');
+  const surface = SURFACE.replaceAll('BR_RENDER', facade ? 'vFacade' : '0.0');
   m.onBeforeCompile = (shader, renderer) => {
     before.call(m, shader, renderer);
     shader.fragmentShader = shader.fragmentShader

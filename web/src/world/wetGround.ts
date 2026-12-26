@@ -129,7 +129,8 @@ export const SOAKS: WetLook = { dark: 0.58, pools: 0.3, gloss: 0.3, matte: 0.22 
  */
 export const EARTH: WetLook = { dark: 0.52, pools: 0.55, gloss: 0.3, mirror: 0.1, matte: 0.3 };
 
-const num = (v: number | string) => (typeof v === 'number' ? v.toFixed(3) : v);
+/** A number comes as a uniform (`wetHow`: dark, pools, gloss, mirror), so grounds that only differ in it share a shader; an expression as it is. */
+const num = (v: number | string, at: 'x' | 'y' | 'z' | 'w') => (typeof v === 'number' ? `wetHow.${at}` : v);
 
 /** After the surface's colour, roughness and normal are known: wetter, darker, smoother; puddles flat, dark and mirror-like. */
 const surface = (look: Required<WetLook>) => /* glsl */ `
@@ -147,7 +148,7 @@ if ( wetAmount > 0.0 ) {
     // Damp first in the low spots, the high ones dry first.
     wetK = wetUp * clamp( wetAmount * 1.7 - ( 1.0 - wetLow ) * 0.7, 0.0, 1.0 );
     // Puddles: the deepest hollows fill first and dry last; only where it is flat.
-    float wetLevel = smoothstep( 0.3, 1.0, wetAmount ) * ${num(look.pools)} * smoothstep( 0.94, 0.985, wetN.y );
+    float wetLevel = smoothstep( 0.3, 1.0, wetAmount ) * ${num(look.pools, 'y')} * smoothstep( 0.94, 0.985, wetN.y );
     if ( wetLevel > 0.0 ) {
       float wetEdge = 1.0 - 0.42 * wetLevel;
       wetPuddle = smoothstep( wetEdge, wetEdge + 0.045, wetLow );
@@ -158,9 +159,9 @@ if ( wetAmount > 0.0 ) {
     float wetOpen = 1.0 - shelterOver( wetAt ).x;
     wetK *= wetOpen;
     wetPuddle *= smoothstep( 0.5, 1.0, wetOpen );
-    diffuseColor.rgb *= mix( 1.0, ${num(look.dark)}, wetK ) * ( 1.0 - 0.55 * wetPuddle );
+    diffuseColor.rgb *= mix( 1.0, ${num(look.dark, 'x')}, wetK ) * ( 1.0 - 0.55 * wetPuddle );
     #ifdef STANDARD
-      roughnessFactor = mix( roughnessFactor, mix( roughnessFactor, clamp( roughnessFactor * 0.35, 0.1, 0.32 ), ${num(look.gloss)} ), wetK );
+      roughnessFactor = mix( roughnessFactor, mix( roughnessFactor, clamp( roughnessFactor * 0.35, 0.1, 0.32 ), ${num(look.gloss, 'z')} ), wetK );
       roughnessFactor = mix( roughnessFactor, 0.02, wetPuddle );
     #endif
     // Water fills the grain: the relief flattens; a puddle is flat but for the rings.
@@ -181,7 +182,7 @@ if ( wetAmount > 0.0 ) {
  * Where the light is put together: the reflection is the mirror's picture (Medium and up), sharp on a puddle, blurred
  * and smeared towards the eye on damp ground. Before three's lights_fragment_end, which weighs it by the angle (fresnel).
  */
-const light = (mirror: number) => /* glsl */ `
+const LIGHT = /* glsl */ `
 #if defined( RE_IndirectSpecular )
 if ( wetMirrorOn > 0.0 && wetK + wetPuddle > 0.0 ) {
   vec4 wetM = wetMirrorMatrix * vec4( wetAt, 1.0 );
@@ -195,7 +196,7 @@ if ( wetMirrorOn > 0.0 && wetK + wetPuddle > 0.0 ) {
     float wetLen = wetRough * 0.09;
     wetPicture = wetPicture * 0.4 + 0.3 * ( textureLod( wetMirror, wetUv + vec2( 0.0, wetLen ), wetLod ).rgb + textureLod( wetMirror, wetUv - vec2( 0.0, wetLen ), wetLod ).rgb );
   }
-  wetMirrorW = clamp( wetPuddle + wetK * ${mirror.toFixed(3)}, 0.0, 1.0 ) * wetIn.x * wetIn.y;
+  wetMirrorW = clamp( wetPuddle + wetK * wetHow.w, 0.0, 1.0 ) * wetIn.x * wetIn.y;
   radiance = mix( radiance, min( wetPicture, vec3( 20000.0 ) ), wetMirrorW );
 }
 #endif
@@ -221,10 +222,12 @@ export function wetOn(shader: Shader, look: WetLook = {}): void {
     wetMirror: wet.mirror, wetMirrorMatrix: wet.mirrorMatrix, wetMirrorOn: wet.mirrorOn, wetMatte: { value: look.matte ?? 1 },
   });
   const full: Required<WetLook> = { hollow: '0.0', dark: 0.55, pools: 1, gloss: 1, mirror: 1, matte: 1, ...look };
+  const own = (v: number | string) => (typeof v === 'number' ? v : 0);
+  shader.uniforms.wetHow = { value: new THREE.Vector4(own(full.dark), own(full.pools), own(full.gloss), full.mirror) };
   shader.fragmentShader = f
-    .replace('#include <common>', `#include <common>\n${PARS}\nuniform float wetMatte;`)
+    .replace('#include <common>', `#include <common>\n${PARS}\nuniform float wetMatte;\nuniform vec4 wetHow;`)
     .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${surface(full)}`)
-    .replace('#include <lights_fragment_end>', `${light(full.mirror)}\n#include <lights_fragment_end>\nreflectedLight.directSpecular *= mix( wetMatte, 1.0, max( wetK * 0.6, wetPuddle ) );`)
+    .replace('#include <lights_fragment_end>', `${LIGHT}\n#include <lights_fragment_end>\nreflectedLight.directSpecular *= mix( wetMatte, 1.0, max( wetK * 0.6, wetPuddle ) );`)
     .replace('#include <dithering_fragment>', f.includes(CLAMP) ? '#include <dithering_fragment>' : `${CLAMP}\n#include <dithering_fragment>`);
 }
 
@@ -240,7 +243,7 @@ export function wetty<T extends THREE.Material>(m: T, look: WetLook = {}): T {
     before.call(m, shader, renderer);
     wetOn(shader, look);
   };
-  m.customProgramCacheKey = () => `${key}|wet${[look.pools, look.dark, look.gloss].join()}`;
+  m.customProgramCacheKey = () => `${key}|wet${[look.hollow, look.pools, look.dark, look.gloss].filter((v) => typeof v === 'string').join()}`;
   m.needsUpdate = true;
   return m;
 }

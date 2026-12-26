@@ -160,6 +160,7 @@ export class BankPlants {
     const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide });
     m.onBeforeCompile = (shader) => {
       shader.uniforms.bpReach = this.reachUniform;
+      Object.assign(shader.uniforms, { bpKind: { value: new THREE.Vector2(HEIGHT[kind], SWAY[kind]) }, bpThrough: { value: THROUGH[kind] } });
       shader.uniforms.windTime = wind.time;
       shader.uniforms.windStrength = wind.strength;
       Object.assign(shader.uniforms, { windDir: wind.dir, windSpeed: wind.speed });
@@ -177,6 +178,7 @@ export class BankPlants {
           ${PLANT_YEAR_GLSL}
           ${WASH_GLSL}
           uniform float bpReach;
+          uniform vec2 bpKind;
           uniform float windTime;
           uniform float windStrength;
           uniform vec2 windDir;
@@ -191,20 +193,20 @@ export class BankPlants {
           {
             // The wind's lean, more towards the top; gusts rolling over the land as in the trees (world/wind.ts).
             vec2 dir = windDir;
-            float h = max(0.0, transformed.y) / ${HEIGHT[kind].toFixed(2)};
+            float h = max(0.0, transformed.y) / bpKind.x;
             float gust = windSpeed * (0.55 + 0.45 * sin(windTime * 0.23 - dot(bpRoot.xz, dir) * 0.012));
             float lean = (0.55 + 0.45 * sin(windTime * 1.7 + bpRoot.x * 0.5 + bpRoot.z * 0.37)) * gust * h * h
               + 0.18 * h * h * h * sin(windTime * 4.3 + bpRoot.x * 1.3 - bpRoot.z * 0.7);
-            vec3 w = vec3(dir.x, 0.0, dir.y) * lean * ${SWAY[kind].toFixed(3)} * windStrength;
+            vec3 w = vec3(dir.x, 0.0, dir.y) * lean * bpKind.y * windStrength;
             // A helicopter's rotor wash: bent outward, the tops the most (world/rotorWash.ts).
             vec3 bpWash = washAt(bpRoot.xz);
-            w += vec3(bpWash.x, 0.0, bpWash.y) * h * h * ${(HEIGHT[kind] * 0.7).toFixed(3)};
-            transformed.y -= (length(bpWash.xy) + 0.5 * bpWash.z) * h * h * ${(HEIGHT[kind] * 0.25).toFixed(3)};
+            w += vec3(bpWash.x, 0.0, bpWash.y) * h * h * 0.7 * bpKind.x;
+            transformed.y -= (length(bpWash.xy) + 0.5 * bpWash.z) * h * h * 0.25 * bpKind.x;
             vec3 c0 = instanceMatrix[0].xyz;
             vec3 c2 = instanceMatrix[2].xyz;
             transformed.x += dot(w, c0) / dot(c0, c0);
             transformed.z += dot(w, c2) / dot(c2, c2);
-            transformed.y -= 0.25 * lean * lean * ${SWAY[kind].toFixed(3)} * windStrength;
+            transformed.y -= 0.25 * lean * lean * bpKind.y * windStrength;
           }
           // Grown in towards the edge of the reach: nothing pops in or out.
           transformed *= smoothstep(bpReach, bpReach * 0.72, distance(cameraPosition, bpRoot));
@@ -232,10 +234,10 @@ export class BankPlants {
           }`
             : ''}`,
         );
-      shader.fragmentShader = leafLight(shader.fragmentShader, THROUGH[kind])
+      shader.fragmentShader = leafLight(shader.fragmentShader, 'bpThrough')
         // Both faces of a blade lit alike, by the clump's shape.
         .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n#ifdef DOUBLE_SIDED\nnormal *= faceDirection;\n#endif')
-        .replace('#include <common>', '#include <common>\nvarying vec2 vBpLight;')
+        .replace('#include <common>', '#include <common>\nvarying vec2 vBpLight;\nuniform float bpThrough;')
         .replace(
           '#include <lights_fragment_end>',
           `#include <lights_fragment_end>
@@ -243,7 +245,7 @@ export class BankPlants {
           reflectedLight.indirectDiffuse *= vBpLight.y;`,
         );
     };
-    m.customProgramCacheKey = () => `bankPlants|${kind}|${!!shade}`;
+    m.customProgramCacheKey = () => `bankPlants|${!!shade}`; // one shader for the five kinds: their numbers are uniforms
     return m;
   }
 

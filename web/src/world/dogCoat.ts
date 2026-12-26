@@ -28,14 +28,14 @@ varying float vHair;
 flat varying float vPart;
 flat varying float vSaddle;
 ${FUR_REACH}`;
-const skin = (layers: number) => /* glsl */ `
+const SKIN = /* glsl */ `
 mat4 vSkin = vSkinAt(aAnim.x) * (1.0 - aAnim.z) + vSkinAt(aAnim.y) * aAnim.z;
 objectNormal = normalize(mat3(vSkin) * dN.xyz);
 vRest = position;
 vMask = dMask;
 vPart = floor(dN.w * 127.0 + 0.5);
 vHair = dFlow.w * ${FUR_MAX.toFixed(3)};
-vUp = float(gl_InstanceID % ${layers}) / ${(layers - 1).toFixed(1)};
+vUp = float(gl_InstanceID % uLayers) / float(uLayers - 1);
 vSlot = 2.0;
 vRow = aAnim.w;
 vShade = 1.0;
@@ -97,10 +97,10 @@ reflectedLight.directDiffuse *= 0.6 + 0.4 * vMask.w;
 function coat(base: CrowdBase, hair: THREE.Data3DTexture, layers: number): THREE.MeshStandardMaterial {
   const m = softCut(new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.9, metalness: 0 }));
   m.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { uBones: { value: base.bones }, uWrap: { value: base.wrap }, uRowW: { value: base.rowW }, uPal: { value: base.palette }, uHairs: { value: hair } });
+    Object.assign(shader.uniforms, { uBones: { value: base.bones }, uWrap: { value: base.wrap }, uRowW: { value: base.rowW }, uPal: { value: base.palette }, uHairs: { value: hair }, uLayers: { value: layers } });
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\n${base.vertPars}\n${VERT}`)
-      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${skin(layers)}`)
+      .replace('#include <common>', `#include <common>\n${base.vertPars}\nuniform int uLayers;\n${VERT}`)
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${SKIN}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${PLACE}`);
     shader.fragmentShader = hazed(shader.fragmentShader, 'vFade')
       .replace('#include <common>', `#include <common>\n${FRAG}`)
@@ -109,7 +109,7 @@ function coat(base: CrowdBase, hair: THREE.Data3DTexture, layers: number): THREE
       .replace('#include <lights_physical_pars_fragment>', FUR_LIGHT)
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>\n${SKY}`);
   };
-  m.customProgramCacheKey = () => `dog-coat-${layers}`;
+  m.customProgramCacheKey = () => 'dog-coat';
   return m;
 }
 
