@@ -1,8 +1,9 @@
 # A LAN night on this computer (lan.cmd runs this; lan/compose.yaml, lan/Dockerfile, lan/Caddyfile, lan/network.ps1).
-# Finds the network the players are on, fixes what in Windows would keep them out, asks for tonight's admin password
-# (not shown, not saved), starts the game's container and Caddy in front of it, and shows the address players type.
-# While it runs it keeps an eye on the network: a new address (another network, a new lease) moves the name along.
-# Enter or Q stops both. Tonight's data stays in a Docker volume.
+# Finds the network the players are on, fixes what in Windows would keep them out, takes the admin password (asked once,
+# not shown, kept encrypted for this Windows account when you say so), starts the game's container and Caddy in front of
+# it, and shows the address players type. While it runs it keeps an eye on the network: a new address (another network, a
+# new lease) moves the name along, and it keeps this computer awake. Enter twice stops it. Tonight's data stays in a
+# Docker volume. The icon on the desktop (lan/shortcut.ps1, lan/launch.ps1) runs this too.
 #
 #   lan.cmd                          https://lan.brieltje.be: a certificate from Let's Encrypt, the name in Cloudflare
 #   lan.cmd -Address 192.168.1.10    the address the name points at, instead of the one it picks
@@ -10,12 +11,17 @@
 #   lan.cmd -NewToken                type the Cloudflare token again
 #   lan.cmd -Staging                 Let's Encrypt's test service (browsers don't trust it: only for trying out)
 #   lan.cmd -Http [-Port 8090]       plain http on this computer's address: no name, no certificate
+#   lan.cmd -NewPassword             ask for the admin password again, and keep the new one
+#   lan.cmd -ForgetPassword          throw the kept admin password away, then ask for one
+#   lan.cmd -Open                    open the host page (and the dashboard) in the browser once the server answers
+#   lan.cmd -Image brieltje-lan:x    start an image that is there already: nothing is built or fetched (lan/launch.ps1)
 #   lan.cmd -StopAfter 30            stop by itself after so many minutes (a test run)
 #   lan.cmd -Monitor [-MonitorPort 3030]  also Prometheus and Grafana: the server's dashboards at http://localhost:3030,
 #                                    on this computer only (lan/monitor/README.md)
 #
 # Without internet it uses the certificate it has; without one either, it offers plain http (never by itself).
-# A test run beside a real one: COMPOSE_PROJECT_NAME (its own containers and volumes) and LAN_GAME_PORT (the game's port).
+# A test run beside a real one: COMPOSE_PROJECT_NAME (its own containers and volumes), LAN_GAME_PORT (the game's port),
+# LOCALAPPDATA (its own passwords and logs) and LAN_CADDY (a Caddy that is built already).
 param(
   [string]$Domain = 'lan.brieltje.be',
   [string]$Address = '',
@@ -25,17 +31,21 @@ param(
   [switch]$Staging,
   [int]$StopAfter = 0,
   [switch]$Monitor,
-  [ValidateRange(1024, 65535)][int]$MonitorPort = 3030
+  [ValidateRange(1024, 65535)][int]$MonitorPort = 3030,
+  [switch]$NewPassword,
+  [switch]$ForgetPassword,
+  [switch]$Open,
+  [string]$Image = '',
+  [scriptblock]$OnReady = $null # lan/launch.ps1: run once the server answers
 )
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 . (Join-Path $PSScriptRoot 'network.ps1')
+. (Join-Path $PSScriptRoot 'screen.ps1')
+. (Join-Path $PSScriptRoot 'ready.ps1')
 $compose = Join-Path $PSScriptRoot 'compose.yaml'
 $gamePort = 18080 # the game's own port, open to this computer only (compose.yaml); players come in through Caddy
 if ($env:LAN_GAME_PORT -match '^\d{4,5}$') { $gamePort = [int]$env:LAN_GAME_PORT }
-# -Monitor: the compose profile with Prometheus and Grafana (compose.yaml), and the game's numbers for Prometheus.
-$profileArgs = @()
-if ($Monitor) { $profileArgs = @('--profile', 'monitor') }
 # Caddy with its Cloudflare add-on, built from these versions in Docker on the first start and kept in $own (outside
 # the repository). Go checks every module it fetches against its public checksum database.
 $caddyVersion = '2.11.9'
@@ -45,15 +55,53 @@ $own = Join-Path $env:LOCALAPPDATA 'brieltje-lan'
 $arch = 'amd64'
 if ($env:PROCESSOR_IDENTIFIER -match '^ARM') { $arch = 'arm64' } # e.g. "ARMv8 (64-bit) Family 8 ..."
 $caddy = Join-Path $own "caddy-$caddyVersion-cloudflare-$cloudflareVersion-$arch.exe"
+if ($env:LAN_CADDY -and (Test-Path $env:LAN_CADDY)) { $caddy = $env:LAN_CADDY }
 $tokenFile = Join-Path $own 'cloudflare-token.dpapi'
+$passwordFile = Join-Path $own 'admin-password.dpapi'
+$pausedFile = Join-Path $own 'paused-service.txt'
+$script:paused = $false
 $caddyData = Join-Path $own 'caddy'
 $caddyLog = Join-Path $own 'caddy.log'
+$monitorLog = Join-Path $own 'monitor.log'
+$dashboard = "http://localhost:$MonitorPort/d/brieltje-game-night?kiosk"
 $interactive = -not [Console]::IsInputRedirected
 $line = '-' * 64
 
 function Get-Plain([Security.SecureString]$s) {
   $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($s)
   try { return [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr) } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
+}
+
+# The admin password: kept encrypted for this Windows account on this computer (DPAPI, as the Cloudflare token), so a
+# start needs nobody at the keyboard. $null when none is kept or this account can't read it (another account, a reset).
+function Get-KeptPassword {
+  if (-not (Test-Path $passwordFile)) { return $null }
+  try {
+    $kept = Get-Content $passwordFile | ConvertTo-SecureString -ErrorAction Stop
+    if ($kept.Length -ge 8) { return $kept }
+  } catch {}
+  return $null
+}
+
+# Asked twice: nothing shows while typing, and a typing mistake would be kept for weeks.
+function Read-NewPassword {
+  Write-Host "`nThe admin password: you log in with it as admin on the host page. Take another one than on brieltje.be."
+  while ($true) {
+    $first = Read-Host -AsSecureString 'The admin password (at least 8 characters, not shown)'
+    if ($first.Length -lt 8) { Write-Host 'Too short. Try again.'; continue }
+    $second = Read-Host -AsSecureString 'The same again'
+    if ((Get-Plain $first) -cne (Get-Plain $second)) { Write-Host 'Those two were not the same. Try again.'; continue }
+    break
+  }
+  $keep = Read-Host 'Keep it for the next start, encrypted for this Windows account? [Y/n]'
+  if (-not $keep -or $keep -match '^(y|j)') {
+    $first | ConvertFrom-SecureString | Set-Content -Path $passwordFile -Encoding ASCII
+    Write-Host 'Kept. To change it or throw it away: press M when the icon starts (or lan.cmd -NewPassword, -ForgetPassword).'
+  } elseif (Test-Path $passwordFile) {
+    Remove-Item -Force $passwordFile
+    Write-Host 'Not kept, and the old one is thrown away.'
+  }
+  return $first
 }
 
 # The game's container, over https (secure cookies) or plain http. The password reaches only the container.
@@ -63,23 +111,51 @@ function Start-Game([bool]$overHttp) {
   if ($overHttp) { $env:LAN_NODE_ENV = '' } else { $env:LAN_NODE_ENV = 'production' }
   $env:LAN_METRICS_PORT = ''
   if ($Monitor) { $env:LAN_METRICS_PORT = '9464'; $env:LAN_GRAFANA_PORT = "$MonitorPort" }
+  $how = @('--build')
+  $words = 'auto'
+  if ($script:Image) { $env:LAN_IMAGE = $script:Image; $how = @('--no-build', '--pull', 'never'); $words = 'quiet' }
   try {
-    docker compose -f $compose @profileArgs up --build --detach --wait
-    if ($LASTEXITCODE -ne 0) { return $false }
-    # Grafana's admin takes tonight's password (its first start took it from the environment; later starts keep the old
-    # one in their volume): handed over on stdin, never on a command line, in a file or on the screen.
-    if ($Monitor) {
-      $OutputEncoding = [Text.UTF8Encoding]::new($false)
-      $ErrorActionPreference = 'Continue' # its chatter on stderr is no error (Windows PowerShell would make it one)
-      $env:ADMIN_PASSWORD | docker compose -f $compose @profileArgs exec -T grafana grafana cli admin reset-admin-password --password-from-stdin *> $null
-      $set = $LASTEXITCODE -eq 0
-      $ErrorActionPreference = 'Stop'
-      if (-not $set) { Write-Host 'Grafana kept its old admin password (setting tonight''s did not work).' }
-    }
-    return $true
+    # Only the game: the dashboards come after it, on their own (Start-Monitor).
+    docker compose --progress $words -f $compose up @how --detach --wait game
+    return $LASTEXITCODE -eq 0
   } finally {
     Remove-Item Env:ADMIN_PASSWORD -ErrorAction SilentlyContinue
   }
+}
+
+# -Monitor: Prometheus and Grafana (compose.yaml, the profile `monitor`), in a process of their own once the game
+# answers. The game, the players' address and the host page never wait for them, and never fail with them.
+function Start-Monitor {
+  $env:ADMIN_PASSWORD = Get-Plain $script:password
+  $pull = 'missing'
+  if (-not $online) { $pull = 'never' } # their images are on this computer after the first time
+  try {
+    $p = Start-Process docker -NoNewWindow -PassThru -RedirectStandardOutput "$monitorLog.out" -RedirectStandardError $monitorLog -ArgumentList @(
+      'compose', '-f', "`"$compose`"", '--profile', 'monitor', 'up', '--pull', $pull, '--detach', '--wait', '--wait-timeout', '180', 'prometheus', 'grafana')
+    $null = $p.Handle # Windows PowerShell gives no exit code afterwards without this
+    return $p
+  } catch { return $null } finally {
+    Remove-Item Env:ADMIN_PASSWORD -ErrorAction SilentlyContinue
+  }
+}
+
+# Once those two are up: Grafana's admin takes the same password as the game's (its first start took it from the
+# environment; later starts keep the old one in their volume). Handed over on stdin, never on a command line, in a file
+# or on the screen. Then the dashboard opens. One line when it didn't work; the game goes on either way.
+function Complete-Monitor($proc) {
+  if (-not $proc -or $proc.ExitCode -ne 0) {
+    Write-Host "$(Get-Date -Format HH:mm) The dashboards did not start. The game does not need them. (Why: $monitorLog)"
+    return
+  }
+  $env:ADMIN_PASSWORD = Get-Plain $script:password
+  $OutputEncoding = [Text.UTF8Encoding]::new($false)
+  $ErrorActionPreference = 'Continue' # its chatter on stderr is no error (Windows PowerShell would make it one)
+  try {
+    $env:ADMIN_PASSWORD | docker compose -f $compose --profile monitor exec -T grafana grafana cli admin reset-admin-password --password-from-stdin *> $null
+    if ($LASTEXITCODE -ne 0) { Write-Host 'Grafana kept its old admin password (setting this one did not work).' }
+  } finally { Remove-Item Env:ADMIN_PASSWORD -ErrorAction SilentlyContinue }
+  Write-Host "$(Get-Date -Format HH:mm) The dashboards are up: $dashboard  (this computer only; admin, the same password)"
+  if ($Open) { Start-Process $dashboard }
 }
 
 # Stops the game and the dashboards. Compose reads the whole file for that too, and refuses it without a password: any
@@ -88,7 +164,7 @@ function Stop-Game {
   $env:ADMIN_PASSWORD = 'only-to-stop'
   $ErrorActionPreference = 'Continue'
   try {
-    docker compose -f $compose --profile monitor stop
+    docker compose --progress quiet -f $compose --profile monitor stop
     return $LASTEXITCODE -eq 0
   } finally { Remove-Item Env:ADMIN_PASSWORD -ErrorAction SilentlyContinue }
 }
@@ -114,10 +190,10 @@ function Start-Caddy([bool]$overHttp) {
   }
 }
 
-# Waits until Caddy answers on the players' address. True when it does.
+# Waits until Caddy answers on this computer's own address on the network, not only inside it. True when it does.
 function Wait-Caddy($proc, [bool]$overHttp, [int]$seconds) {
-  if ($overHttp) { $url = "http://127.0.0.1:$Port/"; $resolve = @() }
-  else { $url = "https://$Domain/"; $resolve = @('--resolve', "${Domain}:443:127.0.0.1") }
+  if ($overHttp) { $url = "http://$($net.Address):$Port/"; $resolve = @() }
+  else { $url = "https://$Domain/"; $resolve = @('--resolve', "${Domain}:443:$($net.Address)") }
   $insecure = @()
   if ($Staging) { $insecure = @('-k') }
   $deadline = (Get-Date).AddSeconds($seconds)
@@ -154,6 +230,8 @@ function Show-Addresses([bool]$overHttp, $net, $nets) {
     $real = @($nets | Where-Object { -not $_.Virtual })
     if ($real) {
       Write-Host "Players type this in their browser (same network):`n"
+      Show-Big ('{0}:{1}' -f $net.Address, $Port)
+      Write-Host ''
       foreach ($n in $real) { Write-Host ("    http://{0}:{1}    ({2})" -f $n.Address, $Port, $n.Alias) }
     } else {
       Write-Host "No network found: only this computer can play (http://localhost:$Port)."
@@ -161,15 +239,33 @@ function Show-Addresses([bool]$overHttp, $net, $nets) {
     $base = "http://localhost:$Port"
   } else {
     Write-Host "Players type this in their browser (same network):`n"
-    Write-Host "    https://$Domain"
+    Show-Big $Domain
+    Write-Host "`n    https://$Domain"
     Write-Host "`n  (this computer: $($net.Address) on $($net.Alias))"
     $base = "https://$Domain"
   }
   Write-Host "`nYou, the host:   $base/admin/  (log in as admin), then Host"
   Write-Host "Watch players:   $base/admin/watch/  (one player or up to four side by side)"
   Write-Host "The big screen:  $base/admin/scores/  (F for full screen)"
-  if ($Monitor) { Write-Host "The server:      http://localhost:$MonitorPort/d/brieltje-game-night?kiosk  (this computer only; admin, tonight's password)" }
+  if ($Monitor) { Write-Host "The server:      $dashboard  (this computer only; admin, the same password)" }
   Write-Host $line
+}
+
+# How long the certificate lasts, and in good time what to do when it ends before the night (Get-NightDate).
+function Show-Certificate([datetime]$end) {
+  $days = [int][Math]::Floor(($end - (Get-Date)).TotalDays)
+  Write-Host ("Certificate for {0}: valid until {1:d MMM yyyy} ({2} days)." -f $Domain, $end, $days)
+  $renew = Get-CertificateRenewal $caddyData $Domain $Staging
+  $night = Get-NightDate
+  $late = $night -and $end -lt $night.AddDays(1)
+  if ($renew -and $renew -le (Get-Date)) {
+    if ($online) { Write-Host '  It is time for a new one: Caddy fetches it by itself in the next minutes. This window says when it is there.' }
+    else { Write-Host '  It is time for a new one. Start this once with internet, so Caddy fetches it.' -ForegroundColor Yellow }
+  } elseif ($late -and $renew) {
+    Write-Host ("  That is before the night of {0:d MMM}. Start this once with internet on or after {1:d MMM}: a new one of 90 days then comes by itself." -f $night, $renew.Date.AddDays(1)) -ForegroundColor Yellow
+  } elseif ($days -lt 21 -and -not $online) {
+    Write-Host '  Under three weeks: start once with internet before the night, so Caddy renews it.' -ForegroundColor Yellow
+  }
 }
 
 Write-Host "`nBrieltje: a LAN night on this computer`n"
@@ -215,15 +311,11 @@ if (-not $net) {
   exit 1
 }
 Write-Host ('Players'' network: {0}' -f (Format-LanNetwork $net))
-Repair-Windows $net $caddy $interactive
-
 # Plain http when there's no other way: no internet and no certificate.
 if (-not $Http) {
   $end = Get-CertificateEnd $caddyData $Domain $Staging
   if ($end -and $end -gt (Get-Date)) {
-    $days = [int]($end - (Get-Date)).TotalDays
-    Write-Host ("Certificate for {0}: valid until {1:d MMM yyyy} ({2} days)." -f $Domain, $end, $days)
-    if ($days -lt 21 -and -not $online) { Write-Host '  Under three weeks: start once with internet before the night, so Caddy renews it.' }
+    Show-Certificate $end
   } elseif (-not $online) {
     if (-not (Confirm-Http "No internet and no certificate for $Domain yet. (Start once with internet to get one; after that the venue needs none.)")) { exit 1 }
     $Http = $true
@@ -233,12 +325,31 @@ if (-not $Http) {
 # The ports Caddy needs.
 $ports = @($Port)
 if (-not $Http) { $ports = @(80, 443) }
+Repair-Windows $net $caddy $ports $interactive
+if ((Test-Path $pausedFile) -and (Get-Service -Name "$(Get-Content $pausedFile -TotalCount 1)" -ErrorAction SilentlyContinue).Status -eq 'Stopped') {
+  Write-Host "The Windows service '$(Get-Content $pausedFile -TotalCount 1)' is still paused from an earlier evening. To start it: Start > Services, or restart this computer." -ForegroundColor Yellow
+}
+$asked = @{}
 foreach ($u in @(Get-PortUsers $ports $caddy)) {
   if ($u.Ours) {
     Write-Host "A Caddy from an earlier start still runs (process $($u.Id)): stopping it."
     Stop-Process -Id $u.Id -Force -ErrorAction SilentlyContinue
   } else {
-    Write-Host "Port $($u.Port) is in use by $($u.Name) (process $($u.Id)). Close that program, then try again."
+    if ($asked[$u.Id]) { continue }
+    $service = Get-ServiceOf $u.Id
+    if ($service -and $interactive) {
+      Write-Host "`nThe Windows service '$service' uses port $($u.Port), which the game needs. It can step aside while the game runs."
+      Write-Host '  It starts again by itself when the game stops, also when this window is closed or this computer restarts.'
+      $yes = Read-Host "  Pause '$service' while the game runs? Windows asks for permission once. [Y/n]"
+      if (-not $yes -or $yes -match '^(y|j)') {
+        if (Suspend-PortService $service $pausedFile) { Write-Host "  '$service' is paused."; $asked[$u.Id] = $true; $script:paused = $true; continue }
+        Write-Host "  That didn't work (no permission?)."
+      }
+      Write-Host '  The game can''t start without that port. Start it again when it is free.'
+      exit 1
+    }
+    if ($service) { Write-Host "Port $($u.Port) is in use by the Windows service '$service'. Start this yourself: it then offers to pause it while the game runs." }
+    else { Write-Host "Port $($u.Port) is in use by $($u.Name) (process $($u.Id)). Close that program, then try again." }
     if ($Http) { Write-Host '  Or use another port: lan.cmd -Http -Port 8090' }
     exit 1
   }
@@ -270,20 +381,25 @@ if ($env:ADMIN_PASSWORD -and $env:ADMIN_PASSWORD.Length -ge 8) {
   $script:password = ConvertTo-SecureString $env:ADMIN_PASSWORD -AsPlainText -Force # given beforehand: a start without a person
   Remove-Item Env:ADMIN_PASSWORD
 } else {
-  do {
-    $script:password = Read-Host -AsSecureString "`nAn admin password for tonight (at least 8 characters, not shown)"
-    if ($script:password.Length -lt 8) { Write-Host 'Too short. Try again.' }
-  } while ($script:password.Length -lt 8)
+  if ($ForgetPassword -and (Test-Path $passwordFile)) { Remove-Item -Force $passwordFile; Write-Host 'The kept admin password is thrown away.' }
+  $script:password = $null
+  if (-not $NewPassword) { $script:password = Get-KeptPassword }
+  if ($script:password) { Write-Host 'Admin password: the one you kept.' } else { $script:password = Read-NewPassword }
+}
+
+# Without internet a build can't look up its base image: the image of the last start does as well.
+if (-not $Image -and -not $online) {
+  docker image inspect brieltje-lan *> $null
+  if ($LASTEXITCODE -eq 0) { $script:Image = 'brieltje-lan'; Write-Host 'No internet: starting the game as it was last built here.' }
 }
 
 $caddyProc = $null
+$monitorProc = $null
 try {
-  Write-Host "`nBuilding and starting the game (the first time takes a few minutes)..."
+  if ($Image) { Write-Host "`nStarting the game..." } else { Write-Host "`nBuilding and starting the game (the first time takes a few minutes)..." }
   if (-not (Start-Game $Http)) {
-    $what = "port $gamePort"
-    if ($Monitor) { $what = "port $gamePort or $MonitorPort (lan.cmd -Monitor -MonitorPort 3031)" }
-    Write-Host "`nThe game did not start. Is $what in use by something else on this computer?"
-    return
+    Write-Host "`nThe game did not start. Is port $gamePort in use by something else on this computer?"
+    exit 3 # lan/launch.ps1 then tries the version before this one
   }
   $caddyProc = Start-Caddy $Http
   Write-Host -NoNewline "`nStarting Caddy"
@@ -307,6 +423,7 @@ try {
     if ($Http) { return }
     if (-not (Confirm-Http 'There is no certificate, so https does not work yet.')) { return }
     $Http = $true
+    $ports = @($Port)
     if (@(Get-PortUsers @($Port) $caddy | Where-Object { -not $_.Ours })) { Write-Host "Port $Port is in use. Try: lan.cmd -Http -Port 8090"; return }
     if (-not (Start-Game $true)) { Write-Host 'The game did not start again.'; return }
     $caddyProc = Start-Caddy $true
@@ -317,19 +434,35 @@ try {
     $end = Get-CertificateEnd $caddyData $Domain $Staging
     if ($end) { Write-Host ("Certificate valid until {0:d MMM yyyy}." -f $end) }
   }
-  $script:password = $null
 
   Show-Addresses $Http $net $nets
-  Write-Host 'Windows may ask whether Caddy may use the network: allow it on private networks.'
+  Write-Host "It answers on this computer's own network address ($($net.Address)). That does not test the firewall:"
+  Write-Host 'open the page once on another laptop or phone. This window says when the first one gets in.'
+  if (Set-Awake $true) { Write-Host 'This computer stays awake, and its screen on, while this window is open.' }
+  if ($OnReady) { & $OnReady }
+  if ($Open) {
+    if ($Http) { Start-Process "http://localhost:$Port/admin/host/" } else { Start-Process "https://$Domain/admin/host/" }
+  }
+  if ($Monitor) { $monitorProc = Start-Monitor; if (-not $monitorProc) { Complete-Monitor $null } }
+  if (-not $monitorProc) { $script:password = $null }
+  $project = 'brieltje-lan' # compose.yaml's name
+  if ($env:COMPOSE_PROJECT_NAME) { $project = $env:COMPOSE_PROJECT_NAME }
+  Write-Host ''
+  Show-Readiness $net $online $project
 
   # Running: keep an eye on the network until Enter or Q (or -StopAfter).
   $stopAt = [datetime]::MaxValue
   if ($StopAfter -gt 0) { $stopAt = (Get-Date).AddMinutes($StopAfter) }
   if (-not $interactive -and $StopAfter -le 0) {
+    if ($monitorProc) { $monitorProc.WaitForExit(); Complete-Monitor $monitorProc; $script:password = $null }
     Read-Host "`nPress Enter to stop the server"
     return
   }
-  Write-Host "`nPress Enter or Q to stop the server. Meanwhile this window keeps an eye on the network."
+  Write-Host "`nLeave this window open: it keeps an eye on the network. To stop the server, press Enter twice."
+  $stopAsked = [datetime]::MinValue
+  $othersIn = $false
+  $certificateEnd = $null
+  if (-not $Http) { $certificateEnd = Get-CertificateEnd $caddyData $Domain $Staging }
   $nextCheck = (Get-Date).AddSeconds(15)
   $restarts = 0
   $lost = $false
@@ -337,8 +470,13 @@ try {
   while ((Get-Date) -lt $stopAt) {
     if ($interactive -and [Console]::KeyAvailable) {
       $k = [Console]::ReadKey($true)
-      if ($k.Key -eq 'Enter' -or $k.Key -eq 'Q' -or $k.Key -eq 'Escape') { break }
+      # Twice: one key pressed by accident would end everybody's game.
+      $stopKey = $k.Key -eq 'Enter' -or $k.Key -eq 'Q' -or $k.Key -eq 'Escape'
+      if ($stopKey -and ((Get-Date) - $stopAsked).TotalSeconds -lt 15) { break }
+      if ($stopKey) { $stopAsked = Get-Date; Write-Host "`nStop the game for everyone? Press Enter again to stop it. Any other key: it goes on." }
+      elseif ($stopAsked -ne [datetime]::MinValue) { $stopAsked = [datetime]::MinValue; Write-Host 'It goes on.' }
     }
+    if ($monitorProc -and $monitorProc.HasExited) { Complete-Monitor $monitorProc; $monitorProc = $null; $script:password = $null }
     Start-Sleep -Milliseconds 250
     if ((Get-Date) -lt $nextCheck) { continue }
     $nextCheck = (Get-Date).AddSeconds(15)
@@ -348,6 +486,17 @@ try {
       $restarts++
       Write-Host "`n$(Get-Date -Format HH:mm) Caddy stopped; starting it again."
       $caddyProc = Start-Caddy $Http
+    }
+
+    if (-not $othersIn -and (Test-OtherDevice $ports[-1])) {
+      $othersIn = $true
+      Write-Host "`n$(Get-Date -Format HH:mm) Another device is in: the firewall and the network let players through." -ForegroundColor Green
+    }
+
+    # A new certificate, fetched while this runs.
+    if ($certificateEnd) {
+      $end = Get-CertificateEnd $caddyData $Domain $Staging
+      if ($end -and $end -gt $certificateEnd) { Write-Host ("`n{0:HH:mm} A new certificate: valid until {1:d MMM yyyy}." -f (Get-Date), $end); $certificateEnd = $end }
     }
 
     # A new address: another network, or a new lease from the router.
@@ -363,7 +512,7 @@ try {
       Write-Host "`n$(Get-Date -Format HH:mm) This computer's address changed: $($net.Address) is now $($new.Address) on $($new.Alias)."
       $old = $net
       $net = $new
-      if ($net.Category -eq 'Public' -or $net.Index -ne $old.Index) { Repair-Windows $net $caddy $interactive }
+      if ($net.Category -ne $old.Category -or $net.Index -ne $old.Index) { Repair-Windows $net $caddy $ports $interactive }
       if ($Http) { Show-Addresses $true $net $nets } else { $recordSet = $false; $nextRecordTry = Get-Date; Show-NameCheck $Domain $net.Address $false }
     }
     if (-not $Http -and -not $recordSet -and (Get-Date) -ge $nextRecordTry) {
@@ -380,6 +529,9 @@ try {
   }
 } finally {
   Stop-Caddy $caddyProc
+  if ($script:paused) { Remove-Item -Force $pausedFile -ErrorAction SilentlyContinue; Write-Host 'The paused Windows service starts again.' }
+  if ($monitorProc -and -not $monitorProc.HasExited) { Stop-Process -Id $monitorProc.Id -Force -ErrorAction SilentlyContinue }
+  $null = Set-Awake $false
   $script:token = $null
   $script:password = $null
   if (Stop-Game) { Write-Host 'Stopped. Accounts and rules are kept for next time. The evening''s teams and points too, for eight hours.' }

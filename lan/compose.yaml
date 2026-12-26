@@ -14,7 +14,7 @@ services:
     build:
       context: ../web
       dockerfile: ../lan/Dockerfile
-    image: brieltje-lan
+    image: ${LAN_IMAGE:-brieltje-lan} # one image per version with the icon on the desktop (lan/launch.ps1)
     restart: on-failure # never again by itself after a restart of Docker or the computer: tonight only
     ports:
       - "127.0.0.1:${LAN_GAME_PORT:-18080}:8080"

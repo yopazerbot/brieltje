@@ -161,67 +161,128 @@ function Get-CertificateEnd([string]$storage, [string]$domain, [bool]$staging) {
   } catch { return $null }
 }
 
-# What in Windows would keep players out: the network set to Public, a firewall rule that blocks Caddy (Windows makes
-# one when its question about a new program goes unanswered), no rule that lets it in. Offers to fix it all at once
-# with one Windows permission prompt. The rule lets in this Caddy only, on private and work networks, never Public.
-function Get-WindowsFixes($net, [string]$caddy) {
+# When Caddy will renew the certificate it keeps for $domain: the moment Let's Encrypt gave it (its renewal information,
+# in the file beside the certificate). $null when that isn't there.
+function Get-CertificateRenewal([string]$storage, [string]$domain, [bool]$staging) {
+  $ca = 'acme-v02.api.letsencrypt.org-directory'
+  if ($staging) { $ca = 'acme-staging-v02.api.letsencrypt.org-directory' }
+  try {
+    $about = Get-Content -Raw (Join-Path $storage "certificates\$ca\$domain\$domain.json") -ErrorAction Stop | ConvertFrom-Json
+    $at = $about.issuer_data.renewal_info._selectedTime
+    if (-not $at) { return $null }
+    return ([datetimeoffset]"$at").LocalDateTime
+  } catch { return $null }
+}
+
+# The day of the next game night, from the game's own programme (web/server/gamenight.mjs). $null when it is over or unknown.
+function Get-NightDate {
+  try {
+    $m = [regex]::Match((Get-Content -Raw (Join-Path $PSScriptRoot '..\web\server\gamenight.mjs') -ErrorAction Stop), "date: '(\d{4}-\d\d-\d\d)'")
+    $day = [datetime]::ParseExact($m.Groups[1].Value, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
+    if ($day -ge (Get-Date).Date) { return $day }
+  } catch {}
+  return $null
+}
+
+# What in Windows would keep players out: a firewall rule that blocks Caddy on the kind of network this computer is on
+# (Windows makes one when its question about a new program goes unanswered), or no rule that lets it in there. Offers to
+# fix it with one Windows permission prompt. The rule is narrow: this Caddy only, only these ports over TCP, and only
+# from private addresses, never from the internet. It counts on every kind of network, a Public one too: a hall's
+# network then stays Public, and everything else on this computer stays closed to the guests on it (a Private network
+# opens file sharing and the like to all of them).
+function Get-WindowsFixes($net, [string]$caddy, [int[]]$ports) {
   $program = (Resolve-Path $caddy).Path
   $ruleName = "Brieltje LAN night ($([IO.Path]::GetFileNameWithoutExtension($program)))"
-  $rules = @(Get-NetFirewallApplicationFilter -ErrorAction SilentlyContinue | Where-Object { $_.Program -eq $program } | Get-NetFirewallRule -ErrorAction SilentlyContinue)
-  $blocking = @($rules | Where-Object { $_.Action -eq 'Block' -and $_.Enabled -eq 'True' })
-  $allowed = @($rules | Where-Object { $_.Action -eq 'Allow' -and $_.Enabled -eq 'True' -and "$($_.Profile)" -match 'Private|Any' })
-  $public = $net -and $net.Category -eq 'Public'
+  $kind = 'Public' # what Windows makes of a network it doesn't know
+  if ("$($net.Category)" -eq 'Private') { $kind = 'Private' } elseif ("$($net.Category)" -match 'Domain') { $kind = 'Domain' }
+  $rules = @(Get-NetFirewallApplicationFilter -ErrorAction SilentlyContinue | Where-Object { $_.Program -eq $program } | ForEach-Object {
+      $rule = $_ | Get-NetFirewallRule -ErrorAction SilentlyContinue
+      if ($rule -and $rule.Direction -eq 'Inbound' -and $rule.Enabled -eq 'True' -and "$($rule.Profile)" -match "Any|$kind") {
+        $on = $rule | Get-NetFirewallPortFilter
+        [pscustomobject]@{ Name = $rule.Name; Action = "$($rule.Action)"; Protocol = "$($on.Protocol)"; Ports = @($on.LocalPort) }
+      }
+    })
+  $blocking = @($rules | Where-Object { $_.Action -eq 'Block' -and $_.Protocol -match 'TCP|Any' })
+  $closed = @($ports | Where-Object { $p = "$_"; -not @($rules | Where-Object { $_.Action -eq 'Allow' -and $_.Protocol -match 'TCP|Any' -and ($_.Ports -contains 'Any' -or $_.Ports -contains $p) }) })
   $todo = @()
   $fix = @()
-  $profileFix = $null
-  if ($public) { $profileFix = "Set-NetConnectionProfile -InterfaceIndex $($net.Index) -NetworkCategory Private" }
   if ($blocking) {
     $todo += 'A firewall rule blocks Caddy (left by an unanswered Windows question).'
     $fix += ($blocking | ForEach-Object { "Remove-NetFirewallRule -Name '$($_.Name -replace "'", "''")'" })
   }
-  if (-not $allowed) {
-    $todo += 'No firewall rule lets players reach Caddy yet.'
-    $fix += "New-NetFirewallRule -DisplayName '$($ruleName -replace "'", "''")' -Direction Inbound -Action Allow -Profile Private,Domain -Program '$($program -replace "'", "''")' | Out-Null"
+  if ($closed) {
+    $todo += "No firewall rule lets players reach Caddy on this network yet (Windows calls it $kind)."
+    $quoted = $ruleName -replace "'", "''"
+    $fix += "Remove-NetFirewallRule -DisplayName '$quoted' -ErrorAction SilentlyContinue"
+    $fix += "New-NetFirewallRule -DisplayName '$quoted' -Direction Inbound -Action Allow -Profile Any -Program '$($program -replace "'", "''")' -Protocol TCP -LocalPort $($ports -join ',') -RemoteAddress LocalSubnet,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 | Out-Null"
   }
-  [pscustomobject]@{ Todo = $todo; Fix = $fix; ProfileFix = $profileFix }
+  [pscustomobject]@{ Todo = $todo; Fix = $fix }
 }
 
-function Repair-Windows($net, [string]$caddy, [bool]$ask) {
-  $f = Get-WindowsFixes $net $caddy
-  $todo = @($f.Todo)
-  $fix = @()
-  if (-not $todo -and -not $f.ProfileFix) { return }
+function Repair-Windows($net, [string]$caddy, [int[]]$ports, [bool]$ask) {
+  $f = Get-WindowsFixes $net $caddy $ports
+  if (-not @($f.Todo)) { return }
   Write-Host ''
-  if (-not $ask) {
-    if ($f.ProfileFix) { Write-Host "Careful: Windows treats the network on $($net.Alias) as Public, which keeps players out." }
-    $todo | ForEach-Object { Write-Host "Careful: $_" }
-    Write-Host '  Start lan.cmd yourself to fix it.'
-    return
-  }
-  # The network's type is a choice about the network, not about Caddy: asked on its own, and only a typed yes.
-  if ($f.ProfileFix) {
-    $name = $net.Network
-    if (-not $name) { $name = $net.Alias }
-    Write-Host "Windows treats the network '$name' ($($net.Alias)) as Public, which keeps players out."
-    Write-Host '  Make it Private only if you trust this network: Windows then remembers it as private (only this one).'
-    $yes = Read-Host '  Make it Private? [y/N]'
-    if ($yes -match '^(y|j)') { $fix += $f.ProfileFix } else { Write-Host '  Left Public. Players on it will not get in.' }
-  }
-  if ($todo) {
-    $todo | ForEach-Object { Write-Host "Careful: $_" }
-    $yes = Read-Host '  Fix the firewall for Caddy? [Y/n]'
-    if ($yes -and $yes -notmatch '^(y|j)') { Write-Host '  Left as it is. Players may not get in.' } else { $fix += @($f.Fix) }
-  }
-  if (-not $fix) { return }
+  @($f.Todo) | ForEach-Object { Write-Host "Careful: $_" }
+  if (-not $ask) { Write-Host '  Start lan.cmd yourself to fix it.'; return }
+  $yes = Read-Host '  Fix the firewall for Caddy? [Y/n]'
+  if ($yes -and $yes -notmatch '^(y|j)') { Write-Host '  Left as it is. Players may not get in.'; return }
   Write-Host '  Windows asks for permission once.'
-  $cmd = ($fix -join '; ')
-  $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes("`$ErrorActionPreference = 'Stop'; $cmd"))
+  $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes("`$ErrorActionPreference = 'Stop'; $(@($f.Fix) -join '; ')"))
   try {
     $p = Start-Process powershell -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList @('-NoProfile', '-EncodedCommand', $encoded)
     if ($p.ExitCode -eq 0) { Write-Host '  Fixed.' } else { Write-Host "  That didn't work (code $($p.ExitCode)). Players may not get in." }
   } catch {
     Write-Host '  Not fixed (no permission). Players may not get in.'
   }
+}
+
+# A Windows service that holds a port Caddy needs can step aside while the game runs. The Windows service of its own
+# that a program runs in, or $null (no service, or one process with several services in it).
+function Get-ServiceOf([int]$id) {
+  if ($id -le 4) { return $null } # Windows itself
+  $s = @(Get-CimInstance Win32_Service -Filter "ProcessId=$id" -ErrorAction SilentlyContinue)
+  if ($s.Count -ne 1 -or $s[0].PathName -match 'svchost') { return $null }
+  return $s[0].Name
+}
+
+# What the helper does, with Windows' permission: stops the service, waits until $mark is gone (start.ps1 takes it away
+# when it stops) or the process $id has ended (a crash, a closed window), then starts the service again.
+function Get-PauseScript([string]$service, [string]$mark, [int]$id) {
+  $n = $service -replace "'", "''"
+  $m = $mark -replace "'", "''"
+  return @"
+`$ErrorActionPreference = 'Stop'
+Stop-Service -Name '$n' -Force
+Set-Content -Path '$m' -Value '$n' -Encoding ASCII
+while ((Test-Path '$m') -and (Get-Process -Id $id -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 500 }
+foreach (`$try in 1..15) { try { Start-Service -Name '$n'; Remove-Item -Force '$m' -ErrorAction SilentlyContinue; exit 0 } catch { Start-Sleep -Seconds 2 } }
+exit 1
+"@
+}
+
+# True once the service has stepped aside. One Windows permission prompt; nothing about the service itself is changed,
+# so it also comes back by itself when this computer restarts.
+function Suspend-PortService([string]$service, [string]$mark) {
+  Remove-Item -Force $mark -ErrorAction SilentlyContinue
+  $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes((Get-PauseScript $service $mark $PID)))
+  try { $p = Start-Process powershell -Verb RunAs -PassThru -WindowStyle Hidden -ArgumentList @('-NoProfile', '-EncodedCommand', $encoded) } catch { return $false }
+  $until = (Get-Date).AddSeconds(40)
+  while ((Get-Date) -lt $until) {
+    if (Test-Path $mark) { return $true }
+    if ($p.HasExited) { return $false }
+    Start-Sleep -Milliseconds 300
+  }
+  return $false
+}
+
+# Whether another device on the network has a connection to Caddy's port: the proof that the firewall and the network let
+# players through (this computer's own requests don't pass the firewall). No address is shown or kept.
+function Test-OtherDevice([int]$port) {
+  $own = @(Get-NetIPAddress -ErrorAction SilentlyContinue | ForEach-Object { $_.IPAddress })
+  return [bool]@(Get-NetTCPConnection -LocalPort $port -State Established -ErrorAction SilentlyContinue | Where-Object {
+      $from = $_.RemoteAddress -replace '^::ffff:', ''
+      $own -notcontains $from -and $from -ne '127.0.0.1' })
 }
 
 # Programs other than our Caddy that already listen on the ports Caddy needs. Empty when they are free.
