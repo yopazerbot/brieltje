@@ -8,6 +8,7 @@
  *
  *   node tools/dev/hidden_check.mjs <cdp port> <url> [quality] [places] [first] [out dir] [least]
  *   `places`: how many, or "x,z x,z ..." to go to these; `least`: pixels that have to differ to be told (3)
+ *   "x,z,y x,z,y ...": on the floor at that height, in a building too (the church, a café).
  *   ADMIN_PASSWORD=... node tools/dev/hidden_check.mjs <cdp port> <url> high home:<id> [step] [out dir] [least]
  *   In a home's rooms, every `step` metres (1.2), its doors shut and then open: an eye there sees out only by its windows
  *   and open doors. A local server with a throwaway password.
@@ -17,6 +18,7 @@
  *   draws it is held against the same one with all of it drawn, its rooms chosen for that very eye: nothing may be missing
  *   for a frame either.
  *   MOOD=night (or rain, snow, sunny ...) for another weather than a sunny day.
+ *   RUN="<js>": run in the page at each place before its pictures, waited for: a party in the church, a fair that is on.
  *   SMALL=1: also what is left out for being smaller than a dot of the picture. A few pixels may differ then: far things flicker.
  *
  * A development build (`window.briel`): the dev server, or a build made with NODE_ENV=development.
@@ -42,7 +44,7 @@ const list = [];
 const home = /^(home|walk):/.test(places) ? places.slice(5) : '';
 const walks = places.startsWith('walk:');
 if (home) localOnly(url, 'the page');
-else if (places.includes(',')) list.push(...places.trim().split(/\s+/).map((p) => p.split(',').map(Number)));
+else if (places.includes(',')) list.push(...places.trim().split(/[\s;]+/).map((p) => p.split(',').map(Number)));
 else for (let k = 0, step = 389; k < spots.length; k++) list.push(spots[(k * step) % spots.length]);
 const go = places.includes(',') ? list : list.slice(Number(first), Number(first) + Number(places));
 
@@ -172,7 +174,7 @@ try {
         cam.position.set(px + Math.sin(yaw) * back, py + up, pz + Math.cos(yaw) * back);
         cam.rotation.set(back ? -0.12 : -0.03, yaw, 0);
         cam.updateMatrixWorld(true);
-        if (!${!!home} && within(cam.position.x, cam.position.z)) continue; // in a house: the game's camera stays out of the walls
+        if (!${!!home || list.some((p) => p.length > 2)} && within(cam.position.x, cam.position.z)) continue; // in a house: the game's camera stays out of the walls
         const without = draw(true, a), withit = draw(false, c);
         sum.t0 += without.t; sum.n0 += without.n; sum.t1 += withit.t; sum.n1 += withit.n;
         const [n, at, most] = differ();
@@ -336,8 +338,9 @@ try {
       await b.evaluate(`new Set(briel.insides.litRooms('${home}').drawn.head.through.map((o) => o[8]).filter(Boolean)).forEach((id) => briel.doors.set(id, ${open}, 1, 'quiet'))`);
       await b.sleep(4000);
     }
-    await b.evaluate(`briel.teleport(${x}, ${z}, ${home ? feet : `briel.world.baseAt(${x}, ${z}) + 0.1`}, 0, 0)`);
+    await b.evaluate(`briel.teleport(${x}, ${z}, ${home || feet !== undefined ? feet : `briel.world.baseAt(${x}, ${z}) + 0.1`}, 0, 0)`);
     await b.sleep(350);
+    if (process.env.RUN) await b.evaluate(`(async () => { ${process.env.RUN} })()`, true);
     // On a busy machine that is less than a frame: the rooms drawn would still be those round the place before.
     if (home) {
       const off = await b.evaluate(`new Promise((done) => { let n = 0; const next = () => (++n > 4 ? done(Math.hypot(briel.player.x - ${x}, briel.player.z - ${z}, briel.player.feet - ${feet})) : requestAnimationFrame(next)); next(); })`);
