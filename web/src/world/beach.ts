@@ -7,8 +7,8 @@ import { EARTH, HORDE_SETS, type HordeBase, type HordeKind, hordeMaterial } from
 import { loadArray } from './textureFiles';
 
 /**
- * The beach crew: the Zombies game's zombies as holidaymakers who never made it home, in the part of a game night for 16 and
- * older, when the host has switched them on. Off by default, and nothing of this is fetched before that.
+ * The beach crew: the Zombies game's zombies as holidaymakers who never made it home, in some of the waves (shared/crews.mjs).
+ * Fetched during the wave before theirs, never earlier.
  *
  * Six looks and the lifeguard (tools/crowd_beach.py), all adults, in swimwear with normal cover and in holiday clothes. The
  * runner, a teenager, stays the usual horde's, dressed. Only what is seen changes: skeletons, clips, hit boxes and rules are

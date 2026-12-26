@@ -4,16 +4,24 @@
  * a thin line under the game's bar for as long as one is up. All from what the page already knows (the game's view, the
  * zombies it draws): nothing is asked of the server. Its text goes in with textContent only.
  */
+import type { Crew } from '../../shared/crews.mjs';
 import { t } from '../i18n';
 import type { ZombiesView } from './games';
 
-/** What a wave is called and says as it begins: the big line, the small one. `best`: the furthest anyone came here. */
-export function waveBanner(z: ZombiesView): [string, string] {
+/**
+ * What a wave is called and says as it begins: the big line, the small one. `best`: the furthest anyone came here. `worn`: the
+ * crews the zombies are dressed as on this page; a crew that isn't seen isn't announced.
+ */
+export function waveBanner(z: ZombiesView, worn: readonly Crew[] = []): [string, string] {
   const n = z.wave;
   const bigs = z.bigs ?? (z.big ? 1 : 0);
   const count = z.left;
   const further = !z.custom && !!z.best && n === z.best.wave + 1 ? ` · ${t('z.further')}` : '';
   if (z.sort === 'rush') return [t('z.rush'), t('z.rushSub', { n, count }) + further];
+  if (worn.length) {
+    const who = worn.length > 1 ? 'z.crewBoth' : worn[0] === 'beach' ? 'z.crewBeach' : 'z.crewWard';
+    return [t(who, { n }), t(z.sort === 'fog' ? 'z.crewFog' : bigs > 1 ? 'z.bannerBigs' : bigs ? 'z.bannerBig' : 'z.bannerSub', { count }) + further];
+  }
   if (z.sort === 'fog') return [t('z.fog'), t('z.fogSub', { n, count }) + further];
   return [t('z.banner', { n }), t(bigs > 1 ? 'z.bannerBigs' : bigs ? 'z.bannerBig' : 'z.bannerSub', { count }) + further];
 }

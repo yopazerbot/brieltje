@@ -15,9 +15,10 @@
 // points, wins and games played, the games' winners and awards), what they did in the team games (their tags, assists and
 // time in them: evenTeams.mjs), the teams (outside a hosted evening only of those playing
 // now: host.mjs left; during one, everyone dealt until "Start a new evening"), the mutes, the door lock and its own list,
-// the programme. Not who merely joined. No address, no session, nothing a page sent but its name. A freeze and a countdown are not kept: after a
+// the programme, the zombies' clothes. Not who merely joined. No address, no session, nothing a page sent but its name. A freeze and a countdown are not kept: after a
 // restart nobody stands frozen and nothing starts by itself.
 
+import { CLOTHES } from '../shared/crews.mjs';
 import { EVENING_TEAMS } from './host.mjs';
 import { Form } from './evenTeams.mjs';
 
@@ -37,7 +38,7 @@ export function eveningOf(h) {
     locked: h.locked, admitted: [...h.admitted], lockGuests: [...h.lockGuests], lockAt: Object.fromEntries(h.lockAt), lockAny: [...h.lockAny], muted: [...h.muted], chatOff: h.chatOff, churchShut: h.churchShut,
     teamCount: h.teamCount, teams: { ...h.teams }, programme: h.programme, nextIndex: h.nextIndex,
     scores: { ...h.scores }, teamPoints: h.teamPoints, history: h.history, awards: h.awards, form: { ...h.form.rows }, evenDue: h.evenDue,
-    starts: h.starts, marks: h.marks, markN: h.markN, hosted: h.hosted, hostedAt: h.hostedAt,
+    starts: h.starts, marks: h.marks, markN: h.markN, hosted: h.hosted, hostedAt: h.hostedAt, clothes: h.clothes,
   };
 }
 
@@ -90,6 +91,7 @@ export function restore(h, e, stale = false, at = 0) {
   h.programme = Array.isArray(e.programme) ? e.programme.slice(0, 20).map((x) => h.entry(x)).filter(Boolean) : [];
   h.nextIndex = Math.min(count(e.nextIndex), h.programme.length);
   h.hosted = e.hosted === true;
+  h.clothes = CLOTHES.includes(e.clothes) ? e.clothes : 'waves'; // none in a row from before them
   // Outside a hosted evening a team holds only who plays (Host.left): the names taken back go as if they left now,
   // so one who never comes back after a restart is forgotten LEFT_MS later, as the privacy page says.
   if (!h.hosted && h.leaving) for (const n of Object.keys(h.teams)) h.leaving.set(n, Date.now());

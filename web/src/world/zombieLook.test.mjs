@@ -1,37 +1,106 @@
-// Which look the zombies have: the beach crew only while the host has it on, and the usual ones whenever a file of it is missing.
+// What the zombies of a wave wear on this page (world/zombieLook.ts), and that nothing of it is fetched before its time.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { shareShape } from './beachShape.ts';
-import { lookNow } from './zombieLook.ts';
+import { Clothes, crewOfKind, figuresOf } from './zombieLook.ts';
 
-const LOOKS = ['plain', 'real', 'beach', 'beachLow'];
-const has = (there, coming = []) => (l) => (there.includes(l) ? 'there' : coming.includes(l) ? 'coming' : undefined);
+const all = () => true, none = () => false;
+const brk = (wave, next = []) => ({ wave, on: false, crew: ['x'], next }), wave = (n, crew = [], next = []) => ({ wave: n, on: true, crew, next });
 
-test('the beach crew is never seen while it is off, whatever is loaded', () => {
-  for (const now of LOOKS) for (const low of [false, true]) for (const coming of [[], ['real'], ['beach'], ['beachLow']]) {
-    assert.equal(lookNow(now, low, false, has(LOOKS.filter((l) => !coming.includes(l)), coming)).startsWith('beach'), false, `${now}, ${low ? 'Low' : 'Medium'}, on its way: ${coming}`);
+test('a crew comes on in the break before its wave, and off in the break after it; its files are asked for the wave before', () => {
+  const c = new Clothes();
+  assert.deepEqual(c.step(wave(3, [], ['beach']), none, true), ['beach'], 'fetched during wave 3');
+  assert.deepEqual(c.worn, []);
+  c.step(brk(3, ['beach']), all, true);
+  assert.deepEqual(c.worn, [], 'the fallen ones of wave 3 still lie there');
+  c.step(brk(3, ['beach']), all, false);
+  assert.deepEqual(c.worn, ['beach']);
+  assert.deepEqual(c.step(wave(4, ['beach']), all, false), [], 'nothing to fetch for a usual wave');
+  c.step(wave(4, ['beach']), all, true);
+  c.step(brk(4), all, true);
+  assert.deepEqual(c.worn, ['beach'], 'not while one is to be seen');
+  c.step(brk(4), all, false);
+  assert.deepEqual(c.worn, []);
+});
+
+test('too late is too late: that wave stays the usual zombies\', however soon the files come after its beginning', () => {
+  const c = new Clothes();
+  c.step(brk(3, ['ward']), none, false);
+  c.step(wave(4, ['ward']), none, false);
+  for (const seen of [true, false, true]) {
+    c.step(wave(4, ['ward']), all, seen); // a moment without one in the middle of a wave changes nothing
+    assert.deepEqual(c.worn, []);
   }
 });
 
-test('on: the beach crew, on Low its light figures; Low never has the real-looking ones', () => {
-  assert.equal(lookNow('plain', false, true, has(LOOKS)), 'beach');
-  assert.equal(lookNow('real', true, true, has(LOOKS)), 'beachLow');
-  for (const now of LOOKS) for (const beach of [false, true]) assert.ok(!['real', 'beach'].includes(lookNow(now, true, beach, has(LOOKS))));
+test('they never change with one in sight, whatever is said in between', () => {
+  const c = new Clothes(), says = [brk(1, ['beach']), wave(2, ['beach']), wave(2, ['ward']), brk(2, ['ward']), wave(3), wave(9, ['ward']), brk(9), brk(9, ['ward', 'beach'])];
+  c.step(brk(3, ['beach']), all, false);
+  for (const s of says) {
+    c.step(s, all, true);
+    assert.deepEqual(c.worn, ['beach']);
+  }
 });
 
-test('a file that is missing: the usual ones, and the plain ones before any of them', () => {
-  assert.equal(lookNow('plain', false, true, has(['plain', 'real'])), 'real');
-  assert.equal(lookNow('plain', true, true, has(['plain'])), 'plain');
-  assert.equal(lookNow('plain', false, true, has(['plain'])), 'plain');
-  assert.equal(lookNow('plain', false, false, has(['plain'])), 'plain');
+test('a wave chosen at once (the admin) has its crew if that one is there', () => {
+  const c = new Clothes();
+  c.step(wave(2), all, true);
+  c.step(wave(4, ['ward']), all, false);
+  assert.deepEqual(c.worn, ['ward']);
 });
 
-test('they change once, not twice: what they wear stays on while the crew is on its way, but goes at once when it is switched off', () => {
-  assert.equal(lookNow('plain', false, true, has(['plain', 'real'], ['beach'])), 'plain');
-  assert.equal(lookNow('real', false, true, has(['plain', 'real'], ['beach'])), 'real');
-  assert.equal(lookNow('beach', false, false, has(['plain', 'real', 'beach'])), 'real');
-  assert.equal(lookNow('beachLow', true, false, has(['plain', 'beachLow'])), 'plain');
-  assert.equal(lookNow('beach', false, false, has(['plain', 'beach'], ['real'])), 'plain');
+test('a wave chosen in the middle of another: as soon as the old ones are gone, and only once', () => {
+  const c = new Clothes();
+  c.step(brk(3, ['beach']), all, false);
+  c.step(wave(4, ['beach']), all, true);
+  c.step(wave(9, ['ward']), all, true);
+  assert.deepEqual(c.worn, ['beach']);
+  c.step(wave(9, ['ward']), (x) => x === 'beach', false);
+  assert.deepEqual(c.worn, [], 'nobody had fetched them');
+  c.step(wave(9, ['ward']), all, false);
+  assert.deepEqual(c.worn, []);
+});
+
+test('who comes in during a wave sees the usual ones till the next', () => {
+  const c = new Clothes();
+  assert.deepEqual(c.step(wave(6, ['ward'], []), none, false), [], 'and doesn\'t fetch what comes too late');
+  c.step(wave(6, ['ward'], []), all, true);
+  assert.deepEqual(c.worn, []);
+});
+
+test('two in one wave: with one of them missing the other comes alone; another preset without them: the usual ones for the rest of it', () => {
+  const c = new Clothes();
+  c.step(brk(17, ['ward', 'beach']), (x) => x === 'beach', false);
+  assert.deepEqual(c.worn, ['beach']);
+  c.step(brk(17, ['ward', 'beach']), all, false);
+  assert.deepEqual(c.worn, ['ward', 'beach']);
+  c.step(wave(18, ['ward', 'beach']), none, true);
+  assert.deepEqual(c.worn, []);
+  c.step(wave(18, ['ward', 'beach']), all, true);
+  assert.deepEqual(c.worn, []);
+});
+
+test('the game over: as always at once', () => {
+  const c = new Clothes();
+  c.step(brk(3, ['beach']), all, false);
+  assert.deepEqual(c.step(null, all, true), []);
+  assert.deepEqual(c.worn, []);
+});
+
+test('whose a kind is, and which figures a preset has', () => {
+  assert.deepEqual([0, 2, 3, 4].map((k) => crewOfKind([], k)), [null, null, null, null]);
+  assert.deepEqual([0, 2, 3, 4].map((k) => crewOfKind(['ward'], k)), ['ward', 'ward', 'ward', 'ward']);
+  assert.deepEqual(new Set([0, 2, 3, 4].map((k) => crewOfKind(['ward', 'beach'], k))), new Set(['ward', 'beach']));
+  assert.deepEqual([figuresOf('ward', false), figuresOf('ward', true), figuresOf('beach', true)], ['ward', 'wardLow', 'beachLow']);
+});
+
+test('no page has them in what it loads at its start: their modules come with an import() of their own', () => {
+  const text = (name) => readFileSync(new URL(name, import.meta.url), 'utf8');
+  for (const file of ['./zombies.ts', '../main.ts', './horde.ts', './zombieLook.ts']) {
+    assert.doesNotMatch(text(file), /^import (?!type)[^\n]*'\.\/(world\/)?(beach|ward)(Low)?'/m, file);
+  }
+  for (const name of ['beach', 'beachLow', 'ward', 'wardLow']) assert.match(text('./zombies.ts'), new RegExp(`import\\('\\./${name}'\\)`), name);
 });
 
 test('two looks in one shape: each has its own triangles and those of both', () => {

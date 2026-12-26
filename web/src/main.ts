@@ -51,6 +51,7 @@ import { Santa, SANTA_VIEW } from './world/santa';
 import { SintMaarten } from './world/sintmaarten';
 import { TownBoard } from './world/townBoard';
 import { BIG as BIG_ZOMBIE, bigOf, Horde, houseAreas, makeNav, waveKind } from '../shared/zombies.mjs';
+import { crewsOf } from '../shared/crews.mjs';
 import { Loot, LOOT } from '../shared/loot.mjs';
 import { Stall, stallBox, stallSpot, type StallKind } from '../shared/stall.mjs';
 import type { LootKind } from '../shared/loot.mjs';
@@ -2473,7 +2474,7 @@ chat.onSend = (text) => {
 };
 games.onSend = (msg) => net.send(msg);
 // Zombies: a short banner as each wave begins (the big italic line, as on arriving through a portal).
-games.onWave = (z) => hud.announce(...waveBanner(z), READ);
+games.onWave = (z) => hud.announce(...waveBanner(z, zombies.worn.filter((c) => z.crew?.includes(c))), READ);
 games.onBeaten = (wave, mine, whole) => {
   hud.announce(...beatenBanner(wave, mine, whole), READ);
   if (weapon.enabled) combat.waveBeaten();
@@ -2946,7 +2947,7 @@ const SOLO_ME = 'me';
 /** The best wave alone, per place (home's under its key from before the places), and the place picked last. */
 const soloBestKey = (a: Arena) => (a.id === 'house' ? 'briel.zombiesBest' : `briel.zombiesBest.${a.id}`);
 const SOLO_PLACE = 'briel.zombiesPlace';
-let solo: { horde: Horde; loot: Loot; stall: Stall; stallAt: { x: number; y: number; z: number } | null; arena: Arena; endAt: number; best: number; record: boolean; custom: boolean; key: string } | null = null;
+let solo: { horde: Horde; loot: Loot; stall: Stall; stallAt: { x: number; y: number; z: number } | null; arena: Arena; endAt: number; best: number; record: boolean; custom: boolean; key: string; seed: number } | null = null;
 let soloStarting = false;
 function soloBest(a: Arena): number {
   try {
@@ -3044,7 +3045,7 @@ async function startSolo(id: string): Promise<void> {
   const horde = new Horde(nav, data ? arenaSpots(arena, nav.spawnSpots(), data, cafeAccess) : nav.spawnSpots(), { home: arenaHome(arena), doors: ground?.doors ?? [], doorOpen: (id) => doors.isOpen(id) });
   horde.start(performance.now());
   const stallAt = stallSeat ? { x: stallSeat.x, y: house.ground + terrain.height(stallSeat.x, stallSeat.z), z: stallSeat.z } : null;
-  solo = { horde, loot: new Loot(nav), stall: new Stall(), stallAt, arena, endAt: 0, best: soloBest(arena), record: false, custom: false, key: '' };
+  solo = { horde, loot: new Loot(nav), stall: new Stall(), stallAt, arena, endAt: 0, best: soloBest(arena), record: false, custom: false, key: '', seed: Math.floor(Math.random() * 2 ** 32) };
   applyKit(NO_KIT);
   respawnAtArena(arena);
   combat.setActive(weapon.enabled); // your health on screen while they come
@@ -3064,6 +3065,7 @@ function stopSolo(): void {
   rewards.clear();
   stallChip.set({ c: 0, n: [] });
   applyKit(NO_KIT);
+  dressZombies({ kind: 'free' });
   games.set({ kind: 'free' });
   zombieWaveControl.update(games.view, false);
   combat.setActive(!!me && weapon.enabled);
@@ -3084,15 +3086,18 @@ function soloView(force = false): void {
   if (!force && key === solo.key) return;
   solo.key = key;
   const ms = over ? Math.max(0, solo.endAt - now) : h.phase === 'break' ? Math.max(0, h.until - now) : 0;
-  games.set({
+  const view: ModeView = {
     kind: 'zombies', phase: h.phase === 'over' ? 'done' : h.phase, ms, title: 'Zombies',
     result: `The zombies caught everyone at wave ${h.wave}.`, resultCode: solo.record ? 'zOverBest' : 'zOver', resultArgs: { n: h.wave },
     zombies: {
       ...solo.loot.view(),
       wave: h.wave, sort: waveKind(h.wave), left: h.left, big: h.bigWave, bigs: bigOf(h.wave), fighters: fighter ? 1 : 0, standing: fighter && combat.alive ? 1 : 0, beaten: { [name]: mine }, ms,
       down: [], best: solo.best ? { wave: solo.best, names: [name], at: '' } : null, record: solo.record, custom: solo.custom, place: solo.arena.id,
+      crew: crewsOf(solo.seed, h.wave), next: crewsOf(solo.seed, h.wave + 1),
     },
-  });
+  };
+  dressZombies(view);
+  games.set(view);
   zombieWaveControl.update(games.view, waveAllowed());
 }
 /** Alone, the admin's wave picker: the horde jumps to `wave` at once, and the run never counts for the best (src/ui/soloWave.ts). */
@@ -3888,7 +3893,11 @@ function followPartTwo(view: ModeView): void {
 }
 /** The menu opens at the team picker the first time after the teams game starts (see openMenu). */
 let teamsMenu = false;
-let beachCrew = false;
+/** How the zombies are dressed in this wave and the next (shared/crews.mjs: by the server, alone by this page's own game); before the banner says it. */
+function dressZombies(view: ModeView): void {
+  const z = view.kind === 'zombies' ? view.zombies : undefined;
+  zombies.dress(z ? { wave: z.wave, on: view.phase !== 'break', crew: z.crew, next: view.phase === 'done' ? [] : z.next } : null);
+}
 /**
  * A game's state from the server: the bar and the coins, everyone's part on their figure ("it",
  * seekers), the scoreboard's heading in the teams game. When the teams game starts, an explorer is
@@ -3896,6 +3905,7 @@ let beachCrew = false;
  */
 function followGame(view: ModeView): void {
   const before = games.view;
+  dressZombies(view);
   games.set(view);
   resultsPanel.set(games.view, games.me, !watching); // a team game's results moment (ui/results.ts); none in a watch view
   combat.setCalm(games.view.kind === 'free' && games.view.calm === true); // a hosted evening's free play: the heading names no round
@@ -3932,12 +3942,6 @@ function followGame(view: ModeView): void {
   if (teams && !(before.kind === 'teams' && before.phase === 'playing')) {
     teamsMenu = true;
     if (!weapon.enabled) chat.system(() => t('games.teamsExplore'));
-  }
-  // The host's tick "Beach zombies" (server/part2.mjs): the crowd in swimwear, for this game; without those figures the usual one.
-  const beach = view.kind === 'zombies' && view.beach === true;
-  if (beach !== beachCrew) {
-    beachCrew = beach;
-    zombies.beach(beach);
   }
   // Zombies: an explorer is told how to join in; its zombies gone after it.
   if (games.zombies && before.kind !== 'zombies') {
@@ -5840,7 +5844,9 @@ renderer.setAnimationLoop((now: number) => {
   combat.tick(dt);
   sound.listen(camera);
   roomSound.update(dt, inside, player.ground.name, camera.position);
-  weapon.onFlesh = partTwo.blood?.step(dt, games.view.blood, paintball.on, settings.value.showBlood) ? fleshHit : null; // never with the paint look, nor for who has it off
+  const bloody = !!partTwo.blood?.step(dt, games.view.blood, paintball.on, settings.value.showBlood); // never with the paint look, nor for who has it off
+  weapon.onFlesh = bloody ? fleshHit : null;
+  zombies.bloody(bloody);
   weather.update(dt, camera.position, inside, cabin); // the rain round the eye (stopping at roofs), the wind, the street lamps
   if (mood.snowing || mood.snow > 0) snowTracks(groundShade, renderer, feetAtMarket); // where wheels and a crowd go, the snow stays off
   snowPrints.update(dt); // and where feet and wheels went, they left a print

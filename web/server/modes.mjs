@@ -423,7 +423,7 @@ export class Modes {
       // Steal the flag: the field, each flag, the tags (server/flags.mjs); each player's counts once it is over (`stats`).
       flag: s.kind === 'flag' ? s.f.view(now, admin || s.phase === 'done') : undefined,
       look: s.look ?? undefined, // the host's look for this game (LOOKS), for the host page
-      ...shown(s.part2), // Part 2 of the evening (16+): `horror`, `hardcore`, `beach`, `blood`, each true or not there (server/part2.mjs)
+      ...shown(s.part2), // Part 2 of the evening (16+): `horror`, `hardcore`, `blood`, each true or not there (server/part2.mjs)
       // Zombies: the wave, how many are left, who stands, everyone's count and the best ever; the break's countdown.
       ...(s.kind === 'zombies' ? { zombies: s.z.view(now), ms: s.phase === 'done' ? Math.max(0, s.until - now) : s.z.ms(now) } : {}),
     };
@@ -463,7 +463,7 @@ export class Modes {
    * The admin starts a game (or 'free' to stop one); Zombies at `place` (shared/arenas.mjs). `opts` from the host's
    * programme (server/host.mjs, checked there): `minutes`, how long it lasts (not Zombies), `goal`, the teams' kills to win,
    * `look`, see LOOKS (checked again here), `part2`, what it has of the evening's part for sixteen and older (server/part2.mjs
-   * forGame). A game started otherwise (the menu, another one over it) has no look and nothing of that part.
+   * forGame), `clothes`, what the zombies wear (shared/crews.mjs CLOTHES). A game started otherwise (the menu, another one over it) has no look and nothing of that part, and its zombies dress by wave.
    */
   start(kind, by, place = 'house', opts = {}) {
     return this.corked(() => this.begin(kind, by, place, opts)); // by any route: the host's, the admin's menu, a room's
@@ -567,7 +567,7 @@ export class Modes {
       this.game.broken.clear();
       this.game.cracked?.clear();
       this.game.broadcast({ t: 'repair', by, quiet: true });
-      const z = new ZombieGame(this.game, this, names, now, arena);
+      const z = new ZombieGame(this.game, this, names, now, arena, { clothes: opts.clothes });
       this.state = { kind, phase: z.phase, until: z.horde.until, z };
       this.say(`${by} started Zombies (${portalOf(arena).name}). Beat the waves together. The first one comes in 8 seconds.`, 'zombiesStartedAt', { name: by, place: arena.id });
     } else if (kind === 'tag') {

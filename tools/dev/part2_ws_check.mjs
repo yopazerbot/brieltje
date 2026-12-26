@@ -2,11 +2,12 @@
 // this computer: the admin, the hall screen and four guests.
 //
 // Checked: off when the server starts; nobody but the admin's session switches it or reads it (a guest, no session, a page
-// of another site); wrong values and names are refused; a Zombies game the host starts carries horror, beach and blood to
-// every page and no message of a guest's page takes them away or adds one; a game from the admin's own menu has none, also
+// of another site); wrong values and names are refused; a Zombies game the host starts carries horror and blood to every
+// page and no message of a guest's page takes them away or adds one; a game from the admin's own menu has none, also
 // when its message asks for them; the switch off stops what people see at once; hardcore rules in a team game: 60 health, no
 // names, a hit on one's own side counts, and after three of them it comes back on the one who fires; a dry award with the
-// result; a children's game has none of it and switches it all off.
+// result; a children's game has none of it and switches it all off. And the zombies' clothes (shared/crews.mjs), which are no part
+// of it: the same for every page, by wave or as the host has it, and set by nobody but the admin.
 //
 //   ADMIN_PASSWORD=... node tools/dev/part2_ws_check.mjs --api http://localhost:8730      (about two minutes)
 import WebSocket from '../../web/node_modules/ws/wrapper.mjs';
@@ -38,7 +39,7 @@ const act = async (b, cookie = adminCookie, origin) => {
   return call('POST', '/api/host', b, cookie, origin);
 };
 const part2 = async () => (await call('GET', '/api/host', null, adminCookie)).data.part2;
-const TICKS = ['horror', 'hardcore', 'awards', 'beach', 'blood'];
+const TICKS = ['horror', 'hardcore', 'awards', 'blood'];
 
 const connect = async (name, cookie, watch = false) => {
   const log = [];
@@ -106,16 +107,64 @@ try {
   const on = await part2();
   ok('the admin switches it on, and every tick', on.on && TICKS.every((t) => on[t]), JSON.stringify(on));
 
-  // ---- Zombies from the host page: horror, beach and blood on every page.
+  // ---- Zombies from the host page: horror and blood on every page.
   await starts({ kind: 'zombies', place: 'church', look: 'real' }, 'zombies');
-  ok('the host\'s Zombies game: horror, beach and blood on every page, nothing else of it', pages.every((p) => flags(mode(p)) === 'horror:true beach:true blood:true'), flags(mode(a)));
+  ok('the host\'s Zombies game: horror and blood on every page, nothing else of it', pages.every((p) => flags(mode(p)) === 'horror:true blood:true'), flags(mode(a)));
   for (const m of [{ t: 'mode', kind: 'free' }, { t: 'mode', kind: 'zombies', horror: false, blood: false }, { t: 'part2', on: false }, { t: 'host', op: 'part2', on: false }, { t: 'mode', mode: { kind: 'zombies' } }]) a.send(m);
   await sleep(600);
-  ok('no message of a guest\'s page changes it', (await part2()).on && pages.every((p) => mode(p)?.kind === 'zombies' && flags(mode(p)) === 'horror:true beach:true blood:true'));
+  ok('no message of a guest\'s page changes it', (await part2()).on && pages.every((p) => mode(p)?.kind === 'zombies' && flags(mode(p)) === 'horror:true blood:true'));
   await act({ op: 'part2', on: false });
   ok('switched off: gone from every page at once, the game goes on', await until(() => pages.every((p) => mode(p)?.kind === 'zombies' && flags(mode(p)) === ''), 3000), flags(mode(a)));
   await act({ op: 'stop' });
   await until(() => mode(a)?.kind !== 'zombies' || mode(a)?.phase === 'done', 5000);
+
+  // ---- The zombies' clothes: the host's choice, and by wave everywhere else.
+  const clothes = async () => (await call('GET', '/api/host', null, adminCookie)).data.clothes;
+  const dressed = (m) => JSON.stringify([m?.zombies?.crew ?? [], m?.zombies?.next ?? []]);
+  const same = () => pages.every((p) => dressed(mode(p)) === dressed(mode(admin)));
+  ok('by wave until the host says else', (await clothes()) === 'waves');
+  const no = [];
+  for (const [who, cookie, origin] of [['a guest', a.cookie], ['nobody', ''], ['another site', adminCookie, 'https://example.org']]) no.push([who, (await act({ op: 'clothes', value: 'beach' }, cookie, origin)).status]);
+  for (const value of ['Beach', 'beachLow', '', '__proto__', 'constructor', ['beach'], { a: 1 }, 1, true, null, undefined]) {
+    const r = await act({ op: 'clothes', value });
+    no.push([JSON.stringify(value), r.data?.code === 'badValue' ? 401 : 200]);
+  }
+  no.push(['the tick from before', (await act({ op: 'part2', tick: 'beach', value: true })).data?.code === 'badValue' ? 401 : 200]);
+  a.send({ t: 'clothes', value: 'beach' });
+  a.send({ t: 'host', op: 'clothes', value: 'beach' });
+  await sleep(400);
+  ok('only the admin sets them, and only the four words', no.every(([, s]) => s === 401 || s === 403) && (await clothes()) === 'waves', no.filter(([, s]) => s !== 401 && s !== 403).join(' '));
+  await sleep(1100);
+  const many = (await Promise.all(Array.from({ length: 16 }, (_, i) => call('POST', '/api/host', { op: 'clothes', value: i % 2 ? 'usual' : 'ward' }, adminCookie)))).map((r) => r.data);
+  ok('ten a second, then no more', many.filter((r) => r?.ok).length <= 10 && many.some((r) => r?.code === 'tooFast'), `${many.filter((r) => r?.ok).length} of 16 taken`);
+  await sleep(1100);
+  await act({ op: 'clothes', value: 'ward' });
+  await starts({ kind: 'zombies', place: 'church', look: 'paint' }, 'zombies');
+  ok('the host\'s choice, a children\'s game too: on every page before the first wave', same() && dressed(mode(a)) === '[[],["ward"]]', dressed(mode(a)));
+  await act({ op: 'stop' });
+  await until(() => mode(a)?.kind !== 'zombies' || mode(a)?.phase === 'done', 5000);
+  admin.send({ t: 'mode', kind: 'free' });
+  await sleep(700);
+  admin.send({ t: 'mode', kind: 'zombies', place: 'house', clothes: 'beach' });
+  await until(() => mode(a)?.kind === 'zombies' && mode(a)?.phase !== 'done', 5000);
+  await sleep(400);
+  const waves = [];
+  let alike = same();
+  for (let wave = 1; wave <= 12; wave++) {
+    // The server takes one now and then only: asked again until it is there.
+    for (let i = 0; i < 6 && mode(admin)?.zombies?.wave !== wave; i++) {
+      admin.send({ t: 'zwave', wave });
+      await until(() => pages.every((p) => mode(p)?.zombies?.wave === wave), 800);
+    }
+    alike &&= same() && mode(a)?.zombies?.wave === wave;
+    waves.push((mode(a)?.zombies?.crew ?? []).join('+'));
+  }
+  const crews = waves.filter(Boolean);
+  ok('a game from the menu is by wave, whatever its message asks: the same on every page', alike && crews.length >= 3 && new Set(crews).size === 2, waves.map((w, i) => `${i + 1}:${w || '-'}`).join(' '));
+  ok('the first three and the rushes the usual ones, never two crews in a row nor the same one twice', [0, 1, 2, 6, 11].every((i) => !waves[i]) && waves.every((w, i) => !w || !waves[i - 1]) && crews.every((w, i) => w !== crews[i - 1]));
+  admin.send({ t: 'mode', kind: 'free' });
+  await act({ op: 'clothes', value: 'waves' });
+  await sleep(700);
 
   // ---- The admin's own menu, with everything on: a game without any of it.
   await act({ op: 'part2', on: true });
@@ -134,7 +183,7 @@ try {
   await act({ op: 'teams', count: 2 });
   for (const [i, g] of guests.entries()) await act({ op: 'move', name: g.name, team: i < 3 ? 0 : 1 });
   await starts({ kind: 'teams', minutes: 1, goal: 40, look: 'real' }, 'teams');
-  ok('a team game: hardcore and blood, no horror, no beach', pages.every((p) => flags(mode(p)) === 'hardcore:true blood:true'), flags(mode(a)));
+  ok('a team game: hardcore and blood, no horror', pages.every((p) => flags(mode(p)) === 'hardcore:true blood:true'), flags(mode(a)));
   ok('sixty health for everyone', guests.every((g) => g.hp === 60), guests.map((g) => g.hp).join(' '));
   ok('no names above heads', guests.every((g) => g.of('rules').at(-1)?.rules?.names === false));
   await sleep(2600);

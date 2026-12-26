@@ -35,6 +35,7 @@ import { DUEL_KINDS, FINAL_FROM } from './duel.mjs';
 import { ROOM_SIDES, roomsFor, sizesOf } from './nightRooms.mjs';
 import { Form } from './evenTeams.mjs';
 import { calmed, Part2 } from './part2.mjs';
+import { CLOTHES } from '../shared/crews.mjs';
 import { FIELDS } from '../shared/flagFields.mjs';
 import { DEFAULT_STARTS, FAR_M, NEAR_M, START_PLACES, nearestPlace } from './teamStarts.mjs';
 import { GOAL_MAX, GOAL_MIN, teamGoal } from './teamGoal.mjs';
@@ -125,6 +126,7 @@ export class Host {
     this.part2 = new Part2(); // the evening's part for sixteen and older: off, and off again after every start (server/part2.mjs)
     this.actions = []; // when the host's last actions came (a flood guard)
     this.bringing = new Map(); // name -> { by, until }: brought out of a room, put by the host when they come in (fetch)
+    this.clothes = 'waves'; // what the zombies wear in the host's games: one of CLOTHES (shared/crews.mjs); by wave as everywhere until the host says else
     this.starts = { ...DEFAULT_STARTS }; // the teams game's starts tonight: blue's and red's, each a place's id or a spot's
     this.marks = []; // the host's own spots tonight (mark): { id, x, y, z, near, team }
     this.markN = 0;
@@ -503,6 +505,7 @@ export class Host {
       even: this.even(), // after a team game: how the two teams compare, and the one swap that evens them. For the host alone
       // The switch "Part 2 (16+)" and its ticks, and what the game being played has of them (server/part2.mjs).
       part2: { ...this.part2.view(), now: Object.keys((this.game.hub?.duel?.state ?? this.game.modes.state).part2 ?? {}) },
+      clothes: this.clothes, // the zombies' clothes in the host's games, in both parts of the evening (shared/crews.mjs)
       inDuel: this.inDuel(), // who plays in its rooms: the hall screen follows them there (admin/watch)
       rooms: [...(this.game.hub?.rooms?.values() ?? [])].filter((r) => r.game.players.size).length, // players' rooms with someone in them: Stop brings them back
       guards: this.game.flagGuards?.view() ?? null, // Steal the flag's guards, per team (server/flagGuards.mjs)
@@ -724,7 +727,7 @@ export class Host {
         this.hostedAt = 0;
         // And everything tonight's names were kept for (Yoshi, 12 Dec 2026: "new evening" clears it all): who was let in,
         // the mutes, the door lock, the teams and their number (no teams until the host or a team game sets them again; a
-        // game being played keeps its own sides). The programme and the chat switch stay: the host's own settings (the
+        // game being played keeps its own sides). The programme, the chat switch and the zombies' clothes stay: the host's own settings (the
         // programme never sets the number of teams). The lock's own list goes (the doors open below); a lock after the
         // reset takes who plays then (shut).
         const hadTeams = this.teamCount > 0 || Object.keys(this.teams).length > 0;
@@ -755,6 +758,10 @@ export class Host {
         if (was && !this.part2.on) this.part2Off();
         return r;
       }
+      case 'clothes': // the zombies' clothes, from the next Zombies game the host starts: one of the four, never another word
+        if (typeof b.value !== 'string' || !CLOTHES.includes(b.value)) return { error: 'Out of range', code: 'badValue' };
+        this.clothes = b.value;
+        return { ok: true };
       case 'guards': // Steal the flag's guards, a test tool: { team, count, skill }, each checked there (server/flagGuards.mjs set)
         return g.flagGuards?.set(b, now) ?? { error: 'Out of range', code: 'badValue' };
       default:
@@ -858,9 +865,9 @@ export class Host {
       if (this.countdown?.timer !== timer) return; // called off or replaced meanwhile: never a stale start
       this.countdown = null;
       const part2 = this.part2.forGame(e.kind, this.childFriendly(e)); // what of Part 2 (16+) this game has, to its end
-      if (!duel) return this.corked(() => this.game.modes.start(e.kind === 'assault' ? 'flag' : e.kind, by, e.place, { part2, minutes: e.minutes, goal: e.goal ?? (e.kind === 'teams' ? this.goalFor(e, e.minutes, part2?.hardcore === true) : null), look: e.look, defend: e.defend, starts: e.kind === 'teams' ? { blue: e.blue, red: e.red } : undefined })); // Attack and defend: a flag game of its own
+      if (!duel) return this.corked(() => this.game.modes.start(e.kind === 'assault' ? 'flag' : e.kind, by, e.place, { part2, clothes: this.clothes, minutes: e.minutes, goal: e.goal ?? (e.kind === 'teams' ? this.goalFor(e, e.minutes, part2?.hardcore === true) : null), look: e.look, defend: e.defend, starts: e.kind === 'teams' ? { blue: e.blue, red: e.red } : undefined })); // Attack and defend: a flag game of its own
       if (inRooms && this.game.modes.active) this.corked(() => this.game.modes.start('free', by)); // a game still on in the house ends first: everyone leaves it
-      const r = duel.start(e, by, Date.now(), part2);
+      const r = duel.start(e, by, Date.now(), part2, this.clothes);
       if (r.error) this.game.broadcast({ t: 'system', text: `${inRooms ? ROOMS_TITLE : 'The Zombies duel'} could not start: ${r.error}`, code: r.code, args: r.args }); // its reason, in the page's language
     }), COUNTDOWN_MS);
     timer.unref?.();

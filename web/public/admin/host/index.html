@@ -147,6 +147,11 @@
         <h2>Programme</h2>
         <ol class="programme" id="programme"></ol>
         <div class="row"><button class="btn" type="button" id="next"></button></div>
+        <!-- What the zombies wear in the host's Zombies games (shared/crews.mjs, clothes.js) -->
+        <div class="clothes" hidden>
+          <label>Zombies' clothes <select id="clothes"></select></label>
+          <small id="clothes-line" role="status"></small>
+        </div>
         <details class="add" id="add-box">
           <summary>Add a game, or start one now</summary>
           <form id="game-form" class="game-form">
@@ -208,5 +213,6 @@
 <script src="/admin/host/rooms.js"></script>
 <script src="/admin/host/even.js"></script>
 <script src="/admin/host/part2.js"></script>
+<script src="/admin/host/clothes.js"></script>
 </body>
 </html>

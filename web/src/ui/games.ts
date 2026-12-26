@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { isGuard, lang, listOf, onLang, plural, serverText, t } from '../i18n';
 import { paintball } from '../paintball';
 import { keepRun } from '../start';
+import type { Crew } from '../../shared/crews.mjs';
 import type { LootKind } from '../../shared/loot.mjs';
 import { PORTALS } from '../../shared/portals.mjs';
 import type { FlagGameView, FlagHud, FlagTeam } from './flagHud';
@@ -42,6 +43,9 @@ export interface ZombiesView {
   record: boolean;
   /** The admin selected a wave; this run cannot replace the normal record. */
   custom?: boolean;
+  /** Who this wave is dressed as, and the next one (shared/crews.mjs); not there: the usual zombies */
+  crew?: Crew[];
+  next?: Crew[];
   /** No connected survivor while an authenticated teammate is briefly reconnecting. */
   reconnecting?: boolean;
   /** Where it is played (shared/arenas.mjs): home, or a portal in Smetlede */
@@ -93,7 +97,6 @@ export interface ModeView {
   /** The evening's part for sixteen and older (server/part2.mjs): what this game has of it, each true or not there */
   horror?: boolean;
   hardcore?: boolean;
-  beach?: boolean;
   blood?: boolean;
 }
 

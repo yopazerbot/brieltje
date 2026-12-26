@@ -14,7 +14,7 @@ import { hitBoxMaterial } from './hitBox';
 import { figureSplat, PAINT_SPLAT_GLSL, paintSheet, splatLook } from './paintOn';
 import { figureShadowMesh } from './figureShadows';
 import type { HordeBase, HordeKind } from './horde';
-import { type Look, lookNow } from './zombieLook';
+import { Clothes, type Crew, crewOfKind, type Dressed, figuresOf, type Look } from './zombieLook';
 import type { Climbers, Climbing } from './climbers';
 import type { Ended, Stones, StonesPage, Thrown } from './hurler';
 import { HEAD_UP, PART_BONES, PARTS, Ragdoll, segmentOf, SEGS, type RagdollWorld } from './ragdoll';
@@ -27,7 +27,7 @@ import { makeVoices, say } from './zombieVoice';
 /**
  * On Medium and up they are drawn as real-looking people gone grey (world/horde.ts, fetched as a game begins): other
  * shapes and another material on the same instanced meshes, so all of the below holds for them too. So it does for the beach
- * crew (world/beach.ts), which the host of a game night can switch on.
+ * crew (world/beach.ts, world/ward.ts: shared/crews.mjs says in which waves).
  *
  * The Zombies game's zombies on screen (shared/zombies.mjs runs them: the server together, the page
  * alone). Our own Blender models (tools/zombies.py, web/public/models/zombies.glb): four kinds and
@@ -863,7 +863,7 @@ export class Zombies {
   private horde: HordeKind[] | null = null;
   private hordeJob: Promise<void> | null = null;
   private hordeBase: HordeBase | null = null;
-  private look: Look = 'plain';
+  private look = 'plain'; // the usual ones, and the crews over them (wear)
   private nearM = LOD_FAR;
   /** Per kind, its plain shapes, material and rest pose, for when the preset goes down to Low. */
   private plain: { shapes: THREE.BufferGeometry[]; materials: THREE.Material[] }[] = [];
@@ -993,31 +993,61 @@ export class Zombies {
     this.boneTex.needsUpdate = true;
   }
 
-  /** The beach crew (world/beach.ts, on Low world/beachLow.ts): fetched only while it is on. */
+  /** The crews' figures (world/beach.ts, world/ward.ts, on Low beachLow.ts and wardLow.ts): fetched during the wave before theirs. */
   private crew: Partial<Record<Look, (HordeKind | null)[] | 'coming' | 'missing'>> = {};
-  private atBeach = false;
+  private clothes = new Clothes();
+  private game: Dressed | null = null;
+  private blood = { value: 0 }; // for all the night shift's materials
 
-  /** The beach crew in the others' place, as the host has it for this game (the part of a game night for 16 and older), or the usual ones again at once. */
-  beach(on: boolean): void {
-    if (on && !this.atBeach) for (const look of ['beach', 'beachLow'] as const) if (this.crew[look] === 'missing') delete this.crew[look]; // each game tries once more
-    this.atBeach = on;
+  /** Whose wave it is and whose the next one is, as the server says it (alone: this page's own game), or null: no game of Zombies. */
+  dress(game: Dressed | null): void {
+    // Each wave tries once more what could not be fetched.
+    if (game?.wave !== this.game?.wave) for (const look of Object.keys(this.crew) as Look[]) if (this.crew[look] === 'missing') delete this.crew[look];
+    this.game = game;
+    this.wear();
+  }
+  /** The crews they are dressed as now (none: the usual ones), for the line a wave begins with. */
+  get worn(): readonly Crew[] {
+    return this.clothes.worn;
   }
 
-  private bringBeach(look: 'beach' | 'beachLow', renderer: THREE.WebGLRenderer): void {
+  /** Whether what the night shift is stained with is blood: only where the game has it and this player sees it (world/blood.ts). */
+  bloody(on: boolean): void {
+    this.blood.value = on ? 1 : 0;
+  }
+
+  private bringCrew(look: Look, renderer: THREE.WebGLRenderer): void {
     if (this.crew[look]) return;
+    if (this.cheap()) this.letGo(); // a phone holds one crew at a time
     this.crew[look] = 'coming';
-    const usual = this.hordeJob; // the runner stays as it is there
+    this.bringReal(); // what a crew's shapes and shaders are made with
+    const usual = this.hordeJob;
     this.ready.then(async (ok) => {
       if (!ok || !this.boneTex) return;
-      const got = look === 'beach'
-        ? await (await import('./beach')).loadBeach(Promise.resolve(usual).then(() => this.horde && this.hordeBase), renderer)
-        : await (await import('./beachLow')).loadBeachLow(KINDS.map((name, k) => ({ name, bones: this.kinds[k].rigs[0].bones.map((b) => b.name) })), (this.plain[0]?.materials[0] ?? this.kinds[0].meshes[0].material) as THREE.MeshStandardMaterial);
+      const base = () => Promise.resolve(usual).then(() => this.horde && this.hordeBase);
+      const low = () => [KINDS.map((name, k) => ({ name, bones: this.kinds[k].rigs[0].bones.map((b) => b.name) })), (this.plain[0]?.materials[0] ?? this.kinds[0].meshes[0].material) as THREE.MeshStandardMaterial] as const;
+      const got = look === 'beach' ? await (await import('./beach')).loadBeach(base(), renderer)
+        : look === 'ward' ? await (await import('./ward')).loadWard(base(), renderer, this.blood)
+          : look === 'beachLow' ? await (await import('./beachLow')).loadBeachLow(...low()) : await (await import('./wardLow')).loadWardLow(...low(), this.blood);
       if (!got) return;
       await this.fit(got);
       this.crew[look] = got;
-    }).catch((e) => console.warn('zombies: the beach crew not loaded', e)).finally(() => {
+    }).catch((e) => console.warn(`zombies: ${look} not loaded`, e)).finally(() => {
       if (this.crew[look] === 'coming') this.crew[look] = 'missing'; // the usual ones stay
     });
+  }
+
+  /** Lets go of every crew nobody has on. */
+  private letGo(): void {
+    for (const look of Object.keys(this.crew) as Look[]) {
+      const kinds = this.crew[look];
+      if (!Array.isArray(kinds) || this.clothes.worn.some((c) => figuresOf(c, !!this.lite) === look)) continue;
+      for (const h of kinds) for (const geo of h?.shapes ?? []) {
+        for (const own of ['aAnim', 'aLook']) geo.deleteAttribute(own); // the usual ones' too: they stay (fit)
+        geo.dispose();
+      }
+      delete this.crew[look];
+    }
   }
 
   /** Fetches them ahead (a Zombies game is about to begin). Low and phones never do. */
@@ -1025,7 +1055,6 @@ export class Zombies {
     this.soon = true;
     this.bringClimbers();
     this.bringReal();
-    if (this.atBeach && this.renderer) this.bringBeach(this.cheap() ? 'beachLow' : 'beach', this.renderer);
   }
 
   private bringReal(): void {
@@ -1074,17 +1103,21 @@ export class Zombies {
     await this.compile(stand);
   }
 
-  /** Puts on what they should look like now (world/zombieLook.ts). */
+  /** Puts on what they should look like now (world/zombieLook.ts), and has the next crew fetched. */
   private wear(): void {
-    if (this.look === 'plain' && !this.horde && !this.atBeach) return;
-    const crew = (l: Look) => (Array.isArray(this.crew[l]) ? this.crew[l] as (HordeKind | null)[] : null);
-    const look = lookNow(this.look, !!this.lite, this.atBeach, (l) => (l === 'plain' || crew(l) || (l === 'real' && this.horde) ? 'there' : this.crew[l] === 'coming' ? 'coming' : undefined));
+    if (this.look === 'plain' && !this.horde && !this.game && !this.clothes.worn.length) return;
+    const low = !!this.lite;
+    const made = (c: Crew) => { const got = this.crew[figuresOf(c, low)]; return Array.isArray(got) ? got : null; };
+    const wants = this.clothes.step(this.game, (c) => !!made(c), this.zs.size > 0);
+    if (this.renderer) for (const c of this.cheap() ? wants.slice(0, 1) : wants) this.bringCrew(figuresOf(c, this.cheap()), this.renderer);
+    const usual = !low && this.horde ? 'real' : 'plain', worn = this.clothes.worn, look = [usual, ...worn].join();
     if (look === this.look) return;
     this.look = look;
-    const real = look === 'real' || look === 'beach';
+    const real = !low && (usual === 'real' || worn.length > 0);
     this.nearM = real ? this.nearHorde : LOD_FAR;
     this.kinds.forEach((k, i) => {
-      const to = crew(look)?.[i] ?? (real ? this.horde![i] : null);
+      const crew = crewOfKind(worn, i);
+      const to = (crew && made(crew)?.[i]) || (usual === 'real' ? this.horde![i] : null);
       k.meshes.forEach((m, lod) => {
         m.geometry = to ? to.shapes[lod] : this.plain[i].shapes[lod];
         m.material = to ? to.material : this.plain[i].materials[lod];

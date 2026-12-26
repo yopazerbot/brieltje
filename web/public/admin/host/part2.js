@@ -12,7 +12,6 @@
     horror: ['Horror night', 'Zombies: night and fog. The street lamps fail wave after wave. The church bell tolls before a big wave.'],
     hardcore: ['Hardcore rules', 'Team games: hits on your own team count. 60 health. No names above heads. No opponents on the map.'],
     awards: ['Dry awards', 'Teasing awards on the screens when a game ends.'],
-    beach: ['Beach zombies', 'Zombies: the horde comes in swimwear.'],
     blood: ['Blood', 'A dark red splash where a hit lands. It dries and fades. A game with the look Paint has none. Every player can switch it off in the settings.'],
   };
   const ON = 'Everything here counts from the next game you start on this page. A game with the look Paint switches Part 2 off.';

@@ -4,7 +4,6 @@
 //   horror    Horror night, in every Zombies game: at the place, the duel, the rooms (web/src/world/horror.ts)
 //   hardcore  Hardcore rules, in the games between two teams (shared/hardcore.mjs, server/modes.mjs ownSide)
 //   awards    Dry awards when a game ends (server/dryAwards.mjs)
-//   beach     Beach zombies: the horde in swimwear, a file of its own that the pages fetch only then
 //   blood     Blood where a shot or a swipe lands (Yoshi: "Blood is ok for 16+"), web/src/world/blood.ts
 //
 // What holds for all of it:
@@ -17,11 +16,11 @@
 //   starting one switches Part 2 off: the children's part is as it always was, also when somebody forgot the switch.
 //
 // Attack classes: broken access control (one way in, behind the admin's session), parameter tampering (true or false and
-// the five names here, nothing else; `__proto__` or any other word is refused), privilege escalation (a player's page
+// the four names here, nothing else; `__proto__` or any other word is refused), privilege escalation (a player's page
 // asking for a game with these flags gets the game without them: the flags are no part of any message it can send).
 
 /** The ticks, in the host page's order. */
-export const TICKS = Object.freeze(['horror', 'hardcore', 'awards', 'beach', 'blood']);
+export const TICKS = Object.freeze(['horror', 'hardcore', 'awards', 'blood']);
 
 export { HARDCORE } from '../shared/hardcore.mjs'; // the numbers of its rules, the page's too
 
@@ -30,13 +29,12 @@ const ZOMBIE_KINDS = new Set(['zombies', 'duel', 'rooms']);
 /** In which games a tick counts. */
 const COUNTS = {
   horror: (kind) => ZOMBIE_KINDS.has(kind),
-  beach: (kind) => ZOMBIE_KINDS.has(kind),
   hardcore: (kind) => TEAM_KINDS.has(kind),
   awards: (kind) => TEAM_KINDS.has(kind) || ZOMBIE_KINDS.has(kind),
   blood: (kind) => TEAM_KINDS.has(kind) || ZOMBIE_KINDS.has(kind),
 };
 /** What every page is told of a game's flags (server/modes.mjs view); the awards come with the result. */
-const SHOWN = ['horror', 'hardcore', 'beach', 'blood'];
+const SHOWN = ['horror', 'hardcore', 'blood'];
 
 const none = () => Object.fromEntries(TICKS.map((t) => [t, false]));
 

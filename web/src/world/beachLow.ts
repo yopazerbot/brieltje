@@ -6,7 +6,7 @@ import type { HordeBase, HordeKind } from './horde';
 /**
  * The beach crew (world/beach.ts) on Low: light figures without pictures or strands of hair, each point in its own colour, as the
  * plain figures are (tools/crowd_beach.py makes the shapes, tools/beach_maps.py colours them). No more triangles and no more
- * draws than those, one small file, fetched only when the host has switched the beach crew on.
+ * draws than those, one small file, fetched during the wave before theirs.
  */
 const URL_GLB = '/models/crowd_beach_low.glb';
 

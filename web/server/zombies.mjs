@@ -39,6 +39,8 @@
 // over: the wave reached, each player's zombies beaten and the best wave ever at that place (kept in
 // the database's meta table, as the rules are) show for DONE_MS.
 
+import { randomInt } from 'node:crypto';
+import { crewsOf } from '../shared/crews.mjs';
 import { BIG, bigOf, Horde, waveKind } from '../shared/zombies.mjs';
 import { Watched } from './watched.mjs';
 import { fireClock } from './hitCheck.mjs';
@@ -80,6 +82,7 @@ export class ZombieGame {
    * downed(z, name) }): in the final nobody comes back (not at the wave's end, not helped up, not as someone new once the
    * first wave began); a game over goes to the duel, not to finish; `duel.late(z)` for Zombies in rooms (equip). `from`
    * ({ wave, coins }): it begins at that wave, and everyone has what the waves before it would have given them (equip).
+   * `seed`: the duel's, so both rooms see the same crews (shared/crews.mjs); `clothes`: the host's choice of them.
    */
   constructor(game, modes, names, now, arena = arenaOf('house'), opts = {}) {
     this.game = game;
@@ -102,6 +105,8 @@ export class ZombieGame {
     /** Who fought (armed, on foot) when the wave began: only they get its bonus */
     this.waveFighters = new Set();
     this.from = opts.from ?? null;
+    this.seed = opts.seed ?? randomInt(0, 2 ** 32); // says nothing but which wave has which crew: pages get the crews, not the seed
+    this.clothes = opts.clothes ?? 'waves';
     this.horde.start(now, this.from?.wave);
     /** Who has their start for a later wave (equip): once a name */
     this.equipped = new Set();
@@ -153,6 +158,12 @@ export class ZombieGame {
     return list;
   }
 
+  /** Who the wave being played is dressed as, and the next one (its files are fetched meanwhile): each there only when it is a crew's. */
+  crews(wave) {
+    const [crew, next] = [wave, wave + 1].map((n) => crewsOf(this.seed, n, this.clothes));
+    return { ...(crew.length ? { crew } : {}), ...(next.length ? { next } : {}) };
+  }
+
   /** What the game's bar and end screen show (part of Modes.view). */
   view(now) {
     const h = this.horde;
@@ -169,6 +180,7 @@ export class ZombieGame {
     return {
       wave: h.reached, sort: waveKind(h.reached), left: h.left, big: bigOf(h.reached) > 0, bigs: bigOf(h.reached), fighters, standing, beaten, ms: this.ms(now),
       down: [...this.down].filter(here), downs: { ...this.downs }, helps: { ...this.helps }, best: this.from ? null : this.best, record: this.record, custom: this.custom, reconnecting: this.reconnecting, place: this.arena.id,
+      ...this.crews(h.reached),
       ...this.loot.view(),
     };
   }

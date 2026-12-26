@@ -299,3 +299,8 @@
 .part2-now { margin: 6px 0 0; font-family: var(--display); font-size: 14px; font-weight: 600; color: #ffd2cd; }
 .chip.adults { color: #0b1129; background: #ff8a80; box-shadow: 0 3px 0 #a8372c; }
 .chip.adults[hidden] { display: none; }
+/* What the zombies wear, under the programme. */
+.clothes { display: flex; flex-direction: column; gap: 4px; margin: 0 0 12px; }
+.clothes[hidden] { display: none; }
+.clothes label { display: flex; flex-direction: column; gap: 4px; font-family: var(--display); font-size: 14px; font-weight: 600; color: var(--soft); }
+.clothes small { font-size: 13px; line-height: 1.3; color: var(--soft); }
