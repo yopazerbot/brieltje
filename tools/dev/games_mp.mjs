@@ -93,7 +93,7 @@ const walk = (b, x, z, floor, yaw, pitch = -0.05) => b.evaluate(`(async () => {
   let last = performance.now();
   for (const [wx, wz] of way) for (let n = 0; n < 200; n++) {
     const d = Math.hypot(wx - p.x, wz - p.z);
-    if (d < 0.02) break;
+    if (d < (wx === to[0] && wz === to[1] ? 0.02 : 0.12)) break; // (along a wall one is pushed back a little each frame: on to the next, but for the last)
     await new Promise((r) => requestAnimationFrame(r));
     const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now;
     const s = Math.min(d, 3.5 * dt), nx = p.x + ((wx - p.x) / d) * s, nz = p.z + ((wz - p.z) / d) * s;
@@ -860,8 +860,11 @@ const CHURCH = {
 
     for (const b of [alice, bob]) await b.waitFor(`Math.hypot(briel.player.x - ${CHURCH_SWITCH.x}, briel.player.z - ${CHURCH_SWITCH.z}) < 90`, 90000); // the trip to where they start
     await landed(alice, bob);
-    ok('Bob walks in to the crossing', (await go(bob, 4.6, 0.6, down + Math.PI)) < 0.1);
-    ok('Alice walks round behind the altar', (await go(alice, CHURCH_SWITCH_AT[0] + 0.62, CHURCH_SWITCH_AT[1], down, -0.6)) < 0.1);
+    // To the square before the doors first, and then in: the search for one way round the church takes minutes on a busy machine.
+    await Promise.all([walk(alice, ...toMap(-24, 1), CHURCH_OUT, down, 0), walk(bob, ...toMap(-26, -1), CHURCH_OUT, down, 0)]);
+    const [wayB, wayA] = await Promise.all([go(bob, 4.6, 0.6, down + Math.PI), go(alice, CHURCH_SWITCH_AT[0] + 0.62, CHURCH_SWITCH_AT[1], down, -0.6)]);
+    ok('Bob walks in to the crossing', wayB < 0.1);
+    ok('Alice walks round behind the altar', wayA < 0.1);
     ok('the lever is offered to her', await near(alice, 'lever'), await alice.evaluate('briel.toys().play.offer?.line ?? "nothing"'));
     ok('and not to him before the altar', (await bob.evaluate('briel.toys().play.near?.kind ?? null')) === null);
     await send(bob, { on: 1 });
