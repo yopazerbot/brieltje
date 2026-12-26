@@ -15,8 +15,8 @@ import * as THREE from 'three';
 export interface ReinFit {
   /** Its neck, as NECK below has the plain one's */
   neck: NeckShape;
-  /** A place of the slack left or right rein (`rest`: standing, in the horse's frame), carried along by the bones it lies on */
-  lie(k: number, rest: THREE.Vector3): THREE.Vector3;
+  /** Where the slack reins lie as it stands now, in its own frame: the left one's places from the bit on, then the right one's */
+  lie(i: number): THREE.Vector3;
   leather: THREE.Material;
 }
 export type NeckShape = readonly (readonly [number, number, number, number])[];
@@ -43,8 +43,6 @@ export const REST: readonly (readonly [number, number, number])[] = [
  * lies over the axis, half its width and half its depth (m); a little squarer than an ellipse. The reins lie on it.
  */
 const NECK = [[0.25, 0.04, 0.158, 0.3], [0.4, 0.09, 0.14, 0.255], [0.55, 0.09, 0.126, 0.225], [0.7, 0.09, 0.109, 0.185], [0.85, 0.075, 0.095, 0.15]] as const;
-/** Where the Reins joint is: between the bit's rings (m, the horse standing) */
-const BIT = { y: 1.467, z: 1.3604 };
 const FULL = 2.2;
 /** The neck's joint and its axis, up and ahead (m) */
 const JOINT = { y: 1.2, z: 0.54, long: 0.926, up: 0.779, ahead: 0.627 };
@@ -92,7 +90,6 @@ export class LiveReins {
   private up = pair();
   private off = pair(); // from the hand it was in, going
   private was = false;
-  private slack: THREE.Vector3[] = []; // with a fit: where each place lies, standing
 
   /** `own`: the horse's joint Reins, with the model's drawing of them; `horse`: what they are drawn in; `fit`: they are all it has. */
   constructor(private own: THREE.Object3D, private horse: THREE.Object3D, private fit?: ReinFit) {
@@ -119,13 +116,6 @@ export class LiveReins {
     this.mesh.userData.ignoreRay = true;
     this.mesh.visible = false;
     horse.add(this.mesh);
-    // On this neck, a hair over its mane.
-    if (fit) for (let i = 0; i < 2; i++) for (let k = 0; k < PLACES; k++) {
-      const p = new THREE.Vector3(REST[k][0], REST[k][1] + BIT.y, REST[k][2] + BIT.z), half = k ? neckHalf(p.y, p.z, 0, fit.neck) : 0;
-      if (half > 0) p.x = Math.max(p.x, half + STRAP.off);
-      if (i) p.x *= -1;
-      this.slack.push(p);
-    }
   }
 
   /** Before the horse moves on: what its rider's figure said, out of the world into the horse's frame as it was drawn then. */
@@ -167,7 +157,7 @@ export class LiveReins {
 
   private lay(i: number, nod: number, slack: number): void {
     const s = i ? -1 : 1, way = this.way, o = i * PLACES; // the horse's left is +x
-    const fit = this.fit, rest = (k: number, out: THREE.Vector3) => (fit ? out.copy(fit.lie(k, this.slack[o + k])) : out.set(s * REST[k][0], REST[k][1], REST[k][2]).applyMatrix4(_m));
+    const fit = this.fit, rest = (k: number, out: THREE.Vector3) => (fit ? out.copy(fit.lie(o + k)) : out.set(s * REST[k][0], REST[k][1], REST[k][2]).applyMatrix4(_m));
     const at = _v.copy(this.at[i]).add(this.off[i]), up = this.up[i];
     const ring = rest(0, way[o]), low = way[o + LOW].copy(at).addScaledVector(up, -STRAP.hand), top = way[o + LOW + 1].copy(at).addScaledVector(up, STRAP.hand);
     // Straight from the bit to the hand as seen from the side, hanging through a little.

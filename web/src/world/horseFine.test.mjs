@@ -58,7 +58,14 @@ async function herd(far = 3) {
   for (let i = 0; i < 400 && !horses.horses.every((q) => q.fine); i++) step(), await new Promise((r) => setTimeout(r, 5));
   assert.ok(horses.horses.every((q) => q.fine), 'they are in');
   step();
-  return { horses, h, step, eye };
+  /** Left where it is, its head down in the grass or up: the herd goes by the clock. */
+  const stay = (grazes) => {
+    Object.assign(h.state, { rider: null, parked: true, x: h.x, z: h.z, yaw: h.yaw });
+    Object.defineProperty(horses, 'now', { value: ((grazes ? 1 : -1) * Math.PI) / 2 / 0.07, configurable: true });
+    for (let i = 0; i < 150; i++) step();
+    assert.ok(Math.abs(h.grazing - (grazes ? 1 : 0)) < 0.01 && h.speed === 0, `grazing ${h.grazing}`);
+  };
+  return { horses, h, step, eye, stay };
 }
 
 test('Low and phones keep the horse they have, and fetch nothing of the finer one', async () => {
@@ -96,11 +103,10 @@ test('as fine as it is near: its coat stands off it, then lies flat, then the co
 });
 
 test('each part has a ball round it that holds it in every pose, for what is left out when it is out of sight', async () => {
-  const { h, step } = await herd();
+  const { horses, h, step, stay } = await herd();
   const p = new THREE.Vector3();
-  for (const pose of [() => {}, () => (h.grazing = 1), () => ((h.state.rider = 'me'), (h.speed = 10))]) {
+  for (const pose of [() => stay(false), () => stay(true), () => { horses.mount(0, 'me'); for (let i = 0; i < 200; i++) horses.ride(dt, { throttle: 1, brake: 0, steer: 0, gallop: true, jump: i === 185 }), step(); assert.ok(h.speed > 8 && h.jump > 0.2); }]) {
     pose();
-    for (let i = 0; i < 90; i++) step();
     h.group.updateMatrixWorld(true);
     for (const n of ['mid', 'tack', 'hair']) {
       const m = mesh(h, n), P = m.geometry.attributes.position, ball = m.boundingSphere;
@@ -145,5 +151,28 @@ test('ridden: a rein in each fist from the bit on in every gait, the feet in the
       });
     }
     assert.ok(gait === 'halt' ? prints.length === 0 : prints.length >= 5, `${gait}: ${prints.length} hooves came down in a second`);
+  }
+});
+
+test('nobody on it: the reins lie over its neck in front of the saddle, the two joined, in the skin nowhere, grazing too', async () => {
+  const { h, stay } = await herd();
+  const skin = mesh(h, 'mid'), P = skin.geometry.attributes.position, I = skin.geometry.index, ray = new THREE.Raycaster();
+  for (const grazing of [0, 1]) {
+    stay(!!grazing);
+    h.group.updateMatrixWorld(true);
+    const way = h.reins.way, inside = h.group.matrixWorld.clone().invert();
+    assert.ok(h.reins.mesh.visible);
+    assert.ok(way[12].distanceTo(way[25]) < 0.004 && Math.abs(way[12].x) < 0.05, `the two are one (${cm(way[12].distanceTo(way[25]))})`);
+    // The skin as it is now, in the horse's frame.
+    const now = new THREE.BufferGeometry(), at = new Float32Array(P.count * 3), p = new THREE.Vector3();
+    for (let i = 0; i < P.count; i++) skin.getVertexPosition(i, p).applyMatrix4(skin.matrixWorld).applyMatrix4(inside).toArray(at, i * 3);
+    now.setAttribute('position', new THREE.BufferAttribute(at, 3)).setIndex(I);
+    const solid = new THREE.Mesh(now, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+    for (let s = 0; s < 2; s++) for (let k = 1; k < 12; k++) {
+      const q = way[s * 13 + k], sign = s ? -1 : 1;
+      ray.set(new THREE.Vector3(sign * 0.8, q.y, q.z), new THREE.Vector3(-sign, 0, 0));
+      const hit = ray.intersectObject(solid)[0], deep = hit ? hit.point.x * sign - q.x * sign : -1;
+      assert.ok(deep < 0.012, `${grazing ? 'grazing' : 'standing'}: place ${k} is ${cm(deep)} in`);
+    }
   }
 });

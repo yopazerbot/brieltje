@@ -31,8 +31,8 @@ export interface HorseDress {
 const TACK: HorseTack = { leather: '#4a2a17', seat: '#3c2214', cloth: '#1d2b44', edge: '#cfc6b0', metal: '#bdbcb8' };
 /** The herd's, in its order: a bay, a chestnut with a stripe and socks, a dappled grey; and a black one with a blaze. */
 export const DRESSES: readonly HorseDress[] = [
-  { look: { coat: '#5e3520', belly: '#86593a', points: '#120d0b', mane: '#120e0c', tail: '#120e0c', dark: 1, dapple: 0, face: [0.03, 0, 0, 0.012], socks: [0, 0, 0.17, 0], gloss: 1, seed: 1 }, tack: TACK },
-  { look: { coat: '#703e21', belly: '#93653f', points: '#5f331b', mane: '#744426', tail: '#704225', dark: 0.5, dapple: 0, face: [0.04, 0.026, 0.6, 0.022], socks: [0.24, 0, 0.3, 0.22], gloss: 1.1, seed: 2 }, tack: { ...TACK, leather: '#3a2013', seat: '#2e1a10', cloth: '#2c3a2a' } },
+  { look: { coat: '#45291d', belly: '#694935', points: '#120d0b', mane: '#120e0c', tail: '#120e0c', dark: 1, dapple: 0, face: [0.03, 0, 0, 0.012], socks: [0, 0, 0.17, 0], gloss: 1, seed: 1 }, tack: TACK },
+  { look: { coat: '#583625', belly: '#7a5841', points: '#492a1c', mane: '#543726', tail: '#503423', dark: 0.5, dapple: 0, face: [0.04, 0.026, 0.6, 0.022], socks: [0.24, 0, 0.3, 0.22], gloss: 1.1, seed: 2 }, tack: { ...TACK, leather: '#3a2013', seat: '#2e1a10', cloth: '#2c3a2a' } },
   { look: { coat: '#a9a7a2', belly: '#c2c0ba', points: '#3a3a3c', mane: '#b9b6ae', tail: '#c6c3ba', dark: 0.85, dapple: 0.8, face: [0, 0, 0, 0], socks: [0, 0, 0, 0], gloss: 0.8, seed: 3 }, tack: { ...TACK, leather: '#1c1614', seat: '#191412', cloth: '#5a1f24' } },
   { look: { coat: '#1b1614', belly: '#2a201b', points: '#100d0c', mane: '#0f0d0d', tail: '#0f0d0d', dark: 1, dapple: 0, face: [0.045, 0.034, 0.62, 0.03], socks: [0.3, 0.27, 0.36, 0.33], gloss: 1.2, seed: 4 }, tack: TACK },
 ];
@@ -48,8 +48,13 @@ const BIT = new THREE.Vector3(0, 1.467, 1.3604);
 
 /** Its neck's section, measured on horse_fine.glb as world/reins.ts has the plain horse's. */
 const NECK = [[0.25, 0.1, 0.168, 0.334], [0.4, 0.09, 0.134, 0.251], [0.55, 0.094, 0.118, 0.209], [0.7, 0.092, 0.103, 0.169], [0.85, 0.088, 0.093, 0.145]] as const;
-/** What the slack reins lie on, from the bit on to the withers: at which of their places each of these has them whole. */
-const LIES = [['Head', 1.5], ['Neck3', 4], ['Neck2', 7], ['Neck1', 10]] as const;
+/** The slack reins, from the bit's ring back along the neck and over it in front of the withers, where the two are one (m). */
+const SLACK = { ring: [0.066, 1.485, 1.3394], over: [1.777, 0.6], sag: 0.035, off: 0.010, mane: 0.024, at: [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.88, 0.94, 0.98, 1] } as const;
+/** A place on it: where it is on the standing horse, and which bones carry the skin under it */
+interface Lying {
+  at: THREE.Vector3;
+  on: [bone: string, share: number][];
+}
 
 interface Files {
   scene: THREE.Object3D;
@@ -79,6 +84,47 @@ export function horseFiles(renderer: THREE.WebGLRenderer): Promise<Files> {
     throw e;
   }));
 }
+
+/** The slack reins laid on the standing horse's skin, its coarser body: each place goes along with what it lies on. */
+export function layReins(skin: THREE.SkinnedMesh): Lying[] {
+  const { position: P, skinIndex: J, skinWeight: W } = skin.geometry.attributes, I = skin.geometry.index!, [ry, rz] = [SLACK.ring[1], SLACK.ring[2]], [oy, oz] = SLACK.over;
+  const name = (j: number) => skin.skeleton.bones[j].name.slice(6);
+  /** The outermost skin on a side at a height and a distance ahead, and its bones. */
+  const under = (s: number, y: number, z: number): Lying | null => {
+    let best: Lying | null = null;
+    for (let t = 0; t < I.count; t += 3) {
+      const v = [I.getX(t), I.getX(t + 1), I.getX(t + 2)], [y0, y1, y2] = v.map((i) => P.getY(i) - y), [z0, z1, z2] = v.map((i) => P.getZ(i) - z);
+      const c = [y1 * z2 - y2 * z1, y2 * z0 - y0 * z2, y0 * z1 - y1 * z0], all = c[0] + c[1] + c[2];
+      if (Math.abs(all) < 1e-10 || c.some((q) => q / all < 0)) continue;
+      const x = v.reduce((a, i, k) => a + (P.getX(i) * c[k]) / all, 0) * s;
+      if (x <= 0 || (best && x <= best.at.x * s)) continue;
+      const on = new Map<string, number>();
+      v.forEach((i, k) => { for (let q = 0; q < 4; q++) on.set(name(J.getComponent(i, q)), (on.get(name(J.getComponent(i, q))) ?? 0) + (W.getComponent(i, q) * c[k]) / all); });
+      best = { at: new THREE.Vector3(x * s, y, z), on: [...on].filter(([, w]) => w > 0.004) };
+    }
+    return best;
+  };
+  const out: Lying[] = [];
+  for (const s of [1, -1]) {
+    const row = SLACK.at.map((t, k): Lying | null => {
+      if (k === 0) return { at: new THREE.Vector3(SLACK.ring[0] * s, ry, rz), on: [['Head', 1]] };
+      const y = ry + (oy - ry) * t - SLACK.sag * 4 * t * (1 - t), z = rz + (oz - rz) * t;
+      if (t === 1) return { at: new THREE.Vector3(0, y + SLACK.mane, z), on: under(s, y - 0.03, z)!.on };
+      const p = under(s, y, z);
+      if (p) p.at.x += s * (SLACK.off + SLACK.mane * (s < 0 ? Math.min(1, t * 4) : Math.max(0, t - 0.7))); // (over the mane, which falls to its right)
+      return p && z < 1.1 ? p : null;
+    });
+    // From the ring to where it first touches the neck it hangs free.
+    const first = row.findIndex((p, k) => k > 0 && p), a = row[0]!, b = row[first]!;
+    for (let k = 1; k < first; k++) {
+      const t = k / first, y = ry + (oy - ry) * SLACK.at[k] - SLACK.sag * 4 * SLACK.at[k] * (1 - SLACK.at[k]);
+      row[k] = { at: a.at.clone().lerp(b.at, t).setY(y), on: [...a.on.map(([n, w]): [string, number] => [n, w * (1 - t)]), ...b.on.map(([n, w]): [string, number] => [n, w * t])] };
+    }
+    out.push(...(row as Lying[]));
+  }
+  return out;
+}
+let lying: Lying[] | null = null; // the same for every one of them
 
 const _wind = new THREE.Vector3();
 const _a = new THREE.Vector3();
@@ -120,7 +166,7 @@ export class FineHorse {
     this.near.parent!.add(this.fur);
     this.fur.bind(this.near.skeleton, this.near.bindMatrix);
     // A ball that holds it in every pose: rearing over a jump, its head down, its tail out.
-    const ball = new THREE.Sphere(new THREE.Vector3(0, 1.05, 0.15), 2.1);
+    const ball = new THREE.Sphere(new THREE.Vector3(0, 1.1, -0.15), 2.15);
     for (const m of [this.near, this.mid, this.fur, this.hair, this.tack]) {
       m.boundingSphere = ball;
       m.receiveShadow = true;
@@ -134,7 +180,8 @@ export class FineHorse {
     this.bit.position.copy(BIT).sub(this.gait.standing('Head'));
     bones.Head.add(this.bit);
     quick(...Object.values(bones));
-    this.reins = { neck: NECK, leather: new THREE.MeshStandardMaterial({ color: tack.leather, roughness: 0.55 }), lie: (k, rest) => this.lie(k, rest) };
+    this.reins = { neck: NECK, leather: new THREE.MeshStandardMaterial({ color: tack.leather, roughness: 0.55 }), lie: (i) => this.lie(i) };
+    lying ??= layReins(this.mid);
     this.dress(0);
   }
 
@@ -155,14 +202,16 @@ export class FineHorse {
     return this.gait.landed;
   }
 
-  /** A place on a slack rein, gone along with the bones it lies on (in the horse's frame, once `step` has moved them). */
-  private lie(k: number, rest: THREE.Vector3): THREE.Vector3 {
-    let i = 0;
-    while (i < LIES.length - 1 && k > LIES[i + 1][1]) i++;
-    const on = (n: number, out: THREE.Vector3) => out.copy(rest).sub(this.gait.standing(LIES[n][0])).applyMatrix4(this.bones[LIES[n][0]].matrixWorld);
-    on(i, _a);
-    if (i < LIES.length - 1 && k > LIES[i][1]) _a.lerp(on(i + 1, _b), (k - LIES[i][1]) / (LIES[i + 1][1] - LIES[i][1]));
-    return _a.applyMatrix4(_back.copy(this.model.parent!.matrixWorld).invert());
+  /** A place of the slack reins, gone along with the bones under it (in the horse's frame, once `step` has moved them). */
+  private lie(i: number): THREE.Vector3 {
+    const { at, on } = lying![i];
+    _a.set(0, 0, 0);
+    let all = 0;
+    for (const [bone, share] of on) {
+      _a.addScaledVector(_b.copy(at).sub(this.gait.standing(bone)).applyMatrix4(this.bones[bone].matrixWorld), share);
+      all += share;
+    }
+    return _a.divideScalar(all).applyMatrix4(_back.copy(this.model.parent!.matrixWorld).invert());
   }
 
   /** As fine as `far` (m from the eye) asks. */
