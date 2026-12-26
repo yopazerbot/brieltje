@@ -150,7 +150,7 @@ class Figure:
                 q = p + n * 0.006
             co.append(q)
         if self.jesus:
-            self.wide_sleeves(co, ws)
+            self.wide_sleeves(co, ws, faces)
         self.arms = [sum(x for b, x in w.items() if "Arm" in b or "Hand" in b or "Sleeve" in b) for w in ws]
         self.cloth = dict(co=co, w=ws, faces=faces)
         arm = [a > 0.3 for a in self.arms]
@@ -182,15 +182,20 @@ class Figure:
                 a, b = T["LowerArm" + s], T["Hand" + s]
                 axis = (b - a).normalized()
                 mine = [e for e in edge if (co[e[0]].x > 0) == (s == "L")]
-                hem, hw, hf = crowd.turned_in(co, w, mine, lambda p: a + axis * (p - a).dot(axis), 0.005, 0.03)
+                hem, hw, hf = crowd.turned_in(co, w, mine, lambda p: a + axis * (p - a).dot(axis), 0.016, 0.012)  # (it opens wide: straight up would come out through it)
                 self.add(hem, hw, hf, SKIRT)
         self.F.add(co, w, faces, uvs, TOP, PLAIN)
         self.worn = BVHTree.FromPolygons([p[:] for p in co], faces)
 
-    def wide_sleeves(self, co, w):
+    def wide_sleeves(self, co, w, faces):
         """The sleeves let out in one line from the shoulder, where they are as they were, to a bell over the hand, with folds
         that begin as nothing; from the elbow on they hang on a bone of their own."""
         T = self.T
+        near = {}
+        for f in faces:
+            for a, b in zip(f, f[1:] + f[:1]):
+                near.setdefault(a, set()).add(b)
+                near.setdefault(b, set()).add(a)
         for s, _, sg in SIDES:
             A, B, C = T["UpperArm" + s], T["LowerArm" + s], T["Hand" + s]
             l1, l2 = (B - A).length, (C - B).length
@@ -226,6 +231,10 @@ class Figure:
                 low = w[i].pop("LowerArm" + s, 0) + w[i].pop("Hand" + s, 0)
                 if low:
                     w[i]["LowerArm" + s], w[i]["Sleeve" + s] = low * (1 - t), low * t
+            for _ in range(10):  # the jumper's last lumps out; the folds are wide enough to stay
+                new = {i: co[i].lerp(sum((co[j] for j in near[i]), Vector()) / len(near[i]), 0.5 * arm * smooth((u - 0.2) / 0.3)) for i, (arm, u, *_) in at.items() if len(near.get(i, ())) > 2}
+                for i, p in new.items():
+                    co[i] = p
 
     def neck_hem(self, co, w, edge):
         """A narrow band round the neck's opening, all the way, on a line made even."""
