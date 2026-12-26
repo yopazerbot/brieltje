@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { LIFE_SKINNED, LIFE_SKINNED_PARS, live } from '../net/faceLife';
+import { asFloats } from './drawAhead';
 import { figureLights } from '../net/figureLook';
 import { FOLD_SKINNED, FOLD_VERT_PARS, limbWays } from './clothFolds';
 import { trousersOf } from './clothWeave';
@@ -163,6 +164,7 @@ export class PartyFigure {
     const material = pictures && person(look, d.joints, pictures, face);
     of.forEach((src) => {
       const own = pictures ? { geometry: crowdGeometry(src, bone), material: material! } : plain(look, src, bone);
+      asFloats(own.geometry); // they come in during the game: no new version of their shader as the lamps go out
       const mesh = new THREE.SkinnedMesh(own.geometry, own.material);
       mesh.name = src.name;
       mesh.bindMode = 'detached'; // the bones are in the figure's own frame
