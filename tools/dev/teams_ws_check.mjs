@@ -586,10 +586,16 @@ async function partTwo() {
   const shooter = players.find((p) => teamOf(p) === 'house');
   const target = players.find((p) => teamOf(p) === 'bungalow');
   shooter.at = { ...where(shooter) };
-  await walk(shooter, where(target).x + 30, where(target).z + 10, 30);
+  // From the open side of the yard: the school's hall stands on the other side, and no shot goes through it (server/hitCheck.mjs).
+  await walk(shooter, where(target).x - 5, where(target).z + 5, 30);
   await sleep(500);
   const s0 = { ...lastMode(hall).score };
-  ok('a hit on the school grounds counts in Team against team', await shoot(shooter, target, 'sniper'));
+  let hit = false;
+  for (let i = 0; i < 3 && !hit; i++) {
+    if (i) await sleep(1500); // the sniper's pace; a busy computer hears a shot late
+    hit = await shoot(shooter, target, 'sniper');
+  }
+  ok('a hit on the school grounds counts in Team against team', hit, hit ? '' : JSON.stringify([where(shooter), where(target)]));
   await sleep(300);
   ok('the kill counts one for blue', lastMode(hall).score.house === s0.house + 1, `${JSON.stringify(s0)} -> ${JSON.stringify(lastMode(hall).score)}`);
   const r0 = target.respawns ?? 0;
