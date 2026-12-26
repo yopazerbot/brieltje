@@ -626,9 +626,12 @@ const PARTY = {
     ok('nor by someone who stands in the hall, nor by made-up values', (await both()).every((e) => e.t !== null));
     await bob.sleep(6000);
     const [mine, his] = [await alice.evaluate('HEARD'), await bob.evaluate('HEARD')];
-    const n = Math.min(mine.length, his.length);
-    const off = mine.slice(0, n).map((e, i) => Math.abs(e[1] - his[i][1])).sort((x, y) => x - y);
-    ok('the same music on both, in its place', n > 60 && mine.slice(0, n).every((e, i) => e[0] === his[i][0]) && off[Math.floor(n * 0.9)] < 0.06, `${n} sounds, ${(1000 * off[n >> 1]).toFixed(0)} ms apart in the middle case, ${(1000 * off[Math.floor(n * 0.9)]).toFixed(0)} in nine of ten`);
+    // Each sound of hers beside the nearest of the same name of his, while both play: a page that lay still for a moment on a
+    // full PC leaves out what it missed, and one missing sound must not shift all that come after it.
+    const from = Math.max(mine[0]?.[1] ?? NaN, his[0]?.[1] ?? NaN) + 0.1, until = Math.min(mine.at(-1)?.[1] ?? NaN, his.at(-1)?.[1] ?? NaN) - 0.1;
+    const hers = mine.filter((e) => e[1] >= from && e[1] <= until), n = hers.length;
+    const off = hers.map((e) => Math.min(9, ...his.filter((h) => h[0] === e[0]).map((h) => Math.abs(h[1] - e[1])))).sort((x, y) => x - y);
+    ok('the same music on both, in its place', n > 60 && off[Math.floor(n * 0.9)] < 0.06, `${n} sounds, ${(1000 * off[n >> 1]).toFixed(0)} ms apart in the middle case, ${(1000 * off[Math.floor(n * 0.9)]).toFixed(0)} in nine of ten; ${mine.length} and ${his.length} heard`);
     [p, q] = await both();
     ok('the ball stands the same way', Math.abs(p.turn - q.turn) < 0.05, `${p.turn?.toFixed(3)} and ${q.turn?.toFixed(3)} rad`);
     await shot(bob, 'party-bob');
@@ -912,7 +915,8 @@ const CHURCH = {
     ok('he raises his hand to Bob, on both pages', p.hi?.[0] === B && q.hi?.[0] === B && p.hi[1] === leg && q.hi[1] === leg, JSON.stringify([p.hi, q.hi, leg]));
     await shot(bob, 'church-bob-hand');
 
-    // Bob dances himself.
+    // Bob dances himself: in the aisle, clear of the chairs (beside one the key is for sitting down).
+    await go(bob, -5, 0, down + Math.PI);
     ok('there is dancing to join', await near(bob, 'dance'));
     await use(bob);
     await bob.sleep(2500);
