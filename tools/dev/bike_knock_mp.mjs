@@ -40,7 +40,7 @@ async function player(port, name) {
   })()`, false);
   await b.waitFor('!!window.briel', 60000);
   await b.waitFor("(() => { const p = document.getElementById('start-panel'); if (!p || p.offsetParent === null) return true; const s = getComputedStyle(p); return s.visibility === 'hidden' || Number(s.opacity) < 0.05; })()", 240000);
-  await b.waitFor('briel.cars.slice(0,2).every(c=>c.wheels.length===4) && !!briel.bikes.rig');
+  await b.waitFor('briel.cars.slice(0,2).every(c=>c.wheels.length===4) && [...briel.bikes.fleets.values()].some((f) => f.rig)');
   await b.evaluate("document.getElementById('cc-close')?.click()", false);
   return b;
 }
@@ -53,6 +53,8 @@ const until = async (b, ask, done, tries = 30) => {
   }
   return b.evaluate(done);
 };
+/** Until none of the village's traffic is in front of the house, nor will be in the next seconds: Alice drives there. */
+const quiet = (b) => b.waitFor("(() => { const t = briel.roadLife.traffic; for (let n = 0; n < t.moverCount; n++) { const c = t.mover(n); if (c && Math.hypot(c.x - 10, c.z - 17.9) < 75) return false; } return true; })()", 90000).catch(() => console.log('  the traffic never left the street'));
 const STREET = { x: 20, z: 17.9 }; // where Bob leaves the bike, across the road in front of the house
 
 const tag = Math.random().toString(36).slice(2, 6);
@@ -85,7 +87,7 @@ try {
   // Alice: into the Tesla, put on the street west of the bike facing it (two hops the server's budget allows, never over
   // the bike), held, then 40 km/h along the street through the bike.
   await alice.evaluate("(() => { const car = briel.cars.find((c) => c.id === 'tesla'); const at = car.exitSpot(); briel.player.place(at.x, at.z, car.y, 0, 0); })()", false);
-  ok('Alice drives the Tesla', await until(alice, 'briel.getIn()', 'briel.driving()'));
+  ok('Alice drives the Tesla', await until(alice, "briel.getInCar('tesla')", 'briel.driving()'));
   await alice.evaluate(`(() => {
     const car = briel.currentCar(), drive = car.drive;
     window.__want = -1; // km/h to hold; -1 the handbrake on
@@ -103,6 +105,7 @@ try {
   })()`, false);
   await alice.evaluate('__put(-4, 14.5)', false);
   await alice.sleep(2000);
+  await quiet(alice);
   await alice.evaluate(`__put(-12, ${STREET.z})`, false);
   await alice.sleep(2500);
   // On Bob's page: where the Tesla is drawn when the bike starts to move (its fall is held by the track's delay, so the
@@ -144,6 +147,7 @@ try {
   ok('it stands up on both pages', ra.lie === 0 && rb.lie === 0 && Math.abs(ra.lean) < 0.3 && Math.abs(rb.lean) < 0.3 && /^bob/i.test(ra.rider ?? ''), `${JSON.stringify(ra)} ${JSON.stringify(rb)}`);
 
   // Alice drives into Bob on the bike at 30 km/h: the car stops at it, and Bob stays on.
+  await quiet(alice);
   await alice.evaluate(`__put(${rb.x} - 30, ${rb.z})`, false);
   await alice.sleep(2500);
   await alice.evaluate('window.__speeds = []; window.__want = 30', false);

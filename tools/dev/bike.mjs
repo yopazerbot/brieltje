@@ -221,7 +221,7 @@ try {
   console.log('Browser PID:', b.pid);
   await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('briel.graphics',${JSON.stringify(o.quality)});localStorage.setItem('briel.lang','en');localStorage.setItem('briel.spawn','house');localStorage.setItem('briel.playMode','explore');` });
   await startGame(b, o.url + '?nobake&webp', { phone: o.phone, village: o.village });
-  await b.waitFor('!!briel.bikes.rig');
+  await b.waitFor('[...briel.bikes.fleets.values()].some((f) => f.rig)');
   await b.evaluate("document.getElementById('cc-close')?.click()", false);
 
   // By the main house: the prompt, then on with E (or the touch Use button).

@@ -183,10 +183,10 @@ try {
     hit = (await got()).some((m) => m.t === 'vdmg' && m.k === 'car' && m.hp < 100);
   }
   ok('the Tesla under fire', hit, JSON.stringify(await sentTypes()));
-  // By its speed: a slow page gives it less time. A car of the village's traffic may stand in the way: back, and again once it has gone.
+  // By its speed, well over the 6 m/s from which the server lets a tumble hurt (its own speed is the last 300 ms': less than the page's): a slow page gives it less time. A car of the village's traffic may stand in the way: back, and again once it has gone.
   for (let go = 0; go < 4; go++) {
     await alice.evaluate("window.__drive = { throttle: 1, brake: 0, steer: 0, handbrake: false }", false);
-    if (await alice.waitFor('briel.currentCar().speed > 7.5', 8000).then(() => true, () => false)) break;
+    if (await alice.waitFor('briel.currentCar().speed > 10', 8000).then(() => true, () => false)) break;
     console.log('  something stood in the way: again');
     await alice.evaluate("window.__drive = { throttle: 0, brake: 0, steer: 0, handbrake: true }; briel.currentCar().place(28, briel.world.groundAt(28, 17.7, 5, 0.3).y, 17.7, Math.PI / 2)", false);
     await alice.sleep(6000);

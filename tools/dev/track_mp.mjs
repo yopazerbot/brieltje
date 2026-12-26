@@ -42,6 +42,10 @@ async function player(port, name) {
     window.__keys = (k) => {
       const [s] = __along(k); window.__s = s;
       if (!window.__go || s > __end && s < __end + 60) return { throttle: 0, brake: 1, steer: 0, handbrake: true };
+      // Against the next bike in the rack: a second and a half back, as you would with S.
+      const now = performance.now(); if (Math.abs(k.speed) > 0.3 || !window.__stood) window.__stood = now;
+      if (now - __stood > 2500) { window.__back = now + 1500; window.__stood = now + 1500; }
+      if (now < window.__back) return { throttle: 0, brake: 1, steer: 0, handbrake: false };
       const p = L[Math.round((s + 1.6 + 0.42 * Math.max(1, k.speed)) * 2) % n], w = Math.atan2(k.x - p[0], k.z - p[1]) - k.yaw;
       return { throttle: k.speed < __top ? 1 : 0, brake: 0, steer: Math.max(-1, Math.min(1, -2.8 * Math.atan2(Math.sin(w), Math.cos(w)))), handbrake: false };
     };
