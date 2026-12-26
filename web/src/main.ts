@@ -308,6 +308,7 @@ import { ViewGlide } from './viewGlide';
 import { motionStrength } from './viewMotion';
 import { CamWeight, sway, SWAY_MOST } from './camWeight';
 import { filmed } from './net/seeThrough';
+import { NameSight } from './net/nameSight';
 import { passing, seen } from './blows';
 import { afterInView, inView, soon } from './pause';
 import { drawAhead } from './world/drawAhead';
@@ -1399,6 +1400,15 @@ let localClown = 1000; // ids for clowns placed alone
 const zombies = new Zombies((x, z, y) => world.groundAt(x, z, y, 0), world, () => quality === 'low' || phone, renderer, (root) => precompile(root), (root) => drawnOnce(root));
 scene.add(zombies.group, zombies.hits);
 zombies.onTread = (x, y, z, yaw, size, left, mat) => void (takesSnow(mat) && snowPrints.print('people', 'shoe', x, y, z, yaw, size, left));
+// An opponent's name in a game of two teams, only while you can see them (net/nameSight.ts): no wall, hedge, car or rise of
+// the ground between the camera and them. Without two teams, and for who only watches, every name shows as before.
+const nameSight = new NameSight((eye, at) => {
+  if (!world.sees(eye, at, player)) return false;
+  const n = Math.floor(Math.hypot(at.x - eye.x, at.z - eye.z) / 4);
+  for (let i = 1; i < n; i++) if (eye.y + ((at.y - eye.y) * i) / n < house.ground + terrain.height(eye.x + ((at.x - eye.x) * i) / n, eye.z + ((at.z - eye.z) * i) / n) - 0.3) return false;
+  return true;
+});
+const foesNames = { foe: (name: string) => !games.friend(name), sight: nameSight };
 // The controller's aim assist against zombies only (src/controls/aimAssist.ts): no snap through a wall.
 const aimAssist = new AimAssist(zombies.hits, (a, b) => !world.blocked(a, b, 0.25), (eye) => spiritFight.assistTargets(eye)); // and the Brook Spirit's open heart and lit lights
 // Their shaders compile in the background (see precompile) once the models and the sky's light are in, and again
@@ -6027,6 +6037,8 @@ renderer.setAnimationLoop((now: number) => {
   football.update(dt, camera.position, onFoot ? { x: player.x, z: player.z, feet: player.feet, name: me?.username ?? '' } : null, net.connected);
   // The others, after the horses and bikes: a rider sits in the saddle where it is drawn this frame.
   avatars.zoom = Math.tan(THREE.MathUtils.degToRad(camera.getEffectiveFOV()) / 2) / Math.tan(THREE.MathUtils.degToRad(weapon.baseFov) / 2); // a scope: the figures as near as they look
+  avatars.nameSight = games.team && (games.teamsOn || games.flagOn) ? foesNames : null;
+  if (avatars.nameSight) nameSight.turn(camera.position, now);
   avatars.tick(dt, camera.position, driving || riding || horses.mounted >= 0 || bikes.mounted ? null : player);
   grenades.inHands();
   // Watching: the camera on the player followed, and this page's own player with them (the place name, the map, what loads).

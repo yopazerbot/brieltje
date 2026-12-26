@@ -775,10 +775,18 @@ export class World {
     });
   }
 
+  /**
+   * Whether `b` can be seen from `a`: as `blocked`, but a vehicle that `a`, `b` or `me` is in hides nothing (a bike's
+   * block holds its rider, a car's the people in it; `me`: you, when the camera is behind you).
+   */
+  sees(a: Point, b: Point, me: { x: number; z: number }): boolean {
+    const holds = (s: Solid, p: { x: number; z: number }) => p.x >= s.minX && p.x <= s.maxX && p.z >= s.minZ && p.z <= s.maxZ && inside(p.x, p.z, s.rings);
+    return !this.blocked(a, b, 0.25, [...this.moving.values()].filter((s) => !holds(s, a) && !holds(s, b) && !holds(s, me)));
+  }
+
   /** Whether a block stands between a and b (checked every `step`, 10 cm): a blast does not go through walls. */
-  blocked(a: Point, b: Point, step = 0.1): boolean {
+  blocked(a: Point, b: Point, step = 0.1, moving = [...this.moving.values()]): boolean {
     const len = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
-    const moving = [...this.moving.values()];
     const hit = (s: Solid, x: number, y: number, z: number) =>
       !(s.off || x < s.minX || x > s.maxX || z < s.minZ || z > s.maxZ || y <= this.lo(s, x, z) || y >= this.hi(s, x, z)) && inside(x, z, s.rings);
     for (let t = step; t < len; t += step) {

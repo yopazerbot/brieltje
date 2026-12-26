@@ -19,6 +19,7 @@ import { figureShadowMesh } from '../world/figureShadows';
 import { handsUp } from './handsUp';
 import { scopeOnYou } from './scopeGlint';
 import { signShare, solid, view } from './seeThrough';
+import type { NameSight } from './nameSight';
 import type { Blow } from './limp';
 import { quick } from './quickBones';
 import { standApart } from './apart';
@@ -562,6 +563,8 @@ export class Avatars {
   hidden: string | null = null;
   /** Whose name tag is not drawn: the rider you sit right behind (world/horseCall.ts), whose tag would fill your view */
   tagless: string | null = null;
+  /** Whose name shows only while you see them (an opponent in a game of two teams), and what looks at that (net/nameSight.ts, main.ts). */
+  nameSight: { foe: (name: string) => boolean; sight: NameSight } | null = null;
   private avatars = new Map<string, Avatar>();
 
   /**
@@ -656,12 +659,13 @@ export class Avatars {
     a.marks = [];
   }
 
-  /** What floats over their head (the name, their part) goes as the camera comes near (net/seeThrough.ts). */
-  private fade(a: Avatar, share: number): void {
+  /** What floats over their head (the name, their part) goes as the camera comes near (net/seeThrough.ts); `named`: how much of the name shows besides. */
+  private fade(a: Avatar, share: number, named: number): void {
     for (const s of [a.tag, a.marks[1] as THREE.Sprite | undefined]) {
       if (!s) continue;
-      s.material.opacity = share;
-      s.material.visible = share > 0.02;
+      const k = s === a.tag ? share * named : share;
+      s.material.opacity = k;
+      s.material.visible = k > 0.02;
     }
   }
 
@@ -1130,7 +1134,8 @@ export class Avatars {
       a.body.root.visible = (!t.d || !!sitting) && (!(t.safe && alive && !t.chute) || Math.floor(now / 120) % 2 === 0) && name !== this.hidden;
       // Not at a game with you: right by you, and the line says who.
       a.tag.visible = alive && !a.guest && this.showNames && name !== this.hidden && name !== this.tagless && !(play && this.toy?.play.busy);
-      this.fade(a, eye ? signShare(Math.hypot(x - eye.x, y + 2 - eye.y, z - eye.z)) : 1);
+      const named = a.tag.visible && this.nameSight?.foe(name) ? this.nameSight.sight.share(name, a.root.position, (a.body.crouched ?? 0) * 0.42, !!seat, now, dt) : 1;
+      this.fade(a, eye ? signShare(Math.hypot(x - eye.x, y + 2 - eye.y, z - eye.z)) : 1, named);
       a.body.see?.(eye && far < 6 && !seat ? solid(eye, view.you, a.root.position) : 1); // between the camera and you: a thin screen
       // A sniper rifle aimed your way: its scope catches the light, a fair warning from 12 m out. It
       // is drawn in the world, so a wall between you hides it.
