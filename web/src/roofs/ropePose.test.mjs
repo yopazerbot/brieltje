@@ -46,7 +46,7 @@ const box = new THREE.BoxGeometry(0.1, 0.1, 0.1);
 const smooth = (k) => (k <= 0 ? 0 : k >= 1 ? 1 : k * k * (3 - 2 * k));
 const PARTS = { handL: 'WristL', handR: 'WristR', elbowL: 'LowerArmL', elbowR: 'LowerArmR', hips: 'Body', head: 'Head' };
 
-/** Somebody `secs` on a rope of 14 m, 6 m up: `at(t)` gives where (d), the way they face (dir), their lean and how far they hang; `each` sees every frame; `eyes`: with the arms as your own eyes see them. */
+/** Somebody `secs` on a rope of 14 m, 6 m up (`gone`: put elsewhere, on level ground): `at(t)` gives where (d), the way they face (dir), their lean and how far they hang; `each` sees every frame; `eyes`: with the arms as your own eyes see them. */
 const cross = (kind, secs, at, each, eyes = false) => {
   const rope = new WayRope({ id: 'x', kind: 'single', a: [0, 6, 0], b: [0, 6, -14], sag: 0.6, dip: 0.6, decks: [6, 6] });
   const body = buildSwat('', '#888', { main: '#444', dark: '#222' }, new THREE.MeshBasicMaterial(), box, box, null, undefined, kind);
@@ -54,9 +54,9 @@ const cross = (kind, secs, at, each, eyes = false) => {
   body.root.traverse((o) => (bones[o.name] ??= o));
   let face = 0, y = 6, was = null, pace = null, last = 0;
   for (let i = 0; i < secs * 60; i++) {
-    const t = i * dt, { d, dir = 1, lean = 0, hang = 0, swung = 0 } = at(t), on = d > -0.25 && d < 14.25;
+    const t = i * dt, { d, dir = 1, lean = 0, hang = 0, swung = 0, gone = false } = at(t), on = !gone && d > -0.25 && d < 14.25;
     rope.swung = swung;
-    const [x, z, feet] = [0, -d, rope.floor(d) - HANG * hang];
+    const [x, z, feet] = gone ? [60, 40, 0] : [0, -d, rope.floor(d) - HANG * hang];
     const play = on ? walker.step(dt, rope, d, x, feet, z, dir, lean, hang, eyes) : (walker.off?.() ?? null);
     face = play ? onto.turn(play.yaw, true, face, dt) : onto.turn(0, false, NaN, dt);
     const gap = feet - y;
@@ -66,7 +66,7 @@ const cross = (kind, secs, at, each, eyes = false) => {
     holder.updateMatrixWorld(true);
     const speed = i ? (d - last) / dt : 0;
     last = d;
-    body.animate(dt, { speed: Math.abs(speed), forward: speed * dir, side: 0, armed: false, aim: false, alive: true, crouch: false, flying: false, pitch: 0, weapon: 'pistol', yaw: face, air: 0, vy: 0, look: { yaw: 0, pitch: 0 }, ground: (gx, gz) => (gz > 0 || gz < -14 ? 6 : 5.7), // (a roof close under it)
+    body.animate(dt, { speed: Math.abs(speed), forward: speed * dir, side: 0, armed: false, aim: false, alive: true, crouch: false, flying: false, pitch: 0, weapon: 'pistol', yaw: face, air: 0, vy: 0, look: { yaw: 0, pitch: 0 }, ground: (gx, gz) => (gx > 30 ? 0 : gz > 0 || gz < -14 ? 6 : 5.7), // (a roof close under it)
       rest: null, seat: null, play });
     holder.updateMatrixWorld(true);
     const now = Object.fromEntries(Object.entries(PARTS).map(([n, b]) => [n, new THREE.Vector3().setFromMatrixPosition(bones[b].matrixWorld)]));
@@ -155,5 +155,22 @@ test('letting down to the hands, by slipping or on purpose, and up again: the bo
     if (process.env.SAY) console.log(all);
     assert.ok(Object.values(top).every((v) => v < limit), all);
     assert.ok(high < 1.05 && off < 0.19, all);
+  }
+});
+
+test('put elsewhere off a rope (a trip, an admin\'s call), whoever was on it stands there with their arms down at once', (t) => {
+  t.mock.method(Math, 'random', () => 0.37);
+  for (const kind of [0, 1]) for (const [name, on] of [['walking', {}], ['leaning', { lean: 0.35 }], ['turning', { dir: -1 }], ['hanging', { hang: 1 }]]) {
+    const top = {}, first = {}, last = {};
+    let n = 0;
+    cross(kind, 8, (s) => ({ d: Math.min(5, walk(s)), ...(s > 5.6 ? on : {}), gone: s > 6 }), ({ t: s, now, jump, holder }) => {
+      if (s <= 6) return;
+      if (++n > 2) most(top, jump); // (from the third picture there: the move itself isn't a movement)
+      for (const p of Object.keys(PARTS)) (n === 1 ? first : last)[p] = now[p].clone().sub(holder.position);
+    });
+    const off = Math.max(...['handL', 'handR', 'elbowL', 'elbowR', 'hips'].map((p) => first[p].distanceTo(last[p])));
+    const all = `figure ${kind}, ${name}, put elsewhere: ${said(top)} m/s in one frame, at first ${(off * 100).toFixed(0)} cm from how they stand there`;
+    if (process.env.SAY) console.log(all);
+    assert.ok(Object.values(top).every((v) => v < 2.5) && off < 0.25, all);
   }
 });

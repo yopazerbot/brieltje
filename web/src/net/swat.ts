@@ -2372,6 +2372,10 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       lockW += ((lockable ? 1 : 0) - lockW) * k(lockable ? 12 : lad ? 8 : 25); // (onto a ladder the foot leaves its place as the other takes a rung)
       const moved = !(Math.hypot(root.matrixWorld.elements[12] - lockAt.x, root.matrixWorld.elements[14] - lockAt.z) < LOCK.leap);
       if (lockW < 0.01 || moved) for (const l of legs) Object.assign(l, { held: false, w: 0, step: -1, lift: 0, toeHeld: false, toeW: 0 });
+      // Put elsewhere (a trip, an admin's call, back after being beaten): what it held or stood on there is let go of at once.
+      // Those places are in the world: off a rope the arms went on reaching for it across the village for half a second, and
+      // snapped back (measured 26 Dec 2026: a hand at 35 m/s in one frame).
+      if (moved) [playW, playStep] = [play ? 1 : 0, play?.feet ? 1 : 0];
       Object.assign(lockAt, { x: root.matrixWorld.elements[12], z: root.matrixWorld.elements[14] });
       const idle = lockable && go < 0.05 && crouchW < 0.3 && aimW < 0.1 && !p.handsUp && !p.gesture && !p.grab;
       idleW += ((idle ? 1 : 0) - idleW) * k(idle ? IDLE.ease : 6);

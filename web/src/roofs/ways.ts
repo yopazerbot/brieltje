@@ -241,7 +241,8 @@ export class Ways {
     if (this.on?.on === 'rope') this.leave(this.on);
     if (this.on?.on === 'cable') this.on.s.stop();
     this.on = null;
-    this.ladder = this.play = null;
+    this.ladder = null;
+    this.play = this.walker.off(); // the next rope starts afresh
   }
 
   /** A frame of yours (src/player.ts `ways`): where the ladder or the rope has you, or null. */
