@@ -171,6 +171,18 @@ function Stop-Game {
   } finally { Remove-Item Env:ADMIN_PASSWORD -ErrorAction SilentlyContinue }
 }
 
+# The server takes back the last evening it kept, however old: after a crash that is what you want, but a rehearsal's
+# points would stand on the night's scoreboard too. So one line says it, with how to clear it.
+function Show-OldEvening {
+  $env:ADMIN_PASSWORD = 'only-to-look'
+  $ErrorActionPreference = 'Continue'
+  try { $said = @(docker compose -f $compose logs --no-color --no-log-prefix --since 10m game 2>$null | Where-Object { $_ -match '"host_evening_restored"' })[-1] }
+  finally { Remove-Item Env:ADMIN_PASSWORD -ErrorAction SilentlyContinue }
+  if ("$said" -match '"players":(\d+),"games":(\d+)' -and ([int]$Matches[1] + [int]$Matches[2]) -gt 0) {
+    Write-Host "An earlier evening's teams and points are back (players with points: $($Matches[1]), games: $($Matches[2])). A clean start: `"Start a new evening`" on the host page." -ForegroundColor Yellow
+  }
+}
+
 # Caddy on Windows itself: it sees each player's own address (Docker Desktop would show the game one for all).
 function Start-Caddy([bool]$overHttp) {
   $env:LAN_CADDY_DATA = $caddyData -replace '\\', '/'
@@ -458,6 +470,7 @@ try {
   if ($env:COMPOSE_PROJECT_NAME) { $project = $env:COMPOSE_PROJECT_NAME }
   Write-Host ''
   Show-Readiness $net $online $project
+  Show-OldEvening
 
   # Running: keep an eye on the network until Enter or Q (or -StopAfter).
   $stopAt = [datetime]::MaxValue
@@ -549,6 +562,6 @@ try {
   Remove-Item -Force (Join-Path $pcFolder 'metrics') -ErrorAction SilentlyContinue
   $script:token = $null
   $script:password = $null
-  if (Stop-Game) { Write-Host 'Stopped. Accounts and rules are kept for next time. The evening''s teams and points too, for eight hours.' }
+  if (Stop-Game) { Write-Host 'Stopped. Accounts, rules, teams and points are kept for next time. A clean evening: "Start a new evening" on the host page.' }
   else { Write-Host 'The game may still run in Docker: open Docker Desktop and stop brieltje-lan there.' -ForegroundColor Yellow }
 }
