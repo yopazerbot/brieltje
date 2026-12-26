@@ -1726,6 +1726,7 @@ export class Villagers {
       this.ground1(v, dt);
       return;
     }
+    if (v.party && v.placed) partyPeople.late(v.party, v.x, v.z, p);
     let tx = p.x;
     let tz = p.z;
     let hold = this.clock < v.holdUntil;

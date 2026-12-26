@@ -41,6 +41,9 @@ export interface GuestPlace {
   sit: boolean;
   rise: number;
   there: boolean;
+  /** m along their way from table */
+  gone: number;
 }
+export function wayAt(g: Guest, d: number): [number, number, number, number];
 export function guestAt<T extends GuestPlace>(g: Guest, ms: number, back: boolean, out: T): T;
 export function onFloor(x: number, z: number, edge?: number): boolean;

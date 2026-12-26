@@ -1,4 +1,4 @@
-import { ALL, DOOR, FLOOR, GUESTS, GuestClock, guestAt, guestsOf, HOLD, type Guest, type GuestPlace } from '../../shared/partyGuests.mjs';
+import { ALL, DOOR, FLOOR, GUESTS, GuestClock, guestAt, guestsOf, HOLD, wayAt, type Guest, type GuestPlace } from '../../shared/partyGuests.mjs';
 import type { VillagerPose, VillagerSet } from '../../shared/villagers.mjs';
 
 /**
@@ -16,6 +16,8 @@ export interface AtParty extends GuestPlace {
   thanks: number;
   /** At their place while the music plays */
   dances: boolean;
+  /** m along their way they really came on this page, when somebody or something held them up */
+  come: number;
   /** With whom: somebody who dances yourself */
   with: Called | null;
 }
@@ -36,6 +38,12 @@ const SEAT = 0.42;
 /** ms from one look at the hall's door to the next */
 const DOOR_MS = 600;
 
+/** m behind where they should be: from there they come after along their own way; and so far that they are put there (world/villagers.ts) */
+const LATE = [1.1, 14] as const;
+/** m of that way ahead of them they walk to, and m of it from one look for the nearest place to the next */
+const LEAD = 0.3;
+const LOOK = 0.15;
+
 const number = (v: unknown, most: number): number => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(most, v)) : 0);
 
 class PartyPeople {
@@ -47,7 +55,7 @@ class PartyPeople {
   /** The server told of it, not this page's own switch */
   private told = false;
   private who = new Map<number, Guest>();
-  private readonly here: AtParty[] = GUESTS.map((g) => ({ g, x: 0, z: 0, yaw: 0, hx: 0, hz: 1, speed: 0, sit: true, rise: -1, there: false, thanks: -1, dances: false, with: null }));
+  private readonly here: AtParty[] = GUESTS.map((g) => ({ g, x: 0, z: 0, yaw: 0, hx: 0, hz: 1, speed: 0, sit: true, rise: -1, there: false, gone: 0, come: 0, thanks: -1, dances: false, with: null }));
   private readonly called: (Called | null)[] = GUESTS.map(() => null);
   private ms = 0;
   private back = false;
@@ -140,6 +148,45 @@ class PartyPeople {
     p.sit = a.sit;
     p.talk = a.there && this.back && this.thanks < 0; // a word with each other before they go
     return a;
+  }
+
+  /**
+   * One of them who stands at (x, z), far from where they should be (`p`): somebody stood in the doorway before them, or this
+   * page stood still for a moment. Straight on from there is a wall or a table in between, and there they stayed. So they come
+   * after along their own way through the rooms, and when it turned back meanwhile they wait until the others are where they
+   * are. Then `p` is where to, and true.
+   */
+  late(a: AtParty, x: number, z: number, p: VillagerPose): boolean {
+    const { g } = a, off = Math.hypot(p.x - x, p.z - z), on = this.back ? -1 : 1;
+    if (off < LATE[0] || off > LATE[1]) {
+      a.come = a.gone;
+      return false;
+    }
+    const from = (d: number) => {
+      const w = wayAt(g, d);
+      return Math.hypot(w[0] - x, w[1] - z);
+    };
+    let near = from(a.come);
+    for (let d = a.come + on * LOOK; (a.gone - d) * on >= 0; d += on * LOOK) {
+      const m = from(d);
+      if (m > near) break;
+      near = m;
+      a.come = d;
+    }
+    if ((a.come - a.gone) * on > LOOK) {
+      p.x = x;
+      p.z = z;
+      p.speed = 0;
+      return true;
+    }
+    const to = a.come + on * LEAD;
+    if ((a.gone - to) * on <= 0) return false; // as good as there, or called over from their place: straight to it
+    let hx, hz;
+    [p.x, p.z, hx, hz] = wayAt(g, to);
+    p.hx = hx * on;
+    p.hz = hz * on;
+    p.speed = g.pace;
+    return true;
   }
 
   /** The chair of one of them who is up: nobody else's. */

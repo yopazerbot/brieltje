@@ -112,10 +112,18 @@ const smooth = (x) => {
 };
 const between = (a, b, w) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * w;
 
+/** The place `d` m along guest `g`'s way from their table, and which way it goes there: [x, z, hx, hz]. */
+export function wayAt(g, d) {
+  let i = 1;
+  while (i < g.far.length - 1 && g.far[i] < d) i++;
+  const [a, b] = [g.pts[i - 1], g.pts[i]], n = g.far[i] - g.far[i - 1] || 1, f = Math.max(0, Math.min(1, (d - g.far[i - 1]) / n));
+  return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, (b[0] - a[0]) / n, (b[1] - a[1]) / n];
+}
+
 /**
  * Where guest `g` is at `ms` on the guests' clock, `back`: on the way back to their table. Into `out`: x, z, yaw (0 towards +z),
  * hx and hz (the way they go), speed (m/s), sit (on the chair, or getting up from it), rise (-1, or how far they are up from it,
- * 0 to 1; `back`: the same way down), there (at their place on the floor).
+ * 0 to 1; `back`: the same way down), there (at their place on the floor), gone (m along their way).
  */
 export function guestAt(g, ms, back, out) {
   const t = ms / 1000 - g.start, [x, z, face] = g.seat;
@@ -123,6 +131,7 @@ export function guestAt(g, ms, back, out) {
   out.rise = -1;
   out.sit = t < UP;
   out.there = false;
+  out.gone = 0;
   if (out.sit) {
     const k = Math.max(0, t / UP), w = smooth((k - 0.25) / 0.65);
     out.x = x + (g.side[0] - x) * w;
@@ -137,13 +146,12 @@ export function guestAt(g, ms, back, out) {
   const stand = face + ((back ? -g.turn : g.turn) * Math.PI) / 2;
   const s = Math.min(g.walk, t - UP), left = g.walk - s;
   const d = s < RAMP ? (g.pace * s * s) / (2 * RAMP) : left < RAMP ? g.long - (g.pace * left * left) / (2 * RAMP) : g.pace * (s - RAMP / 2);
-  let i = 1;
-  while (i < g.far.length - 1 && g.far[i] < d) i++;
-  const [a, b] = [g.pts[i - 1], g.pts[i]], n = g.far[i] - g.far[i - 1] || 1, f = Math.max(0, Math.min(1, (d - g.far[i - 1]) / n)), way = back ? -1 : 1;
-  out.x = a[0] + (b[0] - a[0]) * f;
-  out.z = a[1] + (b[1] - a[1]) * f;
-  out.hx = ((b[0] - a[0]) / n) * way;
-  out.hz = ((b[1] - a[1]) / n) * way;
+  const way = back ? -1 : 1;
+  let hx, hz;
+  [out.x, out.z, hx, hz] = wayAt(g, d);
+  out.hx = hx * way;
+  out.hz = hz * way;
+  out.gone = Math.max(0, Math.min(g.long, d));
   out.there = left <= 0;
   out.speed = out.there ? 0 : g.pace * Math.min(1, s / RAMP + 0.1, left / RAMP + 0.1);
   // They turn as they set off and as they come to a stand: from their chair or to it, and to the middle of their ring.
