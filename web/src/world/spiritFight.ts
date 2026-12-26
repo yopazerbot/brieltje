@@ -11,9 +11,11 @@ import { t } from '../i18n';
 import { GUN_PAINT, paintball } from '../paintball';
 import { key, type Control } from '../shortcuts';
 import { SpiritLine, type SpiritTone } from '../ui/spiritLine';
+import { chipDone, type ChipQueue } from '../startWarm';
 import { gunModel, gunsReady, SPECS, type WeaponId } from '../weapon';
 import { BrookSpirit, loadBrookSpirit, prepareSpiritLight, spiritLightFits, type SpiritTell, type SpiritThud } from './brookSpirit';
 import { daylight } from './daylight';
+import { asFloats, drawAhead } from './drawAhead';
 import { hitBoxMaterial } from './hitBox';
 import type { Prism } from './houseData';
 import { snowCover } from './snowCover';
@@ -22,6 +24,7 @@ import { SpiritFx, type FxPose } from './spiritFx';
 import { SpiritSign } from './spiritSign';
 import { SpiritSound, type SpiritCue } from './spiritSound';
 import type { Splashes } from './splashes';
+import { compileWaiting } from './warmShaders';
 import { waterLevel } from './water';
 
 /**
@@ -39,6 +42,20 @@ import { waterLevel } from './water';
  *
  * Open world only: nothing in a room (no `welcome.spirit`) or while any game is played (Zombies alone too).
  */
+
+/** The pictures on everything under `root`. */
+function mapsOf(root: THREE.Object3D): Set<THREE.Texture> {
+  const seen = new Set<THREE.Texture>();
+  root.traverse((o) => {
+    const mats = (o as THREE.Mesh).material;
+    for (const m of Array.isArray(mats) ? mats : mats ? [mats] : []) {
+      for (const v of Object.values(m as unknown as Record<string, unknown>)) if (v instanceof THREE.Texture) seen.add(v);
+      const u = (m as THREE.ShaderMaterial).uniforms;
+      if (u) for (const k of Object.keys(u)) if (u[k].value instanceof THREE.Texture) seen.add(u[k].value);
+    }
+  });
+  return seen;
+}
 
 export const SPIRIT = DATA as unknown as SpiritData;
 /** Your name in the fight alone */
@@ -845,48 +862,36 @@ export class SpiritFight {
     look.group.visible = false;
     look.group.position.set(SPIRIT.rest.x, SPIRIT.rest.y + SPIRIT.up, SPIRIT.rest.z);
     this.host.scene.add(look.group);
-    // Every part shown for the compile (its near and far models, the fight's own tells and lights), then put
-    // back as it was: three compiles only what is visible.
-    const hidden: THREE.Object3D[] = [];
-    for (const g of [look.group, this.fx.group]) {
-      g.traverse((o) => {
-        if (!o.visible) hidden.push(o);
-        o.visible = true;
-      });
-    }
-    // Compiled as the game draws: into the effects' render target (linear colour) and straight to the screen, so the
-    // first frame it shows needs no program of its own (a throwaway 1 x 1 target stands for the effects' one).
-    const r = this.host.renderer;
-    const was = r.getRenderTarget();
+    // A bone's number as a float: read from a byte, the chip makes one more version of the shader in the first picture.
+    look.group.traverse((o) => {
+      const geo = (o as THREE.Mesh).geometry;
+      if (geo) asFloats(geo);
+    });
+    // Its shaders and the fight's, made while all of it stays hidden (three compiles hidden things too): shown for it,
+    // the game's own pictures drew it meanwhile and stood still. As the game draws them: straight to the screen, and into
+    // the effects' target (linear colour; a throwaway one of 1 x 1 stands for it).
+    const { renderer: r, scene, camera } = this.host;
     const into = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+    const done = () => chipDone(r.getContext() as unknown as ChipQueue);
     try {
       look.group.updateMatrixWorld(true);
       this.fx.group.updateMatrixWorld(true);
-      for (const target of [into, null]) {
+      const was = r.getRenderTarget();
+      const ready: Promise<unknown>[] = [];
+      for (const target of [null, into]) {
         r.setRenderTarget(target);
-        await r.compileAsync(look.group, this.host.camera, this.host.scene);
-        await r.compileAsync(this.fx.group, this.host.camera, this.host.scene);
+        for (const g of [look.group, this.fx.group]) ready.push(low ? r.compileAsync(g, camera, scene) : compileWaiting(r, g, camera, scene, done));
       }
-      // Its maps onto the graphics chip too (the near model's, first drawn within 45 m, else a long frame then).
-      const seen = new Set<THREE.Texture>();
-      look.group.traverse((o) => {
-        const mats = (o as THREE.Mesh).material;
-        for (const m of Array.isArray(mats) ? mats : mats ? [mats] : []) {
-          for (const v of Object.values(m as unknown as Record<string, unknown>)) if (v instanceof THREE.Texture) seen.add(v);
-          const u = (m as THREE.ShaderMaterial).uniforms;
-          if (u) for (const k of Object.keys(u)) if (u[k].value instanceof THREE.Texture) seen.add(u[k].value);
-        }
-      });
-      for (const t of seen) r.initTexture(t);
-    } catch {
-      // not compiled ahead: it compiles when it is first drawn
-    } finally {
       r.setRenderTarget(was);
+      await Promise.all(ready);
+      // Then each drawn once where nobody looks, its maps onto the chip a few at a time.
+      if (!low) await drawAhead({ renderer: r, scene, camera, target: into, done });
+      for (const t of mapsOf(look.group)) r.initTexture(t);
+    } catch {
+      // not made ahead: it is made when it is first drawn
+    } finally {
       into.dispose();
     }
-    for (const o of hidden) o.visible = false;
-    look.group.visible = false;
-    this.fx.group.visible = false;
     this.look = look;
   }
 
