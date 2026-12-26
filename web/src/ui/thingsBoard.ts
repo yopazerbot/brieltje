@@ -111,9 +111,9 @@ const TILES: Tile[] = [
     way: { x: 551.9, z: -759.8 }, // before its front door
   },
   {
-    id: 'keet', title: 'place.keet', where: 'place.keetSub', lead: () => t('todo.keet.lead'),
-    tips: () => [{ text: t('todo.keet.two') }],
-    way: { x: 542.8, z: -725.5 }, // before its front door
+    id: 'pool', title: 'todo.pool.title', where: 'todo.pool.where', lead: () => t('todo.pool.lead'),
+    tips: (c) => [{ key: k('use', c), text: t('todo.pool.play') }, { text: t('todo.pool.friends') }, { text: t('todo.pool.hall') }],
+    way: { x: 542.8, z: -725.9 }, // before the front door of the café across from the church door
   },
   {
     id: 'paintball', title: 'todo.paintball.title', where: 'todo.paintball.where', lead: () => t('todo.paintball.lead'),

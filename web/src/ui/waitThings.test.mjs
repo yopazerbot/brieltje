@@ -61,7 +61,7 @@ test('the board: a picture and the texts for every tile, in both languages', () 
 test('"Show the way" to a room to walk into ends out of doors, a step before its door', async () => {
   const json = (file) => JSON.parse(read(`../../shared/${file}`));
   const [{ makeChurch }, { makeCornerCafe }, { makeCafe }, { makeKeet }] = await Promise.all(['church', 'cornerCafe', 'sparrenhof', 'keet'].map((m) => import(`../../shared/${m}.mjs`)));
-  const inside = { church: makeChurch(json('church.json'), 0), cafe: makeCornerCafe(json('corner_cafe.json'), 0), sparrenhof: makeCafe(json('sparrenhof.json'), 0), keet: makeKeet(json('../src/data/keet_shell.json'), json('../src/data/keet_rooms.json')) };
+  const inside = { church: makeChurch(json('church.json'), 0), cafe: makeCornerCafe(json('corner_cafe.json'), 0), sparrenhof: makeCafe(json('sparrenhof.json'), 0), pool: makeKeet(json('../src/data/keet_shell.json'), json('../src/data/keet_rooms.json')) };
   const board = read('./thingsBoard.ts');
   for (const [id, place] of Object.entries(inside)) {
     const [, x, z] = new RegExp(`id: '${id}',[\\s\\S]*?way: \\{ x: (-?[\\d.]+), z: (-?[\\d.]+) \\}`).exec(board).map(Number);
