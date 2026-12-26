@@ -5,8 +5,9 @@ import { snowCover } from './snowCover';
 import { noonSunHeight, dayNow } from './season';
 import type { Foot } from './spiritLimbs';
 import { loadSpiritModel, type SpiritLevel, type SpiritModel } from './spiritModel';
+import { meetBody } from './spiritPaint';
 import { SLEEP, SpiritPose, smooth, type Footing, type Mood, type Strike, type StrikeKind } from './spiritPose';
-import { eyeMaterial, hairMaterial, heartMaterial, patchMaterial, spiritUniforms, woodMaterial } from './spiritSkin';
+import { eyeMaterial, hairMaterial, heartMaterial, patchMaterial, SPLATS, spiritUniforms, woodMaterial } from './spiritSkin';
 
 /**
  * The Brook Spirit, as it is drawn: an old pollard willow from the bank that gets up. Its arms are grown wood (one ends
@@ -167,6 +168,9 @@ export class BrookSpirit {
   private tmp2 = new THREE.Vector3();
   private q = new THREE.Quaternion();
   private lightColor = new THREE.Color();
+  private lent = new THREE.Color();
+  private splat = 0;
+  private dries: number[] = new Array<number>(SPLATS).fill(0);
   /** Its light's colour now (linear) */
   get tint(): THREE.Color {
     return this.lightColor;
@@ -288,6 +292,37 @@ export class BrookSpirit {
     // A burst of hits doesn't add up without end.
     const give = (1.5 * strength) / (1 + 1.5 * (Math.abs(sway.z.speed) + Math.abs(sway.x.speed)));
     sway.push(-d.x * give, 0.1 * give, -d.z * give);
+  }
+
+  /**
+   * Your paint on its bark (Medium and up), `r` m wide: where the shot from `eye` through `point` meets the body as it
+   * stands now. It moves along with the bark and wears off after half a minute.
+   */
+  paint(eye: THREE.Vector3, point: THREE.Vector3, color: THREE.ColorRepresentation, r: number): boolean {
+    if (this.model.low || !this.model.parts.far) return false;
+    const from = this.body.worldToLocal(eye.clone());
+    const ray = new THREE.Ray(from, this.body.worldToLocal(point.clone()).sub(from).normalize());
+    const at = meetBody(this.model, Object.values(this.model.parts.far), ray, this.pose.at, this.pose.turn, this.pose.there);
+    if (!at) return false;
+    const i = this.splat++ % SPLATS;
+    this.u.uPaint.value[i].set(at.x, at.y, at.z, r);
+    const c = this.lent.set(color);
+    this.u.uPaintIn.value[i].set(c.r, c.g, c.b, 1);
+    this.dries[i] = 30;
+    this.u.uPainted.value = Math.min(SPLATS, this.splat);
+    return true;
+  }
+
+  /** The paint wears off. */
+  private dry(dt: number): void {
+    if (!this.u.uPainted.value) return;
+    let wet = 0;
+    this.dries.forEach((s, i) => {
+      this.dries[i] = Math.max(0, s - dt);
+      this.u.uPaintIn.value[i].w = Math.min(1, this.dries[i] / 4);
+      if (this.dries[i] > 0) wet++;
+    });
+    if (!wet) this.u.uPainted.value = this.splat = 0;
   }
 
   /** It rears up, arms flung wide, and shakes itself: waking, and back up after a fall. */
@@ -451,6 +486,7 @@ export class BrookSpirit {
     this.lightColor.copy(COLD).lerp(AMBER, m.anger);
     this.u.uLight.value.copy(this.lightColor);
     this.u.uTime.value = t % 1000;
+    this.dry(dt);
     // Never even: it gutters like a flame in a draught, over a slow double beat.
     const beatT = (t * (0.62 + 0.5 * m.anger)) % 1;
     const beat = 1 + 0.30 * Math.exp(-(((beatT - 0.05) / 0.05) ** 2)) + 0.18 * Math.exp(-(((beatT - 0.24) / 0.06) ** 2));

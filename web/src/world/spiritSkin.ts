@@ -16,6 +16,9 @@ import { wet } from './wetGround';
  * No value comes near a half float's limit (65504).
  */
 
+/** How many splats of paint its bark holds (Medium and up); the oldest makes way */
+export const SPLATS = 12;
+
 export function spiritUniforms() {
   return {
     /** The light's colour, and how strong it is in the hollow */
@@ -42,6 +45,10 @@ export function spiritUniforms() {
     uRods: { value: new THREE.Vector2(1, 0.1) },
     /** How much thicker what is thin is drawn, far off (m) */
     uThick: { value: 0 },
+    /** Paint on its bark (paintball): where on the body as modelled and how wide (m); its colour and how much is left of it */
+    uPaint: { value: Array.from({ length: SPLATS }, () => new THREE.Vector4(0, 0, 0, 1)) },
+    uPaintIn: { value: Array.from({ length: SPLATS }, () => new THREE.Vector4()) },
+    uPainted: { value: 0 },
   };
 }
 export type SpiritUniforms = ReturnType<typeof spiritUniforms>;
@@ -87,6 +94,9 @@ export function woodMaterial(maps: SpiritMaps, u: SpiritUniforms, fine: boolean)
         uniform float uTime;
         uniform vec2 uSoak;
         uniform float uRain;
+        ${fine ? `uniform vec4 uPaint[${SPLATS}];
+        uniform vec4 uPaintIn[${SPLATS}];
+        uniform int uPainted;` : ''}
         float spiritLit = 0.0;
         ${NOISE}`)
       .replace('#include <map_fragment>', `#include <map_fragment>
@@ -109,7 +119,19 @@ export function woodMaterial(maps: SpiritMaps, u: SpiritUniforms, fine: boolean)
           float run = spiritNoise(vec3(vMade.x * 17.0, vMade.y * 1.5 + uTime * (0.55 + 0.35 * sin(floor(vMade.x * 8.0) * 3.1)), vMade.z * 17.0));
           run = smoothstep(0.60, 0.78, run) * max(soaked, 0.35 * uSoak.y * smoothstep(3.4, 0.6, vMade.y));
           roughnessFactor = mix(roughnessFactor, 0.07, run);
-          diffuseColor.rgb *= 1.0 - 0.25 * run;` : ''}
+          diffuseColor.rgb *= 1.0 - 0.25 * run;
+          // Paint that hit it: ragged splats, longer downwards where it runs.
+          for (int i = 0; i < ${SPLATS}; i++) {
+            if (i >= uPainted) break;
+            vec3 off = vMade - uPaint[i].xyz;
+            off.y *= off.y < 0.0 ? 0.62 : 1.0;
+            float far = length(off) / uPaint[i].w;
+            if (far > 1.5 || uPaintIn[i].w <= 0.0) continue;
+            float ragged = 0.6 * spiritNoise(vMade * 13.0 + float(i) * 7.3) + 0.3 * spiritNoise(vMade * 37.0);
+            float on = smoothstep(0.07, -0.03, far - 0.5 - ragged) * uPaintIn[i].w;
+            diffuseColor.rgb = mix(diffuseColor.rgb, uPaintIn[i].rgb, 0.94 * on);
+            roughnessFactor = mix(roughnessFactor, 0.32, on);
+          }` : ''}
         }`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         {

@@ -8,7 +8,7 @@ import {
 import { trunkRadius, type TreeSpot } from '../../shared/trees.mjs';
 import type { Target } from '../controls/aimAssist';
 import { t } from '../i18n';
-import { paintball } from '../paintball';
+import { GUN_PAINT, paintball } from '../paintball';
 import { key, type Control } from '../shortcuts';
 import { SpiritLine, type SpiritTone } from '../ui/spiritLine';
 import { gunModel, gunsReady, SPECS, type WeaponId } from '../weapon';
@@ -482,7 +482,8 @@ export class SpiritFight {
     else {
       // Its bark: chips fly off back the way the shot came (paint sticks instead), a knock. On its stem nothing counts.
       const d = Math.hypot(this.eye.x - point.x, this.eye.z - point.z) || 1;
-      if (!paintball.on) this.fx.chips(point, (this.eye.x - point.x) / d, (this.eye.z - point.z) / d, part > 0 ? 1.5 : 1, time);
+      if (paintball.on && w !== 'laser') this.look?.paint(this.eye, point, GUN_PAINT[w], w === 'shotgun' ? 0.17 : 0.26);
+      else if (!paintball.on) this.fx.chips(point, (this.eye.x - point.x) / d, (this.eye.z - point.z) / d, part > 0 ? 1.5 : 1, time);
       if (time > this.knocked + 0.07 || time < this.knocked) {
         this.knocked = time;
         this.sound.cue('knock', point);
