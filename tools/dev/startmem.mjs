@@ -628,7 +628,8 @@ function compare(fa, fb, allow) {
   const d = (x, y, count) => (x == null || y == null ? '-' : (y - x > 0 ? '+' : '') + (count ? String(y - x) : (y - x).toFixed(1)));
   console.log(`| seconds to play | | | | ${f(a.playS)} | ${f(b.playS)} | ${d(a.playS, b.playS)} |`);
   for (const [k, label, count] of ROWS) console.log(`| ${label} | ${f(a.peak[k], count)} | ${f(b.peak[k], count)} | ${d(a.peak[k], b.peak[k], count)} | ${f(a.play[k], count)} | ${f(b.play[k], count)} | ${d(a.play[k], b.play[k], count)} |`);
-  const empty = [[a, na], [b, nb]].filter(([r]) => r.villageReadyS == null).map(([, n]) => n);
+  // (by its textures: when the village was ready only a build with window.briel can say, a production build never does)
+  const most = Math.max(a.play.texMB, b.play.texMB), empty = [[a, na], [b, nb]].filter(([r]) => !(r.play.texMB > most / 2)).map(([, n]) => n);
   if (empty.length) {
     console.log(`\nFAIL: the village never came in ${empty.join(' and ')}: those numbers are a start screen's. Measure again.`);
     return 1;
