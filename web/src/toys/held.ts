@@ -86,7 +86,7 @@ export interface OnBench {
   /** Where the left and the right foot stand: x, how high they are lifted off the floor, z (world). Null: still walking to it */
   feet: [[number, number, number], [number, number, number]] | null;
   /** A table before them, for the forearms: its top over the floor, and how far its edge is ahead of the hips (m) */
-  desk?: readonly [number, number] | null;
+  desk?: readonly [number, number, number?] | null;
 }
 
 /** What a hand does while its owner plays at something: it closes round `at`, points `along` (wrist to knuckles), its palm to `palm`, the elbow towards `elbow` (all in the world). */

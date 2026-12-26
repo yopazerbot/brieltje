@@ -1,5 +1,6 @@
 """The places to sit in and behind the café Sparrenhof, for sitting down on them (web/src/toys/perch.ts): its chairs, its
-bar stools, the leather bench and the terrace's chairs, and the church's chairs, into web/src/data/seats.json. And the places to play in the two
+bar stools, the leather bench and the terrace's chairs, the church's chairs, and the free places at the LAN party in the hall beside
+the school, into web/src/data/seats.json. And the places to play in the two
 cafés, for the page and the server (web/shared/toy_places.json): the dart boards, the pool table, the table football, the
 stage's drums and keyboard, the switch for the party beside it. And who of the café comes to dance then, and the way they
 go (web/shared/party_guests.json).
@@ -23,6 +24,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import church_plan as church  # noqa: E402
+import lan_hall_plan as lan  # noqa: E402
 from cafe_people import looking  # noqa: E402
 import sparrenhof_plan as plan  # noqa: E402
 
@@ -93,6 +95,20 @@ assert len(tables) >= 4, "the terrace's tables aren't where this tool looks for 
 for u, d in tables:
     for s in (-1, 1):
         seats.append(seat(u, d + s * 0.67, (0, -s), 0.0, 0.47, 0, [(u, d, 0.4, 0.4, 0.76)]))
+
+# The hall beside the school (tools/lan_hall_plan.py): the chairs at the free places of its LAN party, their computers before them, and
+# the two free stools at its bar. Not those somebody sits on, nor where no machine stands yet.
+for p in lan.PLACES:
+    if p["who"] or p["kind"] == "none":
+        continue
+    u, d = p["u"] + p["chair"][0], p["d"] - lan.CHAIR - 0.05          # drawn up to the table as you sit down
+    x, z = lan.P(u, d)
+    yaw = round(math.atan2(-lan.DVEC[0], -lan.DVEC[1]), 3)
+    seats.append([round(x, 2), round(z, 2), yaw, 0.0, 0.467, 0, None, lan.TABLE["h"], round(p["d"] - lan.TABLE["deep"] / 2 - d, 2), 0.2])       # their hands on its keys and mouse
+for i, d in enumerate(lan.STOOLS):
+    if i not in lan.AT_BAR:
+        x, z = lan.P(3.14 + 0.03, d)
+        seats.append([round(x, 2), round(z, 2), round(math.atan2(lan.UVEC[0], lan.UVEC[1]), 3), 0.0, 0.8, 0.26])
 
 # The church's chairs, in rows one walks between: from before them only, not over the back of the one before. With their
 # floor's height in the game, as the roof walk lies right over them.

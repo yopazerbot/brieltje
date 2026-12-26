@@ -397,9 +397,10 @@ export function offLap(bone: (name: string) => THREE.Vector3, s: 'L' | 'R'): num
 }
 /**
  * At a table (BENCH with a `desk`): the forearms on it, one hand over the other `on` m past its edge, `over` m above it;
- * as far as the arms are too short for that (`arm` m from the hips) the body leans to it, at most `lean` rad.
+ * as far as the arms are too short for that (`arm` m from the hips) the body leans to it, at most `lean` rad. With a computer
+ * before them (the desk's third number) the left hand lies on its keys, `key` m to the left, the right one on its mouse.
  */
-const DESK = { on: 0.13, over: -0.012, stack: 0.026, arm: 0.36, lean: 0.34, ease: 5 };
+const DESK = { on: 0.13, over: -0.012, stack: 0.026, arm: 0.36, lean: 0.34, ease: 5, key: 0.07, mouse: 0.36, high: 0.022 };
 /**
  * At a game (toys/play.ts): each hand to what it holds, the body leaning and turned at the waist as it says; the feet go
  * to their places one after the other, `lift` m off the floor, in `step` s.
@@ -1745,7 +1746,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   const benchWay = [0, 0]; // BENCH: how much bent forward, and back with the legs out
   let benchTo = -1; // BENCH: which of those now (-1 upright)
   let benchIn = BENCH.keep[0];
-  let benchDesk: readonly [number, number] | null = null; // DESK: the table before the seat
+  let benchDesk: readonly [number, number, number?] | null = null; // DESK: the table before the seat
   let deskW = 0; // DESK: the arms on it
   let playW = 0; // PLAY: how much
   let playOf: AtPlay | null = null;
@@ -2761,7 +2762,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         }
         // Leaning: forward crouching, into the flight when flying.
         const cycling = riding && p.bike ? p.bike : null;
-        const deskLean = benchDesk ? deskW * Math.min(DESK.lean, BENCH.back + 0.05 + Math.max(0, benchDesk[1] + DESK.on - DESK.arm) * 1.9) : 0;
+        const deskLean = benchDesk ? deskW * Math.min(DESK.lean, BENCH.back + 0.05 + Math.max(0, benchDesk[1] + (benchDesk[2] ?? DESK.on) - DESK.arm) * 1.9) : 0;
         const benchLean = benchW ? BENCH.bend * Math.sin(Math.PI * benchK) - BENCH.back * benchK + BENCH.fore.lean * benchWay[0] + BENCH.out.lean * benchWay[1] + deskLean : 0;
         let lean = CROUCH_LEAN * crouchW * ownCrouch * live - (benchW ? -benchLean : swingW ? (SWING.back + SWING.more * swingKick) * (ropeW / Math.max(sitW, 1e-6)) : SIT.back) * sitW - FALL.back * fallW + ROLL.bend * rollW * live + flyW * 0.35 * Math.max(0, Math.min(1, p.forward / 3)) + (cycling ? (cycling.lean ?? 0.3) + barLean : 0) + dip * 1.5; // on a bike, over the bars; landing, over the knees
         if (rollW > 0.01) rotateWorld(neck, right, -ROLL.chin * rollW * live);
@@ -3651,11 +3652,12 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
             rope.palm.lerp(fallH.copy(right).multiplyScalar(-s * 0.5).addScaledVector(fwd, -0.8), together).normalize();
           }
           if (deskW > 0.01 && benchDesk) {
-            // DESK: on the table before them, the right hand over the left.
-            fallP.copy(worldPos(hips, fallH)).addScaledVector(fwd, benchDesk[1] + DESK.on + (s > 0 ? 0.015 : 0)).addScaledVector(right, s * 0.035);
-            fallP.y = root.matrixWorld.elements[13] + benchDesk[0] + DESK.over + (s > 0 ? DESK.stack : 0) + 0.07 * Math.sin(Math.PI * deskW);
+            // DESK: on the table before them, the right hand over the left; or one at the keys and one at the mouse.
+            const keys = benchDesk[2];
+            fallP.copy(worldPos(hips, fallH)).addScaledVector(fwd, benchDesk[1] + (keys ?? DESK.on + (s > 0 ? 0.015 : 0))).addScaledVector(right, keys ? (s < 0 ? -DESK.key : DESK.mouse) : s * 0.035);
+            fallP.y = root.matrixWorld.elements[13] + benchDesk[0] + DESK.over + (keys ? DESK.high : s > 0 ? DESK.stack : 0) + 0.07 * Math.sin(Math.PI * deskW);
             rope.at.lerp(fallP, deskW);
-            rope.along.lerp(fallH.copy(fwd).multiplyScalar(0.55).addScaledVector(right, -s * 0.83), deskW).normalize();
+            rope.along.lerp(fallH.copy(fwd).multiplyScalar(keys ? 1 : 0.55).addScaledVector(right, -s * (keys ? (s < 0 ? 0.35 : 0.1) : 0.83)), deskW).normalize();
             rope.palm.lerp(fallH.copy(UP).multiplyScalar(-1), deskW).normalize();
           }
           t.grip.onBar(s < 0 ? 'left' : 'right', rope, target, barTurn);
