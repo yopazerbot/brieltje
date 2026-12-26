@@ -11,7 +11,7 @@
 // With --out also pictures of a real ride (from behind, as you play) at the jumps, the banks and the bikes' own line.
 import { readFileSync } from 'node:fs';
 import { makeTerrain } from '../../web/shared/terrain.mjs';
-import { trailAt, trailLine } from '../../web/shared/trail.mjs';
+import { earthLift, trailLift, trailAt, trailLine } from '../../web/shared/trail.mjs';
 import { launch, options, startGame } from './cdp.mjs';
 
 const o = options({ url: 'http://localhost:5480/', port: '15830', with: 'bike', quality: 'medium', out: '', tag: 'ride', mood: '', only: '' });
@@ -54,9 +54,14 @@ try {
       console.log(name, `${spots.length} spots: page against server at most ${(off[worst] * 1000).toFixed(1)} mm (at ${spots[worst][3]} m, on ${spots[worst][4]}), ${off.filter((v) => v > 0.02).length} over 2 cm`);
       if (spots.some((p, i) => off[i] > 0.02 && p[4] !== 'planks')) failed = true;
     }
-    // The earth as drawn: every corner of it against the ground there.
-    const drawn = JSON.parse(await b.evaluate(`JSON.stringify((() => { const gaps = []; briel.three.scene.getObjectByName('trail').traverse((m) => { if (m.name !== 'trail earth') return; m.updateWorldMatrix(true, false); const p = m.geometry.attributes.position, e = m.matrixWorld.elements;
-      for (let i = 0; i < p.count; i += 3) { const [a, c, d] = [p.getX(i), p.getY(i), p.getZ(i)], x = e[0] * a + e[4] * c + e[8] * d + e[12], y = e[1] * a + e[5] * c + e[9] * d + e[13], z = e[2] * a + e[6] * c + e[10] * d + e[14]; gaps.push(+(y - briel.world.baseAt(x, z)).toFixed(4)); } }); return gaps.sort((q, r) => q - r); })())`));
+    // The earth as drawn: every corner of it against the ground there. (On Low it is laid only once you are near.)
+    await b.evaluate(`briel.player.place(-326, -104, briel.world.groundAt(-326, -104, 5, 0).y, 0, 0)`, false);
+    await b.waitFor(`(() => { let n = 0; briel.three.scene.traverse((m) => { if (m.name === 'trail wood') n++; }); return n > 0; })()`, 30000);
+    const corners = JSON.parse(await b.evaluate(`JSON.stringify((() => { const gaps = []; briel.three.scene.traverse((m) => { if (m.name !== 'trail earth') return; m.updateWorldMatrix(true, false); const p = m.geometry.attributes.position, e = m.matrixWorld.elements;
+      for (let i = 0; i < p.count; i++) { const [a, c, d] = [p.getX(i), p.getY(i), p.getZ(i)], x = e[0] * a + e[4] * c + e[8] * d + e[12], y = e[1] * a + e[5] * c + e[9] * d + e[13], z = e[2] * a + e[6] * c + e[10] * d + e[14]; gaps.push([+(y - briel.world.baseAt(x, z)).toFixed(4), +x.toFixed(3), +z.toFixed(3)]); } }); return gaps; })())`));
+    // Under the bridge, the planks, the log and the start's deck you stand on the wood, over the earth.
+    const wood = corners.filter(([, x, z]) => trailLift(x, z) - earthLift(x, z) > 0.003), drawn = corners.filter((c) => !wood.includes(c)).map((c) => c[0]).sort((q, r) => q - r);
+    console.log(`${wood.length} corners lie under wood, up to ${(-Math.min(0, ...wood.map((c) => c[0])) * 1000).toFixed(0)} mm`);
     const share = (f) => (drawn[Math.floor((drawn.length - 1) * f)] * 1000).toFixed(0);
     console.log(`drawn earth, ${drawn.length} corners over the ground: ${share(0)} mm lowest, ${share(0.05)} to ${share(0.95)} for most, ${share(1)} highest`);
     if (!drawn.length || drawn[0] < -0.06 || drawn[drawn.length - 1] > 0.12) failed = true;
