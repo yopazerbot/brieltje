@@ -1,79 +1,55 @@
-"""Build the brook spirit, a floating creature of mist for the woods by the brook, in Blender: a sculpt, a game
-model, and the sculpt's detail baked onto the game model's maps.
+"""Build the Brook Spirit, the beast in the wood by the brook: its models, its maps, and the light its lantern throws.
 
 Run (Blender 5, no window), from the project root:
   blender -b --factory-startup -P tools/brook_spirit.py -- web/public/models/brook-spirit.glb [options]
 
-  --preview <dir>   also write the maps as PNG there, to look at
-  --samples <n>     rays per pixel of the occlusion bakes (default 48)
+  --size <n>        the maps' size (default 2048; a quick look: 1024)
+  --samples <n>     rays per pixel of the light and occlusion bakes (default 96)
+  --look <dir>      also render the finished body there, from four sides (Cycles)
   --cpu             bake on the processor instead of the graphics card
   --no-ktx2         skip the KTX2 copies (they need Node and tools/basisu.mjs)
 
-Our own design: a spirit of the brook valley in November, close to the will-o'-the-wisps of Flemish marsh
-folklore. Its mist is drawn by the game from a flipbook (tools/brook_spirit_mist.py). What is modelled here:
+What it is: tools/spirit_body.py (an old hollow pollard willow that pulled itself out of the bank), made of roots, ribs,
+burrs and bark plates (tools/spirit_wood.py). Every piece is a grid with a strip of its own in the maps, so:
+- the models are the same grids at three finenesses: near (Medium and up, close by), mid (Low close by, Medium and up from
+  a few tens of metres, and what throws the shadow), far;
+- the maps are worked out per texel from the same numbers (the bark's relief, its colours, how rough), with two things
+  baked by Cycles on the near model: occlusion, and how much of the lantern's light reaches each spot (inside the hollow,
+  through the gaps between the ribs, on the plates' inner sides).
 
-- Heart: a ribbed, veined lantern husk, five main ribs and five lesser ones (like a winter cherry's husk), about
-  0.55 m across. The game lights it from inside; its veins stay dark against the glow. What a player aims at.
-- Core: a gnarled knot, about 2.3 m across, like old willow roots and river stone grown together: root strands
-  twist round it from the back to the front, where their folds make the lips of a round opening over the heart.
-  It is a shell with an inside: the rim rolls inward, so the opening shows a hollow the heart lights. The game
-  closes the opening in the vertex shader by sliding every point towards the front along its own meridian.
-- Tendrils: seven heavy living limbs of 6 to 8 m, round, 0.4 to 0.5 m across at the root with a muscular swelling
-  where they leave the core, in segments of 30 to 50 cm (grooves between them, deeper on the belly), a frill along
-  the back that breaks the outline, a glowing bulb 8 to 12 cm across under each segment, a paler ribbed belly, fine
-  ridges and folds for the close view, a tip that thins to a point, and root-hairs hanging under the last third.
-- Leaves for the ring and the storm: oak, beech, birch and alder, with a midrib and veins, in November colours
-  (one curled card; the game picks the leaf), and a drawn-out drop of water.
-
-How (the pipeline of a game's creature): every part is a surface made from a few numbers (its rings round an axis
-or a profile), built twice: a sculpt of about two million triangles with all its detail (displacement from noise,
-ridges, ribs, sockets, bulbs, folds), and a game model of about 48 000 triangles (4 000 far) with UVs. Cycles
-bakes the sculpt onto the game model: tangent-space normals, ambient occlusion and thickness (occlusion inside the
-surface). Curvature comes from the baked normals, as texture tools make it. With painted gradients (worked out at
-every texel from the same numbers as the sculpt) they make the game's maps:
-
-  <set>_color   RGB colour (sRGB); A: what glows (tendrils' nodes, the hollow, the heart's membrane) or, on the
-                leaves, their outline
+Two sets of maps, `stem` (the stem, its back, the plates) and `limb` (the crown, the arms, the legs), in
+web/public/models/brook-spirit/: ktx2/ (2048) and ktx2/half/ (1024: Low, phones), and one WebP of each at 1024 for where
+KTX2 can't be transcoded:
+  <set>_color   RGB colour (sRGB); A the lantern's light
   <set>_normal  tangent-space normals (OpenGL, as glTF)
-  <set>_orm     R occlusion, G roughness, B metal, A thinness (1 thin, 0 thick)
+  <set>_orm     R occlusion, G roughness, B how much rain and snow it holds (furrows drain, ledges keep)
+Alpha is stored as 0.5 + 0.5 x the value: WebP throws away the colour under transparent pixels.
 
-An alpha that carries data is stored as 0.5 + 0.5 x the value (the game reads (a - 0.5) x 2): WebP's encoder throws
-away the colour under fully transparent pixels, so none of those may be transparent. The leaves' outline is 0 or 1.
-
-for two sets: `tendril` (the seven tendrils share one texture space, so the detail is as even at the tip as at the
-root) and `body` (core, heart, leaves), in web/public/models/brook-spirit/: ktx2/ at 2048 pixels and ktx2/half/ at
-1024 (Low, phones), compressed for the graphics chip (Basis Universal, made with tools/basisu.mjs as tools/ktx2.py
-does: ETC1S for the colours, the packed maps and the body's normals, UASTC for the tendrils' normals, which show
-most), and one WebP file of each at 1024, the
-fallback where KTX2 can't be transcoded. Laid out as glTF's UVs (not flipped).
-
-The tendrils are modelled STRAIGHT, each along its own axis from its root: the game bends them in the vertex shader,
-along a curve worked out from a few numbers per arm each frame. For that each arm's frame goes along as the
-object's extras (`arms`, JSON, glTF axes): its root, its axis `dir`, its upper side `up`, `side`, its length and its
-root's radius. Every corner of a tendril carries:
-  TEXCOORD_0 (uv)  = where it lies in the tendril's maps
-  TEXCOORD_1 (uv1) = (t, arm): how far along its arm it lies (0 at the root, 1 at the tip), the arm's number
-and tangents (TANGENT, MikkTSpace, as the bake) so the normal map stays right while the arms bend.
-The core's corners carry TEXCOORD_1 = (inside, 0): 0 on the outside, 1 on the inner wall of the hollow.
-
-Objects: Heart, Core, Tendrils (near), HeartFar, CoreFar, TendrilsFar (far), Leaf, Drop. glTF axes: +y up, the
-front +z (Blender -Y); the origin is the middle of the body. No images in the GLB: the maps are files of their own.
-The same files come out of every run (fixed seeds, fixed samples).
+Two files, so that Low and phones never fetch what they don't draw: <out> (near) and <out>-low.glb (mid, far, hair, heart).
+Both quantised (KHR_mesh_quantization), corners as: POSITION u16, NORMAL i8, TEXCOORD_0 u16, TEXCOORD_1 u16 = (first
+bone x 256 + the second's share x 255, second bone). The bones' pivots go along as the scene's extras. `hair` is
+everything thin that swings (rods, twigs, leaves, water weed, loose bark, fence wire): COLOR_0 = colour and how limp it
+is, _ROOT = where it hangs from and its number (rods snap in that order as the beast loses health).
+glTF axes: +y up, the front +z, feet on y = 0. The same files come out of every run.
 """
 import hashlib
 import json
 import math
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import time
 import urllib.request
 
-import bmesh
 import bpy
 import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import spirit_body as body  # noqa: E402
+from spirit_wood import Burr, Callus, fbm, mix, perlin, spline, step, unit  # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 OUT = os.path.abspath(argv[0])
@@ -83,1111 +59,552 @@ def opt(name, default=None):
     return argv[argv.index(name) + 1] if name in argv else default
 
 
-PREVIEW = opt("--preview", "")
-SAMPLES = int(opt("--samples", "48"))
-USE_CPU = "--cpu" in argv
+SIZE = int(opt("--size", "2048"))
+SAMPLES = int(opt("--samples", "96"))
+LOOK = opt("--look", "")
 KTX2 = "--no-ktx2" not in argv
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MAPS = os.path.join(os.path.dirname(OUT), "brook-spirit")
-SIZE = 2048
+PAD = 6 * SIZE // 2048  # texels round each strip
+SETS = ("stem", "limb")
 T0 = time.time()
 
 
 def log(*a):
-    print(f"[{time.time() - T0:6.1f} s]", *a, flush=True)
+    print(f"[{time.time() - T0:6.1f}s]", *a, flush=True)
 
 
-for coll in (bpy.data.objects, bpy.data.meshes, bpy.data.materials, bpy.data.images):
-    for item in list(coll):
-        coll.remove(item)
-
-
-# ---------------------------------------------------------------------------------------------- small helpers
-def srgb(h):
-    """'#rrggbb' to linear RGB."""
-    c = np.array([int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)])
-    return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+def to_gl(v):
+    """Blender's axes to glTF's."""
+    v = np.asarray(v)
+    return np.stack([v[..., 0], v[..., 2], -v[..., 1]], -1)
 
 
 def to_srgb(c):
     c = np.clip(c, 0, 1)
-    return np.where(c <= 0.0031308, c * 12.92, 1.055 * np.power(c, 1 / 2.4) - 0.055)
+    return np.where(c <= 0.0031308, c * 12.92, 1.055 * c ** (1 / 2.4) - 0.055)
 
 
-def sstep(e0, e1, x):
-    t = np.clip((x - e0) / (e1 - e0), 0.0, 1.0)
-    return t * t * (3 - 2 * t)
-
-
-def chunked(fn, n, *arrays, size=300000):
-    """fn over slices of the arrays (each of length n), its dict of results joined: keeps the memory down."""
-    parts = [fn(*(a[i:i + size] for a in arrays)) for i in range(0, n, size)]
-    return {k: np.concatenate([p[k] for p in parts]) for k in parts[0]}
-
-
-def wrap(a):
-    """An angle into -pi..pi."""
-    return (a + np.pi) % (2 * np.pi) - np.pi
-
-
-def g2b(p):
-    """glTF axes (x right, y up, z front) to Blender's (z up, -y front); the exporter turns them back."""
-    p = np.asarray(p)
-    return np.stack([p[..., 0], -p[..., 2], p[..., 1]], -1)
-
-
-def norm(v):
-    v = np.asarray(v, float)
-    return v / np.linalg.norm(v)
-
-
-# ---------------------------------------------------------------------------------------------- noise (numpy)
-_perm = np.random.RandomState(1234).permutation(256)
-_P = np.concatenate([_perm, _perm]).astype(np.int64)
-_G = np.array([[1, 1, 0], [-1, 1, 0], [1, -1, 0], [-1, -1, 0], [1, 0, 1], [-1, 0, 1], [1, 0, -1], [-1, 0, -1],
-               [0, 1, 1], [0, -1, 1], [0, 1, -1], [0, -1, -1]], float)
-
-
-def perlin(p):
-    """Gradient noise of points (..., 3), about -1..1, the same every build."""
-    p = np.asarray(p, float)
-    i = np.floor(p).astype(np.int64)
-    f = p - i
-    i &= 255
-    u = f * f * f * (f * (f * 6 - 15) + 10)
-    x, y, z = i[..., 0], i[..., 1], i[..., 2]
-    fx, fy, fz = f[..., 0], f[..., 1], f[..., 2]
-
-    def g(ix, iy, iz, dx, dy, dz):
-        gr = _G[_P[_P[_P[ix] + iy] + iz] % 12]
-        return gr[..., 0] * dx + gr[..., 1] * dy + gr[..., 2] * dz
-
-    ux, uy, uz = u[..., 0], u[..., 1], u[..., 2]
-    x1, y1, z1 = x + 1, y + 1, z + 1
-    a = g(x, y, z, fx, fy, fz) + ux * (g(x1, y, z, fx - 1, fy, fz) - g(x, y, z, fx, fy, fz))
-    b = g(x, y1, z, fx, fy - 1, fz) + ux * (g(x1, y1, z, fx - 1, fy - 1, fz) - g(x, y1, z, fx, fy - 1, fz))
-    c = g(x, y, z1, fx, fy, fz - 1) + ux * (g(x1, y, z1, fx - 1, fy, fz - 1) - g(x, y, z1, fx, fy, fz - 1))
-    d = g(x, y1, z1, fx, fy - 1, fz - 1) + ux * (g(x1, y1, z1, fx - 1, fy - 1, fz - 1) - g(x, y1, z1, fx, fy - 1, fz - 1))
-    ab = a + uy * (b - a)
-    cd = c + uy * (d - c)
-    return (ab + uz * (cd - ab)) * 1.1
-
-
-def fbm(p, octaves=4, lac=2.03, gain=0.5):
-    p = np.asarray(p, float)
-    total, amp, norm_ = 0.0, 1.0, 0.0
-    for o in range(octaves):
-        total = total + amp * perlin(p * (lac ** o) + o * 17.31)
-        norm_ += amp
-        amp *= gain
-    return total / norm_
-
-
-def ihash(*ks):
-    """A repeatable integer hash of integer arrays, to 0..1."""
-    h = np.zeros(np.broadcast(*ks).shape, np.uint64) + np.uint64(2166136261)
-    for k in ks:
-        h = (h ^ (np.asarray(k).astype(np.int64).astype(np.uint64) & np.uint64(0xFFFFFFFF))) * np.uint64(16777619)
-        h &= np.uint64(0xFFFFFFFF)
-        h ^= h >> np.uint64(13)
-        h = (h * np.uint64(0x5BD1E995)) & np.uint64(0xFFFFFFFF)
-        h ^= h >> np.uint64(15)
-    return h.astype(np.float64) / 4294967296.0
-
-
-def voronoi_edge(x, y, period, seed):
-    """Distance to the nearest edge between cells (F2 - F1) of jittered cells; x repeats every `period` cells."""
-    ix, iy = np.floor(x), np.floor(y)
-    fx, fy = x - ix, y - iy
-    b1 = np.full(np.shape(x), 9.0)
-    b2 = np.full(np.shape(x), 9.0)
-    for ox in (-1, 0, 1):
-        for oy in (-1, 0, 1):
-            cx = (ix + ox) % period
-            cy = iy + oy
-            jx = ihash(cx, cy, seed)
-            jy = ihash(cx, cy, seed + 101)
-            d = np.hypot(ox + 0.15 + 0.7 * jx - fx, oy + 0.15 + 0.7 * jy - fy)
-            b2 = np.where(d < b1, b1, np.minimum(b2, d))
-            b1 = np.minimum(b1, d)
-    return b2 - b1
-
-
-# ---------------------------------------------------------------------------------------------- meshes
-def tube_faces(R, S, rows=None):
-    """Quads between R rings of S corners (closed round): (R-1)*S faces, corners (i, j) as ring-major indices; for
-    each corner also its ring and its column 0..S (S on the far side of the seam, for the UVs)."""
-    i = np.arange(R - 1)[:, None]
-    j = np.arange(S)[None, :]
-    a = i * S + j
-    b = i * S + (j + 1) % S
-    c = (i + 1) * S + (j + 1) % S
-    d = (i + 1) * S + j
-    # Outward for rings of (cos a, sin a) round a frame whose side x up = -along: (a, d, c, b).
-    faces = np.stack([a, d, c, b], -1).reshape(-1, 4)
-    ring = np.stack([i + 0 * j, i + 1 + 0 * j, i + 1 + 0 * j, i + 0 * j], -1).reshape(-1, 4)
-    col = np.stack([j + 0 * i, j + 0 * i, j + 1 + 0 * i, j + 1 + 0 * i], -1).reshape(-1, 4)
-    return faces, ring, col
-
-
-def make_mesh(name, V, groups, nuv, material):
-    """One object from corners V (n, 3, glTF axes) and face groups [(faces (m, k), [uv (m, k, 2) per layer])].
-    UVs in glTF's sense (v down from the top of the image); every face smooth."""
-    loops = np.concatenate([f.reshape(-1) for f, _ in groups]).astype(np.int32)
-    sizes = np.concatenate([np.full(len(f), f.shape[1]) for f, _ in groups]).astype(np.int32)
-    starts = np.concatenate([[0], np.cumsum(sizes)[:-1]]).astype(np.int32)
-    me = bpy.data.meshes.new(name)
-    me.vertices.add(len(V))
-    me.vertices.foreach_set("co", g2b(V).astype(np.float32).reshape(-1))
-    me.loops.add(len(loops))
-    me.loops.foreach_set("vertex_index", loops)
-    me.polygons.add(len(sizes))
-    me.polygons.foreach_set("loop_start", starts)
-    me.update(calc_edges=True)
-    for k in range(nuv):
-        uv = np.concatenate([u[k].reshape(-1, 2) for _, u in groups]).astype(np.float64)
-        uv[:, 1] = 1.0 - uv[:, 1]  # the exporter writes v as 1 - v: this keeps our numbers
-        layer = me.uv_layers.new(name=f"UV{k}")
-        layer.data.foreach_set("uv", uv.astype(np.float32).reshape(-1))
-    me.validate(clean_customdata=False)
-    me.polygons.foreach_set("use_smooth", np.ones(len(me.polygons), bool))
-    if material:
-        me.materials.append(material)
-    obj = bpy.data.objects.new(name, me)
-    bpy.context.scene.collection.objects.link(obj)
-    return obj
-
-
-def signed_volume(V, faces):
-    p0, p1, p2 = V[faces[:, 0]], V[faces[:, 1]], V[faces[:, 2]]
-    return np.einsum("ij,ij->i", p0, np.cross(p1, p2)).sum() / 6
-
-
-_mats = {}
-
-
-def mat(name, hexcol, rough=0.6):
-    """Materials only name the parts for the game; the game's own materials draw them."""
-    if name not in _mats:
-        m = bpy.data.materials.new(name)
-        m.use_nodes = True
-        p = m.node_tree.nodes["Principled BSDF"]
-        p.inputs["Base Color"].default_value = (*srgb(hexcol), 1)
-        p.inputs["Roughness"].default_value = rough
-        _mats[name] = m
-    return _mats[name]
-
-
-# ---------------------------------------------------------------------------------------------- texture spaces
-PAD = 12 / SIZE
-# The tendril's maps: the length in two strips side by side (A the root half, B the tip half), the root-hairs beside.
-T_SPLIT = 0.45
-STRIP_A = (PAD, 0.5 - PAD)
-STRIP_B = (0.5 + PAD, 0.8 - PAD)
-HAIRS = (0.8 + PAD, 1.0 - PAD)  # the root-hairs (top half) and the dorsal frill (bottom half) share this column
-HAIR_V = (PAD, 0.5 - PAD)
-FRILL_V = (0.5 + PAD, 1.0 - PAD)
-V_SPAN = (PAD, 1.0 - PAD)
-# The body's: the core across the top three quarters, the heart and four leaves under it.
-CORE_V = (PAD, 0.75 - PAD)
-HEART_U = (PAD, 0.5 - PAD)
-LOW_V = (0.75 + PAD, 1.0 - PAD)
-LEAF_W = 0.125
-
-
-def tendril_uv(t, w, strip):
-    """(t along, w round from the dorsal seam 0..1) on strip 0 (root half) or 1 (tip half) to its UV."""
-    u0, u1 = np.where(strip == 0, STRIP_A[0], STRIP_B[0]), np.where(strip == 0, STRIP_A[1], STRIP_B[1])
-    f = np.where(strip == 0, t / T_SPLIT, (t - T_SPLIT) / (1 - T_SPLIT))
-    return np.stack([u0 + w * (u1 - u0), V_SPAN[0] + f * (V_SPAN[1] - V_SPAN[0])], -1)
-
-
-# ---------------------------------------------------------------------------------------------- the tendrils
-L0, R0 = 7.0, 0.22  # the one tendril that is sculpted and baked; each arm is it, scaled to its length and root
-EX, EY = 1.04, 0.96  # round and heavy, a little wider than tall
-
-
-def t_radius(t):
-    """Thick at the root (0.4 to 0.5 m across), a muscular swelling just out of the core, thinning to a point."""
-    # Heavy for most of its length (a boss's limb, not a whip), thinning fast over its last fifth.
-    taper = ((1 - t) ** 0.5 * (1 - 0.6 * t ** 3)) * 0.96 + 0.04
-    swell = 1 + 0.32 * np.exp(-((t - 0.075) / 0.055) ** 2)
-    return R0 * taper * swell
-
-
-# The limb in segments (knuckles), 30 to 50 cm long (longer where it is thick), with a groove between them: in the game
-# model's own shape, so they read from 25 m. `seg_phase` counts segments from the root (a groove at each whole number).
-_ts = np.linspace(0, 1, 8193)
-_seg = 0.3 + 0.2 * np.clip(t_radius(_ts) / R0, 0, 1)
-_segphase = np.concatenate([[0], np.cumsum(L0 / _seg[:-1] * np.diff(_ts))])
-_segphase -= 0.5  # the first groove half a segment out of the core
-
-
-def seg_phase(t):
-    return np.interp(t, _ts, _segphase)
-
-
-def seg_groove(t):
-    """1 in a groove between two segments, 0 over a segment's middle."""
-    return (0.5 + 0.5 * np.cos(2 * np.pi * seg_phase(t))) ** 6 * sstep(0.04, 0.09, t) * (1 - sstep(0.9, 0.97, t))
-
-
-def under_of(a):
-    """1 on the underside, 0 on the back."""
-    return sstep(0.1, -0.75, np.sin(a))
-
-
-def ridge_of(a, width=0.30):
-    return np.exp(-(wrap(a - np.pi / 2) / width) ** 2)
-
-
-# The nodes: one bulb under the middle of each segment, 8 to 12 cm across (to read and glow from afar).
-NODES = np.array([np.interp(k + 0.5, _segphase, _ts) for k in range(int(_segphase[-1])) if 0.1 < np.interp(k + 0.5, _segphase, _ts) < 0.9])
-NODE_R = np.minimum(0.04 + 0.02 * (1 - NODES), 0.42 * t_radius(NODES) + 0.008)
-
-# The ribs across the underside: about three to the root's width, closer where it is thin.
-_tt = np.linspace(0, 1, 8193)
-_lam = np.maximum(0.011, 0.33 * t_radius(_tt))
-_phase = np.concatenate([[0], np.cumsum(L0 / _lam[:-1] * np.diff(_tt))])
-
-
-def rib_phase(t):
-    return np.interp(t, _tt, _phase)
-
-
-def tendril_low_disp(t, a):
-    """What the game model keeps of the shape: the dorsal ridge, the segments (their grooves deeper on the belly)."""
-    r = t_radius(t)
-    under = under_of(a)
-    g = seg_groove(t)
-    return 0.12 * r * ridge_of(a) * (1 - 0.6 * t) - r * g * (0.08 + 0.1 * under) + 0.03 * r * (1 - g)
-
-
-def tendril_detail(t, a, pos):
-    """The sculpt's detail over the game model (m, outward), and the masks the maps paint from it."""
-    r = t_radius(t)
-    along = t * L0
-    # Where the pale belly meets the dark back: a wandering line, not a ruled one.
-    under = under_of(a + 0.22 * perlin(pos * np.array([3.0, 3.0, 0.8]) + 1.3))
-    # Ribs across the underside, rounded crests: uneven in height, bending and breaking here and there.
-    rib = (0.5 + 0.5 * np.cos(2 * np.pi * (rib_phase(t) + 0.3 * perlin(pos * np.array([2.5, 2.5, 0.6]) + 4)))) ** 2.2
-    rib *= 0.45 + 0.55 * sstep(-0.35, 0.45, perlin(pos * np.array([4.0, 4.0, 2.2]) + 8))
-    d_rib = under ** 1.4 * 0.06 * r * rib
-    # Fine ridges along the length on the back and sides: wrinkles drawn out along the limb, not stripes.
-    lon = 1 - np.abs(perlin(pos * np.array([30.0, 30.0, 1.3]) + 2))
-    lon2 = 1 - np.abs(perlin(pos * np.array([60.0, 60.0, 3.0]) + 6))
-    d_lon = (1 - under) * r * (0.03 * (lon ** 4 - 0.25) + 0.012 * (lon2 ** 4 - 0.25))
-    # Papillae: small soft bumps scattered over the back, as on a squid's skin.
-    d_pap = (1 - under) * 0.018 * r * sstep(0.35, 0.75, perlin(pos * 34 + 3))
-    # A sharper crest along the dorsal ridge.
-    d_crest = 0.05 * r * ridge_of(a, 0.09) * (1 - 0.5 * t)
-    # Where the limb leaves the core: the skin bunched in rings of folds.
-    w = sstep(0.17, 0.02, t)
-    d_fold = w * r * (0.10 * np.sin(along * 52 + 3.0 * perlin(pos * 3.5)) * (0.6 + 0.4 * perlin(pos * 6 + 3))
-                      + 0.05 * perlin(pos * 11))
-    # The nodes: a bulb in a socket with a raised rim, on the underside's midline.
-    dl = (t[..., None] - NODES) * L0
-    da = r[..., None] * wrap(a + np.pi / 2)[..., None] * 0.99
-    d = np.hypot(dl, da) / NODE_R
-    bulb = 0.5 * NODE_R * np.sqrt(np.clip(1 - (d / 0.85) ** 2, 0, 1))
-    socket = -0.2 * NODE_R * np.exp(-((d - 1.05) / 0.26) ** 2)
-    rim = 0.09 * NODE_R * np.exp(-((d - 1.45) / 0.3) ** 2)
-    k = np.argmin(d, axis=-1)
-    pick = lambda m: np.take_along_axis(m, k[..., None], -1)[..., 0]
-    dn = pick(d)
-    d_node = pick(bulb + socket + rim)
-    # Skin: slow swellings and fine pores.
-    d_skin = 0.05 * r * fbm(pos * 5.0, 3) + 0.0022 * fbm(pos * 38.0, 3)
-    # The ribs and ridges stop round the sockets.
-    keep = sstep(1.0, 1.7, dn)
-    disp = (d_rib + d_lon + d_pap) * keep + d_crest + d_fold + d_node + d_skin
-    masks = {"under": under, "rib": rib * under, "node": sstep(0.9, 0.55, dn), "socket": sstep(1.35, 1.0, dn) * (1 - sstep(0.9, 0.55, dn)),
-             "fold": w, "nodeT": NODES[k]}
-    return disp, masks
-
-
-def tendril_point(t, a, disp):
-    """The tendril's surface in its own frame (x side, y up, z along), with `disp` along the cross-section's normal."""
-    r = t_radius(t)
-    ca, sa = np.cos(a), np.sin(a)
-    nx, ny = ca / EX, sa / EY
-    nl = np.hypot(nx, ny)
-    return np.stack([r * EX * ca + disp * nx / nl, r * EY * sa + disp * ny / nl, t * L0], -1)
-
-
-def tendril_rings(spacing, t_min=0.0, per_segment=0):
-    """Ring positions t from the root, spaced as a share of the radius (closer at the thin tip), with T_SPLIT exact.
-    `per_segment`: instead, that many rings to a segment (one in each groove), and close ones near the tip."""
-    if per_segment:
-        ph = np.arange(0, _segphase[-1] + 0.5, 1 / per_segment)
-        ts = np.interp(ph, _segphase, _ts)
-        ts = np.unique(np.concatenate([[0.0, 0.025, 0.05], ts[ts > 0.06], np.linspace(0.93, 1.0, 6)]))
-    else:
-        ts = [t_min]
-        while ts[-1] < 1:
-            ts.append(min(1.0, ts[-1] + max(spacing[1], spacing[0] * t_radius(ts[-1])) / L0))
-        ts = np.array(ts)
-    k = np.argmin(abs(ts - T_SPLIT))
-    ts[k] = T_SPLIT
-    return ts
-
-
-def tendril_mesh(ts, S, detail):
-    """One tendril (its own frame): rings at ts, S corners round, a tip point; corners, faces with their UVs."""
-    R = len(ts)
-    a = np.pi / 2 + 2 * np.pi * np.arange(S) / S  # from the dorsal seam round
-    T, A = np.meshgrid(ts, a, indexing="ij")
-    base = tendril_point(T, A, tendril_low_disp(T, A))
-    if detail:
-        disp = chunked(lambda t, a, p: {"d": tendril_detail(t, a, p)[0]}, T.size, T.ravel(), A.ravel(), base.reshape(-1, 3))["d"]
-        P = tendril_point(T, A, tendril_low_disp(T, A) + disp.reshape(T.shape))
-    else:
-        P = base
-    V = P.reshape(-1, 3)
-    faces, ring, col = tube_faces(R, S)
-    # Each face on its strip; its corners' UVs from (t, w).
-    t_face = ts[ring[:, 0]]
-    strip = (t_face >= T_SPLIT - 1e-9).astype(int)[:, None] * np.ones((1, 4), int)
-    uv = tendril_uv(ts[ring], col / S, strip)
-    # The tip: one point a little beyond the last ring; the root's end closed inside the core.
-    tip = len(V)
-    root = tip + 1
-    V = np.concatenate([V, [[0, 0, L0 * 1.002], [0, 0, -0.01]]])
-    last = (R - 1) * S
-    j = np.arange(S)
-    tip_f = np.stack([last + j, np.full(S, tip), last + (j + 1) % S], -1)
-    tip_uv = tendril_uv(np.ones((S, 3)), np.stack([j / S, (j + 0.5) / S, (j + 1) / S], -1), np.ones((S, 3), int))
-    root_f = np.stack([(j + 1) % S, np.full(S, root), j], -1)
-    root_uv = tendril_uv(np.zeros((S, 3)), np.stack([(j + 1) / S, (j + 0.5) / S, j / S], -1), np.zeros((S, 3), int))
-    groups = [(faces, [uv]), (tip_f, [tip_uv]), (root_f, [root_uv])]
-    if signed_volume(V, np.concatenate([faces[:, :3], tip_f, root_f])) < 0:
-        groups = [(f[:, ::-1], [u[:, ::-1]]) for f, (u,) in groups]
-    return V, groups
-
-
-def hair_mesh(seed):
-    """Root-hairs under the last third: thin three-sided strands hanging down and back, a little curled."""
-    rnd = np.random.RandomState(seed)
-    V, groups = [], []
-    n = 0
-    for h in range(8):
-        t0 = 0.64 + 0.04 * h + 0.012 * rnd.rand()
-        side = 1 if h % 2 else -1
-        a0 = -np.pi / 2 + side * (0.55 + 0.3 * rnd.rand())
-        r = t_radius(t0)
-        base = tendril_point(np.array(t0), np.array(a0), np.array(-0.15 * r))
-        length = (0.22 + 0.22 * rnd.rand()) * (1.4 - t0)
-        thick = 0.005 * (1.25 - t0) + 0.0015
-        segs, sides = 5, 3
-        pts = []
-        for i in range(segs + 1):
-            f = i / segs
-            # Trailing back along the limb towards the tip, drooping a little, curling sideways at the end.
-            c = base + np.array([side * 0.3 * length * f * f, -0.4 * length * f, 0.9 * length * f])
-            rr = thick * (1 - f) ** 0.8 + 0.0008
-            for k in range(sides):
-                ang = 2 * np.pi * k / sides
-                pts.append(c + rr * np.array([np.cos(ang), 0.35 * np.sin(ang), np.sin(ang)]))
-        pts.append(base + np.array([side * 0.3 * length, -0.41 * length, 0.93 * length]))
-        pts = np.array(pts)
-        faces, ring, col = tube_faces(segs + 1, sides)
-        uv = np.stack([HAIRS[0] + (HAIRS[1] - HAIRS[0]) * col / sides, HAIR_V[0] + (HAIR_V[1] - HAIR_V[0]) * ring / segs], -1)
-        last = segs * sides
-        j = np.arange(sides)
-        tf = np.stack([last + j, np.full(sides, len(pts) - 1), last + (j + 1) % sides], -1)
-        tuv = np.stack([HAIRS[0] + (HAIRS[1] - HAIRS[0]) * np.stack([j / sides, (j + 0.5) / sides, (j + 1) / sides], -1),
-                        np.full((sides, 3), HAIR_V[1])], -1)
-        # Hair winding: its rings run (cos, sin) round x-z: check and flip to face outward.
-        if np.dot(np.cross(pts[faces[0, 1]] - pts[faces[0, 0]], pts[faces[0, 3]] - pts[faces[0, 0]]), pts[faces[0, 0]] - (base)) < 0:
-            faces, uv = faces[:, ::-1], uv[:, ::-1]
-            tf, tuv = tf[:, ::-1], tuv[:, ::-1]
-        groups += [(faces + n, [uv]), (tf + n, [tuv])]
-        V.append(pts)
-        n += len(pts)
-    return np.concatenate(V), groups
-
-
-def bulb_mesh(lat=3, lon=8):
-    """The nodes as real bulbs on the belly, set a little into it: domes that catch the light and glow (their UVs on
-    the node painted in the tendril's maps, so they share its glow and its pulse)."""
-    V, groups, n = [], [], 0
-    for tk, rb in zip(NODES, NODE_R):
-        c = tendril_point(np.array(tk), np.array(-np.pi / 2), np.array(tendril_low_disp(np.array(tk), np.array(-np.pi / 2)) - 0.35 * rb))
-        pts = []
-        for i in range(lat):
-            th = (np.pi / 2) * (i + 1) / lat  # from near the dome's top (down, away from the limb) to its rim
-            for j in range(lon):
-                ph = 2 * np.pi * j / lon
-                pts.append(c + rb * np.array([np.sin(th) * np.cos(ph), -np.cos(th) * 1.0, np.sin(th) * np.sin(ph)]))
-        pts.append(c + rb * np.array([0.0, -1.0, 0.0]))  # the top: one point, a fan round it (no degenerate faces)
-        pts = np.array(pts)
-        # Each corner's UV: where it lies on the limb (t, round), on the painted node.
-        t = np.clip(pts[:, 2] / L0, 0, 1)
-        a = np.arctan2(pts[:, 1] / EY, pts[:, 0] / EX)
-        w = ((a - np.pi / 2) % (2 * np.pi)) / (2 * np.pi)
-        faces, ring, col = tube_faces(lat, lon)
-        j = np.arange(lon)
-        fan = np.stack([np.full(lon, len(pts) - 1), j, (j + 1) % lon], -1)
-        strip = (tk >= T_SPLIT).astype(int)
-        uv = tendril_uv(t[faces], w[faces], strip * np.ones(faces.shape, int))
-        fan_uv = tendril_uv(t[fan], w[fan], strip * np.ones(fan.shape, int))
-        if np.dot(np.cross(pts[faces[0, 1]] - pts[faces[0, 0]], pts[faces[0, 3]] - pts[faces[0, 0]]), pts[faces[0, 0]] - c) < 0:
-            faces, uv = faces[:, ::-1], uv[:, ::-1]
-        if np.dot(np.cross(pts[fan[0, 1]] - pts[fan[0, 0]], pts[fan[0, 2]] - pts[fan[0, 0]]), pts[fan[0, 0]] - c) < 0:
-            fan, fan_uv = fan[:, ::-1], fan_uv[:, ::-1]
-        groups += [(faces + n, [uv]), (fan + n, [fan_uv])]
-        V.append(pts)
-        n += len(pts)
-    return np.concatenate(V), groups
-
-
-def frill_mesh():
-    """A frill along the dorsal ridge that breaks the outline: a thin membrane, high over each segment's middle and
-    notched at its grooves, lower towards the tip; two faces a centimetre apart so it shows from both sides."""
-    ph = np.arange(np.ceil(seg_phase(0.08) * 4) / 4, seg_phase(0.86), 0.25)
-    ts = np.interp(ph, _segphase, _ts)
-    N = len(ts)
-    top = np.pi / 2
-    base = tendril_point(ts, np.full(N, top), tendril_low_disp(ts, np.full(N, top)) - 0.02 * t_radius(ts))
-    env = np.sin(np.pi * np.clip((ts - 0.08) / 0.78, 0, 1)) ** 0.6
-    h = (0.06 + 0.12 * env) * (0.35 + 0.65 * np.sin(np.pi * (ph % 1)) ** 0.7) * np.clip(t_radius(ts) / R0 * 1.4, 0.3, 1)
-    # Each station: base left, base right, top (leaning a little back towards the tip).
-    left = base + np.array([-0.008, 0, 0])
-    right = base + np.array([0.008, 0, 0])
-    tip = base + np.stack([np.zeros(N), h, h * 0.25], -1)
-    V = np.concatenate([left, right, tip])
-    i = np.arange(N - 1)
-    L, R_, T = i, N + i, 2 * N + i
-    side_l = np.stack([L, L + 1, T + 1, T], -1)
-    side_r = np.stack([R_, T, T + 1, R_ + 1], -1)
-    fu = lambda k: FRILL_V[0] + (FRILL_V[1] - FRILL_V[0]) * (ts[k] - 0.08) / 0.78
-    hu = lambda f: HAIRS[0] + (HAIRS[1] - HAIRS[0]) * f
-    uv_l = np.stack([np.stack([hu(0 * i), hu(0 * i), hu(0 * i + 1), hu(0 * i + 1)], -1), np.stack([fu(i), fu(i + 1), fu(i + 1), fu(i)], -1)], -1)
-    uv_r = np.stack([np.stack([hu(0 * i), hu(0 * i + 1), hu(0 * i + 1), hu(0 * i)], -1), np.stack([fu(i), fu(i), fu(i + 1), fu(i + 1)], -1)], -1)
-    # Facing out on both sides: the left face's normal towards -x, the right's towards +x.
-    n_l = np.cross(V[side_l[0, 1]] - V[side_l[0, 0]], V[side_l[0, 3]] - V[side_l[0, 0]])
-    if n_l[0] > 0:
-        side_l, uv_l = side_l[:, ::-1], uv_l[:, ::-1]
-    n_r = np.cross(V[side_r[0, 1]] - V[side_r[0, 0]], V[side_r[0, 3]] - V[side_r[0, 0]])
-    if n_r[0] < 0:
-        side_r, uv_r = side_r[:, ::-1], uv_r[:, ::-1]
-    return V, [(side_l, [uv_l]), (side_r, [uv_r])]
-
-
-def arm_frame(root, d):
-    d = norm(d)
-    up = norm(np.array([0, 1, 0]) - d * d[1])
-    return {"root": np.array(root, float), "dir": d, "up": up, "side": np.cross(d, up)}
-
-
-ARMS = []
-# Each arm leaves the core sideways, nearly level, round the body (its turn from the front in degrees, +x to the
-# right); the game raises it in an arch out of the mist and lets it curve down and curl. Lengths and heights differ,
-# so the outline is uneven.
-for az, el, y, length, radius in (
-    (-30, 6, -0.30, 8.0, 0.25),    # 0, 1: the long ones at the front, raised to reach (either side of the opening)
-    (30, 6, -0.30, 8.0, 0.25),
-    (-82, 0, -0.18, 7.0, 0.23),    # 2, 3: at the sides
-    (86, -4, -0.36, 6.5, 0.22),
-    (-138, -4, -0.40, 6.0, 0.21),  # 4, 5, 6: behind
-    (142, 2, -0.22, 6.8, 0.22),
-    (180, -8, -0.48, 7.2, 0.22),
-):
-    az_, el_ = math.radians(az), math.radians(el)
-    f = arm_frame((math.sin(az_) * 0.82, y, math.cos(az_) * 0.72), (math.sin(az_) * math.cos(el_), math.sin(el_), math.cos(az_) * math.cos(el_)))
-    f["length"] = length
-    f["radius"] = radius
-    ARMS.append(f)
-
-
-def place_arms(V, groups, ai_list):
-    """The one tendril, scaled and set on each arm; every corner also gets (t, arm)."""
-    allV, allG, n = [], [], 0
-    for ai in ai_list:
-        arm = ARMS[ai]
-        sx = arm["radius"] / R0
-        sz = arm["length"] / L0
-        W = arm["root"] + np.outer(V[:, 0] * sx, arm["side"]) + np.outer(V[:, 1] * sx, arm["up"]) + np.outer(V[:, 2] * sz, arm["dir"])
-        t = np.clip(V[:, 2] / L0, 0, 1)
-        for faces, uvs in groups:
-            ta = np.stack([t[faces], np.full(faces.shape, float(ai))], -1)
-            allG.append((faces + n, [uvs[0], ta]))
-        allV.append(W)
-        n += len(W)
-    return np.concatenate(allV), allG
-
-
-# ---------------------------------------------------------------------------------------------- the core
-CORE_R = 1.05     # its outer radius (m), before the lumps
-CORE_IN = 0.8     # the hollow's radius
-LIP = 0.78        # the opening's edge, in radians from the front (open as modelled)
-BODY = np.array([1.12, 0.92, 1.0])  # a little wider than tall
-S_OUT, S_RIM = 0.58, 0.70
-
-
-def core_profile(s):
-    """Along the profile s 0..1: back to the opening's edge outside, round the rim, back along the hollow inside.
-    Returns (angle from the front, radius scale, inside 0..1)."""
-    s = np.asarray(s, float)
-    ci = CORE_IN / CORE_R
-    f1 = np.clip(s / S_OUT, 0, 1)
-    f2 = np.clip((s - S_OUT) / (S_RIM - S_OUT), 0, 1)
-    f3 = np.clip((s - S_RIM) / (1 - S_RIM), 0, 1)
-    th_out = np.pi - 0.04 - (np.pi - 0.04 - LIP) * f1
-    th_rim = LIP - 0.07 * np.sin(np.pi * f2)
-    th_in = LIP + (np.pi - 0.3 - LIP) * f3
-    rs_rim = (1 + ci) / 2 + (1 - ci) / 2 * np.cos(np.pi * f2)
-    th = np.where(s < S_OUT, th_out, np.where(s < S_RIM, th_rim, th_in))
-    rs = np.where(s < S_OUT, 1.0, np.where(s < S_RIM, rs_rim, ci))
-    inside = np.where(s < S_OUT, 0.0, np.where(s < S_RIM, f2, 1.0))
-    return th, rs, inside
-
-
-def core_dirs(th, ph):
-    return np.stack([np.sin(th) * np.cos(ph), np.sin(th) * np.sin(ph), np.cos(th)], -1)
-
-
-ROOT_STRANDS = 9
-
-
-def core_shape(th, ph, inside, s, detail):
-    """The core's radius as a share of its own (1 + this): what the game model keeps, and with `detail` the sculpt's."""
-    d = core_dirs(th, ph)
-    out = 1 - inside
-    lumps = 0.12 * fbm(d * 1.5, 4)
-    # Root strands twisting round from the back to the front, raised and rounded, the folds between them deep.
-    roots = np.zeros(np.shape(th))
-    for k in range(ROOT_STRANDS):
-        tw = (0.9 if k % 2 == 0 else -0.6)
-        phk = 2 * np.pi * k / ROOT_STRANDS + tw * (np.pi - th) + 0.3 * np.sin(3 * th + k)
-        dang = wrap(ph - phk) * np.sin(th)
-        wk = 0.10 + 0.04 * np.sin(k * 1.7)
-        roots = np.maximum(roots, (0.085 + 0.025 * np.sin(k * 2.3)) * np.clip(1 - (dang / wk) ** 2, 0, 1) ** 1.5)
-    # Round the opening the strands gather into lips, folded like a drawn-up bag (soft, rounded folds).
-    rim = sstep(0.42, 0.56, s) * (1 - sstep(0.74, 0.82, s))
-    lip_folds = 0.045 * np.sin(ph * 13 + 1.5 * perlin(d * 3)) * rim
-    shape = (lumps + roots * (1 - 0.6 * rim)) * out * (1 - 0.3 * rim) + lip_folds + 0.05 * fbm(d * 2.2 + 5, 3) * inside
-    masks = {"root": sstep(0.01, 0.06, roots) * out, "rim": rim}
-    if not detail:
-        return shape, masks
-    # Deep, narrow folds between the strands; smooth river stones grown in between; bark grain along the strands.
-    crease = -0.05 * (1 - np.abs(perlin(d * 4.0 + 2))) ** 5 * (1 - masks["root"]) * out
-    stone = sstep(0.05, 0.45, fbm(d * 2.6 + 11, 2)) * (1 - masks["root"]) * out
-    d_stone = 0.035 * stone * (0.6 + 0.4 * perlin(d * 7))
-    grain = 0.0085 * fbm(d * np.array([26.0, 26.0, 6.0]), 3) * (1 - stone) * out
-    pores = 0.003 * fbm(d * 70, 2)
-    # Inside, the hollow's wall: soft folds and raised veins the heart's light runs along.
-    veins = 0.012 * sstep(0.88, 0.98, 1 - np.abs(perlin(d * 6 + 9))) * inside
-    shape = shape + crease + d_stone + grain + pores + veins
-    masks.update({"stone": stone, "vein": sstep(0.86, 0.97, 1 - np.abs(perlin(d * 6 + 9))) * inside})
-    return shape, masks
-
-
-def core_point(th, ph, rs, shape):
-    return core_dirs(th, ph) * (CORE_R * rs * (1 + shape))[..., None] * BODY
-
-
-def core_mesh(n_s, segs, detail):
-    # Closer rings round the rim, where the profile turns.
-    s = np.unique(np.concatenate([np.linspace(0, S_OUT, int(n_s * 0.55)), np.linspace(S_OUT, S_RIM, int(n_s * 0.2)), np.linspace(S_RIM, 1, int(n_s * 0.25))]))
-    th, rs, inside = core_profile(s)
-    ph = 2 * np.pi * np.arange(segs) / segs
-    TH, PH = np.meshgrid(th, ph, indexing="ij")
-    RS, IN = np.meshgrid(rs, ph, indexing="ij")[0], np.meshgrid(inside, ph, indexing="ij")[0]
-    SS = np.meshgrid(s, ph, indexing="ij")[0]
-    shape, _ = core_shape(TH, PH, IN, SS, detail)
-    V = core_point(TH, PH, RS, shape).reshape(-1, 3)
-    R = len(s)
-    faces, ring, col = tube_faces(R, segs)
-    uv = np.stack([PAD + (1 - 2 * PAD) * col / segs, CORE_V[0] + (CORE_V[1] - CORE_V[0]) * s[ring]], -1)
-    # Close the back: a fan on the outside's first ring and on the inside's last.
-    nv = len(V)
-    back_shape, _ = core_shape(np.array(np.pi), np.array(0.0), np.array(0.0), np.array(0.0), detail)
-    V = np.concatenate([V, [[0, 0, -CORE_R * (1 + float(back_shape))]], [[0, 0, -CORE_IN * 0.98]]])
-    j = np.arange(segs)
-    f0 = np.stack([np.full(segs, nv), (j + 1) % segs, j], -1)
-    uv0 = np.stack([PAD + (1 - 2 * PAD) * np.stack([np.full(segs, 0.5), (j + 1) / segs, j / segs], -1), np.full((segs, 3), CORE_V[0])], -1)
-    last = (R - 1) * segs
-    f1 = np.stack([np.full(segs, nv + 1), last + j, last + (j + 1) % segs], -1)
-    uv1 = np.stack([PAD + (1 - 2 * PAD) * np.stack([np.full(segs, 0.5), j / segs, (j + 1) / segs], -1), np.full((segs, 3), CORE_V[1])], -1)
-    # Which way the faces turn: the outside's normal points away from the middle.
-    if signed_volume(V, np.concatenate([faces[:, :3], f0, f1])) < 0:
-        faces, uv, f0, uv0, f1, uv1 = faces[:, ::-1], uv[:, ::-1], f0[:, ::-1], uv0[:, ::-1], f1[:, ::-1], uv1[:, ::-1]
-    inside_all = np.concatenate([np.repeat(inside, segs), [0.0, 1.0]])
-    ins = lambda f: np.stack([inside_all[f], np.zeros(f.shape)], -1)
-    return V, [(faces, [uv, ins(faces)]), (f0, [uv0, ins(f0)]), (f1, [uv1, ins(f1)])]
-
-
-# ---------------------------------------------------------------------------------------------- the heart
-HW, HH, HZ = 0.27, 0.34, 0.18
-
-
-def heart_shape(s, a):
-    """The husk's radius at height s (0 bottom tip, 1 top) and angle a: five main ribs, five lesser, the faces
-    between them drawn in a little, as a paper lantern's."""
-    bulge = np.sin(np.pi * s) ** 0.85 * (1 + 0.12 * np.sin(np.pi * s * 0.9))
-    main = np.exp(-(wrap(a * 5) / 0.55) ** 2)
-    minor = np.exp(-(wrap(a * 5 + np.pi) / 0.4) ** 2)
-    rib = 1 + np.sin(np.pi * s) * (0.11 * main + 0.035 * minor - 0.03)
-    return HW * bulge * rib, main, minor
-
-
-def heart_veins(s, a):
-    """The vein net between the ribs, two sizes."""
-    big = voronoi_edge(a / (2 * np.pi) * 20, s * 9, 20, 7)
-    small = voronoi_edge(a / (2 * np.pi) * 48, s * 22, 48, 19)
-    return np.maximum(sstep(0.13, 0.03, big), 0.55 * sstep(0.09, 0.02, small))
-
-
-def heart_point(s, a, extra):
-    r, _, _ = heart_shape(s, a)
-    y = -HH + 2 * HH * (1 - np.cos(np.pi * s)) / 2
-    r = r + extra
-    return np.stack([r * np.cos(a), y + 0 * a, HZ + r * np.sin(a)], -1)
-
-
-def heart_mesh(rings, segs, detail):
-    s = np.linspace(0, 1, rings + 1)[1:-1]
-    a = 2 * np.pi * np.arange(segs) / segs
-    S_, A_ = np.meshgrid(s, a, indexing="ij")
-    extra = 0.0
-    if detail:
-        _, main, minor = heart_shape(S_, A_)
-        vein = heart_veins(S_, A_)
-        wrinkle = 0.0015 * fbm(heart_point(S_, A_, 0) * 60, 2)
-        extra = (0.0045 * vein + 0.004 * main * np.sin(np.pi * S_) - 0.0015 + wrinkle) * sstep(0.0, 0.06, S_) * sstep(1.0, 0.94, S_)
-    V = heart_point(S_, A_, extra).reshape(-1, 3)
-    R = len(s)
-    faces, ring, col = tube_faces(R, segs)
-    hu = lambda c: HEART_U[0] + (HEART_U[1] - HEART_U[0]) * c
-    hv = lambda ss: LOW_V[0] + (LOW_V[1] - LOW_V[0]) * (1 - ss)
-    uv = np.stack([hu(col / segs), hv(s[ring])], -1)
-    nv = len(V)
-    V = np.concatenate([V, [[0, -HH, HZ], [0, HH, HZ]]])
-    j = np.arange(segs)
-    fb = np.stack([np.full(segs, nv), (j + 1) % segs, j], -1)
-    uvb = np.stack([hu(np.stack([np.full(segs, 0.5), (j + 1) / segs, j / segs], -1)), np.full((segs, 3), hv(0.0))], -1)
-    last = (R - 1) * segs
-    ft = np.stack([np.full(segs, nv + 1), last + j, last + (j + 1) % segs], -1)
-    uvt = np.stack([hu(np.stack([np.full(segs, 0.5), j / segs, (j + 1) / segs], -1)), np.full((segs, 3), hv(1.0))], -1)
-    if signed_volume(V, np.concatenate([faces[:, :3], fb, ft])) < 0:
-        faces, uv, fb, uvb, ft, uvt = faces[:, ::-1], uv[:, ::-1], fb[:, ::-1], uvb[:, ::-1], ft[:, ::-1], uvt[:, ::-1]
-    return V, [(faces, [uv]), (fb, [uvb]), (ft, [uvt])]
-
-
-# ---------------------------------------------------------------------------------------------- leaves and a drop
-LEAF_L, LEAF_W2 = 0.17, 0.065  # a leaf card: its length (m) and half its width
-
-
-def leaf_mesh():
-    """One curled card for every leaf (the game picks oak, beech, birch or alder by its maps' cell)."""
-    nx, ny = 6, 9
-    x = np.linspace(-1, 1, nx)
-    y = np.linspace(-0.12, 1.0, ny)
-    X, Y = np.meshgrid(x, y, indexing="ij")
-    # Cupped across, curled down along its length, a slight twist.
-    P = np.stack([X * LEAF_W2, 0.018 * X ** 2 - 0.05 * Y ** 2 + 0.008 * X * Y, (Y - 0.4) * LEAF_L], -1).reshape(-1, 3)
-    i = np.arange(nx - 1)[:, None]
-    j = np.arange(ny - 1)[None, :]
-    a, b, c, d = i * ny + j, (i + 1) * ny + j, (i + 1) * ny + j + 1, i * ny + j + 1
-    faces = np.stack([a, b, c, d], -1).reshape(-1, 4)
-    if np.cross(P[faces[0, 1]] - P[faces[0, 0]], P[faces[0, 3]] - P[faces[0, 0]])[1] < 0:
-        faces = faces[:, ::-1]
-    u = 0.5 + PAD + (LEAF_W - 2 * PAD) * (X.ravel() + 1) / 2
-    v = LOW_V[1] - (LOW_V[1] - LOW_V[0]) * (Y.ravel() + 0.12) / 1.12
-    uv = np.stack([u, v], -1)[faces]
-    return P, [(faces, [uv])]
-
-
-def drop_mesh():
-    """A drop of brook water drawn out behind as it flies (+z its way): a round bead, a long tapering tail."""
-    rings, segs = 12, 8
-    rb = 0.024
-    z = np.concatenate([rb * np.cos(np.linspace(0.35, np.pi / 2, 4)), np.linspace(-0.012, -0.09, rings - 4)])
-    r = np.where(z >= 0, np.sqrt(np.clip(rb * rb - z * z, 0, None)), rb * np.clip(1 + z / 0.092, 0, 1) ** 1.5)
-    r = np.maximum(r, 0.0006)
-    a = 2 * np.pi * np.arange(segs) / segs
-    Z, A = np.meshgrid(z, a, indexing="ij")
-    Rr = np.meshgrid(r, a, indexing="ij")[0]
-    P = np.stack([Rr * np.cos(A), Rr * np.sin(A), Z], -1).reshape(-1, 3)
-    faces, ring, col = tube_faces(rings, segs)
-    nv = len(P)
-    P = np.concatenate([P, [[0, 0, rb * 1.001], [0, 0, -0.092]]])
-    j = np.arange(segs)
-    f0 = np.stack([np.full(segs, nv), (j + 1) % segs, j], -1)
-    f1 = np.stack([np.full(segs, nv + 1), (rings - 1) * segs + j, (rings - 1) * segs + (j + 1) % segs], -1)
-    allf = [faces, f0, f1]
-    if signed_volume(P, np.concatenate([faces[:, :3], f0, f1])) < 0:
-        allf = [f[:, ::-1] for f in allf]
-    return P, [(f, [np.zeros(f.shape + (2,))]) for f in allf]
-
-
-# ---------------------------------------------------------------------------------------------- build
-log("building the game models and the sculpts")
-TENDRIL = mat("Tendril", "#2b363d", 0.35)
-CORE = mat("Core", "#2a2620", 0.6)
-HEART = mat("Heart", "#e6fff0", 0.5)
-LEAF = mat("Leaf", "#8a6034", 0.7)
-DROP = mat("Drop", "#9cc0d2", 0.05)
-
-# The game's tendrils: near (five rings to a segment, 20 round, with the bulbs, the frill and the root-hairs) and far
-# (about 20 rings of 8).
-ts_near = tendril_rings(None, per_segment=5)
-ts_far = tendril_rings((1.6, 0.25))
-TV, TG = tendril_mesh(ts_near, 20, False)
-TFV, TFG = tendril_mesh(ts_far, 8, False)
-parts_v, parts_g, n_v = [TV], list(TG), len(TV)
-for pv, pg in (hair_mesh(3), bulb_mesh(), frill_mesh()):
-    parts_v.append(pv)
-    parts_g += [(f + n_v, u) for f, u in pg]
-    n_v += len(pv)
-nearV, nearG = place_arms(np.concatenate(parts_v), parts_g, range(7))
-farV, farG = place_arms(TFV, TFG, range(7))
-objs = [
-    make_mesh("Heart", *heart_mesh(30, 44, False), 1, HEART),
-    make_mesh("Core", *core_mesh(64, 104, False), 2, CORE),
-    make_mesh("Tendrils", nearV, nearG, 2, TENDRIL),
-    make_mesh("HeartFar", *heart_mesh(8, 12, False), 1, HEART),
-    make_mesh("CoreFar", *core_mesh(18, 22, False), 2, CORE),
-    make_mesh("TendrilsFar", farV, farG, 2, TENDRIL),
-    make_mesh("Leaf", *leaf_mesh(), 1, LEAF),
-    make_mesh("Drop", *drop_mesh(), 1, DROP),
-]
-log("game models built; the sculpts next")
-
-# What the bake reads from and bakes onto: the one tendril (its own frame), the near core and heart.
-bake_tendril = make_mesh("BakeTendril", *tendril_mesh(ts_near, 20, False), 1, None)
-hi_ts = tendril_rings((0.045, 0.0028))
-hi_tendril = make_mesh("HiTendril", *tendril_mesh(hi_ts, 224, True), 1, None)
-log(f"tendril sculpt: {len(hi_ts)} rings of 224")
-hi_core = make_mesh("HiCore", *core_mesh(720, 1000, True), 2, None)
-log("core sculpt")
-hi_heart = make_mesh("HiHeart", *heart_mesh(420, 640, True), 1, None)
-log("heart sculpt")
-
-# ---------------------------------------------------------------------------------------------- bake
+bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
+PATCHES, CROWN = body.build()
+log(len(PATCHES), "pieces of wood")
+
+
+# ---------------------------------------------------------------------------------------------- the maps' layout
+def pack(patches):
+    """Each patch its strip, long side up, on shelves; as fine as fits. Sets patch.rect = (x, y, w, h) in texels."""
+    def lay(k):
+        rects = []
+        for p in patches:
+            h, w = p.size()
+            rects.append((max(6, round(w * p.density * k)), max(8, round(h * p.density * k)), p))
+        rects.sort(key=lambda r: (-r[1], -r[0], r[2].q))
+        shelves, y = [], 0
+        for w, h, p in rects:
+            W, H = w + 2 * PAD, h + 2 * PAD
+            for s in shelves:  # the first shelf with room left
+                if s[2] + W <= SIZE and H <= s[1]:
+                    p.rect = (s[2] + PAD, s[0] + PAD, w, h)
+                    s[2] += W
+                    break
+            else:
+                if y + H > SIZE or W > SIZE:
+                    return False
+                shelves.append([y, H, W])
+                p.rect = (PAD, y + PAD, w, h)
+                y += H
+        return True
+    lo, hi = 10.0, 600.0
+    for _ in range(22):
+        m = (lo + hi) / 2
+        if lay(m):
+            lo = m
+        else:
+            hi = m
+    lay(lo)
+    return lo
+
+
+for s in SETS:
+    ps = [p for p in PATCHES if p.set == s]
+    k = pack(ps)
+    full = sum(p.rect[2] * p.rect[3] for p in ps) / SIZE ** 2
+    log(f"{s}: {len(ps)} strips, {k:.0f} texels a metre, {full:.0%} of the map")
+
+# ---------------------------------------------------------------------------------------------- the models
+# How fine each model is: m between corners round and along, the fewest and most sides.
+FINE = {"near": (0.085, 0.115, 6, 18), "mid": (0.15, 0.26, 4, 9), "far": (0.30, 0.62, 3, 5)}
+
+
+def grid(p, level):
+    """Patch p's corners at a fineness: positions, normals, uv, bones; and its triangles."""
+    across, along, least, most = FINE[level]
+    L, W = p.size()
+    eye = p.name in ("eye", "brow", "knob", "plate") and level == "near"
+    k = 0.72 if eye else 1.0
+    m = int(np.clip(round(W / (across * k)), least, most * (2 if p.name in ("knob", "club", "shoulder") and level != "far" else 1)))
+    n = int(np.clip(round(L / (along * k)), 3 if isinstance(p, (Burr, Callus)) else 2, 40))
+    if p.flat is not None:
+        m = {"near": 14, "mid": 10, "far": 6}[level]
+    if isinstance(p, Callus):
+        m, n = (18, 7) if level == "near" else (10, 4) if level == "mid" else (6, 2)
+    t = np.linspace(0, 1, n + 1)
+    if p.cap:  # rings at the break's rim and inside it, not just wherever they fall
+        t = np.r_[np.linspace(0, 1 - p.cap, n), (1 - p.cap * (0.62 if p.end == "torn" else 0.93)), 1.0]
+        n = len(t) - 1
+    a = np.linspace(0, 1, m + 1)
+    Tt, A = np.meshgrid(t, a, indexing="ij")
+    P = p.corners(Tt, A)
+    # Normals from the grid itself, closed round the seam.
+    da = np.roll(P[:, :-1], -1, 1) - np.roll(P[:, :-1], 1, 1)
+    da = np.concatenate([da, da[:, :1]], 1)
+    dt = np.gradient(P, axis=0)
+    N = unit(np.cross(da, dt))
+    mid = P[:, :-1].mean(1, keepdims=True)
+    out = ((P - mid) * N).sum(-1)
+    if isinstance(p, Callus):
+        flip = (N[0] @ p.d).mean() < 0 and (N[1] @ p.d).mean() < 0
+    elif isinstance(p, Burr):
+        flip = ((P - p.c) * N).sum() < 0
+    else:
+        flip = out[1:-1].sum() < 0 if n > 2 else out.sum() < 0
+    if flip:
+        N = -N
+    if p.cap:
+        N[-1] = unit(p.T[-1])
+    x, y, w, h = p.rect
+    uv = np.stack([(x + A * w) / SIZE, (y + Tt * h) / SIZE], -1)
+    I = np.arange((n + 1) * (m + 1)).reshape(n + 1, m + 1)
+    q = np.stack([I[:-1, :-1], I[:-1, 1:], I[1:, 1:], I[1:, :-1]], -1).reshape(-1, 4)
+    F = np.concatenate([q[:, [0, 1, 2]], q[:, [0, 2, 3]]])
+    # Round so that the outside is the front.
+    v = P.reshape(-1, 3)
+    fn = np.cross(v[F[:, 1]] - v[F[:, 0]], v[F[:, 2]] - v[F[:, 0]])
+    if (fn * N.reshape(-1, 3)[F[:, 0]]).sum() < 0:
+        F = F[:, ::-1]
+        fn = -fn
+    F = F[np.linalg.norm(fn, axis=1) > 1e-9]
+    b0, b1, bw = p.bones(P, Tt)
+    return dict(P=v, N=N.reshape(-1, 3), uv=uv.reshape(-1, 2), b0=b0.reshape(-1), b1=b1.reshape(-1), w=bw.reshape(-1), F=F, handed=-1.0 if flip else 1.0)
+
+
+def model(level, set_name, patches=None):
+    out, n = [], 0
+    for p in patches or [p for p in PATCHES if p.set == set_name and p.upto >= ("near", "mid", "far").index(level)]:
+        g = grid(p, level)
+        p.handed = g["handed"]
+        g["F"] = g["F"] + n
+        n += len(g["P"])
+        out.append(g)
+    return {k: np.concatenate([g[k] for g in out]) for k in ("P", "N", "uv", "b0", "b1", "w", "F")}
+
+
+MODELS = {(lv, s): model(lv, s) for lv in FINE for s in SETS}
+for lv in FINE:
+    log(lv, "model:", sum(len(MODELS[lv, s]["F"]) for s in SETS), "triangles,", sum(len(MODELS[lv, s]["P"]) for s in SETS), "corners")
+
+
+# ---------------------------------------------------------------------------------------------- baked light
+def mesh(name, M, uv=True):
+    me = bpy.data.meshes.new(name)
+    me.vertices.add(len(M["P"]))
+    me.vertices.foreach_set("co", M["P"].astype(np.float32).ravel())
+    F = M["F"]
+    me.loops.add(F.size)
+    me.loops.foreach_set("vertex_index", F.astype(np.int32).ravel())
+    me.polygons.add(len(F))
+    me.polygons.foreach_set("loop_start", np.arange(0, F.size, 3, dtype=np.int32))
+    me.update(calc_edges=True)
+    me.polygons.foreach_set("use_smooth", np.ones(len(F), bool))
+    if uv:
+        l = me.uv_layers.new(name="UVMap")
+        q = M["uv"][F.ravel()].copy()
+        q[:, 1] = 1 - q[:, 1]  # Blender's v runs up, glTF's down
+        l.data.foreach_set("uv", q.astype(np.float32).ravel())
+    me.normals_split_custom_set_from_vertices(M["N"].astype(np.float32))
+    o = bpy.data.objects.new(name, me)
+    scene.collection.objects.link(o)
+    return o
+
+
 scene.render.engine = "CYCLES"
 scene.cycles.seed = 7
 scene.cycles.use_denoising = False
-if not USE_CPU:
+if "--cpu" not in argv:
     prefs = bpy.context.preferences.addons["cycles"].preferences
     for kind in ("OPTIX", "CUDA"):
         try:
             prefs.compute_device_type = kind
             prefs.get_devices()
-            gpus = [d for d in prefs.devices if d.type == kind]
-            if gpus:
+            if any(d.type == kind for d in prefs.devices):
                 for d in prefs.devices:
                     d.use = d.type == kind
                 scene.cycles.device = "GPU"
-                log("baking on", gpus[0].name, kind)
+                log("baking with", kind)
                 break
-        except Exception as e:  # no such device here
+        except TypeError as e:
             log("no", kind, e)
 
 
-def bake_image(name, fill):
-    img = bpy.data.images.new(name, SIZE, SIZE, alpha=True, float_buffer=True)
-    img.colorspace_settings.name = "Non-Color"
-    img.pixels.foreach_set(np.tile(np.array(fill, np.float32), SIZE * SIZE))
-    return img
-
-
-def bake_material(obj, img):
-    m = bpy.data.materials.new(f"bake_{obj.name}")
-    m.use_nodes = True
-    n = m.node_tree.nodes.new("ShaderNodeTexImage")
-    n.image = img
-    m.node_tree.nodes.active = n
-    obj.data.materials.clear()
-    obj.data.materials.append(m)
-
-
-def thickness_material(obj, distance):
-    """Emission = occlusion looking into the surface: 1 where it is thin (rays get out), 0 where thick."""
-    m = bpy.data.materials.new(f"thick_{obj.name}")
-    m.use_nodes = True
+def principled(name, colour, img=None, emit=0.0):
+    m = bpy.data.materials.new(name)
     nt = m.node_tree
-    for n in list(nt.nodes):
-        nt.nodes.remove(n)
-    ao = nt.nodes.new("ShaderNodeAmbientOcclusion")
-    ao.inside = True
-    ao.samples = 24
-    ao.inputs["Distance"].default_value = distance
-    em = nt.nodes.new("ShaderNodeEmission")
-    out = nt.nodes.new("ShaderNodeOutputMaterial")
-    nt.links.new(ao.outputs["AO"], em.inputs["Strength"])
-    nt.links.new(em.outputs["Emission"], out.inputs["Surface"])
-    obj.data.materials.clear()
-    obj.data.materials.append(m)
+    b = nt.nodes["Principled BSDF"]
+    b.inputs["Base Color"].default_value = (*colour, 1)
+    b.inputs["Roughness"].default_value = 1
+    if emit:
+        b.inputs["Emission Color"].default_value = (1, 1, 1, 1)
+        b.inputs["Emission Strength"].default_value = emit
+    if img:
+        n = nt.nodes.new("ShaderNodeTexImage")
+        n.image = img
+        nt.nodes.active = n
+    return m
 
 
-def bake(low, high, img, kind, extrusion, samples=1):
-    bake_material(low, img)
-    scene.cycles.samples = samples
-    # Only this pair in the scene: occlusion and thickness rays see everything that renders.
-    for o in scene.objects:
-        o.hide_render = o not in (low, high)
-    bpy.ops.object.select_all(action="DESELECT")
-    high.select_set(True)
-    low.select_set(True)
-    bpy.context.view_layer.objects.active = low
-    bpy.ops.object.bake(type=kind, use_selected_to_active=True, cage_extrusion=extrusion, max_ray_distance=extrusion * 2.5,
-                        margin=10, margin_type="EXTEND", use_clear=False, normal_space="TANGENT", target="IMAGE_TEXTURES")
+def baked(objs, kind, fill, **k):
+    """Bake every object onto one picture each set of maps has; rows top first."""
+    out = {}
+    for s in SETS:
+        img = bpy.data.images.new(f"{s}_{kind}", SIZE, SIZE, float_buffer=True)
+        img.colorspace_settings.name = "Non-Color"
+        img.pixels.foreach_set(np.full(SIZE * SIZE * 4, fill, np.float32))
+        for o in objs:
+            if not o.name.startswith(s):
+                continue
+            o.data.materials.clear()
+            o.data.materials.append(principled(f"bake_{o.name}_{kind}", (0.62, 0.55, 0.45), img))
+            bpy.ops.object.select_all(action="DESELECT")
+            o.select_set(True)
+            bpy.context.view_layer.objects.active = o
+            bpy.ops.object.bake(type=kind, margin=PAD, margin_type="EXTEND", use_clear=False, target="IMAGE_TEXTURES", **k)
+        a = np.empty(SIZE * SIZE * 4, np.float32)
+        img.pixels.foreach_get(a)
+        out[s] = np.flipud(a.reshape(SIZE, SIZE, 4))[..., 0].astype(np.float32)
+        log(s, kind, "baked")
+    return out
 
 
-def pixels(img):
-    a = np.empty(SIZE * SIZE * 4, np.float32)
-    img.pixels.foreach_get(a)
-    return np.flipud(a.reshape(SIZE, SIZE, 4)).astype(np.float64)  # top row first, as the file and glTF's v
+plates = [p for p in PATCHES if p.name == "plate"]
+rest = {s: [p for p in PATCHES if p.set == s and p.name != "plate"] for s in SETS}
+whole = [mesh(f"{s}_whole", model("near", s, rest[s])) for s in SETS]
+shut = mesh("stem_plates", model("near", "stem", plates))
+bpy.ops.mesh.primitive_plane_add(size=30, location=(0, 0, 0))
+floor = bpy.context.object
+floor.data.materials.append(principled("floor", (0.1, 0.08, 0.06)))
+world = bpy.data.worlds.new("w")
+scene.world = world
+world.light_settings.distance = 1.6  # what is further off than this shades nothing
+scene.cycles.samples = SAMPLES
+# Occlusion: the body by itself with the plates away, then the plates lying on it.
+shut.hide_render = True
+occ = baked(whole, "AO", 1.0)
+shut.hide_render = False
+o2 = baked([shut], "AO", 1.0)
+occ["stem"] = np.minimum(occ["stem"], o2["stem"])
+# The lantern's light: a glowing body where it hangs, no other light; plates away for the body, then on for their inner sides.
+bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=16, radius=0.24, location=body.HEART)
+lantern = bpy.context.object
+lantern.scale = (0.8, 0.8, 1.5)
+lantern.data.materials.append(principled("lantern", (0, 0, 0), emit=30.0))
+world.node_tree.nodes["Background"].inputs[0].default_value = (0, 0, 0, 1)
+floor.hide_render = True
+scene.cycles.samples = SAMPLES * 3
+scene.cycles.max_bounces = 5
+shut.hide_render = True
+lit = baked(whole, "DIFFUSE", 0.0, pass_filter={"DIRECT", "INDIRECT"})
+shut.hide_render = False
+l2 = baked([shut], "DIFFUSE", 0.0, pass_filter={"DIRECT", "INDIRECT"})
+lit["stem"] = np.maximum(lit["stem"], l2["stem"])
+for s in SETS:
+    v = lit[s]
+    b = v.copy()  # rays few, grain fine: a soft blur
+    for _ in range(3):
+        b = (b + np.roll(b, 1, 0) + np.roll(b, -1, 0) + np.roll(b, 1, 1) + np.roll(b, -1, 1)) / 5
+    lit[s] = np.clip(1 - np.exp(-b * 0.55), 0, 1)
+    log(s, "light: mean %.3f, most %.2f" % (lit[s].mean(), v.max()))
+for o in (*whole, shut, floor, lantern):
+    bpy.data.objects.remove(o)
 
 
-core_low = next(o for o in objs if o.name == "Core")
-heart_low = next(o for o in objs if o.name == "Heart")
-saved = {o.name: list(o.data.materials) for o in (core_low, heart_low)}
-
-maps = {}
-for set_name, pairs in (("tendril", [(bake_tendril, hi_tendril, 0.05)]),
-                        ("body", [(core_low, hi_core, 0.12), (heart_low, hi_heart, 0.03)])):
-    nrm = bake_image(f"{set_name}_n", (0.5, 0.5, 1.0, 1.0))
-    occ = bake_image(f"{set_name}_ao", (1.0, 1.0, 1.0, 1.0))
-    thk = bake_image(f"{set_name}_thk", (1.0, 1.0, 1.0, 1.0))
-    for low, high, ext in pairs:
-        bake(low, high, nrm, "NORMAL", ext)
-        log(set_name, low.name, "normals baked")
-        bake(low, high, occ, "AO", ext, SAMPLES)
-        log(set_name, low.name, "occlusion baked")
-        if high is not hi_heart:
-            # On the processor: the occlusion node's rays came out a little different on each run on the graphics
-            # card, and the same files must come out every time.
-            thickness_material(high, 0.3 if high is hi_tendril else 0.35)
-            device = scene.cycles.device
-            scene.cycles.device = "CPU"
-            bake(low, high, thk, "EMIT", ext, 8)
-            scene.cycles.device = device
-            log(set_name, low.name, "thickness baked")
-    maps[set_name] = {"normal": pixels(nrm)[..., :3], "ao": pixels(occ)[..., 0], "thin": pixels(thk)[..., 0]}
-for o in (core_low, heart_low):
-    o.data.materials.clear()
-    for m in saved[o.name]:
-        o.data.materials.append(m)
-
-# ---------------------------------------------------------------------------------------------- paint
-log("painting the maps")
-H = W = SIZE
-yy, xx = np.mgrid[0:H, 0:W]
-U = (xx + 0.5) / W
-V = (yy + 0.5) / H
+# ---------------------------------------------------------------------------------------------- the maps
+def lin(*c):
+    return np.array(c, np.float32)
 
 
-def curvature(nrm, blur=2):
-    """Convex positive, concave negative, from the baked normals (as texture tools derive it)."""
-    n = nrm * 2 - 1
-    c = (np.roll(n[..., 0], -1, 1) - np.roll(n[..., 0], 1, 1)) - (np.roll(n[..., 1], -1, 0) - np.roll(n[..., 1], 1, 0))
-    for _ in range(blur):
-        c = (c + np.roll(c, 1, 0) + np.roll(c, -1, 0) + np.roll(c, 1, 1) + np.roll(c, -1, 1)) / 5
-    return np.clip(c * 6, -1, 1)
+RIDGE_A, RIDGE_B, VALLEY, LICHEN = lin(.120, .098, .076), lin(.265, .225, .178), lin(.020, .015, .011), lin(.255, .262, .225)
+BARE, GREY, TORN, SAWN, MUD = lin(.400, .295, .185), lin(.300, .265, .215), lin(.470, .310, .165), lin(.340, .275, .195), lin(.062, .046, .032)
 
 
-def height_normal(h, k):
-    """Tangent-space normals from a height field (rows down = v down; green up = v up in the image, as OpenGL)."""
-    gx = (np.roll(h, -1, 1) - np.roll(h, 1, 1)) / 2
-    gy = (np.roll(h, -1, 0) - np.roll(h, 1, 0)) / 2
-    n = np.stack([-gx * k, gy * k, np.ones_like(h)], -1)
-    return n / np.linalg.norm(n, axis=-1, keepdims=True) * 0.5 + 0.5
+def paint(p, S, P, up):
+    """Colour and roughness of patch p's texels: S from its skin, P where they are, `up` how much they face the sky."""
+    fine, fur = S["fine"], S["fur"]
+    x, y, z = P[..., 0], P[..., 1], P[..., 2]
+    big = fbm(x * 0.9 + 3, y * 0.9, z * 0.9, 3)
+    c = mix(RIDGE_A, RIDGE_B, step(-0.35, 0.45, fine + big * 0.6))
+    c = mix(c, LICHEN, 0.65 * step(0.08, 0.30, fbm(x * 2.2 + 40, y * 2.2, z * 2.2, 4)) * (1 - fur))
+    c = mix(c, VALLEY, np.clip(fur * 0.92 + S["crk"] * 0.5, 0, 1))
+    rough = 0.86 + 0.08 * fine
+    # Whole stretches differ: red-brown young bark, black where it stays wet, ash-grey where the wind dries it.
+    kind = fbm(x * 0.7 + 21, y * 0.7, z * 0.45 + p.q, 2)
+    c = c * mix(lin(1.18, 0.98, 0.80), lin(0.92, 1.0, 1.06), step(-0.25, 0.25, kind)) * (0.72 + 0.62 * step(-0.45, 0.45, fbm(x * 1.3, y * 1.3 + 17, z * 0.8, 2)))[..., None]
+    # Bare wood: pale where it is fresh, grey where it has stood in the weather.
+    old = step(-0.15, 0.2, fbm(x * 1.7 + 11, y * 1.7, z * 1.2, 3))
+    w = mix(BARE, GREY, old) * (0.86 + 0.5 * S["grain"][..., None] * 0.5)
+    w = mix(w, VALLEY * 2.2, S["chk"] * 0.8)
+    c, rough = mix(c, w, S["off"]), rough * (1 - S["off"]) + (0.62 + 0.1 * fine) * S["off"]
+    if p.cap:
+        e = mix(TORN, BARE, step(-0.2, 0.3, fine)) if p.end == "torn" else mix(SAWN, GREY, old)
+        e = e * (0.72 + 0.55 * step(-0.2, 0.2, S["grain"]))[..., None]
+        if p.end == "sawn":
+            e = mix(e * 0.55, e, step(-0.6, 0.4, S["h"] / 0.0006))
+        c, rough = mix(c, e, S["cut"]), rough * (1 - S["cut"]) + 0.7 * S["cut"]
+    if p.kind == "callus":
+        c = mix(RIDGE_A * 1.1, RIDGE_B * 1.05, step(-0.4, 0.4, fine)) * (1 - 0.45 * fur[..., None])
+        c = mix(c, VALLEY * 0.8, S["hole"])
+    elif p.kind == "stone":
+        c = mix(lin(.085, .085, .08), lin(.21, .205, .19), step(-0.4, 0.5, fine + big))
+        rough = 0.55 + 0.15 * fine
+    elif p.kind == "clod":  # earth of the bank, with threads of root in it
+        c = mix(MUD, lin(.15, .115, .08), step(-0.3, 0.5, fine))
+        c = mix(c, RIDGE_B * 0.8, 0.8 * (1 - step(0.02, 0.09, np.abs(perlin(x * 7, y * 7 + 3, z * 7)))))
+        rough = 0.93 + 0 * fine
+    elif p.kind == "plank":  # an old rowing boat's: blue-grey paint gone from most of it
+        worn = step(-0.10, 0.10, fbm(x * 3.2 + 7, y * 3.2, z * 1.1, 4) + 0.25 * S["grain"])
+        c = mix(lin(.055, .125, .165), GREY * 0.75, worn) * (0.8 + 0.35 * step(-0.3, 0.3, S["grain"]))[..., None]
+        c = mix(c, VALLEY, S["chk"] * 0.7)
+        rough = 0.5 + 0.35 * worn
+    # Water runs down it in dark, shining streaks; its feet stand in the mud of the bank.
+    a = np.arctan2(x - np.where(np.abs(x) > 1.5, np.sign(x) * 2.3, 0), y - 0.2)
+    wet = step(0.02, 0.22, fbm(a * 3.4, z * 0.42, x * 0.3 + 9, 3) + 0.12 * big) * (0.55 + 0.45 * fur)
+    c, rough = c * (1 - 0.66 * wet)[..., None], rough * (1 - 0.60 * wet)
+    mud = step(0.75, 0.12, z + 0.35 * big + 0.12 * fine)
+    c, rough = mix(c, MUD * (0.7 + 0.6 * step(-0.4, 0.4, fine))[..., None], mud * 0.85), rough * (1 - 0.35 * mud)
+    # The rain has run through it for years: darker below its ledges than on them.
+    c = c * (0.80 + 0.26 * step(-0.5, 0.9, up))[..., None]
+    return c, np.clip(rough, 0.2, 1)
 
 
-def mixc(a, b, f):
-    return a + (b - a) * np.asarray(f)[..., None]
+maps = {s: dict(color=np.zeros((SIZE, SIZE, 4), np.float32), normal=np.tile(np.array([.5, .5, 1], np.float32), (SIZE, SIZE, 1)), orm=np.ones((SIZE, SIZE, 3), np.float32)) for s in SETS}
+for s in SETS:
+    maps[s]["color"][..., :3] = RIDGE_A
+for p in PATCHES:
+    X, Y, w, h = p.rect
+    e = PAD // 2 + 1
+    u = (np.arange(-e, w + e) + 0.5) / w
+    v = (np.arange(-e, h + e) + 0.5) / h
+    Tt, A = np.meshgrid(np.clip(v, 0, 1), u % 1.0, indexing="ij")
+    S = p.skin(Tt, A)
+    # Where each texel is: from a coarse grid of the surface.
+    gt, ga = np.linspace(0, 1, 40), np.linspace(0, 1, 25)
+    G = p.place(*np.meshgrid(gt, ga, indexing="ij"))
+    ft, fa = Tt * 39, A * 24
+    i, j = np.minimum(ft.astype(int), 38), np.minimum(fa.astype(int), 23)
+    kt, ka = (ft - i)[..., None], (fa - j)[..., None]
+    P = G[i, j] * (1 - kt) * (1 - ka) + G[i + 1, j] * kt * (1 - ka) + G[i, j + 1] * (1 - kt) * ka + G[i + 1, j + 1] * kt * ka
+    da = np.gradient(G, axis=1)
+    N = unit(np.cross(da, np.gradient(G, axis=0))) * p.handed
+    up = N[np.minimum((ft + 0.5).astype(int), 39), np.minimum((fa + 0.5).astype(int), 24), 2]
+    colour, rough = paint(p, S, P, up)
+    H = S["h"]
+    L, W = p.size()
+    # The relief as a normal: how it rises along u (round) and v (along), in the strip's own metres.
+    gx = np.gradient(H, axis=1) / (W / w)
+    gy = np.gradient(H, axis=0) / (L / h)
+    n = unit(np.stack([-gx * 1.15, gy * 1.15, np.ones_like(gx)], -1))
+    # Small hollows shade themselves.
+    blur = H.copy()
+    for r in (1, 2, 3):
+        blur = (blur * 2 + np.roll(blur, r, 0) + np.roll(blur, -r, 0) + np.roll(blur, r, 1) + np.roll(blur, -r, 1)) / 6
+    cav = np.clip(1 + (H - blur) * 42, 0.35, 1.1)
+    ys, xs = slice(Y - e, Y + h + e), slice(X - e, X + w + e)
+    m = maps[p.set]
+    m["color"][ys, xs, :3] = colour * (0.55 + 0.45 * cav)[..., None]
+    m["normal"][ys, xs] = n * 0.5 + 0.5
+    m["orm"][ys, xs] = np.stack([np.clip(cav, 0, 1), rough, np.clip(0.25 + 0.75 * step(-0.004, 0.012, H - blur + 0.003) * (1 - S["fur"]), 0, 1)], -1)
+for s in SETS:
+    maps[s]["orm"][..., 0] *= np.clip(occ[s] * 1.05, 0, 1)
+    maps[s]["color"][..., 3] = 0.5 + 0.5 * lit[s]
+log("maps painted")
 
 
-# --- the tendril's maps
-tm = maps["tendril"]
-color = np.zeros((H, W, 4))
-orm = np.zeros((H, W, 4))
-orm[..., 0] = 1
-orm[..., 1] = 0.5
-orm[..., 3] = 0.5
-normal = tm["normal"].copy()
-curv = curvature(normal)
-for strip, (u0, u1) in enumerate((STRIP_A, STRIP_B)):
-    inside = (U >= u0 - PAD) & (U < u1 + PAD)
-    w = np.clip((U - u0) / (u1 - u0), 0, 1)
-    f = np.clip((V - V_SPAN[0]) / (V_SPAN[1] - V_SPAN[0]), 0, 1)
-    t = f * T_SPLIT if strip == 0 else T_SPLIT + f * (1 - T_SPLIT)
-    a = np.pi / 2 + 2 * np.pi * w
-    sel = np.nonzero(inside)
-    ts_, as_ = t[sel], a[sel]
-    pos = tendril_point(ts_, as_, tendril_low_disp(ts_, as_))
-    mk = chunked(lambda t_, a_, p_: tendril_detail(t_, a_, p_)[1], len(ts_), ts_, as_, pos)
-    ao = tm["ao"][sel]
-    cv = curv[sel]
-    # Wet near-black slate on the back, mottled with a little moss-green; a clearly paler, warm grey belly; the
-    # grooves between the segments darker still; the bulbs pale green-white.
-    mott = fbm(pos * np.array([2.5, 2.5, 0.9]) + 3, 3)
-    back = mixc(srgb("#15181a"), srgb("#2a2f30"), sstep(-0.5, 0.6, mott))
-    back = mixc(back, srgb("#1f2620"), 0.5 * sstep(0.2, 0.7, fbm(pos * 1.2 + 9, 2)))
-    # The ribs only hinted at in the colour: the normal map carries their relief (strong stripes alias at a distance).
-    belly = mixc(srgb("#8a8f86"), srgb("#a6ab9f"), mk["rib"])
-    col = mixc(back, belly, sstep(0.15, 0.85, mk["under"]))
-    col = mixc(col, col * 0.45, seg_groove(ts_))
-    col = mixc(col, srgb("#101314"), mk["socket"] * 0.85)
-    col = mixc(col, srgb("#cfe9dc"), mk["node"])
-    # The root's folds darker in their creases; edges a little lighter; crevices dark (occlusion, curvature).
-    col *= (0.62 + 0.38 * ao ** 1.3 + 0.25 * mk["under"] * (1 - ao ** 1.3))[..., None]
-    col *= (1 + 0.15 * np.clip(cv, 0, 1) - 0.15 * np.clip(-cv, 0, 1))[..., None]
-    color[sel[0], sel[1], :3] = col
-    # What glows: the bulbs, and a faint line of light along the underside from node to node.
-    line = np.exp(-(wrap(as_ + np.pi / 2) / 0.05) ** 2) * (1 - mk["node"]) * 0.18 * sstep(0.1, 0.14, ts_) * (1 - sstep(0.9, 0.95, ts_))
-    color[sel[0], sel[1], 3] = np.clip(mk["node"] + line, 0, 1)
-    # Wet: a soft sheen on the back (not glass), duller on the belly, glassy bulbs, dull deep in the folds.
-    rough = 0.4 + 0.15 * mk["under"] - 0.2 * mk["node"] + 0.3 * (1 - ao) + 0.08 * mott
-    orm[sel[0], sel[1]] = np.stack([ao, np.clip(rough, 0.12, 0.9), np.zeros_like(ao), np.clip(tm["thin"][sel], 0, 1)], -1)
-# The root-hairs: dark, glossy, faint lengthwise striations, thinner and paler towards their ends.
-hs = (U >= HAIRS[0] - PAD * 0.6) & (V < 0.5)
-hw = np.clip((U - HAIRS[0]) / (HAIRS[1] - HAIRS[0]), 0, 1)
-hf = np.clip((V - HAIR_V[0]) / (HAIR_V[1] - HAIR_V[0]), 0, 1)
-stri = 0.5 + 0.5 * np.sin(hw * 2 * np.pi * 9 + 2 * perlin(np.stack([hw * 6, hf * 30, hw * 0], -1)))
-hcol = mixc(srgb("#141716"), srgb("#3d433f"), hf * 0.8)
-hcol *= (0.8 + 0.25 * stri)[..., None]
-color[hs, :3] = hcol[hs]
-color[hs, 3] = 0.0
-hn = height_normal(stri * 0.6, 1.5)
-normal[hs] = hn[hs]
-orm[hs] = np.stack([np.full(hs.sum(), 0.9), np.full(hs.sum(), 0.4), np.zeros(hs.sum()), 0.6 + 0.4 * hf[hs]], -1)
-# The frill: a dark membrane with stiff rays fanning up from its base, paler and thin at its ragged edge (the sun
-# glows through it from behind); across is up the frill (base 0 .. edge 1), down the column is along the limb.
-fs = (U >= HAIRS[0] - PAD * 0.6) & (V >= 0.5)
-fu_ = np.clip((U - HAIRS[0]) / (HAIRS[1] - HAIRS[0]), 0, 1)
-fv_ = np.clip((V - FRILL_V[0]) / (FRILL_V[1] - FRILL_V[0]), 0, 1)
-rays = (0.5 + 0.5 * np.cos(2 * np.pi * (fv_ * 110 + 0.4 * perlin(np.stack([fu_ * 3, fv_ * 40, fu_ * 0 + 9], -1))))) ** 3
-fcol = mixc(srgb("#121514"), srgb("#3e4640"), fu_ ** 1.5)
-fcol = mixc(fcol, srgb("#5b625a"), rays * 0.5)
-color[fs, :3] = fcol[fs]
-color[fs, 3] = 0.0
-fn = height_normal(rays * 0.8, 1.5)
-normal[fs] = fn[fs]
-orm[fs] = np.stack([np.full(fs.sum(), 0.95), (0.45 - 0.1 * rays)[fs], np.zeros(fs.sum()), (0.5 + 0.5 * fu_)[fs]], -1)
-maps["tendril"].update(color=color, normal=normal, orm=orm)
+# ---------------------------------------------------------------------------------------------- everything thin that swings
+class Hair:
+    """Rods, twigs, leaves, weed, loose bark and wire: corners with a colour, how limp, where they hang from, a number."""
 
-# --- the body's maps: the core
-bm = maps["body"]
-color = np.zeros((H, W, 4))
-orm = np.zeros((H, W, 4))
-orm[..., 0] = 1
-orm[..., 1] = 0.6
-orm[..., 3] = 0.2
-normal = bm["normal"].copy()
-curv = curvature(normal)
-csel = np.nonzero(V <= CORE_V[1] + PAD * 0.6)
-s_ = np.clip((V[csel] - CORE_V[0]) / (CORE_V[1] - CORE_V[0]), 0, 1)
-ph_ = 2 * np.pi * np.clip((U[csel] - PAD) / (1 - 2 * PAD), 0, 1)
-th_, rs_, in_ = core_profile(s_)
-_, mk = core_shape(th_, ph_, in_, s_, True)
-d_ = core_dirs(th_, ph_)
-ao = bm["ao"][csel]
-cv = curv[csel]
-grainc = fbm(d_ * np.array([30.0, 30.0, 7.0]) + 4, 3)
-bark = mixc(srgb("#2c2621"), srgb("#55493c"), sstep(-0.4, 0.6, grainc))
-bark = mixc(bark, srgb("#2b2c26"), 0.4 * sstep(0.0, 0.6, fbm(d_ * 2 + 1, 2)))
-stone = mixc(srgb("#4a545a"), srgb("#76838a"), sstep(-0.5, 0.7, fbm(d_ * 5 + 2, 3)))
-outside = mixc(bark, stone, mk["stone"])
-outside = mixc(outside, srgb("#40382e"), 0.35 * mk["root"])
-hollow = mixc(srgb("#3a4644"), srgb("#71837c"), sstep(-0.4, 0.6, fbm(d_ * 4 + 6, 3)))
-hollow = mixc(hollow, srgb("#c4e6d4"), mk["vein"])
-col = mixc(outside, hollow, sstep(0.2, 0.8, in_))
-col *= (0.45 + 0.55 * ao ** 1.4)[..., None]
-col *= (1 + 0.25 * np.clip(cv, 0, 1) - 0.25 * np.clip(-cv, 0, 1))[..., None]
-color[csel[0], csel[1], :3] = col
-# What glows: the hollow's veins brightly, its wall faintly, and the inner edge of the lips.
-glow = mk["vein"] + 0.22 * sstep(0.5, 1.0, in_) + 0.35 * sstep(0.62, 0.72, s_) * (1 - sstep(0.72, 0.8, s_))
-color[csel[0], csel[1], 3] = np.clip(glow * ao, 0, 1)
-rough = np.where(mk["stone"] > 0.5, 0.3, 0.62) + 0.25 * (1 - ao) - 0.15 * in_
-orm[csel[0], csel[1]] = np.stack([ao, np.clip(rough, 0.15, 0.95), np.zeros_like(ao), np.clip(bm["thin"][csel], 0, 1)], -1)
+    def __init__(self):
+        self.k = {n: [] for n in ("P", "N", "uv", "col", "root", "b0", "F")}
+        self.n = 0
 
-# --- the heart: the husk's colour, its membrane (what glows) between dark veins
-hsel = np.nonzero((V >= LOW_V[0] - PAD * 0.6) & (U <= HEART_U[1] + PAD * 0.6))
-a_ = 2 * np.pi * np.clip((U[hsel] - HEART_U[0]) / (HEART_U[1] - HEART_U[0]), 0, 1)
-s_ = 1 - np.clip((V[hsel] - LOW_V[0]) / (LOW_V[1] - LOW_V[0]), 0, 1)
-_, main, minor = heart_shape(s_, a_)
-vein = heart_veins(s_, a_)
-rib = np.clip(main * 1.0 + minor * 0.6, 0, 1) * sstep(0.04, 0.2, s_) * sstep(0.98, 0.85, s_)
-membrane = (1 - vein) * (1 - 0.75 * rib)
-hp = heart_point(s_, a_, 0.0)
-mottle = fbm(hp * 18, 3)
-col = mixc(srgb("#d8e6c4"), srgb("#f2f6e0"), sstep(-0.4, 0.6, mottle))
-col = mixc(col, srgb("#4f5634"), vein)
-col = mixc(col, srgb("#8d9468"), rib * 0.8)
-color[hsel[0], hsel[1], :3] = col * bm["ao"][hsel][..., None] ** 0.5
-color[hsel[0], hsel[1], 3] = np.clip(membrane * (0.75 + 0.25 * mottle), 0, 1)
-orm[hsel[0], hsel[1]] = np.stack([bm["ao"][hsel], np.full(len(s_), 0.45), np.zeros(len(s_)), np.clip(membrane, 0, 1)], -1)
+    def add(self, P, N, t, F, colour, limp, root, number, bone, rank=0.0):
+        P = np.asarray(P, float)
+        m = len(P)
+        one = np.ones(m)
+        F, N = np.asarray(F), np.asarray(N, float)
+        fn = np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]])
+        turned = (fn * N[F[:, 0]]).sum(-1) < 0
+        F = np.where(turned[:, None], F[:, ::-1], F)
+        self.k["P"].append(P)
+        self.k["N"].append(unit(N))
+        self.k["uv"].append(np.stack([np.broadcast_to(t, m), rank * one], -1))
+        c = np.broadcast_to(np.asarray(colour, float), (m, 3))
+        self.k["col"].append(np.concatenate([to_srgb(c), np.broadcast_to(limp, m)[:, None]], -1))
+        self.k["root"].append(np.concatenate([np.broadcast_to(root, (m, 3)), number * one[:, None]], -1))
+        self.k["b0"].append(np.full(m, body.B[bone]))
+        self.k["F"].append(np.asarray(F) + self.n)
+        self.n += m
 
-# --- the leaves: oak, beech, birch, alder, side by side; A is the outline
-LEAVES = [
-    ("oak", "#8c5f31", "#5a3a1c", "#b0844a"),
-    ("beech", "#a5532a", "#6d3317", "#c9803c"),
-    ("birch", "#c7a13a", "#7a5426", "#e0c25a"),
-    ("alder", "#55522c", "#33301b", "#77703d"),
-]
-lsel_all = (V >= LOW_V[0] - PAD * 0.6) & (U >= 0.5)
-for k, (kind, base_h, dark_h, light_h) in enumerate(LEAVES):
-    u0 = 0.5 + k * LEAF_W + PAD
-    u1 = 0.5 + (k + 1) * LEAF_W - PAD
-    cell = lsel_all & (U >= u0 - PAD * 0.9) & (U < u1 + PAD * 0.9)
-    sel = np.nonzero(cell)
-    x = (U[sel] - u0) / (u1 - u0) * 2 - 1
-    y = (LOW_V[1] - V[sel]) / (LOW_V[1] - LOW_V[0]) * 1.12 - 0.12
-    yn = np.clip(y, 0, 1)
-    if kind == "oak":
-        wdt = 0.62 * np.sin(np.pi * yn) ** 0.55 * (1 - 0.2 * yn) * (0.6 + 0.4 * np.abs(np.cos(np.pi * (yn * 4.3 + 0.1))) ** 0.6)
-        nveins, slope = 5, 0.5
-    elif kind == "beech":
-        wdt = 0.6 * np.sin(np.pi * yn ** 0.85) ** 0.7 * (1 + 0.035 * np.sin(yn * 44))
-        nveins, slope = 8, 0.65
-    elif kind == "birch":
-        wdt = 1.6 * yn ** 0.5 * (1 - yn) ** 0.9 * (1 + 0.05 * np.abs(np.sin(yn * 52)) - 0.03 * np.abs(np.sin(yn * 104)))
-        nveins, slope = 7, 0.55
-    else:
-        wdt = 0.66 * np.sin(np.pi * yn ** 0.72) ** 0.5 * (1 - 0.3 * np.exp(-((yn - 1) / 0.07) ** 2)) * (1 + 0.025 * np.sin(yn * 60))
-        nveins, slope = 7, 0.45
-    blade = (y >= 0) & (np.abs(x) < wdt)
-    stem = (y < 0.02) & (np.abs(x) < 0.035)
-    alpha = (blade | stem).astype(float)
-    # Veins: the midrib, lateral veins from it towards the tip, fine ones between.
-    midrib = np.exp(-(x / (0.035 * (1.2 - yn))) ** 2)
-    lat = np.cos(2 * np.pi * (yn - np.abs(x) * slope) * nveins)
-    lateral = sstep(0.9, 0.99, lat) * sstep(0.02, 0.08, np.abs(x)) * (np.abs(x) < wdt * 0.95)
-    fine = 0.4 * sstep(0.06, 0.0, voronoi_edge(x * 9 + 20, yn * 16, 1000, 31 + k))
-    height = 0.9 * midrib + 0.5 * lateral + 0.15 * fine
-    pl = np.stack([x * 3, yn * 3, np.full_like(x, k * 5.0)], -1)
-    spots = sstep(0.35, 0.6, fbm(pl * 2.5, 3))
-    col = mixc(srgb(base_h), srgb(light_h), sstep(-0.5, 0.6, fbm(pl, 3)))
-    col = mixc(col, srgb(dark_h), 0.65 * spots + 0.5 * sstep(0.75, 1.0, np.abs(x) / np.maximum(wdt, 1e-3)))
-    col = mixc(col, srgb(light_h), 0.5 * (midrib + lateral * 0.6))
-    col = np.where(stem[..., None] & ~blade[..., None], srgb(dark_h), col)
-    color[sel[0], sel[1], :3] = col
-    color[sel[0], sel[1], 3] = alpha
-    hgt = np.zeros((H, W))
-    hgt[sel] = height
-    nn = height_normal(hgt, 1.2)
-    normal[sel] = nn[sel]
-    orm[sel[0], sel[1]] = np.stack([1 - 0.25 * lateral, 0.65 + 0.1 * spots, np.zeros_like(x), np.full_like(x, 1.0)], -1)
-maps["body"].update(color=color, normal=normal, orm=orm)
+    def tube(self, pts, colour, limp, number, bone, sides=3, tip=None, root=None):
+        """A thin round thing along rows (x, y, z, r)."""
+        R = np.asarray(pts, float)
+        from spirit_wood import frames
+        _, N, Bn = frames(R[:, :3])
+        a = np.arange(sides) * 2 * math.pi / sides
+        O = N[:, None] * np.cos(a)[None, :, None] + Bn[:, None] * np.sin(a)[None, :, None]
+        P = R[:, None, :3] + O * R[:, 3][:, None, None]
+        t = np.repeat(np.linspace(0, 1, len(R)), sides)
+        I = np.arange(len(R) * sides).reshape(len(R), sides)
+        J = np.roll(I, -1, 1)
+        F = np.concatenate([np.stack([I[:-1], J[:-1], J[1:]], -1).reshape(-1, 3), np.stack([I[:-1], J[1:], I[1:]], -1).reshape(-1, 3)])
+        c = np.asarray(colour, float) if tip is None else mix(np.asarray(colour, float), np.asarray(tip, float), t)
+        self.add(P.reshape(-1, 3), O.reshape(-1, 3), t, F, c, limp, R[0, :3] if root is None else root, number, bone)
 
-# Alpha that carries data (what glows, how thin) is stored as 0.5 + 0.5 * value: WebP's encoder throws away the colour
-# under fully transparent pixels (and browsers may lose precision under a faint alpha), so no pixel the game reads is
-# ever transparent. The game reads it back as (a - 0.5) * 2. Only the leaves keep a real outline (0 or 1).
-for set_name in ("tendril", "body"):
-    for kind in ("color", "orm"):
-        a = maps[set_name][kind][..., 3]
-        enc = 0.5 + 0.5 * np.clip(a, 0, 1)
-        if set_name == "body" and kind == "color":
-            enc = np.where(lsel_all, a, enc)
-        maps[set_name][kind][..., 3] = enc
+    def ribbon(self, pts, across, colour, limp, number, bone, tip=None):
+        """A flat strip along rows (x, y, z, half its width)."""
+        R = np.asarray(pts, float)
+        d = unit(across)
+        P = np.stack([R[:, :3] - d * R[:, 3:4], R[:, :3] + d * R[:, 3:4]], 1)
+        T = unit(np.gradient(R[:, :3], axis=0))
+        N = np.repeat(unit(np.cross(T, d)), 2, axis=0)
+        t = np.repeat(np.linspace(0, 1, len(R)), 2)
+        F = []
+        for i in range(len(R) - 1):
+            F += [(2 * i, 2 * i + 1, 2 * i + 3), (2 * i, 2 * i + 3, 2 * i + 2)]
+        c = np.asarray(colour, float) if tip is None else mix(np.asarray(colour, float), np.asarray(tip, float), t)
+        self.add(P.reshape(-1, 3), N, t, F, c, limp, R[0, :3], number, bone)
+
+    def done(self):
+        return {k: np.concatenate(v) for k, v in self.k.items()}
 
 
-# ---------------------------------------------------------------------------------------------- write
+def rod_list():
+    rs = np.random.RandomState(77)
+    rods = []
+    mid = np.array([0.03, -0.60, 3.75])
+    for i, (c, r) in enumerate(CROWN):
+        for j in range(4 + (i % 3 == 0)):
+            d = unit(unit(c - mid) * np.array([0.75, 0.75, 1.1]) + np.array([0, 0.18, 0.62]) + rs.uniform(-0.24, 0.24, 3))
+            rods.append((c + d * r * 0.8, d, rs.uniform(1.15, 2.45), rs.uniform(0.014, 0.024), "head"))
+    for c, r, bone, n in (((-1.10, -0.02, 3.80), 0.2, "chest", 9), ((1.05, 0.02, 3.70), 0.15, "chest", 6), ((-0.45, 0.70, 3.45), 0.15, "chest", 4), ((-1.95, -0.05, 3.05), 0.1, "upperL", 3), ((2.95, 0.10, 2.80), 0.05, "foreR", 2)):
+        for j in range(n):
+            d = unit(np.array([math.copysign(0.35, c[0]), 0.15, 1.0]) + rs.uniform(-0.45, 0.45, 3))
+            rods.append((np.array(c) + d * r, d, rs.uniform(0.5, 1.35), rs.uniform(0.009, 0.015), bone))
+    return rods
+
+
+def make_hair():
+    """Two layers: what every model shows, then what only Medium and up adds."""
+    rs = np.random.RandomState(78)
+    layers = [Hair(), Hair()]
+    rods = rod_list()
+    order = rs.permutation(len(rods))
+    leaf_c = (lin(.44, .33, .055), lin(.36, .22, .05), lin(.30, .30, .07), lin(.20, .13, .06))
+    for i, (c, d, L, r, bone) in enumerate(rods):
+        number = 0.05 + 0.9 * order[i] / len(rods)
+        h = layers[0 if i % 2 == 0 else 1]
+        pts, p, e = [], np.array(c), np.array(d)
+        bow, red = rs.uniform(-0.10, 0.10, 3) + np.array([0, 0, 0.05]), rs.rand()
+        for k in range(6):
+            pts.append((*p, r * (1 - 0.80 * k / 5)))
+            e = unit(e + bow + rs.uniform(-0.05, 0.05, 3))
+            p = p + e * L / 5
+        h.tube(pts, mix(lin(.15, .115, .06), lin(.13, .075, .045), red), 0.35, number, bone, tip=mix(lin(.30, .21, .065), lin(.22, .085, .04), red))
+        for j in range(int(L * 4.2)):  # long narrow willow leaves; the first few of the whole head hang on all winter
+            t = rs.uniform(0.35, 0.99)
+            q = np.array([np.interp(t, np.linspace(0, 1, 6), [a[m] for a in pts]) for m in range(3)])
+            o = unit(np.array([rs.uniform(-1, 1), rs.uniform(-1, 1), rs.uniform(-0.9, 0.3)]))
+            s, b = rs.uniform(0.055, 0.10), unit(np.cross(o, rs.uniform(-1, 1, 3)))
+            P = [q, q + o * s * 0.45 + b * s * 0.12, q + o * s, q + o * s * 0.45 - b * s * 0.12]
+            layers[1 if j % 3 else 0].add(P, np.repeat(unit(np.cross(o, b))[None], 4, 0), np.array([t, t, t, t]), [(0, 1, 2), (0, 2, 3)], leaf_c[rs.randint(4)] * rs.uniform(0.75, 1.15), 0.35, c, number, bone, rank=0.02 + 0.98 * rs.rand())
+    # Water weed and mud-coloured threads, hung where the brook left them.
+    spots = [((-1.75, -0.35, 2.70), .25, "upperL", 9), ((-2.45, -0.75, 1.75), .22, "foreL", 8), ((-2.2, -1.5, 0.75), .4, "handL", 8), ((1.75, -0.12, 2.85), .25, "upperR", 8), ((2.55, -0.70, 1.75), .2, "foreR", 8),
+             ((0.0, -0.45, 3.52), .5, "chest", 8), ((-0.5, 0.55, 2.3), .4, "spine", 6), ((0.55, 0.7, 2.2), .4, "spine", 6), ((0.0, 0.8, 1.35), .5, "hips", 9), ((0.05, -0.75, 3.78), .55, "head", 7)]
+    for (x, y, z), sp, bone, n in spots:
+        for k in range(n):
+            p = np.array([x, y, z]) + rs.uniform(-sp, sp, 3) * np.array([1, 1, 0.5])
+            L, w = rs.uniform(0.35, 1.05), rs.uniform(0.004, 0.012)
+            a = rs.uniform(0, math.pi)
+            pts = [(p[0] + 0.03 * math.sin(i * 1.3 + k), p[1] + 0.03 * math.cos(i * 1.1 + k), p[2] - L * i / 5, w * (1 - 0.6 * i / 5)) for i in range(6)]
+            layers[k % 2].ribbon(pts, (math.cos(a), math.sin(a), 0), lin(.060, .075, .030) * rs.uniform(0.6, 1.4), 1.0, 1.0, bone, tip=lin(.115, .110, .050))
+    # Bark hanging loose off the arms and the stem.
+    for (x, y, z), sp, bone, n in (((-1.7, -0.45, 2.75), .3, "upperL", 5), ((-2.45, -1.0, 1.5), .25, "foreL", 5), ((1.9, -0.25, 2.75), .3, "upperR", 5), ((2.6, -0.75, 1.75), .22, "foreR", 6), ((-0.75, -0.55, 2.6), .3, "spine", 3), ((0.8, 0.5, 2.4), .3, "spine", 4)):
+        for k in range(n):
+            p = np.array([x, y, z]) + rs.uniform(-sp, sp, 3) * np.array([1, 1, 0.8])
+            L, w = rs.uniform(0.22, 0.62), rs.uniform(0.02, 0.05)
+            a, c = rs.uniform(0, 2 * math.pi), rs.uniform(-0.3, 0.3)
+            pts = [(p[0] + 0.10 * (i / 4) ** 2 * math.cos(a), p[1] + 0.10 * (i / 4) ** 2 * math.sin(a), p[2] - L * i / 4, w * (1 - 0.35 * i / 4)) for i in range(5)]
+            layers[k % 2].ribbon(pts, (math.sin(a) + c, -math.cos(a), 0.1), lin(.135, .105, .075) * rs.uniform(0.6, 1.2), 0.6, 1.0, bone, tip=lin(.20, .145, .09))
+    # The fence it once stood in: three rusty turns of wire grown into it, a loose end, half a post still on it.
+    turns = []
+    for i in range(3 * 22 + 1):
+        a = 2 * math.pi * i / 22 + 0.6
+        z = 2.02 + 0.20 * i / 22 + 0.05 * math.sin(a * 1.7)
+        cx, cy, ax, by = body.stem_at(z)
+        mid, wide = body.split_at(z)
+        out = 0.275 + 0.03 * math.sin(a * 5)
+        turns.append((cx + (ax + out) * math.sin(a), cy - (by + out) * math.cos(a), z, 0.009))
+    turns = np.array(turns)
+    front = np.abs(np.arctan2(turns[:, 0], -(turns[:, 1] - 0.3))) < 0.75  # snapped where the split tore open
+    run = []
+    for i in range(len(turns) + 1):
+        if i < len(turns) and not front[i]:
+            run.append(turns[i])
+            continue
+        if len(run) > 2:
+            layers[0].tube(run, lin(.17, .075, .035), 0.0, 1.0, "spine", root=run[0][:3])
+            for q in run[2:-1:3]:
+                for s in (-1, 1):
+                    layers[1].tube([(q[0], q[1], q[2], 0.004), (q[0] + 0.02 * s, q[1] + 0.012, q[2] + 0.035 * s, 0.002)], lin(.20, .09, .04), 0.0, 1.0, "spine", root=q[:3])
+        run = []
+    e = np.array([-0.66, 1.40, 2.42])
+    layers[0].tube([(*e, .0065), (e[0] - .05, e[1] + .08, e[2] - .22, .0065), (e[0] - .02, e[1] + .10, e[2] - .48, .0065)], lin(.17, .075, .035), 0.5, 1.0, "spine")
+    layers[0].tube([(e[0] - .05, e[1] + .09, e[2] - .36, .050), (e[0] - .01, e[1] + .11, e[2] - .62, .056), (e[0] + .03, e[1] + .10, e[2] - .90, .052), (e[0] + .03, e[1] + .11, e[2] - .99, .018)], lin(.21, .185, .15), 0.5, 1.0, "spine", sides=6, root=e)
+    A, C = (l.done() for l in layers)
+    light = len(A["F"])
+    out = {k: np.concatenate([A[k], C[k] + (len(A["P"]) if k == "F" else 0)]) for k in A}
+    return out, light
+
+
+HAIR, HAIR_LIGHT = make_hair()
+log("hair:", len(HAIR["F"]), "triangles, the light half", HAIR_LIGHT)
+
+
+def make_heart():
+    """The lantern: no lamp but a hanging, uneven thing, longer than wide, pinched where its roots hold it."""
+    m, n = 20, 16
+    t, a = np.meshgrid(np.linspace(0.01, 0.99, n + 1), np.linspace(0, 1, m + 1), indexing="ij")
+    th, A = t * math.pi, a * 2 * math.pi
+    D = np.stack([np.sin(th) * np.cos(A), np.sin(th) * np.sin(A), np.cos(th)], -1)
+    r = 1 + 0.55 * fbm(D[..., 0] * 1.6 + 5, D[..., 1] * 1.6, D[..., 2] * 1.1, 2) + 0.07 * np.cos(A * 5 + D[..., 2] * 3)
+    P = D * r[..., None] * np.array([0.205, 0.195, 0.40]) * (1 - 0.22 * D[..., 2:3])
+    N = unit(np.cross(np.gradient(P, axis=1), np.gradient(P, axis=0)))
+    if (N * D).sum() < 0:
+        N = -N
+    I = np.arange((n + 1) * (m + 1)).reshape(n + 1, m + 1)
+    q = np.stack([I[:-1, :-1], I[1:, :-1], I[1:, 1:], I[:-1, 1:]], -1).reshape(-1, 4)
+    F = np.concatenate([q[:, [0, 1, 2]], q[:, [0, 2, 3]]])
+    v = P.reshape(-1, 3)
+    fn = np.cross(v[F[:, 1]] - v[F[:, 0]], v[F[:, 2]] - v[F[:, 0]])
+    if (fn * D.reshape(-1, 3)[F[:, 0]]).sum() < 0:
+        F = F[:, ::-1]
+    return dict(P=v, N=N.reshape(-1, 3), uv=np.stack([a, t], -1).reshape(-1, 2), F=F)
+
+
+HEART = make_heart()
+
+
+# ---------------------------------------------------------------------------------------------- write: the maps
 def half(img):
     return (img[0::2, 0::2] + img[1::2, 0::2] + img[0::2, 1::2] + img[1::2, 1::2]) / 4
 
@@ -1205,7 +622,7 @@ def write(path, rgba, colour, fmt):
     img.file_format = fmt
     img.filepath_raw = path
     if fmt == "WEBP":
-        img.save(quality=95)
+        img.save(quality=90)
     else:
         img.save()
     bpy.data.images.remove(img)
@@ -1231,15 +648,12 @@ def encoder():
     return path
 
 
-# How each kind of map is compressed for the graphics chip (as tools/ktx2.py: ETC1S for colours and the packed
-# map, UASTC for normals), laid out as glTF's UVs: not flipped.
+# As tools/ktx2.py: ETC1S for the colours and the packed map; the relief shows most, so UASTC with strong rate-distortion.
 KTX2_MODES = {
     "color": ["-etc1s", "-quality", "90"],
-    "orm": ["-etc1s", "-linear", "-quality", "80"],
-    # The tendrils' relief is what shows at fight distance: UASTC, with strong rate-distortion (smaller to fetch).
-    "tendril_normal": ["-uastc", "-uastc_level", "2", "-uastc_rdo_l", "16", "-normal_map", "-mip_renorm", "-ktx2_zstandard_level", "18"],
-    # The body's hardly shows (the core lies in the mist, the heart lights itself): ETC1S, as the game's noisy normals.
-    "body_normal": ["-etc1s", "-quality", "160", "-normal_map", "-mip_renorm"],
+    "orm": ["-etc1s", "-linear", "-quality", "70"],
+    "normal": ["-uastc", "-uastc_level", "2", "-uastc_rdo_l", "12", "-normal_map", "-mip_renorm", "-ktx2_zstandard_level", "18"],
+    "normal_half": ["-etc1s", "-quality", "150", "-normal_map", "-mip_renorm"],
 }
 
 
@@ -1254,65 +668,186 @@ def ktx2(wasm, png, dst, kind):
     shutil.move(out, dst)
 
 
-log("writing the maps")
 wasm = encoder() if KTX2 else None
 written = []
-# What this tool wrote before (older layouts too) goes first, so only what it writes now is left.
-for folder in (MAPS, os.path.join(MAPS, "half"), os.path.join(MAPS, "ktx2"), os.path.join(MAPS, "ktx2", "half")):
+for folder in (MAPS, os.path.join(MAPS, "ktx2"), os.path.join(MAPS, "ktx2", "half")):  # what this tool wrote before
     for f in os.listdir(folder) if os.path.isdir(folder) else []:
-        if f.split("_")[0] in ("body", "tendril"):
+        if f.split("_")[0] in ("body", "tendril", *SETS) and f.endswith((".webp", ".ktx2")):
             os.unlink(os.path.join(folder, f))
 with tempfile.TemporaryDirectory(prefix="spirit-") as tmp:
-    for set_name, m in maps.items():
+    for s in SETS:
         for kind in ("color", "normal", "orm"):
-            img = m[kind]
-            for sub, pic in (("", img), ("half", half(img))):
+            for sub, pic in (("", maps[s][kind]), ("half", half(maps[s][kind]))):
                 if kind == "normal":
-                    n = pic * 2 - 1
-                    pic = n / np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-6) * 0.5 + 0.5
-                name = f"{set_name}_{kind}"
-                # WebP only at 1024: the fallback where KTX2 can't be transcoded (world/spiritSkin.ts).
+                    pic = unit(pic * 2 - 1) * 0.5 + 0.5
+                name = f"{s}_{kind}"
                 if sub:
                     webp = os.path.join(MAPS, name + ".webp")
-                    os.makedirs(os.path.dirname(webp), exist_ok=True)
+                    os.makedirs(MAPS, exist_ok=True)
                     write(webp, pic, kind == "color", "WEBP")
                     written.append(webp)
                 if KTX2:
                     png = os.path.join(tmp, name + ".png")
                     write(png, pic, kind == "color", "PNG")
                     dst = os.path.join(MAPS, "ktx2", sub, name + ".ktx2")
-                    ktx2(wasm, png, dst, name if name in KTX2_MODES else kind)
+                    ktx2(wasm, png, dst, "normal_half" if sub and kind == "normal" else kind)
                     os.unlink(png)
                     written.append(dst)
-                if PREVIEW and not sub:
-                    os.makedirs(PREVIEW, exist_ok=True)
-                    write(os.path.join(PREVIEW, name + ".png"), pic, kind == "color", "PNG")
-            log("written", set_name, kind)
+            log("written", s, kind)
+
+
+# ---------------------------------------------------------------------------------------------- write: the models
+BOX = np.array([-4.0, -0.5, -4.0]), 8.0  # every corner lies in this cube (glTF axes)
+
+
+def glb(path, meshes, extras):
+    """A GLB of quantised meshes, written by hand: the exporter writes whole floats, three times as much."""
+    views, accs, nodes, ms, blob = [], [], [], [], bytearray()
+
+    def acc(a, comp, kind, norm=False, target=34962, bounds=False):
+        a = np.ascontiguousarray(a)
+        row = a.dtype.itemsize * (a.shape[1] if a.ndim > 1 else 1)
+        stride = (row + 3) // 4 * 4
+        if target == 34962 and stride != row:
+            a = np.concatenate([a, np.zeros((len(a), (stride - row) // a.dtype.itemsize), a.dtype)], 1)
+        while len(blob) % 4:
+            blob.append(0)
+        v = dict(buffer=0, byteOffset=len(blob), byteLength=a.nbytes, target=target)
+        if target == 34962:
+            v["byteStride"] = stride
+        blob.extend(a.tobytes())
+        views.append(v)
+        d = dict(bufferView=len(views) - 1, componentType=comp, count=len(a) if target == 34962 else a.size, type=kind)
+        if norm:
+            d["normalized"] = True
+        if bounds:
+            n = 3
+            d["min"], d["max"] = [int(x) for x in a[:, :n].min(0)], [int(x) for x in a[:, :n].max(0)]
+        accs.append(d)
+        return len(accs) - 1
+
+    q16 = lambda v: np.clip(np.round(v * 65535), 0, 65535).astype(np.uint16)
+    for name, M in meshes:
+        P = (to_gl(M["P"]) - BOX[0]) / BOX[1]
+        assert P.min() >= 0 and P.max() <= 1, (name, P.min(0), P.max(0))
+        at = dict(POSITION=acc(q16(P), 5123, "VEC3", True, bounds=True), NORMAL=acc(np.round(unit(to_gl(M["N"])) * 127).astype(np.int8), 5120, "VEC3", True), TEXCOORD_0=acc(q16(M["uv"]), 5123, "VEC2", True))
+        if "w" in M:
+            at["TEXCOORD_1"] = acc(np.stack([M["b0"] * 256 + np.round(M["w"] * 255), M["b1"]], -1).astype(np.uint16), 5123, "VEC2")
+        elif "b0" in M:
+            at["TEXCOORD_1"] = acc(np.stack([M["b0"] * 256, M["b0"]], -1).astype(np.uint16), 5123, "VEC2")
+        if "col" in M:
+            at["COLOR_0"] = acc(np.round(np.clip(M["col"], 0, 1) * 255).astype(np.uint8), 5121, "VEC4", True)
+            root = np.concatenate([(to_gl(M["root"][:, :3]) - BOX[0]) / BOX[1], M["root"][:, 3:]], 1)
+            at["_ROOT"] = acc(q16(root), 5123, "VEC4", True)
+        F = M["F"]
+        idx = acc(F.astype(np.uint16 if len(P) < 65536 else np.uint32).reshape(-1), 5123 if len(P) < 65536 else 5125, "SCALAR", target=34963)
+        ms.append(dict(name=name, primitives=[dict(attributes=at, indices=idx)]))
+        nodes.append(dict(name=name, mesh=len(ms) - 1, translation=[float(x) for x in BOX[0]], scale=[BOX[1]] * 3))
+    while len(blob) % 4:
+        blob.append(0)
+    doc = dict(asset=dict(version="2.0", generator="tools/brook_spirit.py"), extensionsUsed=["KHR_mesh_quantization"], extensionsRequired=["KHR_mesh_quantization"],
+               scene=0, scenes=[dict(nodes=list(range(len(nodes))), extras=extras)], nodes=nodes, meshes=ms, accessors=accs, bufferViews=views, buffers=[dict(byteLength=len(blob))])
+    j = json.dumps(doc, separators=(",", ":")).encode()
+    j += b" " * (-len(j) % 4)
+    with open(path, "wb") as f:
+        f.write(struct.pack("<4sII", b"glTF", 2, 12 + 8 + len(j) + 8 + len(blob)))
+        f.write(struct.pack("<I4s", len(j), b"JSON") + j)
+        f.write(struct.pack("<I4s", len(blob), b"BIN\0") + blob)
+    written.append(path)
+
+
+r3 = lambda v: [round(float(x), 4) for x in to_gl(np.asarray(v, float))]
+extras = dict(bones=[dict(name=n, at=r3(body.PIVOT[n])) for n, _ in body.BONES], heart=r3(body.HEART), light=int(HAIR_LIGHT * 3),
+              eyes=[dict(at=r3(c), r=round(R, 3), d=r3(unit(d))) for (c, R, _), d in zip(body.EYES, ((-0.26, -1, -0.04), (0.26, -1, -0.02)))])
+heart = dict(HEART, P=HEART["P"] + body.HEART)
+os.makedirs(os.path.dirname(OUT), exist_ok=True)
+glb(OUT, [(f"{s}_near", MODELS["near", s]) for s in SETS], extras)
+glb(OUT.replace(".glb", "-low.glb"), [(f"{s}_{lv}", MODELS[lv, s]) for lv in ("mid", "far") for s in SETS] + [("hair", HAIR), ("heart", heart)], extras)
 for p in written:
     print(f"  {os.path.relpath(p, ROOT)}: {os.path.getsize(p) / 1024:.0f} KB")
 
-# ---------------------------------------------------------------------------------------------- export
-for o in (bake_tendril, hi_tendril, hi_core, hi_heart):
-    bpy.data.objects.remove(o)
-arms_json = json.dumps([{k: ([round(float(c), 5) for c in v] if isinstance(v, np.ndarray) else round(v, 5)) for k, v in a.items()} for a in ARMS])
-for o in objs:
-    if o.name.startswith("Tendrils"):
-        o["arms"] = arms_json
-total = {}
-for o in objs:
-    o.data.calc_loop_triangles()
-    n = len(o.data.loop_triangles)
-    k = "far" if o.name.endswith("Far") else "near"
-    total[k] = total.get(k, 0) + n
-    print(f"{o.name}: {n} triangles")
-print(f"near {total['near']} triangles, far {total['far']}")
 
-bpy.ops.object.select_all(action="DESELECT")
-for o in objs:
-    o.select_set(True)
-os.makedirs(os.path.dirname(OUT), exist_ok=True)
-bpy.ops.export_scene.gltf(filepath=OUT, export_format="GLB", use_selection=True, export_apply=False, export_yup=True,
-                          export_texcoords=True, export_normals=True, export_tangents=True, export_materials="EXPORT",
-                          export_vertex_color="NONE", export_attributes=False, export_extras=True, export_cameras=False,
-                          export_lights=False)
-log(f"brook spirit: {os.path.getsize(OUT)} bytes")
+# ---------------------------------------------------------------------------------------------- a look at it
+def look(folder):
+    os.makedirs(folder, exist_ok=True)
+
+    def picture(name, a, colour):
+        img = bpy.data.images.new(name, SIZE, SIZE, alpha=True, float_buffer=True)
+        img.colorspace_settings.name = "Non-Color"
+        d = np.ones((SIZE, SIZE, 4), np.float32)
+        d[..., :a.shape[2]] = a
+        img.pixels.foreach_set(np.flipud(d).ravel())
+        return img
+
+    for s in SETS:
+        for level in ("near",):
+            o = mesh(f"look_{s}", MODELS[level, s])
+            m = principled(f"look_{s}", (1, 1, 1))
+            nt = m.node_tree
+            b = nt.nodes["Principled BSDF"]
+            c, n, q = (nt.nodes.new("ShaderNodeTexImage") for _ in range(3))
+            alb = maps[s]["color"].copy()
+            alb[..., :3] *= (0.35 + 0.65 * maps[s]["orm"][..., :1])
+            c.image, n.image, q.image = picture(f"c{s}", alb, True), picture(f"n{s}", maps[s]["normal"], False), picture(f"o{s}", maps[s]["orm"], False)
+            nm, sp, mul = nt.nodes.new("ShaderNodeNormalMap"), nt.nodes.new("ShaderNodeSeparateColor"), nt.nodes.new("ShaderNodeMath")
+            nt.links.new(c.outputs[0], b.inputs["Base Color"])
+            nt.links.new(n.outputs[0], nm.inputs["Color"])
+            nt.links.new(nm.outputs[0], b.inputs["Normal"])
+            nt.links.new(q.outputs[0], sp.inputs[0])
+            nt.links.new(sp.outputs[1], b.inputs["Roughness"])
+            mul.operation = "MULTIPLY_ADD"
+            mul.inputs[1].default_value, mul.inputs[2].default_value = 2.0, -1.0
+            nt.links.new(c.outputs[1], mul.inputs[0])
+            b.inputs["Emission Color"].default_value = (0.55, 1.0, 0.62, 1)
+            nt.links.new(mul.outputs[0], b.inputs["Emission Strength"])
+            o.data.materials.append(m)
+    h = dict(HAIR)
+    keep = (h["uv"][h["F"][:, 0], 1] < 0.14)
+    h["F"] = h["F"][keep]
+    o = mesh("look_hair", dict(h, uv=h["uv"]), uv=False)
+    at = o.data.attributes.new("c", "FLOAT_COLOR", "POINT")
+    c = h["col"].copy()
+    c[:, :3] = np.where(c[:, :3] <= 0.04045, c[:, :3] / 12.92, ((c[:, :3] + 0.055) / 1.055) ** 2.4)
+    at.data.foreach_set("color", c.astype(np.float32).ravel())
+    m = principled("look_hair", (1, 1, 1))
+    n = m.node_tree.nodes.new("ShaderNodeAttribute")
+    n.attribute_name = "c"
+    m.node_tree.links.new(n.outputs[0], m.node_tree.nodes["Principled BSDF"].inputs["Base Color"])
+    o.data.materials.append(m)
+    glow = principled("glow", (0, 0, 0), emit=9.0)
+    glow.node_tree.nodes["Principled BSDF"].inputs["Emission Color"].default_value = (0.62, 1.0, 0.68, 1)
+    o = mesh("look_heart", heart, uv=False)
+    o.data.materials.append(glow)
+    for (c, R, _), d in zip(body.EYES, ((-0.26, -1, -0.04), (0.26, -1, -0.02))):
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=8, radius=R * 0.36, location=c - unit(d) * 0.17)
+        bpy.context.object.data.materials.append(glow)
+    bpy.ops.mesh.primitive_plane_add(size=200)
+    bpy.context.object.data.materials.append(principled("earth", (0.055, 0.038, 0.024)))
+    bg = world.node_tree.nodes["Background"]
+    bg.inputs[0].default_value, bg.inputs[1].default_value = (0.50, 0.58, 0.68, 1), 0.8
+    su = bpy.data.lights.new("sun", "SUN")
+    su.energy, su.angle, su.color = 3.2, 0.03, (1, 0.88, 0.72)
+    so = bpy.data.objects.new("sun", su)
+    so.rotation_euler = (math.radians(50), 0, math.radians(-42))
+    scene.collection.objects.link(so)
+    scene.view_settings.view_transform = "AgX"
+    scene.cycles.samples, scene.cycles.use_denoising = 64, True
+    from mathutils import Vector
+    views = dict(front=((0, -10.5, 1.7), (0, 0, 2.95), 40), quarter=((-7.2, -7.4, 1.7), (0, 0, 2.8), 40), back=((4.6, 9.4, 1.8), (0, 0.2, 2.9), 40), right=((9.6, -3.4, 1.7), (0.3, -0.2, 2.8), 40), face=((-0.7, -4.4, 2.6), (0, -0.5, 3.5), 40), arm=((-5.2, -3.4, 1.7), (-2.1, -0.7, 1.9), 45))
+    for name, (at, to, lens) in views.items():
+        cd = bpy.data.cameras.new(name)
+        cd.lens = lens
+        co = bpy.data.objects.new(name, cd)
+        co.location = at
+        co.rotation_euler = (Vector(to) - Vector(at)).to_track_quat("-Z", "Y").to_euler()
+        scene.collection.objects.link(co)
+        scene.camera = co
+        scene.render.resolution_x, scene.render.resolution_y = 900, 960
+        scene.render.filepath = os.path.join(folder, name + ".png")
+        bpy.ops.render.render(write_still=True)
+        log("looked:", name)
+
+
+if LOOK:
+    look(LOOK)
+log("brook spirit done")

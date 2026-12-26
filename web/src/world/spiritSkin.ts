@@ -1,89 +1,48 @@
 import * as THREE from 'three';
-import { halfSize, loadFile } from './textureFiles';
+import { snowOnCar } from './snowCover';
+import type { SpiritMaps } from './spiritModel';
+import { wet } from './wetGround';
 
 /**
- * The brook spirit's skin (world/brookSpirit.ts): its maps and its materials.
- *
- * The maps come from tools/brook_spirit.py (the sculpt baked onto the game model) and tools/brook_spirit_mist.py
- * (the mist's flipbook), in public/models/brook-spirit/: ktx2/ (2048; the mist 1024) and ktx2/half/ (1024; the mist
- * 512) for Low and phones, compressed for the graphics chip. As the game's other textures (world/textureFiles.ts): the
- * KTX2 file where the browser can transcode it, the WebP file otherwise; there is one WebP file of each, at 1024 (the
- * fallback is rare, and one size keeps the download small). Laid out as glTF's UVs (not flipped).
- * - <set>_color: RGB colour; A what glows (the tendrils' nodes, the hollow, the heart's membrane), on the leaves
- *   their outline.
- * - <set>_normal: tangent-space normals. <set>_orm: R occlusion, G roughness, B metal, A thinness.
- * Sets: `tendril` (the seven tendrils share one texture space) and `body` (the core, the heart, four leaves).
- *
- * The materials:
- * - The tendrils and the core: three's own lit material (sun, sky, the scene's reflections, shadows of the world, fog)
- *   with the maps, bent in the vertex shader (tangents turned with the normals, so the relief stays right as they
- *   bend), and in the pixel shader: what glows (the nodes in a wave from root to tip, the hollow), a wet rim that
- *   catches the sky with a faint oily sheen, the sun through the thin parts when it is behind them, the heart's light
- *   through the lips, the creature's own mist round it (a soft haze where they go into the cloud), and coming apart.
- * - The heart: a lantern lit from inside: the husk's membrane glows, its veins stay dark, and a brighter kernel
- *   shows through it wherever the eye's line passes close to its middle (worked out per pixel, no second mesh).
- * - The leaves: the body's maps on one curled card, the outline cut by its alpha; each picks its leaf by a number.
+ * The Brook Spirit's materials (world/brookSpirit.ts). All of it is three's own lit wood (sun, sky, reflections, the
+ * world's shadows, fog, rain and snow as everything else gets them), with a few things of its own:
+ * - The lantern's light: how much of it reaches each spot is baked in its colour map's alpha (the hollow, the ribs'
+ *   gaps, the plates' inner sides). It moves over the wood like something alive, never evenly.
+ * - Water: wet from the brook (from its feet up) and from the rain; on Medium and up it runs down it in thin streaks.
+ * - `crack`: light in the furrows of the bark, more as it is worn down, and all of it at its end.
+ * - `hair` (rods, twigs, leaves, weed, loose bark, wire): bent in the vertex shader along its length from where it
+ *   hangs. The rods by its mood, the limp things by how it moves; a rod snaps off when its number comes up.
+ * - The lantern: an uneven body of light with something moving in it. The eyes: a small light deep in each hole.
+ * No value comes near a half float's limit (65504).
  */
 
-export interface SpiritMaps {
-  body: { color: THREE.Texture; normal: THREE.Texture; orm: THREE.Texture };
-  tendril: { color: THREE.Texture; normal: THREE.Texture; orm: THREE.Texture };
-  mist: { a: THREE.Texture; b: THREE.Texture };
-  /** When every picture is in (true), or one failed (false). */
-  ready: Promise<boolean>;
-}
-
-const BASE = '/models/brook-spirit';
-const cache = new Map<string, SpiritMaps>();
-
-/** The maps, full size or half (Low and phones), fetched once each. Without a renderer, the WebP files. */
-export function spiritMaps(half: boolean, renderer?: THREE.WebGLRenderer): SpiritMaps {
-  const key = half ? 'half' : 'full';
-  let m = cache.get(key);
-  if (m) return m;
-  const sub = half ? '/half' : '';
-  const waits: Promise<boolean>[] = [];
-  const one = (name: string, colour: boolean, anisotropy = 1): THREE.Texture => {
-    let t: THREE.Texture;
-    // The WebP file (1024, one size) is the fallback where KTX2 can't be transcoded; rare, so one size serves both.
-    const webp = `${BASE}/${name}.webp`;
-    if (renderer) {
-      const got = loadFile(`${BASE}/ktx2${sub}/${name}.ktx2`, webp, colour, renderer, { flipY: false });
-      t = got.texture;
-      waits.push(got.ready);
-    } else {
-      t = new THREE.TextureLoader().load(webp);
-      t.flipY = false;
-      t.colorSpace = colour ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-      waits.push(new Promise((resolve) => {
-        const img = new Image();
-        img.onload = () => resolve(true);
-        img.onerror = () => resolve(false);
-        img.src = webp;
-      }));
-    }
-    t.anisotropy = anisotropy;
-    return t;
+export function spiritUniforms() {
+  return {
+    /** The light's colour, and how strong it is in the hollow */
+    uLight: { value: new THREE.Color() },
+    uInner: { value: 1 },
+    /** 0..1: light in the furrows */
+    uCrack: { value: 0 },
+    /** Seconds */
+    uTime: { value: 0 },
+    /** Its own wet: up to which height (m, as modelled), and how wet */
+    uSoak: { value: new THREE.Vector2(0.5, 1) },
+    uRain: wet.amount,
+    /** How much snow still lies on it, 0 to 1 */
+    uLoad: { value: 1 },
+    /** The rods: which way their tips are pulled, and how much they tremble */
+    uMood: { value: new THREE.Vector4(0, 0, 0, 0) },
+    /** What is limp: which way it swings */
+    uSwing: { value: new THREE.Vector3() },
+    /** The share of its rods still whole, and of its leaves still on */
+    uRods: { value: new THREE.Vector2(1, 0.1) },
+    /** How much thicker what is thin is drawn, far off (m) */
+    uThick: { value: 0 },
   };
-  const set = (s: string) => ({ color: one(`${s}_color`, true, 4), normal: one(`${s}_normal`, false, 4), orm: one(`${s}_orm`, false, 4) });
-  m = {
-    body: set('body'),
-    tendril: set('tendril'),
-    mist: { a: one('mist_a', false), b: one('mist_b', false) },
-    ready: Promise.resolve(true),
-  };
-  m.ready = Promise.all(waits).then((r) => r.every(Boolean));
-  cache.set(key, m);
-  return m;
 }
+export type SpiritUniforms = ReturnType<typeof spiritUniforms>;
 
-/** Whether this device gets the half-size maps whatever the look (phones and tablets, as the game's textures). */
-export const spiritHalf = halfSize;
-
-// ---------------------------------------------------------------------------------------------- shaders
-
-/** A cheap smooth noise for the dissolve (value noise on a hashed lattice). */
-export const NOISE = /* glsl */ `
+const NOISE = /* glsl */ `
 float spiritHash(vec3 p) {
   p = fract(p * 0.3183099 + 0.1);
   p *= 17.0;
@@ -97,415 +56,212 @@ float spiritNoise(vec3 x) {
              mix(mix(spiritHash(i + vec3(0, 0, 1)), spiritHash(i + vec3(1, 0, 1)), f.x), mix(spiritHash(i + vec3(0, 1, 1)), spiritHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
 }`;
 
-/**
- * The creature's own cloud of mist as a haze on its solid parts: how much mist lies on the eye's line to this
- * pixel inside an ellipsoid round the body (thickest through the middle), so the tendrils and the core go softly
- * into the cloud instead of meeting the sprites with a hard edge. Less of it in front of the opening when it is open.
- */
-export const MIST_HAZE = /* glsl */ `
-uniform vec4 uMist;      // the cloud's middle in the world, how thick
-uniform vec3 uMistR;     // its radii
-uniform vec4 uMistFront; // the front's way in the world, how open
-uniform vec3 uMistTint;
-varying vec3 vSpiritWorld;
-float spiritHaze() {
-  vec3 ro = cameraPosition;
-  vec3 rd = vSpiritWorld - ro;
-  float len = length(rd);
-  rd /= len;
-  vec3 oc = (ro - uMist.xyz) / uMistR;
-  vec3 dd = rd / uMistR;
-  float a = dot(dd, dd);
-  float b = dot(oc, dd);
-  float c = dot(oc, oc) - 1.0;
-  float disc = b * b - a * c;
-  if (disc <= 0.0) return 0.0;
-  float sq = sqrt(disc);
-  float t0 = max((-b - sq) / a, 0.0);
-  float t1 = min((-b + sq) / a, len);
-  if (t1 <= t0) return 0.0;
-  float tm = clamp(-b / a, t0, t1);
-  float dmin = length(oc + dd * tm);
-  float depth = (t1 - t0) * (1.0 - dmin * dmin);
-  float front = smoothstep(0.55, 0.92, dot(normalize(ro - uMist.xyz), uMistFront.xyz));
-  return 1.0 - exp(-depth * uMist.w * (1.0 - 0.85 * uMistFront.w * front));
-}
-vec3 spiritHazeColour() {
-  vec3 c = vec3(0.0);
-  #if NUM_HEMI_LIGHTS > 0
-    c += (hemisphereLights[0].skyColor * 0.65 + hemisphereLights[0].groundColor * 0.35);
-  #endif
-  #if NUM_DIR_LIGHTS > 0
-    c += directionalLights[0].color * 0.18;
-  #endif
-  c += ambientLightColor;
-  return c * uMistTint * RECIPROCAL_PI;
-}`;
+/** Where a corner lies on the body as modelled (m), whatever it does now. */
+const PLACE = /* glsl */ `
+varying vec3 vMade;`;
 
-/**
- * The tendrils' bend. Each arm's direction at s (0 root .. 1 tip) is its straight axis turned by two angles: `al`
- * towards its underside (droop, curl, two overlapping waves running out from the root, a flinch's ripple) and `be`
- * sideways. The spine is summed from the root in ten small steps, so it stays smooth for every t; the cross-section
- * (normal and tangent too) turns with it. brookSpirit.ts tip() works out the same curve.
- */
-export const ARMS = 7;
-export const TENDRIL_VERTEX = /* glsl */ `
-attribute vec2 aArm;
-uniform vec4 uFrame[${ARMS * 4}];
-uniform vec4 uBendA[${ARMS}];
-uniform vec4 uBendB[${ARMS}];
-uniform vec4 uArmX[${ARMS}];
-uniform float uPhase;
-varying vec3 vSpirit;
-varying vec3 vLocal;
-varying vec3 vSpiritWorld;
-vec3 spiritDir(float s, vec4 A, vec4 B, vec4 X, vec3 D, vec3 U, vec3 S, out float al, out float be) {
-  al = A.x + A.y * s + A.z * smoothstep(0.55, 1.0, s)
-     + A.w * s * (sin(5.0 * s - uPhase + B.w) + 0.45 * sin(2.3 * s - 0.55 * uPhase + 2.1 * B.w))
-     + X.w * exp(-pow((s - X.z) / 0.13, 2.0));
-  be = B.x + B.y * s + B.z * s * sin(4.0 * s - 0.8 * uPhase + 1.7 * B.w);
-  float ca = cos(al);
-  return D * (ca * cos(be)) - U * sin(al) + S * (ca * sin(be));
-}`;
-
-export const TENDRIL_BEND = /* glsl */ `
-int ai = int(aArm.y + 0.5);
-vec4 F0 = uFrame[ai * 4];
-vec3 aD = uFrame[ai * 4 + 1].xyz;
-vec3 aU = uFrame[ai * 4 + 2].xyz;
-vec3 aS = uFrame[ai * 4 + 3].xyz;
-vec4 A = uBendA[ai];
-vec4 B = uBendB[ai];
-vec4 X = uArmX[ai];
-vec3 rel = position - F0.xyz;
-float along = dot(rel, aD);
-float t = clamp(along / F0.w, 0.0, 1.0);
-float al;
-float be;
-vec3 P = vec3(0.0);
-for (int k = 0; k < 10; k++) P += spiritDir(t * (float(k) + 0.5) / 10.0, A, B, X, aD, aU, aS, al, be);
-P *= t * F0.w * X.x / 10.0;
-vec3 T = spiritDir(t, A, B, X, aD, aU, aS, al, be);
-vec3 Ut = aD * (sin(al) * cos(be)) + aU * cos(al) + aS * (sin(al) * sin(be));
-vec3 St = aS * cos(be) - aD * sin(be);
-// Thick where it leaves the body; a slow swell runs out along it, as a muscle's.
-float girth = X.y * (1.0 + 0.55 * exp(-t * 9.0) + 0.07 * sin(t * 17.0 - uPhase * 1.3 + B.w));
-vec3 bent = F0.xyz + P + (St * dot(rel, aS) + Ut * dot(rel, aU)) * girth + T * (along - t * F0.w);
-vec3 objectNormal = normalize(T * dot(normal, aD) + Ut * dot(normal, aU) + St * dot(normal, aS));
-#ifdef USE_TANGENT
-  vec3 objectTangent = T * dot(tangent.xyz, aD) + Ut * dot(tangent.xyz, aU) + St * dot(tangent.xyz, aS);
-#endif
-vSpirit = vec3(t, 0.0, aArm.y);
-vLocal = position;
-vSpiritWorld = (modelMatrix * vec4(bent, 1.0)).xyz;`;
-
-/** The core: the opening's edge slides from LIP_OPEN to uLip, everything behind it squeezed to make room. */
-export const LIP_OPEN = 0.78;
-export const LIP_SHUT = 0.1;
-export const CORE_VERTEX = /* glsl */ `
-attribute vec2 aInside;
-uniform float uLip;
-uniform float uPhase;
-varying vec3 vSpirit;
-varying vec3 vLocal;
-varying vec3 vSpiritWorld;`;
-
-export const CORE_BEND = /* glsl */ `
-vec3 cq = position / vec3(1.12, 0.92, 1.0);
-float cr = length(cq);
-vec3 cd = cq / max(cr, 1e-5);
-float th = acos(clamp(cd.z, -1.0, 1.0));
-float th2 = th >= ${LIP_OPEN.toFixed(3)} ? PI - (PI - th) * (PI - uLip) / (PI - ${LIP_OPEN.toFixed(3)}) : th - ${LIP_OPEN.toFixed(3)} + uLip;
-float cl = length(cd.xy);
-vec2 ring = cl > 1e-5 ? cd.xy / cl : vec2(1.0, 0.0);
-vec3 bent = vec3(ring * sin(th2), cos(th2)) * cr * vec3(1.12, 0.92, 1.0);
-float dth = th2 - th;
-vec3 ck = vec3(-ring.y, ring.x, 0.0);
-vec3 objectNormal = normal * cos(dth) + cross(ck, normal) * sin(dth) + ck * dot(ck, normal) * (1.0 - cos(dth));
-#ifdef USE_TANGENT
-  vec3 objectTangent = tangent.xyz * cos(dth) + cross(ck, tangent.xyz) * sin(dth) + ck * dot(ck, tangent.xyz) * (1.0 - cos(dth));
-#endif
-// Its roots shift against each other, slowly, as something alive under them.
-bent += objectNormal * (0.028 * sin(position.x * 5.0 + uPhase * 0.9) * sin(position.y * 6.0 - uPhase * 0.7 + position.z * 3.0));
-vSpirit = vec3(0.0, aInside.x, 0.0);
-vLocal = position;
-vSpiritWorld = (modelMatrix * vec4(bent, 1.0)).xyz;`;
-
-/** Shared by the core and the tendrils. */
-const BODY_FRAGMENT = /* glsl */ `
-uniform vec3 uLight;
-uniform float uGlow;
-uniform float uInner;
-uniform float uRim;
-uniform float uFade;
-uniform float uPulse;
-uniform float uHurt;
-uniform float uSeep;
-varying vec3 vSpirit;
-varying vec3 vLocal;
-${NOISE}`;
-
-const BODY_CUT = /* glsl */ `
-float spiritCut = -1.0;
-if (uFade > 0.0) {
-  // Coming apart from the tips inwards (the core in patches, last), its edges glowing; all of it gone by about 0.8,
-  // while the mist and the lights linger.
-  float n = spiritNoise(vLocal * 5.0) * 0.6 + spiritNoise(vLocal * 13.0) * 0.4;
-  #ifdef SPIRIT_CORE
-    float keep = 0.35 + 0.65 * n;
-  #else
-    float keep = (1.0 - vSpirit.x) * 0.8 + 0.3 * n;
-  #endif
-  spiritCut = uFade * 1.3 - keep;
-  if (spiritCut > 0.0) discard;
-}
-#include <clipping_planes_fragment>`;
-
-/** After three's map reads: what glows (the colour map's alpha) and how thin it is (the packed map's alpha). */
-const BODY_MAPS = /* glsl */ `
-#include <map_fragment>
-// (Both alphas are stored as 0.5 + 0.5 * value: see tools/brook_spirit.py.)
-float spiritMask = 0.0;
-#ifdef USE_MAP
-  spiritMask = clamp(sampledDiffuseColor.a * 2.0 - 1.0, 0.0, 1.0);
-  diffuseColor.a = opacity;
-  #ifndef SPIRIT_CORE
-    // Its pale underside dulled to a drowned grey-brown: by day it read as a row of white teeth.
-    float pale = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.13, 0.115, 0.085) * (0.6 + pale), smoothstep(0.1, 0.4, pale) * 0.75);
-  #endif
-#endif
-float spiritThin = 0.5;
-#ifdef USE_ROUGHNESSMAP
-  spiritThin = clamp(texture2D(roughnessMap, vRoughnessMapUv).a * 2.0 - 1.0, 0.0, 1.0);
-#endif`;
-
-const BODY_GLOW = /* glsl */ `
-#include <emissivemap_fragment>
-{
-  vec3 spiritV = normalize(vViewPosition);
-  float NdV = clamp(dot(normal, spiritV), 0.0, 1.0);
-  #ifdef SPIRIT_CORE
-    // The hollow and its veins, lit by the heart; the heart's light through the thin lips round the opening.
-    totalEmissiveRadiance += uLight * spiritMask * uInner;
-    totalEmissiveRadiance += uLight * spiritThin * spiritThin * uInner * 0.3 * smoothstep(0.35, 0.95, normalize(vLocal).z);
-    // The heart's light seeping out of the cracks between its roots, on its beat, most round the front.
-    #ifdef USE_AOMAP
-      float crack = smoothstep(0.62, 0.2, texture2D(aoMap, vAoMapUv).r);
-      totalEmissiveRadiance += uLight * crack * uSeep * (0.25 + 0.75 * smoothstep(-0.2, 0.9, normalize(vLocal).z)) * (0.7 + 0.3 * sin(vLocal.y * 5.0 - uPulse * 0.5));
-    #endif
-  #else
-    // The nodes: a pulse running out along the arm from the root, the next close behind it.
-    float wave = pow(0.5 + 0.5 * sin(vSpirit.x * 20.0 - uPulse), 5.0);
-    totalEmissiveRadiance += uLight * spiritMask * uGlow * (0.45 + 1.8 * wave);
-    // Near the body the heart's light shines through the thin skin.
-    totalEmissiveRadiance += uLight * spiritThin * uInner * 0.12 * exp(-vSpirit.x * 14.0);
-  #endif
-  // Wet skin: a thin rim that catches the sky's brightness (not its blue: the skin stays dark and opaque), with a faint
-  // oily sheen that shifts with the angle.
-  vec3 spiritSky = ambientLightColor;
-  #if NUM_HEMI_LIGHTS > 0
-    spiritSky += hemisphereLights[0].skyColor;
-  #endif
-  float fres = pow(1.0 - NdV, 5.0);
-  vec3 film = 0.9 + 0.1 * cos(6.2832 * (NdV * 1.2 + vec3(0.55, 0.35, 0.15)));
-  totalEmissiveRadiance += vec3(dot(spiritSky, vec3(0.3, 0.59, 0.11))) * film * fres * uRim * (1.0 - roughnessFactor);
-  // The sun (or moon) through the thin parts when it is right behind them: a faint warm glow in the frill only (seen
-  // from below against the sun it lit the frills as a row of white teeth, a sparkle on Low).
-  #if NUM_DIR_LIGHTS > 0
-    float back = pow(clamp(dot(-spiritV, directionalLights[0].direction), 0.0, 1.0), 8.0);
-    totalEmissiveRadiance += directionalLights[0].color * diffuseColor.rgb * back * spiritThin * spiritThin * 0.12;
-  #endif
-  totalEmissiveRadiance += uLight * uHurt * spiritThin * spiritThin * 0.2;
-  if (uFade > 0.0) totalEmissiveRadiance += uLight * 3.0 * smoothstep(-0.1, 0.0, spiritCut);
-}`;
-
-const BODY_HAZE = /* glsl */ `
-gl_FragColor.rgb = mix(gl_FragColor.rgb, spiritHazeColour(), spiritHaze());
-#include <fog_fragment>`;
-
-/** The uniforms every part's material reads (one object, so one update a frame serves them all). */
-export function spiritUniforms() {
-  return {
-    uLight: { value: new THREE.Color() },
-    uGlow: { value: 1 },
-    uInner: { value: 0 },
-    uRim: { value: 0.3 },
-    uFade: { value: 0 },
-    uPulse: { value: 0 },
-    uHurt: { value: 0 },
-    uSeep: { value: 0 },
-    uPhase: { value: 0 },
-    uLip: { value: LIP_SHUT },
-    uFrame: { value: Array.from({ length: ARMS * 4 }, () => new THREE.Vector4()) },
-    uBendA: { value: Array.from({ length: ARMS }, () => new THREE.Vector4()) },
-    uBendB: { value: Array.from({ length: ARMS }, () => new THREE.Vector4()) },
-    uArmX: { value: Array.from({ length: ARMS }, () => new THREE.Vector4(1, 1, 0, 0)) },
-    uMist: { value: new THREE.Vector4(0, 0, 0, 0.6) },
-    uMistR: { value: new THREE.Vector3(2.3, 1.6, 2.3) },
-    uMistFront: { value: new THREE.Vector4(0, 0, 1, 0) },
-    uMistTint: { value: new THREE.Color(0.3, 0.32, 0.34) },
-    uHeartK: { value: 1 },
-    uHeartView: { value: new THREE.Vector3() },
-  };
-}
-export type SpiritUniforms = ReturnType<typeof spiritUniforms>;
-
-/** The lit material of the core or the tendrils, with their bend, glow and haze put into three.js's own shader. */
-export function bodyMaterial(part: 'core' | 'tendrils', u: SpiritUniforms, maps: SpiritMaps['body']): THREE.MeshStandardMaterial {
+/** The wood: the stem or the limbs, with their maps. `fine`: running water (Medium and up). */
+export function woodMaterial(maps: SpiritMaps, u: SpiritUniforms, fine: boolean): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({
-    map: maps.color,
-    normalMap: maps.normal,
-    aoMap: maps.orm,
-    roughnessMap: maps.orm,
-    roughness: 1,
-    metalness: 0,
-    // Wet highlights from the sun that move over the forms, not a mirror of the sky.
-    envMapIntensity: 0.55,
+    map: maps.color, normalMap: maps.normal, roughnessMap: maps.orm, aoMap: maps.orm, metalness: 0, roughness: 1, aoMapIntensity: 1,
   });
-  m.normalScale.set(1, 1); // glTF's convention, with the model's own tangents
-  const core = part === 'core';
-  m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, u);
-    s.vertexShader = s.vertexShader
-      .replace('#include <common>', `#include <common>\n${core ? CORE_VERTEX : TENDRIL_VERTEX}`)
-      .replace('#include <beginnormal_vertex>', core ? CORE_BEND : TENDRIL_BEND)
-      .replace('#include <begin_vertex>', 'vec3 transformed = bent;');
-    s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>\n${BODY_FRAGMENT}`)
-      .replace('#include <lights_pars_begin>', `#include <lights_pars_begin>\n${MIST_HAZE}`)
-      .replace('#include <clipping_planes_fragment>', BODY_CUT)
-      .replace('#include <map_fragment>', BODY_MAPS)
-      .replace('#include <emissivemap_fragment>', BODY_GLOW)
-      .replace('#include <fog_fragment>', BODY_HAZE);
+  m.normalScale.set(1, -1); // the maps' green is up in the picture, as glTF's
+  m.envMapIntensity = fine ? 0.8 : 0.4;
+  m.color.setRGB(0.52, 0.49, 0.45); // as dark as the trunks round it: it has stood in the wet for years
+  m.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, { uLight: u.uLight, uInner: u.uInner, uCrack: u.uCrack, uTime: u.uTime, uSoak: u.uSoak, uRain: u.uRain });
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>${PLACE}`)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMade = (bindMatrix * vec4(position, 1.0)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>${PLACE}
+        uniform vec3 uLight;
+        uniform float uInner;
+        uniform float uCrack;
+        uniform float uTime;
+        uniform vec2 uSoak;
+        uniform float uRain;
+        float spiritLit = 0.0;
+        ${NOISE}`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        spiritLit = max(sampledDiffuseColor.a * 2.0 - 1.03, 0.0); // (compressed: a little over nothing is nothing)
+        diffuseColor.a = opacity;`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        {
+          // Wet: from the brook, up to where it stood in it, and from the rain; what drains stays wettest.
+          float edge = uSoak.x + 0.35 * sin(vMade.x * 5.0) * sin(vMade.z * 6.0 + 1.0);
+          float soaked = max(uSoak.y * smoothstep(edge + 0.25, edge - 0.35, vMade.y), uRain) * (1.0 - 0.45 * texelRoughness.b);
+          diffuseColor.rgb *= 1.0 - 0.42 * soaked;
+          roughnessFactor = mix(roughnessFactor, 0.24, 0.8 * soaked);
+          ${fine ? `// Runs of water, each at its own pace, down the furrows.
+          float run = spiritNoise(vec3(vMade.x * 17.0, vMade.y * 1.5 + uTime * (0.55 + 0.35 * sin(floor(vMade.x * 8.0) * 3.1)), vMade.z * 17.0));
+          run = smoothstep(0.60, 0.78, run) * max(soaked, 0.35 * uSoak.y * smoothstep(3.4, 0.6, vMade.y));
+          roughnessFactor = mix(roughnessFactor, 0.07, run);
+          diffuseColor.rgb *= 1.0 - 0.25 * run;` : ''}
+        }`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        {
+          float live = spiritNoise(vMade * 2.3 + vec3(0.0, -uTime * 0.7, uTime * 0.31)) * 0.65 + spiritNoise(vMade * 6.1 - vec3(uTime * 0.5, uTime * 0.9, 0.0)) * 0.35;
+          totalEmissiveRadiance += uLight * diffuseColor.rgb * spiritLit * uInner * (0.35 + 1.5 * live) * 3.0;
+          // Through the bark of the stem, in the furrows round the light and nowhere else.
+          float deep = length((vMade - vec3(0.02, 2.46, 0.02)) * vec3(0.9, 0.62, 0.9));
+          float furrow = smoothstep(0.50, 0.24, texture2D(aoMap, vAoMapUv).r) * smoothstep(0.40, 0.78, live) * smoothstep(1.35, 0.7, deep);
+          totalEmissiveRadiance += uLight * furrow * uCrack * 0.5;
+        }`);
   };
-  if (core) m.defines = { SPIRIT_CORE: '' };
-  m.customProgramCacheKey = () => (core ? 'brook-core-3' : 'brook-tendrils-3');
+  m.customProgramCacheKey = () => `spirit-wood-${fine ? 1 : 0}`;
+  snowOnCar(m, u.uLoad);
   return m;
 }
 
-/** For the sun's shadow map: a part's own bend, no colours (world/brookSpirit.ts casters). */
-export function casterDepth(part: 'core' | 'tendrils', u: SpiritUniforms): THREE.MeshDepthMaterial {
-  const core = part === 'core';
-  const m = new THREE.MeshDepthMaterial();
-  m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, u);
-    s.vertexShader = s.vertexShader
-      .replace('#include <common>', `#include <common>\n${core ? CORE_VERTEX : TENDRIL_VERTEX}`)
-      .replace('#include <begin_vertex>', `${core ? CORE_BEND : TENDRIL_BEND}\nvec3 transformed = bent;`);
+/** Everything thin that swings. */
+export function hairMaterial(u: SpiritUniforms): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.62, metalness: 0 });
+  m.envMapIntensity = 0.5;
+  m.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, { uMood: u.uMood, uSwing: u.uSwing, uRods: u.uRods, uThick: u.uThick, uTime: u.uTime, uRain: u.uRain });
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+        uniform float uThick;
+        attribute vec4 aColour; // how it is coloured (sRGB), how limp
+        attribute vec4 aRoot; // where it hangs from, its number
+        attribute vec2 aAlong; // how far along it, 0 to 1; a leaf's turn to fall (0: no leaf)
+        uniform vec4 uMood;
+        uniform vec3 uSwing;
+        uniform vec2 uRods;
+        uniform float uTime;
+        varying vec3 vHair;`)
+      .replace('#include <skinning_vertex>', `
+        vHair = pow(aColour.rgb, vec3(2.2)) * vec3(0.46, 0.42, 0.40);
+        vec3 at = (bindMatrix * vec4(position, 1.0)).xyz;
+        vec3 root = (bindMatrix * vec4(aRoot.xyz, 1.0)).xyz;
+        vec3 off = at - root;
+        float len = length(off);
+        float t = aAlong.x;
+        float limp = aColour.a;
+        float mine = aRoot.w * 41.0;
+        bool rod = aRoot.w < 0.99;
+        if (rod && aRoot.w > uRods.x && t > 0.16) { // snapped off: a stub is left
+          len *= aAlong.y > 0.0 ? 0.0 : 0.16 / t;
+        }
+        if (aAlong.y > uRods.y) len = 0.0; // this leaf has fallen
+        if (len > 1e-4 && limp > 0.01) {
+          vec3 d0 = off / length(off);
+          vec3 sway = vec3(sin(uTime * 1.3 + mine), 0.0, cos(uTime * 1.1 + mine * 1.7));
+          vec3 pull = rod
+            ? uMood.xyz * (0.75 + 0.5 * fract(mine)) + vec3(root.x * 0.35, 0.0, (root.z - 0.6) * 0.35) * max(-uMood.y, 0.0) + sway * 0.05 + sin(uTime * 31.0 + mine * 9.0) * uMood.w * vec3(0.10, 0.0, 0.07) + uSwing * 0.35
+            : uSwing * limp + sway * 0.10 * limp;
+          vec3 p = vec3(0.0);
+          for (int k = 0; k < 4; k++) p += normalize(d0 + pull * t * (float(k) + 0.5) * 0.25 * 2.0);
+          at = root + p * len * 0.25;
+        } else at = root + (len > 0.0 ? off * (len / max(length(off), 1e-5)) : vec3(0.0));
+        if (len > 0.0) at += normal * uThick * (1.0 - 0.5 * t);
+        vec4 skinVertex = vec4(at, 1.0);
+        vec4 skinned = boneMatX * skinVertex * skinWeight.x + boneMatY * skinVertex * skinWeight.y;
+        transformed = (bindMatrixInverse * skinned).xyz;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vHair;\nuniform float uRain;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = vHair * (1.0 - 0.35 * uRain);')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.28, uRain);');
   };
-  m.customProgramCacheKey = () => (core ? 'brook-core-shadow' : 'brook-tendrils-shadow');
+  m.customProgramCacheKey = () => 'spirit-hair';
   return m;
 }
 
-/** Point a part's material at another set of maps (full or half size): the same kind of texture, no recompile. */
-export function useMaps(m: THREE.MeshStandardMaterial, maps: SpiritMaps['body']): void {
-  m.map = maps.color;
-  m.normalMap = maps.normal;
-  m.aoMap = maps.orm;
-  m.roughnessMap = maps.orm;
-}
-
-const HEART_VERTEX = /* glsl */ `
-uniform vec3 uHeartView;
-varying vec2 vUv;
-varying vec3 vView;
-varying vec3 vN;
-varying vec3 vSpiritWorld;
-#include <fog_pars_vertex>
-void main() {
-  vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-  vView = mvPosition.xyz;
-  vN = normalize(normalMatrix * normal);
-  vUv = uv;
-  vSpiritWorld = (modelMatrix * vec4(position, 1.0)).xyz;
-  gl_Position = projectionMatrix * mvPosition;
-  #include <fog_vertex>
-}`;
-
-const HEART_FRAGMENT = /* glsl */ `
-#include <common>
-#include <lights_pars_begin>
-uniform sampler2D map;
-uniform vec3 uLight;
-uniform float uHeart;
-uniform float uHeartK;
-uniform vec3 uHeartView;
-varying vec2 vUv;
-varying vec3 vView;
-varying vec3 vN;
-${MIST_HAZE}
-#include <fog_pars_fragment>
-void main() {
-  vec4 husk = texture2D(map, vUv);
-  vec3 rd = normalize(vView);
-  // How close the eye's line passes to the heart's middle: the kernel glowing through the husk.
-  float d = length(cross(rd, uHeartView)) / max(uHeartK, 0.05);
-  float kernel = exp(-pow(d / 0.075, 2.0)) * 1.6 + exp(-pow(d / 0.17, 2.0)) * 0.55;
-  float facing = abs(dot(normalize(vN), -rd));
-  // The membrane between the veins glows; the veins and ribs stay dark against it.
-  float membrane = pow(clamp(husk.a * 2.0 - 1.0, 0.0, 1.0), 1.4);
-  vec3 light = mix(uLight, vec3(1.0), clamp(kernel * 0.45, 0.0, 0.8));
-  vec3 c = light * uHeart * membrane * (0.18 + 0.35 * facing + kernel);
-  // By day the husk's own colours show a little (lit by the sky).
-  vec3 sky = ambientLightColor;
-  #if NUM_HEMI_LIGHTS > 0
-    sky += hemisphereLights[0].skyColor;
-  #endif
-  c += husk.rgb * sky * 0.12;
-  gl_FragColor = vec4(c, 1.0);
-  gl_FragColor.rgb = mix(gl_FragColor.rgb, spiritHazeColour(), spiritHaze() * 0.6);
-  #include <fog_fragment>
-}`;
-
-/** The heart's lantern: light of its own (no lighting but the sky on its husk by day). */
-export function heartMaterial(u: SpiritUniforms, heartU: { uHeart: { value: number } }, maps: SpiritMaps['body']): THREE.ShaderMaterial {
+/** The lantern: light with something moving in it, brightest where the eye looks through its thickest part. */
+export function heartMaterial(u: SpiritUniforms, glow: { value: number }): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: {
-      ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
-      ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),
-      map: { value: maps.color },
-      uLight: u.uLight,
-      uHeart: heartU.uHeart,
-      uHeartK: u.uHeartK,
-      uHeartView: u.uHeartView,
-      uMist: u.uMist,
-      uMistR: u.uMistR,
-      uMistFront: u.uMistFront,
-      uMistTint: u.uMistTint,
-    },
-    vertexShader: HEART_VERTEX,
-    fragmentShader: HEART_FRAGMENT,
     fog: true,
-    lights: true,
+    uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), uLight: u.uLight, uTime: u.uTime, uGlow: glow, uBox: { value: new THREE.Matrix4() } },
+    vertexShader: /* glsl */ `
+      uniform mat4 uBox;
+      varying vec3 vAt;
+      varying vec3 vN;
+      varying vec3 vEye;
+      #include <fog_pars_vertex>
+      void main() {
+        vAt = (uBox * vec4(position, 1.0)).xyz;
+        vec4 mvPosition = modelViewMatrix * vec4(vAt, 1.0);
+        vN = normalMatrix * normal;
+        vEye = -mvPosition.xyz;
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uLight;
+      uniform float uTime;
+      uniform float uGlow;
+      varying vec3 vAt;
+      varying vec3 vN;
+      varying vec3 vEye;
+      #include <common>
+      #include <fog_pars_fragment>
+      ${NOISE}
+      void main() {
+        float facing = clamp(dot(normalize(vN), normalize(vEye)), 0.0, 1.0);
+        // Two slow swirls against each other, and dark veins that open and close.
+        vec3 q = vAt * vec3(6.0, 4.0, 6.0) + vec3(0.6 * sin(uTime * 0.5), -uTime * 0.55, 0.6 * cos(uTime * 0.4));
+        float a = spiritNoise(q + 1.7 * spiritNoise(q * 0.6 - uTime * 0.3));
+        float vein = smoothstep(0.02, 0.16, abs(spiritNoise(vAt * vec3(9.0, 3.5, 9.0) + vec3(0.0, uTime * 0.12, 3.0)) - 0.5));
+        float body = (0.20 + 1.5 * a * a) * (0.35 + 0.65 * vein) * (0.25 + 1.1 * pow(facing, 1.4));
+        vec3 c = mix(uLight * uLight, uLight + vec3(0.2), smoothstep(0.35, 1.3, body));
+        gl_FragColor = vec4(c * body * uGlow, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }`,
   });
 }
 
-/** The leaves of the ring: the body's maps, outline cut by alpha, each its own leaf by `aLeaf` (0 oak .. 3 alder). */
-export function leafMaterial(maps: SpiritMaps['body']): THREE.MeshStandardMaterial {
-  const m = new THREE.MeshStandardMaterial({ map: maps.color, normalMap: maps.normal, roughness: 0.75, metalness: 0, side: THREE.DoubleSide, alphaTest: 0.5 });
-  m.onBeforeCompile = (s) => {
-    s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aLeaf;')
-      .replace(
-        '#include <uv_vertex>',
-        `#include <uv_vertex>
-#ifdef USE_MAP
-  vMapUv.x += aLeaf * 0.125;
-#endif
-#ifdef USE_NORMALMAP
-  vNormalMapUv.x += aLeaf * 0.125;
-#endif`,
-      );
-    // Leaves let the light through: lit a little from behind too.
-    s.fragmentShader = s.fragmentShader.replace(
-      '#include <emissivemap_fragment>',
-      `#include <emissivemap_fragment>
-#if NUM_DIR_LIGHTS > 0
-  totalEmissiveRadiance += directionalLights[0].color * diffuseColor.rgb * 0.12 * pow(clamp(dot(normalize(-vViewPosition), directionalLights[0].direction), 0.0, 1.0), 2.0);
-#endif`,
-    );
-  };
-  m.customProgramCacheKey = () => 'brook-leaf';
-  return m;
+/** The eyes: a small light deep in each hole, shut from above and below, turned towards what it watches. */
+export function eyeMaterial(u: SpiritUniforms, own: Record<string, { value: unknown }>): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    fog: true,
+    uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), uLight: u.uLight, uTime: u.uTime, ...own },
+    vertexShader: /* glsl */ `
+      attribute vec4 aMid;
+      uniform float uOpen;
+      uniform vec2 uLook;
+      varying vec3 vN;
+      varying vec3 vEye;
+      #include <fog_pars_vertex>
+      void main() {
+        vec3 p = position - aMid.xyz;
+        p.y *= uOpen;
+        p += aMid.xyz + vec3(uLook * aMid.w * 0.45, 0.0);
+        vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
+        vN = normalMatrix * normal;
+        vEye = -mvPosition.xyz;
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uLight;
+      uniform float uTime;
+      uniform float uGlow;
+      uniform float uOpen;
+      varying vec3 vN;
+      varying vec3 vEye;
+      #include <common>
+      #include <fog_pars_fragment>
+      void main() {
+        float facing = clamp(dot(normalize(vN), normalize(vEye)), 0.0, 1.0);
+        float body = (0.25 + 0.9 * facing * facing) * smoothstep(0.02, 0.4, uOpen);
+        vec3 c = mix(uLight * uLight, vec3(1.0), 0.25 * smoothstep(0.8, 1.0, facing));
+        gl_FragColor = vec4(c * body * uGlow, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }`,
+  });
+}
+
+/** A soft dark patch on the ground under it (Low and phones, where it casts no shadow). */
+export function patchMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: { uDark: { value: 0 } },
+    vertexShader: 'varying vec2 vUv;\nvoid main() {\n  vUv = uv;\n  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);\n}',
+    fragmentShader: 'uniform float uDark;\nvarying vec2 vUv;\nvoid main() {\n  float r = length(vUv * 2.0 - 1.0);\n  gl_FragColor = vec4(0.0, 0.0, 0.0, uDark * pow(1.0 - smoothstep(0.0, 1.0, r), 1.6));\n}',
+    transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+  });
 }

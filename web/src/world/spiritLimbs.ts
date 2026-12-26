@@ -1,89 +1,23 @@
 import * as THREE from 'three';
 
 /**
- * How the brook spirit's limbs move (world/brookSpirit.ts draws them): the numbers only, no drawing, no rules.
+ * How the Brook Spirit carries its weight (world/spiritPose.ts puts the bones there): the numbers only, no drawing.
  *
- * - `reachBend`: the bend that puts a tendril's tip on a point. A tendril's curve is a few numbers a frame (its angle
- *   along its length: a0 + a1 s + a curl at the tip + a wave), summed in ten steps in the vertex shader. Those steps lie
- *   in one plane, so the tip can be placed exactly: bend the arm until its chord has the right length (a search), then
- *   turn the whole of it so the chord points at the spot, and stretch it by what is left.
- * - `Gait`: it walks on its five back tendrils. Each tip stays where it stands in the world while the body moves over
- *   it; once its home has moved too far from it, it lifts, swings over and plants, never two neighbours at once.
+ * - `Gait`: it walks on its two arms and its two feet. Each stays where it stands in the world while the body moves over
+ *   it; once its home has moved too far from it, the weight goes off it, it lifts, swings over and plants. Never two
+ *   neighbours at once.
  * - `Sway`: the body on springs: a hit, a blow landing or a heavy step pushes it, it swings back past the middle and
  *   settles.
  */
-
-/** A tendril's frame as it was modelled: straight from its root along `dir`. */
-export interface LimbFrame {
-  root: THREE.Vector3;
-  dir: THREE.Vector3;
-  up: THREE.Vector3;
-  side: THREE.Vector3;
-  length: number;
-}
-
-/** What `reachBend` sets: the shader's a0 (turn at the root), a1 (bend along it), b0 (sideways) and stretch. */
-export interface LimbPose {
-  a0: number;
-  a1: number;
-  b0: number;
-  stretch: number;
-}
-
-export const STEPS = 10;
-/** How far a tendril gives (its length over its modelled length). */
-export const STRETCH = { min: 0.8, max: 1.32 };
 
 const smooth = (x: number, a: number, b: number): number => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
 
-/** The chord of a bend with its root straight ahead: how long (of an arm of 1) and how far down it points. */
-export function chord(a1: number, curl: number, wa = 0, phase = 0): { length: number; angle: number } {
-  let x = 0;
-  let y = 0;
-  for (let k = 0; k < STEPS; k++) {
-    const s = (k + 0.5) / STEPS;
-    const al = a1 * s + curl * smooth(s, 0.55, 1) + wa * s * (Math.sin(5 * s - phase) + 0.45 * Math.sin(2.3 * s - 0.55 * phase));
-    x += Math.cos(al);
-    y += Math.sin(al);
-  }
-  return { length: Math.hypot(x, y) / STEPS, angle: Math.atan2(y, x) };
-}
-
-const W = new THREE.Vector3();
-
-/**
- * The bend that puts limb `f`'s tip on `target` (both in the body's own space): arched up over the way there, its tip
- * curled by `curl` (below 0: laid flat along the ground). `least`: the least it is bent, so it never looks like a rod.
- */
-export function reachBend(f: LimbFrame, target: THREE.Vector3, curl: number, least: number, out: LimbPose): LimbPose {
-  W.copy(target).sub(f.root);
-  const d = Math.max(W.length(), 1e-3);
-  const want = d / f.length;
-  // More bend, shorter chord: halve the range until the chord fits the arm at its own length.
-  let lo = least;
-  let hi = 5;
-  if (chord(lo, curl).length > want) {
-    for (let i = 0; i < 12; i++) {
-      const mid = (lo + hi) / 2;
-      if (chord(mid, curl).length > want) lo = mid;
-      else hi = mid;
-    }
-  }
-  const c = chord(lo, curl);
-  const down = Math.asin(Math.min(1, Math.max(-1, -W.dot(f.up) / d)));
-  out.a1 = lo;
-  out.a0 = down - c.angle;
-  out.b0 = Math.atan2(W.dot(f.side), W.dot(f.dir));
-  out.stretch = Math.min(STRETCH.max, Math.max(STRETCH.min, want / Math.max(c.length, 1e-3)));
-  return out;
-}
-
 /** A limb it walks on. */
 export interface Foot {
-  /** Which tendril */
+  /** Which limb */
   arm: number;
   /** Where its tip is in the world */
   at: THREE.Vector3;
@@ -93,10 +27,12 @@ export interface Foot {
   t: number;
   /** s since it last planted */
   stood: number;
+  /** s until it lifts: the weight goes off it first (0: it isn't about to) */
+  wait: number;
 }
 
 /** s a step takes, how far a home may run ahead of its foot, how high a foot lifts (m), s it stands still at most. */
-const STEP = { time: 0.46, far: 1.35, torn: 3.2, lift: 1.15, restless: 5.5 };
+const STEP = { time: 0.46, far: 1.35, torn: 3.2, lift: 1.15, restless: 5.5, wait: 0 };
 
 export class Gait {
   readonly feet: Foot[];
@@ -104,8 +40,11 @@ export class Gait {
   private home = new THREE.Vector3();
   private time = 0;
 
-  constructor(arms: readonly number[]) {
-    this.feet = arms.map((arm) => ({ arm, at: new THREE.Vector3(), from: new THREE.Vector3(), to: new THREE.Vector3(), t: 1, stood: 0 }));
+  private readonly how: typeof STEP;
+
+  constructor(arms: readonly number[], how: typeof STEP = STEP) {
+    this.how = how;
+    this.feet = arms.map((arm) => ({ arm, at: new THREE.Vector3(), from: new THREE.Vector3(), to: new THREE.Vector3(), t: 1, stood: 0, wait: 0 }));
   }
 
   /** Forget where the feet stand (it came up elsewhere): the next step puts them under it. */
@@ -125,6 +64,7 @@ export class Gait {
    */
   step(dt: number, home: (arm: number, out: THREE.Vector3) => void, lead: THREE.Vector3, restless: boolean, planted?: (foot: Foot) => void): void {
     this.time += dt;
+    const STEP = this.how;
     const h = this.home;
     if (!this.placed) {
       this.placed = true;
@@ -134,6 +74,7 @@ export class Gait {
         f.to.copy(f.at);
         f.t = 1;
         f.stood = i * 1.1;
+        f.wait = 0;
       });
       return;
     }
@@ -155,10 +96,18 @@ export class Gait {
       f.stood += dt;
       home(f.arm, h);
       const off = Math.hypot(h.x - f.at.x, h.z - f.at.z);
-      const next = this.feet[(i + 1) % n].t < 1 || this.feet[(i + n - 1) % n].t < 1;
+      const busy = (g: Foot) => g.t < 1 || g.wait > 0;
+      const next = busy(this.feet[(i + 1) % n]) || busy(this.feet[(i + n - 1) % n]);
       const due = off > STEP.far || (restless && f.stood > STEP.restless + 1.7 * Math.sin(i * 4.1 + this.time * 0.1));
       if (off > STEP.torn * 3) f.at.copy(h); // carried off: no step can catch up
-      else if (off > STEP.torn || (due && !next && this.lifted < 2)) {
+      else if (f.wait > 0 || off > STEP.torn || (due && !next && this.lifted < 2)) {
+        // Its weight off it first; at a run there is no time for that.
+        if (STEP.wait > 0 && off < STEP.torn) {
+          if (f.wait <= 0) f.wait = STEP.wait;
+          f.wait -= dt;
+          if (f.wait > 0) return;
+        }
+        f.wait = 0;
         f.from.copy(f.at);
         f.to.set(h.x + lead.x * STEP.time * 1.4, h.y, h.z + lead.z * STEP.time * 1.4);
         f.t = 0;

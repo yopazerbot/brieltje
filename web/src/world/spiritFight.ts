@@ -12,7 +12,7 @@ import { paintball } from '../paintball';
 import { key, type Control } from '../shortcuts';
 import { SpiritLine, type SpiritTone } from '../ui/spiritLine';
 import { gunModel, gunsReady, SPECS, type WeaponId } from '../weapon';
-import { BrookSpirit, loadBrookSpirit, prepareSpiritLight, spiritLightFits, type SpiritTell, type SpiritThud } from './brookSpirit';
+import { BrookSpirit, loadBrookSpirit, prepareSpiritLight, spiritLightFits, type SpiritTell, type SpiritThud, type StrikeKind } from './brookSpirit';
 import { daylight } from './daylight';
 import { hitBoxMaterial } from './hitBox';
 import type { Prism } from './houseData';
@@ -98,6 +98,8 @@ export interface SpiritMe {
 
 const HEART_PARTS = new Set(['open', 'stun']);
 const UNDER = new Set(['sink', 'under', 'rise']);
+/** How its body does each attack of the fight (world/spiritPose.ts) */
+const STRIKES: Record<string, StrikeKind> = { sweep: 'slam', bolt: 'throw', pool: 'roots' };
 
 /** Whether the heart takes hits in view `v` (the server's rule, shared/brookSpirit.mjs heartOpen, without the grace). */
 function heartOpenIn(v: SpiritView): boolean {
@@ -156,7 +158,7 @@ export class SpiritFight {
   quiet = false;
   readonly lightBoxes: THREE.Mesh[];
   private heart = new THREE.Vector3();
-  private readonly tell: SpiritTell = { kind: 'sweep', at: new THREE.Vector3(), left: 0, len: 1 };
+  private readonly tell: SpiritTell = { kind: 'slam', at: new THREE.Vector3(), left: 0, len: 1 };
   private prev: { mode: string; act: string; lights: number; hp: number; pools: number; hurtAt: number } | null = null;
   private lastShot: THREE.Vector3 | null = null;
   private pending = new Map<WeaponId, Map<number, number>>();
@@ -600,8 +602,11 @@ export class SpiritFight {
     const show = !!v && !absent && !this.quiet && dist < (look?.group.visible ? HIDE : SHOW);
     if (look) {
       if (this.lookLow !== me.low) {
-        this.lookLow = me.low;
-        look.setLook(me.low ? 'low' : 'high');
+        // Low's model has no near one and other maps: the other look is made anew (its files are fetched once).
+        look.dispose();
+        this.look = null;
+        this.making = false;
+        return;
       }
       if (look.group.visible && !show && this.lamp) this.lamp.intensity = 0; // hidden: its light goes out with it
       look.group.visible = show;
@@ -612,7 +617,7 @@ export class SpiritFight {
     if (v && show) {
       const L = spiritLook(v, now, SPIRIT);
       if (look) {
-        look.group.position.set(L.x, L.y, L.z);
+        look.group.position.set(L.x, this.host.ground(L.x, L.z) + SPIRIT.up, L.z);
         look.group.rotation.y = L.facing;
         look.open = L.open;
         look.shield = L.shield;
@@ -679,7 +684,7 @@ export class SpiritFight {
    */
   private async make(low: boolean): Promise<void> {
     this.making = true;
-    const model = await loadBrookSpirit(undefined, this.host.renderer);
+    const model = await loadBrookSpirit(low ? 'low' : 'high', this.host.renderer);
     if (!model) return; // no model: the fight still runs, its lights and tells show
     const look = new BrookSpirit(model, low ? 'low' : 'high', this.lit);
     this.lookLow = low;
@@ -752,7 +757,7 @@ export class SpiritFight {
       const len = actLength(SPIRIT, v) || 1;
       const left = Math.min(len, Math.max(0, (v.ms - (now - v.at)) / 1000));
       this.tell.at.set(v.tx, this.host.ground(v.tx, v.tz), v.tz);
-      look.tell = Object.assign(this.tell, { kind: v.act, len, left });
+      look.tell = Object.assign(this.tell, { kind: STRIKES[v.act], len, left });
     } else look.tell = null;
     look.asleep = v.mode === 'asleep';
     look.down = v.mode === 'apart' || (v.mode === 'fight' && v.act === 'stun') ? 1 : 0;
