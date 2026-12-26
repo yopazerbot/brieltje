@@ -11,3 +11,8 @@ test('the button for the next game wraps and no column grows past its share', ()
   assert.match(css, /^\.cols > \* \{ min-width: 0; \}/m);
   assert.ok(css.indexOf('#next {') > css.indexOf('white-space: nowrap;'), 'after the pills\' own rule');
 });
+
+test('the chip at the top names the Zombies rooms and the duel before it says free play', () => {
+  const line = file('host.js').split('\n').find((l) => l.includes("$('chip-game').textContent"));
+  assert.ok(line.indexOf('v.duel ?') > 0 && line.indexOf('v.duel ?') < line.indexOf('Free play'));
+});

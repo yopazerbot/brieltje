@@ -175,7 +175,7 @@
     $('chip-doors').className = `chip${v.locked ? ' warn' : ''}${v.knocking.length ? ' pulse' : ''}`;
     const m = v.mode;
     const title = m.flag?.assault ? KINDS.assault : KINDS[m.kind];
-    $('chip-game').textContent = v.countdown ? `⏱ ${KINDS[v.countdown.kind]} in ${Math.ceil(v.countdown.ms / 1000)} s` : m.kind === 'free' ? '🎮 Free play' : `🎮 ${title}${m.flag?.assault ? ` · round ${m.flag.assault.round}` : ''}${m.ms ? ` · ${clock(m.ms)}` : ''}`;
+    $('chip-game').textContent = v.countdown ? `⏱ ${KINDS[v.countdown.kind]} in ${Math.ceil(v.countdown.ms / 1000)} s` : v.duel ? `🎮 ${KINDS[v.duel.kind === 'rooms' ? 'rooms' : 'duel']}${v.duel.phase === 'done' ? ' · over' : v.duel.ms ? ` · ${clock(v.duel.ms)}` : ''}` : m.kind === 'free' ? '🎮 Free play' : `🎮 ${title}${m.flag?.assault ? ` · round ${m.flag.assault.round}` : ''}${m.ms ? ` · ${clock(m.ms)}` : ''}`;
     $('chip-server').textContent = last ? `${LEVELS[worst].icon} Server: ${LEVELS[worst].word.toLowerCase()}` : '… Server';
     $('chip-server').className = `chip ${last ? LEVELS[worst].cls : ''}`;
 
