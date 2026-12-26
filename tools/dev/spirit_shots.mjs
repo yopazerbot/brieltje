@@ -490,7 +490,7 @@ async function pictures() {
   }
 }
 
-/** What the fight's drawing costs: a shell up with its lights, its tells showing; with and without, alternating. */
+/** What it costs to draw, by turns: all of it (its body 12 m away, a shell's lights, its warnings), its body alone, nothing of it. */
 async function bench() {
   await startGame(b, o.url, { noAsk: true });
   await b.evaluate('briel.three.holdQuality(true)', false);
@@ -509,18 +509,15 @@ async function bench() {
     if (o.out) await b.screenshot(join(o.out, `bench-${q}.png`));
     const posed = await b.evaluate('({ motes: briel.spirit.fight.fx.motes.count, view: briel.spirit.state().view })', false);
     log(`${q} pose: ${posed.motes} motes, ${JSON.stringify(posed.view && { act: posed.view.act, lights: posed.view.lights, pools: posed.view.pools })}`);
-    const sets = [];
     await b.evaluate(`briel.bench(${Number(o.frames)})`, false); // warm-up
-    for (let r = 0; r < Number(o.runs) * 2; r++) {
-      const on = r % 2 === 0;
+    const took = { all: [], body: [], nothing: [] };
+    for (let r = 0; r < Number(o.runs); r++) for (const what of r % 2 ? ['nothing', 'body', 'all'] : ['all', 'body', 'nothing']) {
       // Shown or not, and timed in the same breath: the game's own frame would show it again in between.
-      const ms = await b.evaluate(`(() => { briel.spirit.fight.fx.group.visible = ${on}; return briel.bench(${Number(o.frames)}).msPerFrame; })()`, false);
-      sets.push({ on, ms });
+      took[what].push(await b.evaluate(`(() => { const f = briel.spirit.fight; f.fx.group.visible = ${what === 'all'}; f.look.group.visible = ${what !== 'nothing'}; return briel.bench(${Number(o.frames)}).msPerFrame; })()`, false));
     }
-    const pick = (on) => sets.filter((x) => x.on === on).map((x) => x.ms);
-    const avg = (a) => a.reduce((x, y) => x + y, 0) / a.length;
-    log(`${q}: with ${pick(true).join(', ')} ms (mean ${avg(pick(true)).toFixed(2)}) | without ${pick(false).join(', ')} ms (mean ${avg(pick(false)).toFixed(2)}) | motes ${await b.evaluate('briel.spirit.fight.fx.motes.count', false)}`);
-    await b.evaluate('briel.spirit.fight.fx.group.visible = true; briel.spirit.hold(false); briel.spirit.reset()', false);
+    const middle = (a) => [...a].sort((x, y) => x - y)[a.length >> 1];
+    log(`${q}: ` + Object.entries(took).map(([k, a]) => `${k} ${middle(a).toFixed(2)} ms (${Math.min(...a).toFixed(2)} to ${Math.max(...a).toFixed(2)})`).join(' | ') + ` | it costs ${(middle(took.all) - middle(took.nothing)).toFixed(2)} ms, its body ${(middle(took.body) - middle(took.nothing)).toFixed(2)}`);
+    await b.evaluate('briel.spirit.fight.fx.group.visible = briel.spirit.fight.look.group.visible = true; briel.spirit.hold(false); briel.spirit.reset()', false);
   }
 }
 

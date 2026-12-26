@@ -7,7 +7,7 @@
 // shader inside that first draw, some 100 ms in which nothing at all is drawn. Drawn once ahead (src/world/drawAhead.ts) or
 // given as floats, it costs nothing in play.
 //
-//   node tools/dev/late_shaders.mjs [--url http://localhost:5200/] [--port 9447] [--preset high] [--parts home,ride,guns,hits,places,hearts,toys,church,market,sky,zombies] [--places]
+//   node tools/dev/late_shaders.mjs [--url http://localhost:5200/] [--port 9447] [--preset high] [--parts home,ride,guns,hits,places,hearts,toys,church,market,spirit,sky,zombies] [--places]
 //   --places: also whether all that is drawn on this tour stands where three.js has it (places.mjs); slower
 //
 // Needs a page with window.briel (the dev server, or a build made with NODE_ENV=development), about 5 minutes for all of it.
@@ -20,8 +20,9 @@ import { atStall, BEFORE } from '../../web/shared/marketPeople.mjs';
 import { BOARDS, DRUMS, KEYBOARDS, KICKERS, POOLS, SWITCHES, throwSpot } from '../../web/shared/toyPlaces.mjs';
 import { launch, options, startGame } from './cdp.mjs';
 import { SAID, told, WATCH } from './places.mjs';
+import { show } from './spirit_show.mjs';
 
-const o = options({ url: 'http://localhost:5200/', port: '9447', preset: 'high', parts: 'home,ride,guns,hits,places,hearts,toys,church,market,sky,zombies', places: false });
+const o = options({ url: 'http://localhost:5200/', port: '9447', preset: 'high', parts: 'home,ride,guns,hits,places,hearts,toys,church,market,spirit,sky,zombies', places: false });
 const parts = o.parts.split(',');
 
 /** In the page, as soon as the renderer is there: __late, what was drawn with a program linked in that very draw. */
@@ -239,6 +240,11 @@ try {
     ]) await step(`on the roofs: ${what}`, `briel.teleport(${x}, ${z}, ${y}, Math.atan2(${x - tx}, ${z - tz}), 0); briel.hold(${hold ? '{ moveY: 1 }' : 'null'});`, ms);
     await step('off them', 'briel.hold(null);', 500);
     for (const k of ['stairs[8]', 'loft', 'stairs[40]', 'bells', 'roof', 'pad']) await step(`the tower: ${k}`, go(`c.anchors.${k}`), 4500);
+  }
+  if (parts.includes('spirit')) {
+    // The Brook Spirit in its wood, fetched when you come near: asleep, waking, each attack, a limp arm, its light, its end.
+    await step('to the wood by the brook', 'briel.teleport(-46, 466, briel.world.groundAt(-46, 466, -4, 0).y, 0.8, 0);', 15000);
+    await show(b, { log: () => {}, wait: 2, shot: (name) => step(`the Brook Spirit: ${name}`, '', 400) });
   }
   if (parts.includes('sky')) {
     await step('the street again', 'at(640, 165, 0.15);', 4000);
