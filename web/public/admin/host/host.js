@@ -221,7 +221,7 @@
     else {
       const side = (k) => (m.names?.[k] ? TEAM_NAMES[m.names[k]] : k === 'house' ? 'House' : 'Bungalow'); // the evening's names when its teams play it
       const extra = m.flag?.assault ? assaultLine(m.flag.assault) : m.kind === 'teams' && m.score ? ` · ${side('house')} ${m.score.house} – ${m.score.bungalow} ${side('bungalow')} (to ${m.goal})${m.open && m.starts ? ` · ${side('house')} from ${startName(m.starts.house.spot ? `near.${m.starts.house.place}` : m.starts.house.place)}, ${side('bungalow')} from ${startName(m.starts.bungalow.spot ? `near.${m.starts.bungalow.place}` : m.starts.bungalow.place)}` : ''}` : m.kind === 'zombies' && m.zombies ? ` · wave ${m.zombies.wave ?? ''}` : m.kind === 'flag' && m.score ? ` · Blue ${m.score.blue} – ${m.score.red} Red${m.flag?.sudden ? ' · sudden death' : ''}` : '';
-      now.replaceChildren(el('b', { text: title ?? m.kind }), el('span', { text: `${m.phase === 'done' ? ' · over' : ''}${m.ms ? ` · ${clock(m.ms)} left` : ''}${extra}${m.look ? ` · ${LOOKS[m.look] ?? m.look}` : ''}` }), m.result ? el('p', { class: 'muted', text: m.result }) : null);
+      now.replaceChildren(el('b', { text: title ?? m.kind }), el('span', { text: `${m.phase === 'done' ? ' · over' : ''}${m.ms ? ` · ${clock(m.ms)} left` : ''}${extra}${m.look ? ` · ${LOOKS[m.look] ?? m.look}` : ''}` }), ...(m.result ? [el('p', { class: 'muted', text: m.result })] : [])); // (a null here was written out: "Paintnull")
     }
     // The Zombies duel, or Zombies in rooms (server/duel.mjs): every room's waves; Stop ends them all at once.
     if (v.duel && !v.countdown) {

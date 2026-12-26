@@ -104,3 +104,7 @@ test('five ticks of Part 2 in a row are five, and stay ticked while they wait', 
   const html = file('index.html');
   assert.ok(html.indexOf('/admin/host/presses.js') < html.indexOf('/admin/host/part2.js'));
 });
+
+test('a running game without a result yet has no "null" behind its look', () => {
+  assert.doesNotMatch(file('host.js'), /replaceChildren\([^\n]*: null\);/);
+});
