@@ -44,6 +44,21 @@ test('the lever turns it on and off for everyone in the church and on the square
   assert.deepEqual(take().map((m) => [m.to, m.s.ms]), [['ann', -1], ['ben', -1], ['cis', -1], ['dee', -1]]);
 });
 
+test('everybody near it hears every four seconds how far it is: a page that was busy as it began catches up', () => {
+  const { say, take, toys } = setUp('ann', ['ben', -8, 0], ['dee', -CHURCH_HEARD - 12, 0]);
+  say('ann', { on: 1 }, 10_000);
+  take();
+  for (let now = 10_050; now <= 22_100; now += 50) toys.tick(now);
+  const said = take();
+  const heard = [0, ...said.filter((m) => m.to === 'ben').map((m) => m.s.ms), 12_100];
+  assert.ok(heard.length > 4 && heard.every((ms, i) => !i || (ms > heard[i - 1] && ms - heard[i - 1] <= 4000)), heard.join(' '));
+  assert.ok(said.every((m) => m.to !== 'dee' && !m.e), 'nobody further, and nobody is said to have pulled it');
+  say('ann', { on: 0 }, 23_000);
+  take();
+  for (let now = 23_050; now < 40_000; now += 50) toys.tick(now);
+  assert.deepEqual(take(), [], 'and no more once it is over');
+});
+
 test('position forgery: only from behind the altar, on foot, alive, on the choir\'s floor, and in free play', () => {
   const { say, take, move, game } = setUp('ann');
   const p = game.players.get('ann');
@@ -138,7 +153,7 @@ test('he greets who the server has near him: everybody sees the same one, and no
   Object.assign(game.players.get('ben').state, { x: j.x + 1, z: j.z, y: j.y });
   take();
   for (let t = 10_050; t < 10_000 + ms + 500; t += 50) toys.tick(t);
-  const said = take().filter((m) => m.at === 'church-party');
+  const said = take().filter((m) => m.at === 'church-party' && m.s.h); // (before it only how far it is)
   assert.deepEqual(said.map((m) => [m.to, m.s.h]), [['ann', ['ben', 0]], ['ben', ['ben', 0]]]);
 });
 

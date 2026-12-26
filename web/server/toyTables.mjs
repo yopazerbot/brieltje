@@ -81,7 +81,7 @@ const SILENT = 180;
  * football); `enter`: how one joins it, when their name isn't all there is to it; `asleep`: who has left their place.
  * `regular`: somebody of the café plays against whoever is alone (shared/regular.mjs), and how their turn goes: what
  * everyone hears of it.
- * `rests`: nobody plays, but it goes on for whoever comes near; `heard`: m around it who hears of it, when that isn't HEAR.
+ * `again`: ms after which who is near hears once more how it stands. `rests`: nobody plays, but it goes on for whoever comes near; `heard`: m around it who hears of it, when that isn't HEAR.
  * `from`: whether somebody at (x, z) can get at it from there; `shut`: the host keeps it shut.
  * `notes`: an instrument, and which (shared/band.mjs playedOf); `sits`: m from its middle to be heard; `sounds`: how many a
  * second, and at once after a hitch.
@@ -137,7 +137,8 @@ const KINDS = {
   },
 };
 KINDS.church = {
-  ...KINDS.party, make: () => new ChurchParty(), heard: CHURCH_HEARD,
+  // (a page that was busy for a second as it began would stay that far behind the others: it dances with them again)
+  ...KINDS.party, make: () => new ChurchParty(), heard: CHURCH_HEARD, again: 4000,
   from: (x, z) => behindAltar(x, z, 0.35),
   shut: (game) => game.host?.churchShut === true,
 };
@@ -296,6 +297,10 @@ export class ToyTables {
           this.tell(e);
         }
         if (went && e.kind.runs) this.shows(e);
+      }
+      if (e.kind.again && e.game.on && now - Math.max(e.moved, e.said ?? 0) >= e.kind.again) {
+        e.said = now;
+        this.tell(e);
       }
       if (now < e.look || !(e.game.players.length || rests)) continue;
       e.look = now + LOOK_MS;

@@ -122,7 +122,7 @@ export class ChurchSwitch extends PartyLever<ChurchParty> {
     this.hi = Array.isArray(h) && typeof h[0] === 'string' && Number.isInteger(h[1]) ? [h[0], h[1] as number] : null;
     this.since = ms >= 0 ? now - ms / 1000 : null;
     if (this.since !== null) {
-      if (was !== null && Math.abs(was - this.since) < 0.25) this.since = was; // as it was: the way here took a little longer or shorter
+      if (was !== null && this.since > was - 0.25) this.since = was; // as it was: word of it can come late, never early
       if (was !== null) return;
       this.off = null;
       this.moves?.begin();
