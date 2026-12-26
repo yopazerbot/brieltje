@@ -45,6 +45,8 @@ export interface CafeSpec {
   rooms: Record<string, string>;
   /** The ground cut out from under its rooms, those rooms' rings, and how far under the floor the ground for walking lies */
   ground: { groundCuts: GroundCuts; rings: number[][][]; under: number };
+  /** m from its middle: its rooms are fetched (FETCH when left out) */
+  fetch?: number;
   /** Its number for the villagers who sit in it (tools/cafe_people.py) */
   people: number;
   /** How much brighter its lamps look through the windows from a dark street than from within (1: the same) */
@@ -276,6 +278,11 @@ export class CafeRooms {
     void deps.after.then(() => (this.playing = true));
   }
 
+  /** Whether its rooms are in and near enough to be drawn. */
+  get shown(): boolean {
+    return this.near;
+  }
+
   /** Its own blocks (not the tree huts' and what else is the place's), for the minimap's floor. */
   get blocks(): Prism[] {
     return this.cafe.prisms.filter((p) => p.lm === this.spec.id) as Prism[];
@@ -369,7 +376,7 @@ export class CafeRooms {
 
   /** Its rooms while the start still loads, for one beside it at (x, z) (main.ts roomsByTheStart): done once they are in, or failed. */
   early(x: number, z: number, fine: boolean): Promise<void> {
-    if (Math.hypot(x - this.middle.x, z - this.middle.z) >= FETCH) return Promise.resolve();
+    if (Math.hypot(x - this.middle.x, z - this.middle.z) >= (this.spec.fetch ?? FETCH)) return Promise.resolve();
     this.playing = true;
     return (this.job ??= this.bring(fine));
   }
@@ -537,7 +544,7 @@ export class CafeRooms {
    */
   update(dt: number, eye: THREE.Vector3, night: number, fine: boolean, fill: IndoorLight, now = performance.now() / 1000): void {
     const far = Math.hypot(eye.x - this.middle.x, eye.z - this.middle.z);
-    if (this.playing && far < FETCH && !this.job && this.failed < 5 && now > this.again && this.drawn?.fine !== fine) {
+    if (this.playing && far < (this.spec.fetch ?? FETCH) && !this.job && this.failed < 5 && now > this.again && this.drawn?.fine !== fine) {
       this.job = this.bring(fine);
     }
     if (this.deps.phone && far > LEAVE && this.drawn && !this.job) {

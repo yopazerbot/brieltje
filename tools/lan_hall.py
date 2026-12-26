@@ -110,6 +110,15 @@ def flat(at, out, w, h):
     return [spot(u + i * r[0] * w / 2, y + j * h / 2, d + i * r[1] * w / 2) for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
 
 
+def before(c, off=0.005):
+    """A screen's corners, so far before its panel towards who sits there: the panel's own glass is 2 mm out."""
+    (au, ay, ad), (bu, by, bd), (cu, cy, cd) = c[0], c[1], c[3]
+    p, q = (bu - au, by - ay, bd - ad), (cu - au, cy - ay, cd - ad)
+    n = (p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0])
+    k = math.copysign(off / math.hypot(*n), -n[2])                     # towards the street's side: they sit with their backs to it
+    return [tuple(v + k * m for v, m in zip(e, n)) for e in c]
+
+
 def seat(p):
     return [round(p["u"] + p["chair"][0], 3), round(p["d"] - plan.CHAIR - p["chair"][1], 3)]
 
@@ -119,7 +128,7 @@ PLACES = {
     "origin": list(plan.ORIGIN),
     "into": way(0, 1), "right": way(1, 0),                            # the way everyone looks, and their right hand
     "places": [{"k": p["kind"], "who": p["who"], "pic": p["pic"], "head": p["head"], "seat": spot(seat(p)[0], 0, seat(p)[1]),
-                **({"screen": [spot(*c) for c in plan.corners(p)], "keys": [spot(k[0], k[2], k[1]) for k in p["keys"]], "mouse": spot(p["mouse"][0], p["mouse"][2], p["mouse"][1])} if p["kind"] != "none" else {})}
+                **({"screen": [spot(*c) for c in before(plan.corners(p))], "keys": [spot(k[0], k[2], k[1]) for k in p["keys"]], "mouse": spot(p["mouse"][0], p["mouse"][2], p["mouse"][1])} if p["kind"] != "none" else {})}
                for p in plan.PLACES],
     "flats": {k: flat(*f) for k, f in plan.FLATS.items()},
     "lights": [spot(plan.RACK_LIGHTS["u"], y, plan.RACK_LIGHTS["d0"] + i * plan.RACK_LIGHTS["step"]) for y in plan.RACK_LIGHTS["y"] for i in range(plan.RACK_LIGHTS["n"])],

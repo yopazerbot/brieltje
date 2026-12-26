@@ -660,7 +660,7 @@ export class CafeRoomsLook {
     this.palette.needsUpdate = true;
     this.byDay = head.byDay ?? null;
     this.on = new Float32Array(head.rooms.length).fill(1);
-    const out = head.through.filter((t) => t[0] < 0 || t[1] < 0); // the windows and doors the sun comes in by
+    const out = head.through.filter((t, i) => (t[0] < 0 || t[1] < 0) && !head.sunless?.includes(i)); // the windows and doors the sun comes in by
     const v = (f: (s: PackHead['seen'][number]) => number[]) => head.seen.map((s) => new THREE.Vector3(...f(s)));
     this.uniforms = {
       spPalette: { value: this.palette }, spAt: { value: at }, spAxes: { value: new THREE.Vector4(...head.u, ...head.d) }, spGrain: { value: head.grain }, spTime: { value: 0 },

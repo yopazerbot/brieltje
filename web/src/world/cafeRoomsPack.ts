@@ -50,6 +50,8 @@ export interface PackHead {
   floors?: number[];
   /** A home: how far each room's lamps are on by day (0 to 1), hardly where the windows light it (tools/home_pack.py by_day) */
   byDay?: number[];
+  /** Which of `through` the sun never comes in by, a canopy or the next house before them: left out of its light */
+  sunless?: number[];
 }
 
 /** Triangles with all a corner needs: 28 bytes each. */

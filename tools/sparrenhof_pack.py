@@ -310,7 +310,7 @@ def pack(work, low):
     while PAD and not head["kinds"][-1]:                       # as long as the other café's list, for its shaders to be the same
         head["kinds"].pop()
     if hasattr(own, "in_shade"):
-        head["shade"] = own.in_shade(head["through"])         # openings to outside the sun never comes in by: the look counts them out
+        head["sunless"] = own.in_shade(head["through"])         # openings to outside the sun never comes in by: the look counts them out
     raw = json.dumps(head, separators=(",", ":")).encode() + b"\n" + b"".join(out.parts)
     path = OUT / f"{CAFE}_inside{'_low' if low else ''}.bin"
     path.write_bytes(gzip.compress(raw, 9, mtime=0))
