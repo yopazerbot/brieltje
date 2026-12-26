@@ -1015,7 +1015,7 @@ export class Weapon {
   /** A bullet hit one of the cats. */
   onCatHit: (index: number, point: THREE.Vector3) => void = () => {};
   onClownHit: (id: number, point: THREE.Vector3, spot?: Spot) => void = () => {};
-  /** A bullet or a pellet hit the Brook Spirit's part `part` (0 its heart, 1 to 8 a light; a hit box's `userData.spirit`). */
+  /** A bullet or a pellet hit the Brook Spirit's part `part` (0 its heart, 1 to 8 a light, 9 its club arm, 10 its hand arm; a hit box's `userData.spirit`). */
   onSpiritHit: (part: number, point: THREE.Vector3, w: WeaponId) => void = () => {};
   /**
    * The villagers take no rays (world/villagers.ts): this finds the one a shot along `ray` meets within `max`

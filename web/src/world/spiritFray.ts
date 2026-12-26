@@ -31,9 +31,40 @@ function quiet<T extends THREE.Object3D>(o: T): T {
 
 // ---- Marks in the ground
 
+/**
+ * Ground broken into plates, one tile of it: how far it is to the nearest crack (0 in it), and each plate's own number.
+ * A distance reads sharp at any size, so 128 x 128 is enough for cracks right under your feet.
+ */
+function plates(): THREE.DataTexture {
+  const n = 128, cells = 7;
+  const data = new Uint8Array(n * n * 2);
+  const at = (i: number, j: number, k: number) => 0.12 + 0.76 * hash(((i + cells) % cells) * 41.3 + ((j + cells) % cells) * 7.7 + k * 3.1);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const px = (x / n) * cells, py = (y / n) * cells, ci = Math.floor(px), cj = Math.floor(py);
+    let best = 99, bx = 0, by = 0, own = 0;
+    for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) {
+      const dx = i + at(i, j, 0) - px, dy = j + at(i, j, 1) - py, d = dx * dx + dy * dy;
+      if (d < best) [best, bx, by, own] = [d, dx, dy, at(i, j, 2)];
+    }
+    let gap = 9;
+    for (let i = ci - 2; i <= ci + 2; i++) for (let j = cj - 2; j <= cj + 2; j++) {
+      const dx = i + at(i, j, 0) - px, dy = j + at(i, j, 1) - py, ex = dx - bx, ey = dy - by, l = Math.hypot(ex, ey);
+      if (l > 1e-4) gap = Math.min(gap, ((dx + bx) * ex + (dy + by) * ey) / (2 * l));
+    }
+    data[(y * n + x) * 2] = Math.round(clamp(gap * 2, 0, 1) * 255);
+    data[(y * n + x) * 2 + 1] = Math.round(own * 255);
+  }
+  const tex = new THREE.DataTexture(data, n, n, THREE.RGFormat, THREE.UnsignedByteType);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.magFilter = tex.minFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 /** What lies on the ground takes the light the ground takes: the scene's own lights, its shadows and its fog. */
 const MARK_HEAD = /* glsl */ `
 uniform sampler2D uNoise;
+uniform sampler2D uPlates;
 uniform float uKind;
 uniform float uP;
 uniform float uAlpha;
@@ -45,6 +76,7 @@ uniform float uGlow;
 uniform vec3 uTint;
 varying vec2 vAt;
 varying float vNear;
+vec2 gTilt = vec2(0.0);
 float n(vec2 p) { return texture2D(uNoise, p).r; }`;
 const MARK_BODY = /* glsl */ `{
   bool disc = uKind == 1.0 || uKind == 3.0;
@@ -56,16 +88,18 @@ const MARK_BODY = /* glsl */ `{
   float b = n(q * 0.29 + 0.37);
   float c = n(q * 0.83 + 0.71);
   float reach = clamp(0.34 / uHalf, 0.10, 0.4);
-  float ragged = edge + (b - 0.5) * reach + (c - 0.5) * reach * 0.8;
+  // The plates it breaks into, about 60 cm, and the crumbs of them.
+  vec2 bent = q + (vec2(b, c) - 0.5) * 0.3;
+  vec2 plate = texture2D(uPlates, bent * 0.23).rg;
+  vec2 crumb = texture2D(uPlates, bent * 0.71 + 0.37).rg;
+  bool earthy = uKind < 1.5;
+  float end = disc ? 0.0 : max(0.0, 1.0 - (1.0 - vAt.x) * uLen / uHalf);
+  float ragged = max(edge, end) + (earthy ? (plate.g - 0.5) * 1.5 + (crumb.g - 0.5) * 0.5 : (b - 0.5) + (c - 0.5) * 0.8) * reach;
   float inside = smoothstep(1.02, 0.86, ragged);
   float come = disc ? 1.0 : smoothstep(uP * 1.6 + 0.02, uP * 1.6 - 0.1, vAt.x);
+  inside *= smoothstep(1.0, 0.93, max(edge, end));
   if (inside * come * uAlpha < 0.004) discard;
-  // Cracks: where the noise crosses its middle, wider as it comes; and a furrow along the edge.
-  float wide = mix(0.010, 0.040, uP) * (0.4 + 1.2 * n(q * 0.17 + 0.13));
-  float k = max(smoothstep(wide, 0.0, abs(a * 0.55 + b * 0.45 - 0.5)), 0.8 * smoothstep(wide, 0.0, abs(b * 0.6 + c * 0.4 - 0.5)));
-  float torn = smoothstep(0.38, 0.62, n(m * 0.21 + uSeed) * 0.6 + c * 0.4);
-  float rim = smoothstep(0.11, 0.02, abs(ragged - 0.86)) * mix(0.35, 1.0, torn);
-  float crack = max(k, rim);
+  float rim = smoothstep(0.11, 0.02, abs(ragged - 0.86));
   vec3 earth = mix(vec3(0.030, 0.021, 0.014), vec3(0.105, 0.075, 0.05), c);
   vec3 col;
   vec3 own = vec3(0.0);
@@ -86,13 +120,21 @@ const MARK_BODY = /* glsl */ `{
     own = uTint * uGlow * (0.25 + 1.5 * f + 1.6 * rim);
     al = (0.35 + 0.5 * f + 0.5 * rim);
   } else {
-    // Broken earth, pale where it is turned up along the cracks; what lives in it shows deep in them and runs outward.
-    float deep = max(smoothstep(wide * 0.42, 0.0, abs(a * 0.55 + b * 0.45 - 0.5)), torn * smoothstep(0.035, 0.0, abs(ragged - 0.86)));
-    float lip = smoothstep(wide * 3.2, wide * 1.2, abs(a * 0.55 + b * 0.45 - 0.5)) + rim;
+    // Broken earth: the plates part, tip and show their pale sides; what lives in it shows deep in the cracks and runs
+    // outward.
+    float wide = mix(0.05, 0.30, uP) * (0.35 + 1.3 * a) * smoothstep(1.05, 0.7, edge);
+    float crack = smoothstep(wide, wide * 0.55, plate.r);
+    float hair = smoothstep(0.16, 0.05, crumb.r) * (0.3 + 0.7 * uP);
+    // (Its light comes from below: the middle of a wide crack is bright, its sides only catch some of it.)
+    float deep = smoothstep(wide * 0.8, 0.0, plate.r);
+    deep *= deep * smoothstep(0.02, 0.2, wide);
+    float lip = smoothstep(wide + 0.16, wide, plate.r) * (1.0 - crack);
+    float way = plate.g * 47.0;
+    gTilt = vec2(cos(way), sin(way)) * 0.55 * uP * (1.0 - crack) + (vec2(b, c) - 0.5) * 0.5;
     float runs = disc ? 0.6 + 0.4 * sin(uTime * 7.0 - edge * 5.0) : 0.35 + 1.1 * smoothstep(0.55, 1.0, sin(vAt.x * uLen * 0.9 - uTime * 9.0) * 0.5 + 0.5);
-    col = earth * (1.0 + 0.9 * lip * c) * (1.0 - 0.85 * crack);
-    own = uTint * uGlow * deep * uP * (0.35 + 0.65 * c) * runs;
-    al = (0.42 + 0.3 * c) * (0.4 + 0.6 * uP) + crack * 0.6 + 0.25 * lip * uP;
+    col = earth * (0.75 + 0.6 * plate.g + 0.8 * lip * c) * (1.0 - 0.45 * hair) * (1.0 - 0.9 * crack);
+    own = uTint * mix(vec3(1.0), uTint, 0.5) * uGlow * deep * uP * (0.1 + 1.1 * c * c) * runs;
+    al = (0.35 + 0.35 * c) * (0.4 + 0.6 * uP) + 0.7 * crack + 0.3 * lip * uP + 0.2 * hair;
     if (disc) {
       // What falls here throws its shadow, darker as it comes.
       float sh = smoothstep(1.0, 0.2, edge / mix(1.3, 0.75, uP)) * uP;
@@ -111,7 +153,8 @@ function markMaterial(u: Record<string, { value: unknown }>): THREE.MeshLambertM
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec2 aAt;\nvarying vec2 vAt;\nvarying float vNear;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvAt = aAt;\nvNear = smoothstep(0.3, 1.2, -mvPosition.z);');
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>${MARK_HEAD}`).replace('#include <color_fragment>', `#include <color_fragment>\n${MARK_BODY}`);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>${MARK_HEAD}`).replace('#include <color_fragment>', `#include <color_fragment>\n${MARK_BODY}`)
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(normal + mat3(viewMatrix) * vec3(gTilt.x, 0.0, gTilt.y));');
   };
   m.customProgramCacheKey = () => 'spirit-mark';
   return m;
@@ -131,6 +174,7 @@ interface Mark {
 export class Marks {
   readonly group = new THREE.Group();
   private readonly marks: Mark[] = [];
+  private readonly plates = plates();
   private readonly nu: number;
   private readonly nv: number;
   /** How bright what glows is */
@@ -156,7 +200,7 @@ export class Marks {
       }
       geo.setIndex(index);
       const u: Mark['u'] = {
-        uNoise: { value: noise }, uKind: { value: 0 }, uP: { value: 0 }, uAlpha: { value: 1 }, uLen: { value: 1 }, uHalf: { value: 1 },
+        uNoise: { value: noise }, uPlates: { value: this.plates }, uKind: { value: 0 }, uP: { value: 0 }, uAlpha: { value: 1 }, uLen: { value: 1 }, uHalf: { value: 1 },
         uSeed: { value: 0 }, uTime: { value: 0 }, uGlow: { value: 1 }, uTint: { value: new THREE.Vector3(0.45, 1, 0.62) },
       };
       geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(n * 3).map((_, q) => (q % 3 === 1 ? 1 : 0)), 3));
@@ -251,6 +295,7 @@ export class Marks {
   }
 
   dispose(): void {
+    this.plates.dispose();
     for (const m of this.marks) {
       m.mesh.geometry.dispose();
       (m.mesh.material as THREE.Material).dispose();
@@ -772,51 +817,56 @@ export class Clods {
 
 // ---- The wave
 
-/** The brook's own water, brown-green and dark, lit as everything else is: the sky in it, foam in torn strings. */
+/** The brook's own water, brown-green, lit as everything else is: foam tumbling down its front, light through its lip, torn strings of foam behind. */
 function waveMaterial(u: Record<string, { value: unknown }>): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ transparent: true, side: THREE.DoubleSide, roughness: 0.16, metalness: 0 });
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, u);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec2 aAt;\nvarying vec2 vAt;\nvarying vec3 vW;')
+      .replace('#include <common>', '#include <common>\nattribute vec3 aAt;\nvarying vec3 vAt;\nvarying vec3 vW;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = aAt;\nvW = position;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform sampler2D uNoise;
         uniform float uTime;
         uniform float uFade;
-        varying vec2 vAt;
+        uniform vec2 uAcross;
+        // Across the wave, how high on it, and from its tail (0) over its lip (about 0.55) to its foot (1).
+        varying vec3 vAt;
         varying vec3 vW;
         vec3 spiritRipple = vec3(0.0);
         float spiritFoam = 0.0;`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         {
-          // The water runs up the front of it and over: the noise slides with it.
-          vec2 at = vW.xz * 0.30 + vec2(vW.y * 0.24 - uTime * 0.55, vW.y * 0.17 + uTime * 0.21);
+          // Metres across it and round its section: it comes over the lip and tumbles down the front.
+          vec2 at = vec2(dot(vW.xz, uAcross) * 0.36, vAt.z * 0.62 - uTime * 0.40);
           float a = texture2D(uNoise, at).r;
           float b = texture2D(uNoise, at * 2.7 + 0.31).r;
           float c = texture2D(uNoise, at * 6.1 + 0.77).r;
           spiritRipple = vec3(a - 0.5, 0.2 * (c - 0.5), b - 0.5) + 0.5 * vec3(c - 0.5, 0.0, texture2D(uNoise, at * 5.3).r - 0.5);
           float high = vAt.y;
-          // Foam: broken on the lip, a web of it behind and below.
-          float web = smoothstep(0.06, 0.0, abs(a * 0.5 + b * 0.5 - 0.5)) + 0.8 * smoothstep(0.045, 0.0, abs(b * 0.45 + c * 0.55 - 0.5));
-          float lip = smoothstep(0.86, 1.0, high + (b - 0.5) * 0.4) * smoothstep(0.42, 0.62, c * 0.55 + b * 0.45);
-          spiritFoam = clamp(lip + web * (0.10 + 0.35 * smoothstep(0.3, 0.95, high)), 0.0, 1.0);
-          diffuseColor.rgb = mix(vec3(0.010, 0.010, 0.006), vec3(0.052, 0.050, 0.026), high * high);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.36, 0.35, 0.30), spiritFoam * 0.8);
+          float front = smoothstep(0.50, 0.62, vAt.z);
+          float tumble = smoothstep(0.34, 0.66, a * 0.4 + b * 0.35 + c * 0.25 + 0.08 * high);
+          float web = smoothstep(0.07, 0.0, abs(a * 0.5 + b * 0.5 - 0.5)) + 0.7 * smoothstep(0.05, 0.0, abs(b * 0.45 + c * 0.55 - 0.5));
+          float behind = web * 0.75 * smoothstep(0.05, 0.5, vAt.z);
+          spiritFoam = clamp(mix(behind, tumble, front), 0.0, 1.0);
+          // Thin at the lip: the light comes through.
+          float lip = smoothstep(0.6, 1.0, high);
+          diffuseColor.rgb = mix(vec3(0.085, 0.078, 0.046), vec3(0.150, 0.150, 0.080), lip);
+          diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.17, 0.15, 0.11), vec3(0.58, 0.56, 0.49), smoothstep(0.25, 0.75, c * 0.6 + b * 0.4)), spiritFoam * 0.92);
           float ends = smoothstep(0.0, 0.16, vAt.x) * smoothstep(1.0, 0.84, vAt.x);
-          float thin = smoothstep(0.0, 0.3, high + (a - 0.5) * 0.3);
+          float thin = smoothstep(0.0, 0.3, high + (a - 0.5) * 0.45);
           diffuseColor.a = clamp((0.66 + 0.26 * thin + 0.3 * spiritFoam) * (0.25 + 0.75 * thin), 0.0, 0.96) * ends * uFade;
         }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.9, spiritFoam);')
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(normal + (viewMatrix * vec4(spiritRipple * 1.1, 0.0)).xyz);');
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(normal + (viewMatrix * vec4(spiritRipple * mix(0.8, 1.5, spiritFoam), 0.0)).xyz);');
   };
   m.customProgramCacheKey = () => 'spirit-wave';
   return m;
 }
 
-/** m of its cross-section ahead of the edge, and up: a wall that leans over. */
-const SECTION: [number, number][] = [[-1.9, 0.0], [-1.2, 0.28], [-0.6, 0.68], [-0.2, 0.97], [0.1, 1.06], [0.34, 0.94], [0.36, 0.74], [0.2, 0.52], [0.12, 0.28], [0.3, 0.0]];
+/** m of its cross-section ahead of the edge, and up: a long back, a lip that leans over, a tumbling foot. */
+const SECTION: [number, number][] = [[-2.6, 0.0], [-1.7, 0.22], [-0.9, 0.58], [-0.35, 0.92], [0.02, 1.06], [0.3, 0.98], [0.42, 0.78], [0.42, 0.55], [0.5, 0.3], [0.8, 0.0]];
 const CREST: [number, number][] = (() => {
   const c = new THREE.CatmullRomCurve3(SECTION.map(([x, y]) => new THREE.Vector3(x, y, 0)));
   return c.getPoints(18).map((p) => [p.x, Math.max(0, p.y)]);
@@ -825,29 +875,29 @@ const CREST: [number, number][] = (() => {
 /** The wave out of the brook: one curling front running over the ground, lower as it goes. */
 export class Wave {
   readonly mesh: THREE.Mesh;
-  private readonly u = { uNoise: { value: null as THREE.Texture | null }, uTime: { value: 0 }, uFade: { value: 1 } };
+  private readonly u = { uNoise: { value: null as THREE.Texture | null }, uTime: { value: 0 }, uFade: { value: 1 }, uAcross: { value: new THREE.Vector2(1, 0) } };
   private readonly across: number;
   private run: { x: number; z: number; ux: number; uz: number; len: number; t0: number; half: (u: number) => number } | null = null;
   /** Its front now: m out, and how high; for spray and sound */
   onFront: (x: number, y: number, z: number, high: number, half: number) => void = () => {};
 
   constructor(noise: THREE.Texture, private readonly ground: Ground, low: boolean, readonly speed: number) {
-    this.across = low ? 12 : 40;
+    this.across = low ? 12 : 56;
     this.u.uNoise.value = noise;
     const n = (this.across + 1) * CREST.length;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage));
     geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage));
-    const at = new Float32Array(n * 2);
+    const at = new Float32Array(n * 3);
     const index: number[] = [];
     for (let i = 0; i <= this.across; i++) {
       for (let j = 0; j < CREST.length; j++) {
         const k = i * CREST.length + j;
-        at.set([i / this.across, CREST[j][1] / 1.06], k * 2);
+        at.set([i / this.across, CREST[j][1] / 1.06, j / (CREST.length - 1)], k * 3);
         if (i < this.across && j < CREST.length - 1) index.push(k, k + 1, k + CREST.length, k + 1, k + CREST.length + 1, k + CREST.length);
       }
     }
-    geo.setAttribute('aAt', new THREE.BufferAttribute(at, 2));
+    geo.setAttribute('aAt', new THREE.BufferAttribute(at, 3));
     geo.setIndex(index);
     this.mesh = quiet(new THREE.Mesh(geo, waveMaterial(this.u)));
     this.mesh.frustumCulled = false;
@@ -889,21 +939,22 @@ export class Wave {
       const v = (i / this.across) * 2 - 1;
       // Its ends hang back and are lower; no two spots the same height.
       const back = v * v * 1.1 + 0.25 * Math.sin(v * 5 + time * 3);
-      const h = high * (1 - 0.55 * v * v) * (0.86 + 0.2 * Math.sin(v * 7 + time * 5) + 0.1 * Math.sin(v * 17 - time * 8));
+      const h = high * (1 - 0.55 * v * v) * (0.9 + 0.14 * Math.sin(v * 5 + time * 4) + 0.07 * Math.sin(v * 13 - time * 7));
       const cx = r.x + r.ux * (u - back) + r.uz * v * half;
       const cz = r.z + r.uz * (u - back) - r.ux * v * half;
       const g = this.ground(cx, cz) - 0.05;
       for (let j = 0; j < CREST.length; j++) {
         const [a, up] = CREST[j];
         // Its lip runs ahead here and hangs back there, and the wall is lumpy.
-        const d = a * (0.55 + 0.5 * h) + up * h * 0.22 * Math.sin(v * 11 + time * 4 + j * 0.3) + 0.05 * Math.sin(v * 31 + j * 1.3 - time * 9);
-        const y = up * h * (1 + 0.07 * Math.sin(v * 26 + j * 0.9 + time * 11));
+        const d = a * (0.55 + 0.5 * h) + up * h * 0.2 * Math.sin(v * 9 + time * 4 + j * 0.2) + 0.04 * Math.sin(v * 23 + j * 0.8 - time * 9);
+        const y = up * h * (1 + 0.04 * Math.sin(v * 21 + j * 0.6 + time * 11));
         pos.setXYZ(i * CREST.length + j, cx + r.ux * d, g + y, cz + r.uz * d);
       }
     }
     pos.needsUpdate = true;
     this.mesh.geometry.computeVertexNormals();
     this.u.uTime.value = time;
+    this.u.uAcross.value.set(r.uz, -r.ux);
     this.u.uFade.value = 1 - smooth(u, r.len - 2.5, r.len + 1);
     this.mesh.visible = true;
     for (let i = 0; i < 2; i++) {
