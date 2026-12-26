@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { registerHooks, stripTypeScriptTypes } from 'node:module';
 import * as THREE from 'three';
 import { makeTerrain } from '../../shared/terrain.mjs';
+import { trailAt } from '../../shared/trail.mjs';
 
 // The modules import each other without extensions, as Vite has them: add .ts here.
 registerHooks({
@@ -36,7 +37,7 @@ const dips = [...(shell.dips ?? []), ...(village.dips ?? [])].filter((d) => d.wa
 const banks = dips.map((d) => bankOf(d, GROUND, terrain.height));
 
 const { RoofField, climb } = load('./roofField.ts', {}, ['RoofField', 'climb']);
-const { World } = load('./collision.ts', { terrain, RoofField, climb, bankAt, bankOf }, ['World']);
+const { World } = load('./collision.ts', { terrain, trailAt, RoofField, climb, bankAt, bankOf }, ['World']);
 const water = load('./water.ts', { THREE, bankAt, bankOf, terrain, mood: { current: 'sunny', next: 'sunny', blend: 0 } }, ['addWater', 'waterLevel', 'wetGround', 'FLOAT']);
 for (let i = 0; i < dips.length; i++) water.addWater(dips[i], banks[i].line, banks[i].lowLevel, banks[i]);
 

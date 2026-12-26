@@ -3,6 +3,9 @@
 // along z. Between the grid points the ground is two flat triangles per square, split along the
 // diagonal from the square's lowest x and z corner; the browser draws it so, and this gives
 // exactly that surface (shared by the browser and the server, the same formula as tools/terrain.py).
+// On top of it lies what was built out of earth: the track in the woods (shared/trail.mjs), drawn over the grid by itself.
+
+import { trailLift } from './trail.mjs';
 
 const DIGITS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 const ESCAPE = '~';
@@ -41,7 +44,7 @@ export function makeTerrain(data) {
   const { x0, z0, step, nx, nz } = data;
   const cm = decode(data.d, nx, nz);
   const at = (i, j) => cm[j * nx + i] / 100;
-  const height = (x, z) => {
+  const bare = (x, z) => {
     const fx = Math.min(Math.max((x - x0) / step, 0), nx - 1.000001);
     const fz = Math.min(Math.max((z - z0) / step, 0), nz - 1.000001);
     const i = Math.floor(fx);
@@ -57,5 +60,6 @@ export function makeTerrain(data) {
     const h01 = at(i, j + 1);
     return h00 + v * (h01 - h00) + u * (h11 - h01);
   };
-  return { x0, z0, step, nx, nz, at, height };
+  const height = (x, z) => bare(x, z) + trailLift(x, z);
+  return { x0, z0, step, nx, nz, at, bare, height };
 }

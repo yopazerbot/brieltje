@@ -18,7 +18,9 @@ export interface Terrain {
   nz: number;
   /** Height (m) at grid point i (along x), j (along z) */
   at(i: number, j: number): number;
-  /** Height (m) above or below the model's flat ground at (x, z) */
+  /** Height (m) of the grid itself at (x, z), without the track in the woods built on it (shared/trail.mjs): what the lawn and the woods' floor are laid on */
+  bare(x: number, z: number): number;
+  /** Height (m) of the ground above or below the model's flat ground at (x, z): what everything stands on */
   height(x: number, z: number): number;
 }
 

@@ -59,7 +59,7 @@ const MOST = 48;
 
 /** A corner on the relief. */
 function onRelief(x: number, z: number, lift: number): Laid {
-  return { x, z, y: terrain.height(x, z) + lift, lift };
+  return { x, z, y: terrain.bare(x, z) + lift, lift };
 }
 
 /** Twice the area of a, b, c on the plan: over 0 when they face up in this order. */
@@ -83,7 +83,7 @@ function along(a: Laid, b: Laid, f0: number, f1: number, kind: number): void {
   const last = Math.max(f0, f1) - 1e-6;
   for (let k = Math.floor(Math.min(f0, f1) + 1e-6) + 1; k < last; k++) {
     const t = (k - f0) / (f1 - f0);
-    const s = share(terrain.height(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t) + a.lift + (b.lift - a.lift) * t - (a.y + (b.y - a.y) * t));
+    const s = share(terrain.bare(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t) + a.lift + (b.lift - a.lift) * t - (a.y + (b.y - a.y) * t));
     if (s > most) {
       most = s;
       where = t;
@@ -157,7 +157,7 @@ function nodesIn(p: Laid[], lift: Slope): void {
       if (!inside) continue;
       nodeX.push(x);
       nodeZ.push(z);
-      nodeY.push(terrain.height(x, z) + lift.l + lift.gx * x + lift.gz * z);
+      nodeY.push(terrain.bare(x, z) + lift.l + lift.gx * x + lift.gz * z);
     }
   }
 }

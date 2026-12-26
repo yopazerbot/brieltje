@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import * as THREE from 'three';
 import { makeTerrain } from '../../shared/terrain.mjs';
+import { trailAt } from '../../shared/trail.mjs';
 import { along, bow, clear, findWay, Flight, heading } from './airWay.ts';
 import { BIRD_FORMS } from './birdKinds.ts';
 import { BIRD_POSE, birdShape } from './birdShape.ts';
@@ -19,7 +20,7 @@ const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), '
 const terrain = makeTerrain(read('../../shared/terrain.json'));
 const house = read('../data/house_shell.json');
 const { RoofField, climb } = load('./roofField.ts', {}, ['RoofField', 'climb']);
-const { World } = load('./collision.ts', { terrain, RoofField, climb }, ['World']);
+const { World } = load('./collision.ts', { terrain, trailAt, RoofField, climb }, ['World']);
 const mood = { night: 0 };
 const { Birds, bungalowRoof, gableTop } = load('./birds.ts', { THREE, along, findWay, Flight, heading, BIRD_FORMS, BIRD_POSE, birdShape, house, mood, atRoost }, ['Birds', 'bungalowRoof', 'gableTop']);
 

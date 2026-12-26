@@ -38,7 +38,7 @@ function strays([a, b, c]) {
     for (let j = 0; i + j <= n; j++) {
       const [u, v, w] = [i / n, j / n, (n - i - j) / n];
       const at = (k) => a[k] * u + b[k] * v + c[k] * w;
-      const d = terrain.height(at('x'), at('z')) + at('lift') - at('y');
+      const d = terrain.bare(at('x'), at('z')) + at('lift') - at('y');
       rise = Math.max(rise, d);
       fall = Math.max(fall, -d);
     }

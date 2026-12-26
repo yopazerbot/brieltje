@@ -849,6 +849,7 @@ groundShade.apply(grassMat, 0.35, true);
 patchFarLand(grassMat, renderer, () => tiles.drawDistance);
 patchMeadowLook(grassMat); // patches of drier and damper grass at the scale of a field (world/meadowLook.ts)
 const farTrees = new FarTrees(renderer, house.ground); // and its tree lines stood up (Medium and up, applyQuality)
+const trailMod = import('./world/trail').catch(() => null); // the track in the woods (world/trail.ts), laid with the village
 /** The farm tracks' ruts in the ground's shading (the lawn beside them), a square of the map at a time. `all`: with those laid before. */
 const layRuts = (ruts: typeof ringRuts, all = ruts) => {
   for (const some of trackMod?.bySquare(ruts) ?? []) {
@@ -6510,6 +6511,16 @@ async function buildVillage(): Promise<void> {
   kept.unfiltered = data; // the roofs look behind them in the whole village, with the houses our models stand in for (world/roofPlan.ts)
   const drawn = withRoadDetail(kept);
   const ruts = trackMod?.takeRuts(drawn) ?? []; // the farm tracks as worn ruts
+  const trail = await trailMod;
+  if (trail) {
+    const track = new trail.Trail(groundShade, renderer, house.ground, trackMod?.loam ?? null);
+    await track.build((mesh, reach) => {
+      tiles.group.add(mesh);
+      tiles.track(mesh, undefined, reach);
+    }, between);
+    world.addPrisms(track.solids);
+    undergrowth.addBare(trail.trailRings());
+  }
   const pavingPlan = planPaving(kept.prisms ?? [], between); // the church square's use, iron and weeds (world/pavingDetail.ts)
   // Paths and drives, drawn only; the front gardens' boundaries; the back gardens (their sheds and props: world/gardenProps.ts; no props on a phone).
   const frontMod = phone ? null : await import('./world/frontPlants').catch(() => null); // what grows in the front gardens (Medium and up)

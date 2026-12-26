@@ -4,6 +4,7 @@ import { bankAt, bankOf, type Bank, type BankPoint } from './bankShape';
 import type { DipSpec, Prism, Ring } from './houseData';
 import { climb, RoofField } from './roofField';
 import { terrain } from './terrain';
+import { trailAt } from '../../shared/trail.mjs';
 
 /** A dip as the data has it (houseData.ts DipSpec); a pond or ditch has water, and a name. */
 type DipLike = { rim: [number, number][]; bottom: [number, number][]; depth: number; low?: number; water?: number; name?: string };
@@ -530,6 +531,15 @@ export class World {
         g.y = top;
         g.name = s.name;
         g.mat = s.mat;
+      }
+    }
+    // The track in the woods is drawn on the ground's own height, over the woods' floor (world/trail.ts).
+    if (!g.mat || g.mat === 'forest') {
+      const spot = trailAt(x, z);
+      if (spot?.on) {
+        g.y = this.baseAt(x, z);
+        g.name = 'Trail';
+        g.mat = spot.on === 'planks' ? 'old_wood' : spot.on === 'mud' ? 'mud' : 'track';
       }
     }
     // A drawn roof (world/roofField.ts) within a step. Asked from below one (feet inside its solid, a helicopter's hub

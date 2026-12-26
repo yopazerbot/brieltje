@@ -5,6 +5,7 @@ import BOUNDS from '../../shared/bounds.json';
 import FOOTBALL from '../../shared/football.json';
 import HELI_DATA from '../../shared/heli.json';
 import { PORTALS } from '../../shared/portals.mjs';
+import { keptClear } from '../../shared/trail.mjs';
 import { groundNoise } from './groundNoise';
 import { GROUNDS } from './jumpPlace';
 import { leafLight } from './leaves';
@@ -214,6 +215,7 @@ export function growPasture(pieces: MeadowGround[], height: (x: number, z: numbe
   made.keepOff([FOOTBALL.plot as Ring], 1);
   made.keepOff([GROUNDS as Ring], 1); // the jumping course's ring is mown
   for (const p of HELI_DATA.pads) made.keepClear(p.x, p.z, 9);
+  for (const [x, z, r] of keptClear()) made.keepClear(x, z, r); // the track in the woods, where it runs out over the meadow
   for (const f of Object.values(FIELDS)) {
     for (const b of Object.values(f.bases)) {
       made.keepClear(b.stand[0], b.stand[1], 4);
