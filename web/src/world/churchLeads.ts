@@ -1,5 +1,5 @@
 import { BAR_MS, DROP_MS, GREET_BARS, greetsAt, HAND, jesusAt, type Leads } from '../../shared/churchParty.mjs';
-import { blend, BODY, Dances, KEPT, Moment, mul, soft, type Body } from './dances';
+import { blend, BODY, Dances, KEPT, Moment, mul, soft, type Body, type DanceClip } from './dances';
 import type { PartyFigure } from './partyFigure';
 
 /**
@@ -20,6 +20,8 @@ const OVER = 0.9;
 const APART = 0.075;
 const LIFT = 0.11;
 const STANDS = 0.6;
+/** m his hips are lower than when he stands */
+const UPRIGHT = -0.045;
 
 /** A turn about x, y or z. */
 const about = (x: number, y: number, z: number, a: number, out: F, o = 0): F => {
@@ -48,6 +50,7 @@ export class ChurchLeads {
   private readonly last = [new Float32Array(KEPT), new Float32Array(KEPT)];
   private readonly a = new Moment();
   private readonly b = new Moment();
+  private readonly mids = new Map<string, number>();
   private yaw = NaN;
   /** From how a hand lies at rest to straight down (world/dances.ts) */
   private lead: F | null = null;
@@ -64,8 +67,8 @@ export class ChurchLeads {
     const { dances: d } = this, beat = Math.max(0, ((ms - DROP_MS) / BAR_MS) * 4), on = soft((ms - DROP_MS + 200) / 700);
     const clip = d.clip('easy'), m = d.sample(clip, beat * d.per, this.a), size = f.rig.leg / m.leg;
     // Feet planted; hips and trunk half as far as somebody on the floor.
-    const k = (still ? 0.25 : 0.55) * on;
-    for (let i = 0; i < 3; i++) m.hips[i] *= i === 1 ? k * 0.7 : k;
+    const k = (still ? 0.25 : 0.55) * on, mid = this.middle(clip);
+    (m.hips[0] *= k), (m.hips[1] = mix(mid, m.hips[1], k * 0.7)), (m.hips[2] *= k);
     m.ankles.set([m.wide + 0.02, 0, 0.03, -m.wide - 0.02, 0, -0.03]);
     for (const b of [FOOT, FOOT + 1, TOE, TOE + 1]) m.turns.set([0, 0, 0, 1], b * 4);
     for (const b of [0, SPINE, CHEST, NECK, HEAD]) calm(m.turns, b * 4, k);
@@ -103,12 +106,12 @@ export class ChurchLeads {
     // Out of what he did before: the end of the stretch before this one, gone on with.
     const k = soft((j.bar * BAR_MS) / 1000 / OVER), before = k < 1 && ms > DROP_MS + 100 ? jesusAt(ms - j.bar * BAR_MS - 40, this.before) : null;
     this.what(j, beat, ms, f, a);
-    let high = f.rig.stands(d, d.clip(j.clip ?? 'cool')) - (j.clip ? 0 : 0.03);
+    let high = f.rig.stands(d, d.clip(j.clip ?? 'cool'));
     if (before) {
       before.bar += j.bar;
       this.what(before, beat, ms, f, b);
       blend(b, a, k, a, this.last[0]);
-      high = mix(f.rig.stands(d, d.clip(before.clip ?? 'cool')) - (before.clip ? 0 : 0.03), high, k);
+      high = mix(f.rig.stands(d, d.clip(before.clip ?? 'cool')), high, k);
     } else this.last[0].fill(0);
     if (still) for (let i = 0; i < 3; i++) a.hips[i] *= 0.6;
     const at = greetsAt(j.leg), g = at < 0 || !met ? -1 : ((ms - at) / BAR_MS) * 4;
@@ -159,7 +162,20 @@ export class ChurchLeads {
     }
     out.hips[0] *= 0.7;
     out.hips[2] *= 0.3;
-    out.hips[1] = out.hips[1] * 0.4 - 0.012 + 0.018 * Math.cos(beat * 2 * Math.PI);
+    // Upright, his knees nearly straight: not as low as he dances.
+    out.hips[1] = (UPRIGHT + 0.016 * Math.cos(beat * 2 * Math.PI) - f.rig.stands(d, d.clip('cool'))) * s;
+  }
+
+  /** How high a clip's hips are over the floor, taken all together (m, at the dancer's size). */
+  private middle(clip: DanceClip): number {
+    let y = this.mids.get(clip.name);
+    if (y === undefined) {
+      y = 0;
+      const m = new Moment();
+      for (let i = 0; i < 32; i++) y += this.dances.sample(clip, (i / 32) * clip.n, m).hips[1] / 32;
+      this.mids.set(clip.name, y);
+    }
+    return y;
   }
 
   /** `g` beats into greeting somebody: a hand to theirs on the fourth beat, or a bow. */

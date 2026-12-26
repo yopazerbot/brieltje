@@ -118,7 +118,12 @@ const STRINGS = 12;
 /** m from which the lighter one is drawn */
 const MID = 9;
 const FAR = 90;
-const [HIPS, SHIN, FOOT, THIGH, LOWER, HAND] = ['Hips', 'LowerLegL', 'FootL', 'UpperLegL', 'LowerArmL', 'HandL'].map((n) => (BODY as readonly string[]).indexOf(n));
+const [HIPS, SHIN, FOOT, THIGH, LOWER, HAND, TOE] = ['Hips', 'LowerLegL', 'FootL', 'UpperLegL', 'LowerArmL', 'HandL', 'ToeL'].map((n) => (BODY as readonly string[]).indexOf(n));
+/** What of a leg the robe goes round: from which joint to which, how far along, and how thick it is there with a fold's depth (m) */
+const BALLS = [
+  [THIGH, SHIN, 0.6, 0.095], [THIGH, SHIN, 0.98, 0.09], [SHIN, FOOT, 0.3, 0.115], [SHIN, FOOT, 0.62, 0.1], [SHIN, FOOT, 1, 0.09],
+  [TOE, FOOT, 1.35, 0.085], [FOOT, TOE, 1, 0.08], [FOOT, TOE, 1.55, 0.07],
+] as const;
 
 export class PartyFigure {
   readonly group = new THREE.Group();
@@ -211,7 +216,12 @@ export class PartyFigure {
     const yaw = Math.atan2(2 * (_q.w * _q.y + _q.x * _q.z), 1 - 2 * (_q.x * _q.x + _q.y * _q.y));
     _m.makeRotationY(yaw).multiply(_n.makeTranslation(_p.fromArray(this.rig.rest, HIPS * 3).negate())).premultiply(_n.makeTranslation(_p.fromArray(at, HIPS * 3))).premultiply(world);
     rows(_m, _sway);
-    for (let s = 0; s < 2; s++) [THIGH, SHIN, FOOT].forEach((b0, k) => _p.fromArray(at, (b0 + s) * 3).applyMatrix4(world).toArray(_legs, s * 9 + k * 3));
+    for (let s = 0; s < 2; s++) {
+      BALLS.forEach(([from, to, k, r], i) => {
+        _p.fromArray(at, (from + s) * 3).lerp(_v.fromArray(at, (to + s) * 3), k).applyMatrix4(world).toArray(_legs, (s * BALLS.length + i) * 4);
+        _legs[(s * BALLS.length + i) * 4 + 3] = r + (this.look === 'priest' && i < 5 ? 0.025 : 0); // (his trousers are wide)
+      });
+    }
     this.robe.step(dt, _hips, _sway, _legs, group.position.y);
     const inv = _inv.copy(world).invert();
     const turned = new THREE.Quaternion().setFromAxisAngle(UP, yaw);
@@ -278,4 +288,4 @@ const [_p, _v, _w] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector
 const [_m, _n, _inv] = [new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4()];
 const [_q, _q2] = [new THREE.Quaternion(), new THREE.Quaternion()];
 const [_hips, _sway] = [new Float32Array(12), new Float32Array(12)];
-const _legs = new Float32Array(18);
+const _legs = new Float32Array(BALLS.length * 8);

@@ -67,12 +67,13 @@ class Figure:
     def __init__(self, look, pack, joints):
         self.look, self.pack, self.T, self.jesus = look, pack, joints, look == "jesus"
         self.F = Mesh()
+        self.over = []  # what a belt goes over
         T = self.T
         self.got, S, tips = crowd.person(look, pack, whole=self.jesus)
         self.size = crowd.fit(self.got, S, tips, T, "man")
         self.hip = (T["UpperLegL"] + T["UpperLegR"]) / 2
         self.waist = T["Spine"].z + 0.055
-        self.hem = 0.075 if self.jesus else 0.06
+        self.hem = 0.112 if self.jesus else 0.104  # over the instep: a toe comes out under it, not through it
         self.face()
         self.alive = crowd.face_of(look, self.got, pack, self.size, "man")
         self.where = dict(marks=crowd.marks(self.got["body"]), woman=False, joints=[(T[b].x, T[b].z, -T[b].y) for b in ("Neck", "Head")])
@@ -105,11 +106,16 @@ class Figure:
                 for s in (1, -1):
                     near = lambda x, z, r: math.exp(-(((p.x - s * x * k) / (r * k)) ** 2 + ((p.z - z) / (r * k)) ** 2))
                     if part == "body":
-                        g = near(0.027, mz, 0.012)
-                        p.z += 0.0035 * k * g
-                        g = near(0.04, self.ez - 0.036 * k, 0.017)
-                        p.y -= (0.003 if self.jesus else 0.005) * k * g
-                    p.z += 0.0025 * k * near(0.012, self.ez + 0.022 * k, 0.012)
+                        g = near(0.028, mz, 0.0115)  # the corners of the mouth up, out and back
+                        p.z += 0.0062 * k * g
+                        p.x += s * 0.0026 * k * g
+                        p.y += 0.0015 * k * g
+                        p.z -= 0.0012 * k * math.exp(-((p.x / (0.014 * k)) ** 2 + ((p.z - mz) / (0.010 * k)) ** 2)) / 2
+                        g = near(0.040, self.ez - 0.034 * k, 0.017)  # the cheeks full and high, as they go up with a smile
+                        p.y -= (0.0045 if self.jesus else 0.006) * k * g
+                        p.z += 0.003 * k * g
+                        p.z += 0.0013 * k * near(0.031, self.ez - 0.0085 * k, 0.008)  # and the lower lids with them
+                    p.z += (0.0036 * near(0.012, self.ez + 0.022 * k, 0.012) + 0.0015 * near(0.034, self.ez + 0.026 * k, 0.014)) * k
         self.head = head
 
     def top(self):
@@ -121,8 +127,12 @@ class Figure:
         self.trousers = [f for f, r in zip(c["faces"], rule) if r == crowd.BOTTOM]
         _, out = crowd.sides(c["co"], faces)
         ease = 0.014 if self.jesus else 0.004
+        pts, ws = [p.copy() for p in c["co"]], [dict(w) for w in c["w"]]
+        if self.jesus:  # his sleeves open wide: with points enough to be round
+            faces, _ = crowd.refined(pts, ws, faces, [0] * len(faces), 0.024)
+            _, out = crowd.sides(pts, faces)
         co = []
-        for p, n, w in zip(c["co"], out, c["w"]):
+        for p, n, w in zip(pts, out, ws):
             arm = min(1, sum(x for b, x in w.items() if "Arm" in b))
             low = smooth((self.waist + 0.16 - p.z) / 0.16) * (1 - arm)
             q = p + n * (ease * (0.3 + 0.7 * smooth((T["UpperArmL"].z + 0.02 - p.z) / 0.16)) * smooth((T["Neck"].z + 0.01 - p.z) / 0.05) + (0.012 if self.jesus else 0.0) * low)
@@ -131,12 +141,18 @@ class Figure:
                 a, b = (T["UpperArm" + s], T["LowerArm" + s]) if w.get("UpperArm" + s, 0) >= w.get("LowerArm" + s, 0) else (T["LowerArm" + s], T["Hand" + s])
                 axis = (b - a).normalized()
                 on = a + axis * max(0.0, (q - a).dot(axis))
-                q = q.lerp(on, arm * (0.07 if self.jesus else 0.15))
+                cap = 1 - smooth((on - T["UpperArm" + s]).length / 0.16)
+                q = q.lerp(on, arm * ((0.10 if self.jesus else 0.16) + 0.20 * cap))
+                # It hangs from the bone's end: no round cap over it.
+                most = abs(T["UpperArm" + s].x) + 0.040 + 0.10 * smooth((T["UpperArm" + s].z - 0.02 - q.z) / 0.22)
+                q.x = max(-most, min(most, q.x))
             if low > 0 and not self.jesus:  # a cassock is cut to the waist, over whatever is in it
                 q = p + n * 0.006
             co.append(q)
-        self.arms = [sum(x for b, x in w.items() if "Arm" in b or "Hand" in b) for w in c["w"]]
-        self.cloth = dict(co=co, w=c["w"], faces=faces)
+        if self.jesus:
+            self.wide_sleeves(co, ws)
+        self.arms = [sum(x for b, x in w.items() if "Arm" in b or "Hand" in b or "Sleeve" in b) for w in ws]
+        self.cloth = dict(co=co, w=ws, faces=faces)
         arm = [a > 0.3 for a in self.arms]
         trunk = dict(co=co, faces=[f for f in faces if not any(arm[i] for i in f)])
         legs = dict(co=c["co"], faces=[f for f in self.trousers])
@@ -145,21 +161,97 @@ class Figure:
         self.trunk = tree_of(trunk, legs, dict(co=body["co"], faces=[f for f in body["faces"] if not any(away[i] for i in f)]))
         field = [self.waist - 0.025 - p.z if a < 0.3 else -1 for p, a in zip(co, self.arms)]
         uvs = [[(0.5, 0.5)] * len(f) for f in faces]
-        co, w, faces, uvs, _ = crowd.cut(co, c["w"], faces, uvs, field, 0)
-        if self.jesus:  # open at the neck in a V, and the sleeves end at the elbow, where the wide ones take over
+        co, w, faces, uvs, _ = crowd.cut(co, ws, faces, uvs, field, 0)
+        if self.jesus:  # a wide round neck without the jumper's collar, going down in a V in front; and the sleeves end over the hand
             nk = T["Neck"]
-            field = [(nk.z - 0.105 + 1.75 * abs(p.x) - p.z) * -1 if p.y < nk.y else -1 for p in co]
-            co, w, faces, uvs, self.vee = crowd.cut(co, w, faces, uvs, field, 0)
-            self.vee_co = [p.copy() for p in co]
+            field = []
+            for p in co:
+                vee = p.z - (nk.z - 0.105 + 1.75 * abs(p.x)) - 3 * max(0.0, p.y - (nk.y - 0.03))
+                hole = 0.080 - math.hypot(p.x, (p.y - nk.y - 0.004) * 0.94)
+                field.append(max(vee, hole) if p.z > nk.z - 0.2 and abs(p.x) < 0.13 else -1)
+            co, w, faces, uvs, edge = crowd.cut(co, w, faces, uvs, field, 0)
+            self.neck_hem(co, w, edge)
             field = []
             for p, x in zip(co, w):
                 s = "L" if p.x > 0 else "R"
                 a, b = T["LowerArm" + s], T["Hand" + s]
-                on = sum(x.get(n + s, 0) for n in ("LowerArm", "Hand")) > 0.3
-                field.append((p - a).dot((b - a).normalized()) if on else -1)
-            co, w, faces, uvs, _ = crowd.cut(co, w, faces, uvs, field, 0.035)
+                on = sum(x.get(n + s, 0) for n in ("LowerArm", "Hand", "Sleeve")) > 0.3
+                field.append((p - a).dot((b - a).normalized()) - 0.90 * (b - a).length if on else -1)
+            co, w, faces, uvs, edge = crowd.cut(co, w, faces, uvs, field, 0)
+            for s in "LR":
+                a, b = T["LowerArm" + s], T["Hand" + s]
+                axis = (b - a).normalized()
+                mine = [e for e in edge if (co[e[0]].x > 0) == (s == "L")]
+                hem, hw, hf = crowd.turned_in(co, w, mine, lambda p: a + axis * (p - a).dot(axis), 0.005, 0.03)
+                self.add(hem, hw, hf, SKIRT)
         self.F.add(co, w, faces, uvs, TOP, PLAIN)
         self.worn = BVHTree.FromPolygons([p[:] for p in co], faces)
+
+    def wide_sleeves(self, co, w):
+        """The sleeves let out in one line from the shoulder, where they are as they were, to a bell over the hand, with folds
+        that begin as nothing; from the elbow on they hang on a bone of their own."""
+        T = self.T
+        for s, _, sg in SIDES:
+            A, B, C = T["UpperArm" + s], T["LowerArm" + s], T["Hand" + s]
+            l1, l2 = (B - A).length, (C - B).length
+            longer = 1.16  # a jumper's cuff is a hand's breadth higher than his sleeve ends, and is cut off
+            d1, d2 = (B - A) / l1, (C - B) / l2
+            back = Vector((0, 1, 0))  # an arm that is lifted ahead has its underside there
+            at = {}
+            for i, x in enumerate(w):
+                arm = sum(x.get(n + s, 0) for n in ("UpperArm", "LowerArm", "Hand"))
+                if arm < 0.02:
+                    continue
+                p = co[i]
+                down = (p - B).dot(d2)
+                on, u, d = (B + d2 * down * longer, l1 + down * longer, d2) if down > 0 else (A + d1 * min(l1, (p - A).dot(d1)), min(l1, (p - A).dot(d1)), d1)
+                at[i] = (arm, u / (l1 + l2), on, p - (B + d2 * down if down > 0 else on), d)
+            bins = {}
+            for arm, u, _, r, _ in at.values():
+                if arm > 0.6:
+                    bins.setdefault(round(u * 16), []).append(r.length)
+            mean = lambda u: (lambda a, b, t: a * (1 - t) + b * t)(*(float(np.mean(bins.get(min(bins, key=lambda q: abs(q - n)))) ) for n in (math.floor(u * 16), math.floor(u * 16) + 1)), u * 16 - math.floor(u * 16))
+            for i, (arm, u, on, r, d) in at.items():
+                side = back - d * back.dot(d)
+                side.normalize()
+                v = d.cross(side)
+                a = math.atan2(r.dot(v), r.dot(side))
+                k = arm * smooth((u - 0.10) / 0.30)
+                wide = 0.060 + 0.058 * smooth(u) ** 1.35
+                long = wide * k + r.length * (1 - k) + 0.12 * (r.length - mean(u)) * k  # its own creases are a jumper's: out
+                long *= 1 + k * 0.10 * smooth((u - 0.3) / 0.5) * math.sin(6 * a + 1.1 * sg + 1.8 * u)
+                long += k * 0.055 * smooth((u - 0.45) / 0.55) ** 1.4 * max(0.0, math.cos(a))
+                co[i] = on + r.normalized() * long
+                t = smooth((u - 0.52) / 0.24)
+                low = w[i].pop("LowerArm" + s, 0) + w[i].pop("Hand" + s, 0)
+                if low:
+                    w[i]["LowerArm" + s], w[i]["Sleeve" + s] = low * (1 - t), low * t
+
+    def neck_hem(self, co, w, edge):
+        """A narrow band round the neck's opening, all the way, on a line made even."""
+        near = {}
+        for a, b in edge:
+            near.setdefault(a, []).append(b)
+            near.setdefault(b, []).append(a)
+        loops = []
+        while near:
+            at, line = next(iter(near)), []
+            while at is not None:
+                line.append(at)
+                on = near.pop(at)
+                at = next((n for n in on if n in near), None)
+            loops.append(line)
+        line = max(loops, key=len)
+        P = np.array([co[i][:] for i in line])
+        for _ in range(4):
+            P = (np.roll(P, 1, 0) + 2 * P + np.roll(P, -1, 0)) / 4
+        thin, on = [Vector(P[0])], [line[0]]
+        for p, i in zip(P[1:], line[1:]):
+            if (Vector(p) - thin[-1]).length > 0.009:
+                thin.append(Vector(p))
+                on.append(i)
+        c2, f2 = tube(thin, 0.0055, 7, closed=True)
+        self.add(c2, [dict(w[on[j // 7]]) for j in range(len(c2))], f2, SKIRT)
 
     def skin(self):
         """The skin that shows."""
@@ -174,7 +266,7 @@ class Figure:
             p = b["co"][f[0]]
             show = of("Head", "Neck") > 0.3 or of("Hand") > 0.05
             if self.jesus:
-                show = show or of("LowerArm") > 0.2 or of("LowerLeg", "Foot", "Toe") > 0.3 or (p.z > neck - 0.17 and abs(p.x) < 0.13 and p.y < T["Neck"].y + 0.05)
+                show = show or of("LowerArm") > 0.2 or (of("LowerLeg", "Foot", "Toe") > 0.3 and p.z < 0.37) or (p.z > neck - 0.17 and abs(p.x) < 0.13 and p.y < T["Neck"].y + 0.10)
             else:
                 show = show and p.z > neck - 0.06 or of("Hand") > 0.05
             if at is None or not show:
@@ -231,6 +323,8 @@ class Figure:
             ds = np.maximum(ds, (np.roll(ds, 2, 1) + np.roll(ds, -2, 1)) / 2)
         for _ in range(2):
             ds = (np.roll(ds, 1, 1) + 2 * ds + np.roll(ds, -1, 1)) / 4
+        self.bell = zs, ds
+        first = len(self.F.co)
         co = []
         for r, z in enumerate(zs):
             t = r / (rows - 1)
@@ -257,6 +351,7 @@ class Figure:
         a, b, c = (ring[i] for i in f[0][:3])
         f = f if (b - a).cross(c - a).z < 0 else [x[::-1] for x in f]
         self.add(ring, w[-seg:] * 3, f, SKIRT)
+        self.skirt_ids = range(first, len(self.F.co))
         self.skirt_co, self.skirt_tree = co, BVHTree.FromPolygons([p[:] for p in co], faces)
 
     def around(self, z, n, off, tilt=0.0, turn=0.0):
@@ -266,7 +361,7 @@ class Figure:
             an = 2 * math.pi * s / n
             d, o = Vector((math.cos(an), math.sin(an), 0)), Vector((0, self.hip.y, z + tilt * math.sin(an + turn)))
             hits = [0.09]
-            for tree in (self.worn, self.skirt_tree):
+            for tree in (self.worn, self.skirt_tree, *self.over):
                 h = tree.ray_cast(o + d * 0.24, -d, 0.24)
                 if h[0]:
                     hits.append(0.24 - h[3])
@@ -300,58 +395,11 @@ class Figure:
     def dressed_jesus(self):
         T, k = self.T, self.k
         body = tree_of(dict(co=self.got["body"]["co"], faces=self.got["body"]["faces"]))
-        # The neck's opening has a hem: a narrow band round the V and the neck.
-        ids = {}
-        near = {}
-        for a, b in self.vee:
-            near.setdefault(a, []).append(b)
-            near.setdefault(b, []).append(a)
-        ends = [i for i, n in near.items() if len(n) == 1]
-        if ends:
-            at, was, line = ends[0], None, []
-            while at is not None:
-                line.append(self.vee_co[at])
-                nxt = [n for n in near[at] if n != was and self.vee_co[n] not in line[-3:-1]]
-                was, at = at, nxt[0] if nxt and len(line) < 400 else None
-            thin = [line[0]]
-            for p in line[1:]:
-                if (p - thin[-1]).length > 0.008:
-                    thin.append(p)
-            co, f = tube([p + Vector((0, -0.002, 0.0)) for p in thin], 0.0048, 7)
-            self.add(co, {"Chest": 0.8, "Neck": 0.2}, f, SKIRT)
-        # Wide sleeves: from the elbow, opening out to a bell that hangs under the wrist.
-        for S_, _, sg in SIDES:
-            a, b = T["LowerArm" + S_], T["Hand" + S_]
-            axis = (b - a).normalized()
-            n, rows = 30, 13
-            rings, w = [], []
-            back = Vector((0, 1, 0)) - axis * axis.y  # an arm that is lifted ahead has its underside there
-            back.normalize()
-            for r in range(rows):
-                t = r / (rows - 1)
-                c = a + axis * ((b - a).length * (-0.06 + 0.93 * t))
-                base = self.limb_ring(self.worn if t < 0.12 else body, c, axis, n, 0.013, 0.05)
-                mid = sum(base, Vector()) / n
-                wide = 0.062 + 0.052 * smooth(t * 1.05)
-                ring = []
-                for s, p in enumerate(base):
-                    d = (p - mid).normalized()
-                    bell = wide * (1 + 0.09 * smooth(t * 1.4) * math.sin(6 * 2 * math.pi * s / n + 1.1 * sg + 1.5 * t)) + 0.05 * smooth(t) ** 1.5 * max(0, d.dot(back))
-                    ring.append(mid + d * ((p - mid).length * (1 - smooth(t * 5)) + bell * smooth(t * 5)) - axis * (0.012 * smooth(t) * d.dot(back)))
-                rings += ring
-                on = smooth((t - 0.05) / 0.25)
-                w += [{"LowerArm" + S_: 1 - on, "Sleeve" + S_: on}] * n
-            f = facing(rings, quads(rows, n), lambda p: a + axis * (p - a).dot(axis))
-            self.add(rings, w, f, SKIRT)
-            edge = rings[-n:]
-            mid = sum(edge, Vector()) / n
-            hem = edge + [p + (mid - p).normalized() * 0.004 for p in edge] + [p + (mid - p).normalized() * 0.005 - axis * 0.03 for p in edge]
-            f = quads(3, n)
-            self.add(hem, [{"Sleeve" + S_: 1.0}] * len(hem), f, SKIRT)
         # The cloth over his left shoulder, across the chest to the right hip and up the back: five soft pleats side by side.
         self.over_shoulder()
-        # A cord, twice round, a knot at the left and its two ends down the front.
-        for z, off in ((self.waist + 0.006, 0.006), (self.waist - 0.010, 0.0075)):
+        self.tail()
+        # A cord, twice round and over that cloth, a knot at the left and its two ends down the front.
+        for z, off in ((self.waist + 0.006, 0.004), (self.waist - 0.010, 0.005)):
             co, f = tube(self.around(z, 72, off, 0.004), 0.0062, 7, closed=True)
             self.add(co, {"Hips": 0.5, "Spine": 0.5}, f, CORD)
         x = 0.075
@@ -379,7 +427,7 @@ class Figure:
         # A flat ring that leans: up at the left shoulder, down at the right hip; the cloth lies where rays from its middle leave the body.
         sh, hp = T["UpperArmL"].copy(), T["UpperLegR"].copy()
         up = Vector((T["Neck"].x + 0.095, T["Neck"].y, T["Neck"].z + 0.02))
-        low = Vector((-0.17, T["Spine"].y, self.waist + 0.03))
+        low = Vector((-0.17, T["Spine"].y, self.waist + 0.012))
         c = (up + low) / 2
         d = (up - low).normalized()
         n = Vector((0, 1, 0)).cross(d).normalized()  # across the ring's plane: the cloth's width
@@ -419,11 +467,36 @@ class Figure:
         f = [[s * across + i, ((s + 1) % seg) * across + i, ((s + 1) % seg) * across + i + 1, s * across + i + 1] for s in range(seg) for i in range(across - 1)]
         f = facing(co, f, lambda a: c)
         self.add(co, w, f, OVER)
+        self.over.append(BVHTree.FromPolygons([p[:] for p in co], f))
         # Its two edges have a thickness.
         for i, side in ((0, -1), (across - 1, 1)):
             line = [co[s * across + i] for s in range(seg)]
             c2, f2 = tube(line, 0.0034, 6, closed=True)
             self.add(c2, [w[(j // 6) * across + i] for j in range(len(c2))], f2, OVER)
+
+    def tail(self):
+        """Its end: tucked under the cord at the right hip, it hangs from there over the robe in pleats."""
+        rows, across = 15, 21
+        for a0, a1, long, off in ((-168, -118, 0.33, 0.007), (-150, -106, 0.25, 0.012)):
+            co = []
+            for r in range(rows):
+                t = r / (rows - 1)
+                for i in range(across):
+                    u = i / (across - 1)
+                    an = math.radians(a0 + (a1 - a0) * (0.5 + (u - 0.5) * (0.72 + 0.34 * t)))
+                    d = Vector((math.cos(an), math.sin(an), 0))
+                    z = self.waist + 0.004 - (long + 0.05 * (1 - u) + 0.008 * math.sin(u * 19)) * t
+                    h = self.skirt_tree.ray_cast(Vector((0, self.hip.y, z)), d, 0.6)
+                    pleat = 0.0065 * (0.5 + 0.5 * math.sin(u * 21 + 0.8 * t)) * (0.5 + t)
+                    co.append((h[0] if h[0] else Vector((0, self.hip.y, z)) + d * 0.2) + d * (off + pleat + 0.004 * t))
+            f = facing(co, quads(rows, across, False), lambda p: Vector((0, self.hip.y, p.z)))
+            w = [self.hung(p) for p in co]
+            self.add(co, w, f, OVER)
+            if off < 0.01:
+                self.over.append(BVHTree.FromPolygons([p[:] for p in co], f))
+            for pick in ([r * across for r in range(rows)], [r * across + across - 1 for r in range(rows)], [(rows - 1) * across + i for i in range(across)]):
+                c2, f2 = tube([co[i] for i in pick], 0.003, 6)
+                self.add(c2, [w[pick[j // 6]] for j in range(len(c2))], f2, OVER)
 
     def sandals(self, body):
         T, b = self.T, self.got["body"]
@@ -511,10 +584,23 @@ class Figure:
             mouth = abs(m.z - mz) < 0.0115 * k and x < 0.031
             edge = -0.061 - 0.027 * math.exp(-((x / 0.036) ** 2)) + 0.030 * smooth((x - 0.045) / 0.02)
             if dz < edge and not mouth and m.z < mz - 0.008 * k + 0.05 * k * smooth((x - 0.028) / 0.012):
-                spots.append((pts, nr, ar, "beard"))
+                spots.append((pts, nr, ar, "beard", tuple(fa)))
             elif mz + 0.0085 * k < m.z < nose.z - 0.005 * k and x < 0.031:
-                spots.append((pts, nr, ar, "lip"))
+                spots.append((pts, nr, ar, "lip", tuple(fa)))
         full = self.full = {}
+        # Under the locks a ground of the same hair, close on the skin, so that none of it shows between them.
+        ids, faces = {}, []
+        for f in b["faces"]:
+            m = sum((b["co"][i] for i in f), Vector()) / len(f)
+            if any(s[4] == tuple(f) for s in spots):
+                faces.append([ids.setdefault(i, len(ids)) for i in f])
+        _, out = crowd.sides(b["co"], [f for f in b["faces"]])
+        co = [None] * len(ids)
+        for i, n in ids.items():
+            co[n] = b["co"][i] + (out[i] if out[i].dot(b["co"][i] - Vector((0, cy, b["co"][i].z))) > 0 else -out[i]) * 0.0012 * k
+        base = len(F.co)
+        self.add(co, [{"Head": 1.0}] * len(co), faces, HAIR)
+        self.ground = range(base, base + len(co))
 
         def card(root, n, length, wide, out, mass, side=0.0, segs=3):
             pts, p = [], root - n * 0.002
@@ -547,7 +633,7 @@ class Figure:
 
         def pick(kind):
             some = [s for s in spots if s[3] == kind]
-            pts, nr, _, _ = rnd.choices(some, [s[2] for s in some])[0]
+            pts, nr, *_ = rnd.choices(some, [s[2] for s in some])[0]
             u, v = rnd.random(), rnd.random()
             if u + v > 1:
                 u, v = 1 - u, 1 - v
@@ -570,19 +656,25 @@ class Figure:
         nk = T["Neck"]
         # The sash: a hand wide round the waist, its two ends down at the left.
         n = 72
-        rings = [self.around(self.waist + 0.012 + dz, n, off) for dz, off in ((-0.056, 0.001), (-0.056, 0.0055), (-0.02, 0.007), (0.02, 0.007), (0.056, 0.0055), (0.056, 0.001))]
-        wide = np.max([[(p - Vector((0, self.hip.y, p.z))).length for p in r] for r in rings[1:5]], 0)
-        for r, less in zip(rings, (0.006, 0.0008, 0, 0, 0.0008, 0.006)):
+        SLANT = 0.020  # lower in front, as it slides down on a belly
+        rows = [(-0.050, -0.003), (-0.050, 0.0022), (-0.036, 0.0036), (-0.020, 0.0026), (-0.004, 0.0038), (0.012, 0.0028), (0.028, 0.0038), (0.044, 0.0022), (0.044, -0.003)]
+        rings = [self.around(self.waist + 0.010 + dz, n, off, SLANT) for dz, off in rows]
+        far = np.array([[math.hypot(p.x, p.y - self.hip.y) for p in r] for r in rings])
+        for _ in range(3):  # each height as wide as he is there, evened out over a finger's breadth
+            far[1:-1] = (far[:-2] + 2 * far[1:-1] + far[2:]) / 4
+        bare = [self.around(self.waist + 0.010 + dz, n, 0.0, SLANT) for dz, _ in rows]
+        for r, long, b, (_, off) in zip(rings, far, bare, rows):
             for i, p in enumerate(r):
                 d = Vector((p.x, p.y - self.hip.y, 0)).normalized()
-                crease = 0.0018 * math.sin(p.z * 260 + 2 * math.sin(3 * 2 * math.pi * i / n))
-                p[:] = (Vector((0, self.hip.y, p.z)) + d * (wide[i] - less + (crease if less < 0.002 else 0)))[:]
+                crease = 0.0016 * math.sin(p.z * 330 + 2.5 * math.sin(2 * 2 * math.pi * i / n)) if off > 0 else 0
+                least = math.hypot(b[i].x, b[i].y - self.hip.y) + (0.0024 if off > 0 else -0.003)
+                p[:] = (Vector((0, self.hip.y, p.z)) + d * (max(long[i] + crease, least) if off > 0 else least))[:]
         co = [p for r in rings for p in r]
         self.add(co, {"Hips": 0.45, "Spine": 0.55}, facing(co, quads(len(rings), n), lambda p: Vector((0, self.hip.y, p.z))), OVER)
         for dx, long in ((0.075, 0.56), (0.118, 0.50)):
             co, rows = [], 16
             for i in range(rows):
-                z = self.waist - 0.03 - long * i / (rows - 1)
+                z = self.waist - 0.045 - long * i / (rows - 1)
                 for u in (-0.043, -0.041, -0.015, 0.015, 0.041, 0.043):
                     p = self.on_skirt(dx + u, z, 0.006 + (0.003 if abs(u) < 0.042 else 0) + 0.002 * math.sin(u * 90 + i * 0.5) + (0.004 if dx > 0.1 else 0))
                     co.append(p)
@@ -591,7 +683,7 @@ class Figure:
             fringe = []
             for i in range(26):  # its fringe
                 x = dx - 0.04 + 0.08 * i / 25
-                q = self.on_skirt(x, self.waist - 0.03 - long, 0.009 + (0.004 if dx > 0.1 else 0))
+                q = self.on_skirt(x, self.waist - 0.045 - long, 0.009 + (0.004 if dx > 0.1 else 0))
                 co, f = tube([q, q + Vector((rnd.uniform(-0.002, 0.002), 0, -0.045))], 0.0017, 4)
                 self.add(co, [self.hung(p) for p in co], f, OVER)
         # The collar: a black stand round the neck, and the white one a finger's breadth above it.
@@ -658,7 +750,7 @@ class Figure:
         # The legs of his trousers under it, and black shoes.
         shoes = shod.pair(self.got, T, "derby")
         shod.hems(self.got, T, shoes)
-        low = [f for f in self.trousers if max(self.got["cloth"]["co"][i].z for i in f) < T["LowerLegL"].z + 0.05]
+        low = [f for f in self.trousers if max(self.got["cloth"]["co"][i].z for i in f) < 0.37]  # (higher up they could only come through the robe)
         self.F.add(self.got["cloth"]["co"], self.got["cloth"]["w"], low, [[(0.5, 0.5)] * len(f) for f in low], LEGS, PLAIN)
         shod.add(F, shoes, 1, SHOE_AT["derby"], LEATHER, FIXED)
         self.spectacles()
@@ -760,7 +852,7 @@ class Figure:
         more = {n: v for n, v in extras.items() if n != "face"}
         mid = (self.look + "_mid", more, crowd.arrays(lo, crowd.shade(lo, set()), BONES))
         cut = crowd.EVERY[self.look][5]
-        few = crowd.lighter(self.plain(), self.look + "_low", FEW, keep=lambda p, w, s: 0.3 if w.get("Head", 0) > 0.5 else 0.55 if any("Hand" in b for b in w) else 0.9)
+        few = crowd.lighter(self.plain(), self.look + "_low", FEW, keep=lambda p, w, s: 0.3 if w.get("Head", 0) > 0.5 else 0.55 if any("Hand" in b for b in w) else 0.0 if s == SKIRT and any(b.startswith("Robe") for b in w) else 0.9)
         few.data.update()
         low = (self.look + "_low", more, crowd.arrays(few, crowd.shade(few, set()), BONES))
         return hair_cuts.cut(cut, [near, mid], dict(self.where), MOST), low
@@ -768,8 +860,21 @@ class Figure:
     def plain(self):
         """For Low and phones: few triangles, no pictures, the hair and the beard one piece each."""
         F, G, b, k = self.F, Mesh(), self.got["body"], self.k
+        # The robe is a plain bell with twelve even folds: a thinned one crumples.
+        zs, ds = self.bell
+        n, picks = 24, [0, 3, 8, 14, len(zs) - 1]
+        pts = []
+        for r in picks:
+            t = r / (len(zs) - 1)
+            for s in range(n):
+                an = 2 * math.pi * s / n
+                own = [ds[r][(round(s * ds.shape[1] / n) + q) % ds.shape[1]] for q in (-2, 0, 2)]
+                far = max(own) + (0.004 + 0.022 * smooth(t * 1.1)) * (1 if s % 2 else -1)
+                pts.append(Vector((math.cos(an) * far, self.hip.y + math.sin(an) * far, zs[r])))
+        f = facing(pts, quads(len(picks), n), lambda p: Vector((0, self.hip.y, p.z)))
+        G.add(pts, [self.hung(p) for p in pts], f, [[(0.5, 0.5)] * 4 for _ in f], SKIRT, PLAIN)
         for i, f in enumerate(F.faces):
-            if F.slot[i] in (HAIR, RIM, DARK, CORD) or F.slot[i] == 14:
+            if F.slot[i] in (HAIR, RIM, DARK, CORD) or F.slot[i] == 14 or f[0] in self.skirt_ids:
                 continue
             slot = F.slot[i]
             if slot == FIXED and F.co[f[0]].z > self.ez - 0.1:  # an eye
