@@ -34,9 +34,9 @@ const DARK = 0.12;
 const LIVELY = 0.4;
 /** Of the people's own light, with only the candles left */
 const CANDLES = new THREE.Color(0.075, 0.052, 0.034);
-/** The windows, inside and from the square */
+/** The windows, inside and from the square (there as bright as on any evening: at 5 the glass burnt out to white at night) */
 const PANES = 1.5;
-const OUTSIDE = 5;
+const OUTSIDE = 0.4;
 /** m from the church within which its rooms are drawn so */
 const NEAR = 90;
 
