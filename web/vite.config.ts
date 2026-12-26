@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { brotliCompress, constants } from 'node:zlib';
 import { defineConfig, type Plugin } from 'vite';
+import { leanThree } from './leanThree.ts';
 
 /**
  * Files worth compressing; images are compressed already. So are the KTX2 textures (brotli takes
@@ -97,7 +98,7 @@ function early(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [brotli(), brandCss(), early()],
+  plugins: [leanThree(), brotli(), brandCss(), early()],
   // The build a report from the game names (src/ui/report.ts, the only module that reads it, so no other part's name
   // changes with it): the commit Railway built from, and the minute of the build.
   define: { __BRIEL_BUILD__: JSON.stringify(`${(process.env.RAILWAY_GIT_COMMIT_SHA ?? '').slice(0, 7) || 'local'}.${new Date().toISOString().slice(0, 16)}`) },

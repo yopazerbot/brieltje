@@ -16,6 +16,7 @@ export async function loadWardLow(kinds: HordeBase['kinds'], plain: THREE.MeshSt
   const name = (s: string) => s.replace(/_\d+$/, '').replace(/[._\s]/g, '').replace('Clavicle', 'Shoulder').toLowerCase();
   // Two looks share a shape: a point says whose it is and has a colour for either, and how stained it is on each (of 15, times 16).
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: plain.roughness, metalness: 0, side: THREE.DoubleSide });
+  material.userData.colorAlpha = true; // the fourth number says how stained a point is (web/leanThree.ts)
   material.onBeforeCompile = (shader, renderer) => {
     plain.onBeforeCompile(shader, renderer);
     shader.uniforms.uBlood = blood;

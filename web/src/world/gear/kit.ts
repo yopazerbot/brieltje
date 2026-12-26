@@ -89,6 +89,7 @@ function plain(g: THREE.BufferGeometry, m: THREE.Matrix4): THREE.BufferGeometry 
 
 /** The paint, the glow and the weather, in the standard material. */
 function dress(m: THREE.MeshStandardMaterial, wood: boolean): void {
+  m.userData.colorAlpha = true; // the fourth number says how much of the weather a part gets (web/leanThree.ts)
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, sky, { gearPink: { value: PINK } });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vGear;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGear = position;');
