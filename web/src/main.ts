@@ -11,11 +11,13 @@ import { LazyAOPass, LazySMAAPass } from './lazyPasses';
 import { SamplesPass } from './samplesPass';
 import { setSoftCuts } from './world/softCut';
 import { SceneComposer } from './sceneComposer';
+import { Sharpness, type Size } from './sharpness';
+import { ChipClock } from './chipClock';
 import { AimAssist } from './controls/aimAssist';
 import { NO_INPUT } from './controls/input';
 import { onPadLabels } from './controls/padFamily';
 import { timeFrames } from './frameTest';
-import { BUDGET_MS, FAR_PHONE, gpuName, guessFromName, keepAuto, lastAuto, loadMode, ORDER, pickQuality, PRESETS, samplesFit, saveMode, startQuality, type Mode, type Preset, type Quality } from './graphics';
+import { BUDGET_MS, FAR_PHONE, gpuName, guessFromName, keepAuto, keepSize, lastAuto, lastSize, loadMode, mostDots, ORDER, pickQuality, PRESETS, resamples, samplesFit, saveMode, startQuality, type Mode, type Preset, type Quality } from './graphics';
 import { phone } from './device'; // a phone or tablet (src/device.ts)
 import { HEIGHT as BODY_HEIGHT, Player, STEP_UP } from './player';
 import { Hud } from './ui/hud';
@@ -989,6 +991,21 @@ async function detailHouses(): Promise<void> {
 }
 let preset: Preset = PRESETS[quality];
 let dynScale = 1;
+/**
+ * A computer's picture is as sharp as its chip has time for (src/sharpness.ts), by the chip's own clock where the browser
+ * has one. A phone or tablet, the split screen and the hall's screen keep the preset's dots, and dip under them (adaptQuality).
+ */
+const sharp = phone || seat || watch ? null : new Sharpness({
+  draw: drawAt,
+  ease: () => glassProbe.ease(), // fewer views a frame of the glass's picture of the street (world/glassLook.ts)
+  unease: () => glassProbe.unease(),
+  lower: lowerPreset,
+  keep: (size) => keepSize(gpu, quality, size),
+});
+const chipClock = sharp && new ChipClock(renderer.getContext() as WebGL2RenderingContext);
+const canResample = !!sharp && resamples(renderer);
+/** What the scene is drawn at: times the window's own dots a side. */
+const drawnScale = (): number => (sharp ? sharp.size.scale : preset.scale * dynScale);
 
 /**
  * Resize everything to the window. The canvas keeps the preset's scale: a dip while frames run long changes only
@@ -998,9 +1015,27 @@ let dynScale = 1;
 function resize(): void {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
+  if (sharp) return sharpen(sharp.size);
   renderer.setPixelRatio(preset.scale);
   renderer.setSize(window.innerWidth, window.innerHeight);
   rescale();
+}
+
+/** A computer: the sizes for this preset and window. `from`: begun at that size, or as near as they come; null: at the preset's own. */
+function sharpen(from: Size | null): void {
+  const { innerWidth: width, innerHeight: height, devicePixelRatio: ratio } = window;
+  Object.assign(renderer.domElement.style, { width: `${width}px`, height: `${height}px` });
+  sharp?.set({ own: { scale: preset.scale, samples: preset.samples }, width, height, ratio, most: mostDots(quality), resamples: canResample, falls: mode === 'auto' && quality !== 'low' }, from);
+}
+
+/** A computer: from the next picture on drawn at this size (src/sharpness.ts). The canvas has the preset's dots at least, and grows with a sharper picture. */
+function drawAt(size: Size): void {
+  const { innerWidth: w, innerHeight: h } = window, { width, height } = renderer.domElement;
+  const scale = Math.max(preset.scale, size.scale);
+  setSamples(size.samples);
+  if (renderer.getPixelRatio() !== scale || width !== Math.floor(w * scale) || height !== Math.floor(h * scale)) renderer.setDrawingBufferSize(w, h, scale);
+  rescale();
+  chipClock?.forget();
 }
 
 /**
@@ -1009,7 +1044,7 @@ function resize(): void {
  * out its place from its size.
  */
 function rescale(): void {
-  const scale = preset.scale * dynScale;
+  const scale = drawnScale();
   const w = Math.floor(window.innerWidth * scale), h = Math.floor(window.innerHeight * scale);
   composer.setSize(w, h);
   const aoDiv = preset.ao === 'full' ? 1 : 2;
@@ -1029,20 +1064,22 @@ function placeShadow(): void {
 }
 
 const snowPrints = new SnowPrints(scene, camera.position); // prints in the snow (world/snowPrints.ts), wired further down
-/** Samples a pixel for the scene (0: one). */
+/** Samples a pixel for the scene (0: one). On Low the chip's own plain mean of them: no pass over the whole screen there. */
 function setSamples(n: number): void {
-  if (n && !composer.samples) samplesPass.warm(renderer);
+  const fine = n > 0 && quality !== 'low';
+  if (fine && !samplesPass.enabled) samplesPass.warm(renderer);
   composer.samples = n;
-  samplesPass.enabled = n > 0;
+  samplesPass.enabled = fine;
 }
 
-function applyQuality(q: Quality): void {
+/** `from`: on a computer the picture begins this sharp (src/sharpness.ts), not with the preset's own dots. */
+function applyQuality(q: Quality, from: Size | null = null): void {
   quality = q;
   preset = PRESETS[q];
   keetLife.setLights(!phone && q !== 'low'); // the café's two lights: Medium and up only (world/keet.ts)
   ao.setWanted(preset.ao !== 'off');
   smaa.setWanted(preset.smaa);
-  setSamples(phone ? 0 : preset.samples);
+  if (!sharp) setSamples(phone ? 0 : preset.samples); // a computer's come with its size, below
   setSoftCuts(!phone && preset.samples > 0); // leaves' edges and wires, by the samples (world/softCut.ts)
   snowFine.value = phone || q === 'low' ? 0 : 1; // lying snow's dents and glints
   snowPrints.low = phone || q === 'low';
@@ -1095,11 +1132,13 @@ function applyQuality(q: Quality): void {
   setWoodDetail(q !== 'low' && !phone, renderer); // the woods' fallen leaves and sun flecks (world/forestFloor.ts)
   grassTufts.setQuality(q, phone);
   dynScale = 1;
-  resize();
+  if (sharp) sharpen(from);
+  else resize();
 }
 // The café's light (world/keet.ts): its two real lights are in the scene on Medium and up only (applyQuality), never on a phone.
 const keetLife = new KeetLife(scene, indoorLight);
-applyQuality(quality);
+camera.aspect = window.innerWidth / window.innerHeight;
+applyQuality(quality, lastSize(gpu, quality));
 if (!phone) {
   void import('./eyes').then((m) => {
     eyes = new m.EyePass(() => composer.scene.depthTexture);
@@ -1120,17 +1159,30 @@ let fastTime = 0;
 let qualityHeld = false;
 /** Seconds after play begins or resumes when the resolution is left alone: what comes into view loads then. */
 const SETTLE = 4;
+/** The page's own work on the last picture (ms): where everybody is, what is in view, telling the chip what to draw. */
+let pageWork = 0;
+/** Auto, when pictures stay slow whatever their size: a preset lower, as sharp as before where that one can. */
+function lowerPreset(): void {
+  applyQuality(ORDER[ORDER.indexOf(quality) - 1], sharp?.size);
+  menu.setGraphics(mode, quality, gpu);
+  warmLowSoon(); // now on Medium: Low's shaders, before a next step needs them
+}
 /**
- * During play: dip the resolution when frames run long; in Auto, drop a preset if that is not enough.
+ * During play: dip the resolution when frames run long; in Auto, drop a preset if that is not enough. A computer's
+ * picture grows too, as far as its chip has time (src/sharpness.ts).
  * Called before the frame is drawn: a new size clears the canvas, and after drawing the page showed
  * through for a frame (a dark flash, two or three times while joining).
  */
-function adaptQuality(dt: number, now: number): void {
+function adaptQuality(took: number, now: number): void {
   // The first seconds load and compile the world round you: hitches once, not a slow computer. (Held: a measurement's, below.)
-  if (now - resumedAt < SETTLE * 1000 || now < lowWarmHold || qualityHeld) {
+  // Behind the big map the world isn't drawn, and a second without a picture was a hidden tab or a long stop.
+  if (now - resumedAt < SETTLE * 1000 || now < lowWarmHold || qualityHeld || (sharp && (bigMap.open || took > 1))) {
     slowTime = fastTime = 0;
+    sharp?.pause();
     return;
   }
+  if (sharp) return sharp.tick(took * 1000, pageWork, chipClock!.read());
+  const dt = Math.min(took, 0.05);
   if (dt > 1 / 52) slowTime += dt;
   else slowTime = Math.max(0, slowTime - dt);
   if (dt < 1 / 58) fastTime += dt;
@@ -1146,11 +1198,7 @@ function adaptQuality(dt: number, now: number): void {
     if (dynScale > lowest) {
       dynScale = Math.max(lowest, dynScale - 0.1);
       rescale();
-    } else if (mode === 'auto' && quality !== 'low') {
-      applyQuality(ORDER[ORDER.indexOf(quality) - 1]);
-      menu.setGraphics(mode, quality, gpu);
-      warmLowSoon(); // now on Medium: Low's shaders, before a next step needs them
-    }
+    } else if (mode === 'auto' && quality !== 'low') lowerPreset();
   } else if (fastTime > 4 && dynScale < 1) {
     fastTime = 0;
     dynScale = Math.min(1, dynScale + 0.1);
@@ -4702,7 +4750,7 @@ menu.onGraphics = (next) => {
   if (mode === 'auto') {
     testDropped = false; // asked for in play: a test given up at the start is over
     void autoDetect(true);
-  } else applyQuality(mode);
+  } else applyQuality(mode, lastSize(gpu, mode));
   menu.setGraphics(mode, quality, gpu);
 };
 
@@ -5035,7 +5083,7 @@ let last = performance.now();
 /** Development only (briel.hold): input held on top of the real one each frame, for checks and recordings. */
 let devHold: Partial<typeof NO_INPUT> | null = null;
 renderer.setAnimationLoop((now: number) => {
-  const took = (now - last) / 1000, dt = Math.min(took, 0.05);
+  const took = (now - last) / 1000, dt = Math.min(took, 0.05), began = performance.now();
   last = now;
   frameLog.tick(now); // the last 10 s of frame times, for a report (ui/reportLog.ts)
   // While the player still chooses (src/start.ts headStart) the start screen reads the controller itself.
@@ -6005,7 +6053,7 @@ renderer.setAnimationLoop((now: number) => {
   homeStreet.update(dt, camera.position);
   groundShade.follow(camera.position);
   if (!church?.still(camera.position)) placeShadow();
-  if (!menu.open && !reporting()) adaptQuality(dt, now); // before drawing (see there); not behind a report either
+  if (!menu.open && !reporting()) adaptQuality(took, now); // before drawing (see there); not behind a report either
   if (bigMap.open) {
     const marks: Mark[] = [
       ...cars.filter((c) => c.ready && !c.taken).map((c) => ({ x: c.x, z: c.z, yaw: c.yaw, color: c.spec.paint, kind: 'car' as const })),
@@ -6019,12 +6067,13 @@ renderer.setAnimationLoop((now: number) => {
       ...flagRacks.marks(flagTeam()).map((r) => ({ x: r.x, z: r.z, color: r.color, away: r.away, name: t(paintball.on ? 'fbz.mapPaint' : 'fbz.map'), kind: 'rack' as const })), // your team's bazooka
     ];
     bigMap.tick(mapYou(), marks);
-  } else if (!menu.onStartScreen) player.motion.draw(camera, weapon.root, () => composer.render(dt)); // the menu's Map tab covers most of the screen: the world isn't drawn behind it
+  } else if (!menu.onStartScreen) player.motion.draw(camera, weapon.root, () => (chipClock ? chipClock.time(() => composer.render(dt)) : composer.render(dt))); // the menu's Map tab covers most of the screen: the world isn't drawn behind it
   // Nor behind the start screen: its slideshow covers the canvas, and drawing there compiled the shaders one by one
   // on the page's thread while the world loaded (5.8 s of it). They compile in the background instead (compileWorld).
   // Only the warm-up's frames are drawn there, once everything is in and compiled (src/startWarm.ts).
   else warm.draw(() => composer.render(dt), renderer.getContext());
-  hud.tick(dt, renderer.info.render.calls, preset.scale * dynScale, t(`gfx.${quality}`), net.connected ? net.rtt : null);
+  hud.tick(dt, renderer.info.render.calls, drawnScale(), t(`gfx.${quality}`), net.connected ? net.rtt : null);
+  pageWork = performance.now() - began;
 });
 
 // The scene in place behind the start screen while the rest loads.
@@ -6955,8 +7004,9 @@ async function autoDetect(again = false): Promise<void> {
   }, sharing, autoTop, known !== null, () => !phone && !worldReady && performance.now() - began > TEST_LONG); // the split screen's (or the watch page's) views share the chip (src/seat.ts, src/watch.ts); a phone stays on Low
   if (!phone && sharing === 1) keepAuto(gpu, result.quality, result.ms);
   stand(home);
-  applyQuality(mode === 'auto' ? result.quality : mode); // a preset picked by hand meanwhile stays
-  if (mode === 'auto' && composer.samples && !samplesFit(result.ms, sharing)) setSamples(0); // no room for them: not first in play, with a hitch
+  const chosen = mode === 'auto' ? result.quality : mode; // a preset picked by hand meanwhile stays
+  applyQuality(chosen, lastSize(gpu, chosen));
+  if (mode === 'auto' && composer.samples && !samplesFit(result.ms, sharing)) sharp ? sharp.without() : setSamples(0); // no room for them: not first in play, with a hitch
   menu.setGraphics(mode, quality, gpu, phone ? undefined : Math.round(result.ms));
   composer.render(0); // the front of the house, then play
   testing = false;
@@ -6984,7 +7034,8 @@ function warmLowSoon(): void {
     lowWarm = undefined;
     if (lowWarmed || mode !== 'auto' || quality !== 'medium') return;
     lowWarmed = true;
-    warmLowVariants(renderer, scene, camera, (low) => applyQuality(low ? 'low' : 'medium'));
+    const was = sharp?.size;
+    warmLowVariants(renderer, scene, camera, (low) => applyQuality(low ? 'low' : 'medium', low ? null : was));
     lowWarmHold = performance.now() + LOW_WARM_HOLD * 1000;
   }, 2000);
 }
@@ -7178,7 +7229,7 @@ if (import.meta.env.DEV) {
         for (let i = 0; i < Math.max(1, Math.round(seconds * 60)); i++) player.update(1 / 60, { ...idle, ...partial }, camera);
         return { x: +player.x.toFixed(3), z: +player.z.toFixed(3), feet: +player.feet.toFixed(3), flying: player.flying };
       },
-      three: { renderer, scene, sun, ao, hidden, tiles, get eyes() { return eyes; }, get aoOpaque() { return ao.opaque; }, volumeLight, motionBlur, composer, setSamples, environmentReady, applyQuality, autoDetect, quality: () => quality, groundShade, weather, sunShadow, bloom, presets: PRESETS, holdQuality: (on: boolean) => (qualityHeld = on), glassProbe },
+      three: { renderer, scene, sun, ao, hidden, tiles, get eyes() { return eyes; }, get aoOpaque() { return ao.opaque; }, volumeLight, motionBlur, composer, setSamples, environmentReady, applyQuality, autoDetect, quality: () => quality, sharp, groundShade, weather, sunShadow, bloom, presets: PRESETS, holdQuality: (on: boolean) => (qualityHeld = on), glassProbe },
       /** The weather's cycle moved on by this many seconds, on this page only (world/weather.ts forward), and where it is. */
       weatherAhead: (seconds: number) => weather.forward(seconds),
       weatherState: () => weather.state(),

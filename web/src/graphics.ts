@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Size } from './sharpness';
 
 /**
  * Graphics quality presets and automatic selection.
@@ -91,6 +92,23 @@ export function gpuName(renderer: THREE.WebGLRenderer): string {
   return (m ? m[1] : raw).replace(/\s+Direct3D.*$/, '').trim();
 }
 
+/**
+ * Whether the picture may get more samples a dot in play without a stop: with Direct3D under the browser (Windows) the
+ * samples are no part of a shader's own build. Metal and Vulkan build every shader again for them.
+ */
+export function resamples(renderer: THREE.WebGLRenderer): boolean {
+  const gl = renderer.getContext();
+  const ext = gl.getExtension('WEBGL_debug_renderer_info');
+  return !!ext && /Direct3D/.test(String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)));
+}
+
+/**
+ * The most dots a sharper picture may have (src/sharpness.ts): each takes about 25 bytes of the chip's memory, about 100
+ * with four samples, and a built-in chip has the computer's own. Low 230 MB at most, the others 370.
+ */
+export const mostDots = (q: Quality, memory = (navigator as { deviceMemory?: number }).deviceMemory ?? 8): number =>
+  (q === 'low' ? 2.3e6 : 3.7e6) * (memory < 8 ? 0.6 : 1);
+
 /** A first guess from the chip's name, used to choose where testing starts. */
 export function guessFromName(name: string): Quality {
   const n = name.toLowerCase();
@@ -165,6 +183,31 @@ export function keepAuto(gpu: string, q: Quality, ms: number, px = pixels, now =
     localStorage.setItem(AUTO_KEY, JSON.stringify({ gpu, q, px: Math.round(px()), at: now, days: ms <= BUDGET_MS ? AUTO_DAYS : AUTO_UNSURE_DAYS }));
   } catch {
     // ignore: tested in full again next time
+  }
+}
+
+/** How sharp a picture proved right in play (src/sharpness.ts), by preset, on which chip and for how many pixels: the next start begins with it. */
+const SHARP_KEY = 'briel.sharp';
+
+/** The size an earlier visit found right for preset `q`: the same chip, about as many pixels, not too long ago; else null. */
+export function lastSize(gpu: string, q: Quality, px = pixels, now = Date.now()): Size | null {
+  try {
+    const was = JSON.parse(localStorage.getItem(SHARP_KEY) ?? 'null') as { gpu?: unknown; q?: unknown; px?: unknown; at?: unknown; scale?: unknown; samples?: unknown } | null;
+    if (!was || was.gpu !== gpu || was.q !== q || typeof was.px !== 'number' || typeof was.at !== 'number' || typeof was.scale !== 'number' || typeof was.samples !== 'number') return null;
+    const share = px() / was.px;
+    const age = now - was.at;
+    if (!(share > 0.8 && share < 1.25 && age >= 0 && age < AUTO_DAYS * 864e5 && was.scale > 0)) return null;
+    return { scale: was.scale, samples: was.samples };
+  } catch {
+    return null; // storage blocked, or not ours: begun with the preset's own
+  }
+}
+
+export function keepSize(gpu: string, q: Quality, { scale, samples }: Size, px = pixels, now = Date.now()): void {
+  try {
+    localStorage.setItem(SHARP_KEY, JSON.stringify({ gpu, q, scale, samples, px: Math.round(px()), at: now }));
+  } catch {
+    // ignore: found again next time
   }
 }
 

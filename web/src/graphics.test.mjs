@@ -2,7 +2,7 @@
 // (AGENTS.md, Graphics: a phone's browser ends a page that holds too much memory).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { keepAuto, lastAuto, pickQuality, PRESETS, samplesFit, startQuality } from './graphics.ts';
+import { keepAuto, keepSize, lastAuto, lastSize, mostDots, pickQuality, PRESETS, resamples, samplesFit, startQuality } from './graphics.ts';
 
 /** A measure that finds every preset fast, and remembers which ones it tried. */
 function fast() {
@@ -85,4 +85,49 @@ test('the extra samples: from Medium up, and Auto starts with them only where 60
   assert.ok(samplesFit(8) && samplesFit(13));
   assert.ok(!samplesFit(13.9), 'a frame of 13.9 ms has no room left');
   assert.ok(!samplesFit(8, 2) && samplesFit(6, 2), 'two views share the chip');
+});
+
+/** A browser's storage for as long as `run` takes. */
+function stored(run) {
+  const kept = new Map(), was = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => void kept.set(k, String(v)) } });
+  try {
+    return run(kept);
+  } finally {
+    if (was) Object.defineProperty(globalThis, 'localStorage', was);
+    else delete globalThis.localStorage;
+  }
+}
+
+test('how sharp a picture proved right: begun with again on the same chip, preset and window, for two weeks', () => stored(() => {
+  const day = 864e5, px = () => 1.5e6, size = { scale: 1.15, samples: 4 };
+  assert.equal(lastSize('chip', 'low', px, 0), null, 'nothing kept yet');
+  keepSize('chip', 'low', size, px, 0);
+  assert.deepEqual(lastSize('chip', 'low', px, day), size);
+  assert.equal(lastSize('other chip', 'low', px, day), null);
+  assert.equal(lastSize('chip', 'medium', px, day), null);
+  assert.equal(lastSize('chip', 'low', () => 3e6, day), null, 'a window twice as large');
+  assert.equal(lastSize('chip', 'low', px, 15 * day), null, 'too long ago');
+  assert.equal(lastSize('chip', 'low', px, -day), null, 'kept by a clock that ran ahead');
+}));
+
+test('what somebody else wrote in the storage is no size', () => stored((kept) => {
+  const px = () => 1.5e6, good = { gpu: 'chip', q: 'low', scale: 1, samples: 0, px: 1.5e6, at: 0 };
+  const read = (v) => (kept.set('briel.sharp', v), lastSize('chip', 'low', px, 1));
+  assert.deepEqual(read(JSON.stringify(good)), { scale: 1, samples: 0 });
+  for (const bad of ['', 'x', 'null', '7', '[]', '{}']) assert.equal(read(bad), null, bad);
+  for (const wrong of [{ scale: 0 }, { scale: -1 }, { scale: '1' }, { samples: null }, { px: 0 }, { px: 'x' }, { at: null }]) assert.equal(read(JSON.stringify({ ...good, ...wrong })), null, JSON.stringify(wrong));
+}));
+
+test('the most dots of a sharper picture: Low fewer than the others, and fewer with little memory', () => {
+  assert.ok(mostDots('low', 8) < mostDots('high', 8));
+  assert.ok(mostDots('low', 4) < mostDots('low', 8));
+  assert.ok(mostDots('high', 8) * 100 < 400e6, 'a hundred bytes a dot');
+});
+
+test('more samples in play only where the browser draws with Direct3D', () => {
+  const chip = (name) => ({ getContext: () => ({ getExtension: () => (name === null ? null : { UNMASKED_RENDERER_WEBGL: 1 }), getParameter: () => name }) });
+  assert.equal(resamples(chip('ANGLE (AMD, AMD Radeon(TM) Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)')), true);
+  assert.equal(resamples(chip('ANGLE (Apple, ANGLE Metal Renderer: Apple M3, Unspecified Version)')), false);
+  assert.equal(resamples(chip(null)), false, 'a browser that does not tell');
 });
