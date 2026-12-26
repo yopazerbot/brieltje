@@ -54,7 +54,7 @@ export function lightOf(renderer: THREE.WebGLRenderer, scene: THREE.Scene, root:
   const count = new Map<string, number>();
   const look = (o: THREE.Object3D): void => {
     if (!(o as THREE.Light).isLight || !o.layers.test(camera.layers)) return;
-    const k = `${o.type}${o.castShadow ? '+' : ''}${(o as THREE.SpotLight).map ? 'm' : ''}`;
+    const k = `${o.type}${o.castShadow ? '+' : ''}${(o as THREE.SpotLight).map ? 'm' : ''}${o.userData.plainShadow ? 'p' : ''}`;
     count.set(k, (count.get(k) ?? 0) + 1);
   };
   scene.traverseVisible(look);

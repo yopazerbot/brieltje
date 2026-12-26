@@ -992,6 +992,14 @@ let mode: Mode = loadMode();
 const autoTop: Quality = phone ? 'low' : 'ultra';
 const autoGuess = (): Quality => ORDER[Math.min(ORDER.indexOf(guessFromName(gpu)), ORDER.indexOf(autoTop))];
 let quality: Quality = startQuality(gpu, phone);
+/**
+ * High's and Ultra's sun shadow (world/sunShadow.ts CONTACT) is a ninth of every lit shader, and a browser keeps only so many
+ * finished ones (web/leanThree.ts). So a computer that starts lower, and whose chip isn't taken for High, has them without. By
+ * the chip's name, not by the test's outcome: the same shaders at every visit. A page that goes up to High keeps them so, its
+ * shadow's edges evenly soft, until the next start: made in play they were 220 shaders at once, and stops of 10 s.
+ */
+const plainSun = phone || !(PRESETS[quality].shadowContact || (mode === 'auto' && PRESETS[autoGuess()].shadowContact));
+sun.userData.plainShadow = plainSun;
 // The houses' sashes, door mouldings, lamps and pipes near the eye (world/houseDetail.ts): fetched the first time Medium or up is on, never on a phone.
 let houseDetail: import('./world/houseDetail').HouseDetail | null = null;
 let houseDetailAsked = false;
@@ -1115,7 +1123,7 @@ function applyQuality(q: Quality, from: Size | null = null): void {
     renderer.shadowMap.needsUpdate = true;
   }
   sunShadow.setup(preset.shadowReach, preset.shadowMap, phone ? 0 : preset.shadowFar, preset.shadowFarMap, preset.shadowFarEvery); // no far map on phones
-  if (preset.shadowContact && !phone) sun.shadow.radius = sunShadow.contactRadius; // softer the further from what casts them
+  if (preset.shadowContact && !plainSun) sun.shadow.radius = sunShadow.contactRadius; // softer the further from what casts them
   placeShadow();
   bloom.setDivisor(preset.bloom);
   if (eyes) eyes.on = q !== 'low';

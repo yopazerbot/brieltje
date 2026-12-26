@@ -66,9 +66,12 @@ const disc = (n: number, turn: number): string =>
  * edge itself are turned from pixel to pixel. (Turned as well, and the distances jittered, each pixel guessed another
  * softness: a hatching over every soft edge, across faces too, that nothing smooths away here: there is no temporal
  * antialiasing.) An edge fades in over the first point that finds it, so it doesn't start with a line.
+ *
+ * It is a ninth of a lit shader, so a computer that isn't on High or Ultra has its shaders without (SUN_PLAIN: the sun's
+ * `userData.plainShadow`, main.ts and web/leanThree.ts).
  */
 const CONTACT = /* glsl */ `
-#if defined( USE_SHADOWMAP ) && defined( SHADOWMAP_TYPE_PCF ) && NUM_DIR_LIGHT_SHADOWS > 0
+#if defined( USE_SHADOWMAP ) && defined( SHADOWMAP_TYPE_PCF ) && ! defined( SUN_PLAIN ) && NUM_DIR_LIGHT_SHADOWS > 0
 const vec2 SUN_RING[ 8 ] = vec2[ 8 ]( ${disc(8, 0.4)} );
 const vec2 SUN_DISC[ 20 ] = vec2[ 20 ]( ${disc(20, 0)} );
 // Metres up the ray that part the distances, and the distance each part stands for. The last stays well under the 20 m
@@ -174,7 +177,7 @@ function patchCascade(): void {
 			vec3 scNear = abs( vDirectionalShadowCoord[ 0 ].xyz - 0.5 ) * 2.0;
 			float scOut = smoothstep( 0.82, 0.96, max( max( scNear.x, scNear.y ), scNear.z ) );
 			float scLit = 1.0;
-			#ifdef SHADOWMAP_TYPE_PCF
+			#if defined( SHADOWMAP_TYPE_PCF ) && ! defined( SUN_PLAIN )
 			vec3 scDx = dFdx( vDirectionalShadowCoord[ 0 ].xyz ), scDy = dFdy( vDirectionalShadowCoord[ 0 ].xyz );
 			if ( scOut < 1.0 && directionalLightShadow.shadowRadius < 0.0 ) scLit = sunContact( directionalShadowMap[ 0 ], 1.0 / directionalLightShadow.shadowMapSize.x, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, - directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ 0 ].xyz, scDx, scDy );
 			else

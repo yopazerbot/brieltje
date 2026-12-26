@@ -16,7 +16,8 @@ import type { Plugin } from 'vite';
  * - Glass and lacquer made with three's physical material that use nothing of it (no coat, no sheen, plain glass's own 1.5) take the
  *   standard one: the numbers are the same.
  * - "Seen through or not" and "how much it glares at a low angle" (world/noGlare.ts) are numbers, not other shaders.
- * What a material says of itself for this (`colorAlpha`, `glareEdge`) stands in its `userData`: a copy of it takes that along.
+ * - High's and Ultra's sun shadow is left out of every lit shader while the sun says so (`plainShadow`; main.ts plainSun).
+ * What a material or the sun says of itself for this (`colorAlpha`, `glareEdge`) stands in its `userData`: a copy of it takes that along.
  *
  * Left out on purpose, as what a rule goes by must stand in the material alone, not in the thing it is on:
  * - The shader without shadows for a thing that takes none. It made 13 more shaders for the same total size, and a stand-in that
@@ -70,6 +71,13 @@ export const CHANGES: [string, number, string][] = [
   ['uniforms.roughness.value = material.roughness;\n', 1, 'uniforms.roughness.value = material.roughness;\n\t\tuniforms.opaqueK.value = properties.get( material ).opaqueK;\n\t\tuniforms.glareEdge.value = material.userData.glareEdge !== undefined ? material.userData.glareEdge : 1;\n'],
   ['materialProperties.instancingColor = parameters.instancingColor;', 1, 'materialProperties.instancingColor = parameters.instancingColor;\n\t\t\tmaterialProperties.opaqueK = parameters.opaqueK;'],
   ["'#define SHADER_NAME ' + parameters.shaderName,", 4, "'',"],
+  ['let numDirectionalShadows = 0;', 1, 'let numDirectionalShadows = 0;\n\t\tlet plainSun = false;'],
+  ['numDirectionalShadows ++;', 1, 'numDirectionalShadows ++;\n\t\t\t\t\tif ( light.userData.plainShadow === true ) plainSun = true;'],
+  ['hash.numDirectionalShadows !== numDirectionalShadows ||', 1, 'hash.numDirectionalShadows !== numDirectionalShadows ||\n\t\t\thash.plainSun !== plainSun ||'],
+  ['hash.numDirectionalShadows = numDirectionalShadows;', 1, 'hash.numDirectionalShadows = numDirectionalShadows;\n\t\t\thash.plainSun = state.plainSun = plainSun;'],
+  ['numDirLightShadows: lights.directionalShadowMap.length,', 1, 'numDirLightShadows: lights.directionalShadowMap.length,\n\t\t\tplainSun: lights.plainSun === true && ( material.isMeshStandardMaterial === true || material.isMeshLambertMaterial === true ),'],
+  ['array.push( parameters.numDirLightShadows );', 1, 'array.push( parameters.numDirLightShadows );\n\t\tarray.push( parameters.plainSun );'],
+  ["parameters.premultipliedAlpha ? '#define PREMULTIPLIED_ALPHA' : '',", 1, "parameters.premultipliedAlpha ? '#define PREMULTIPLIED_ALPHA' : '',\n\t\t\tparameters.plainSun ? '#define SUN_PLAIN' : '',"],
 ];
 
 /** three's own text with the changes in it. */
