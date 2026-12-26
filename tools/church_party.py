@@ -58,7 +58,12 @@ class Shoulder(hair_cuts.Wavy):
         return s[:, 2] + 0.008 * self.noise(s + 4, 0.03) > 0.092
 
     def end(self, p):
-        return p[:, 1] - (1.462 + 0.022 * self.noise(p * [1, 0, 1] + 5, 0.03) + 0.012 * hair_cuts.step(0.02, 0.10, p[:, 2]))
+        # Just off the shoulders beside the neck, where a head that leans over would push it into them.
+        side = hair_cuts.step(0.045, 0.095, abs(p[:, 0]))
+        return p[:, 1] - (1.488 + 0.022 * side + 0.016 * self.noise(p * [1, 0, 1] + 5, 0.03))
+
+    def clear(self, q, s, depth, live):
+        super().clear(q, s, depth + 0.8, live)
 
 
 hair_cuts.CUTS["shoulder"] = Shoulder
