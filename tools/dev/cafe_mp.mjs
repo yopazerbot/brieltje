@@ -96,14 +96,23 @@ try {
     for (const type of ['keyDown', 'keyUp']) { await alice.send('Input.dispatchKeyEvent', { type, code: 'KeyE', key: 'e', windowsVirtualKeyCode: 69 }); await alice.sleep(70); }
     await alice.sleep(900);
   };
+  /** Whether it comes to stand so on their page: a page on a busy PC takes its time over it. */
+  const comes = async (b, want) => {
+    for (let i = 0; i < 25; i++) {
+      if ((await open(b, plan.id)) === want) return true;
+      await b.sleep(200);
+    }
+    return false;
+  };
   const was = await open(alice, plan.id); // (a café may start the day with its door open)
   ok('the door stands the same on both pages', was === (await open(bob, plan.id)), `${plan.id} ${was ? 'open' : 'shut'}`);
   await alice.sleep(300);
   await use();
-  ok('Alice swings it with the use key', (await open(alice, plan.id)) === !was);
-  ok('and it swings on Bob\'s page too', (await open(bob, plan.id)) === !was);
+  ok('Alice swings it with the use key', await comes(alice, !was));
+  ok('and it swings on Bob\'s page too', await comes(bob, !was));
+  await alice.waitFor(`!briel.doors.ajar('${plan.id}') || ${!was}`, 8000).catch(() => {}); // shut it hangs before her again, on a slow page after a while
   if (was) await use();
-  ok('open on both for the way in', (await open(alice, plan.id)) && (await open(bob, plan.id)));
+  ok('open on both for the way in', (await comes(alice, true)) && (await comes(bob, true)));
 
   const off = await walk(alice, ...inside, yawTo(inside, plan.at));
   await alice.sleep(900);

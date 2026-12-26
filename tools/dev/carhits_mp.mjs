@@ -26,7 +26,7 @@ async function player(port, name) {
   const b = await launch({ port, width: 1000, height: 560 });
   console.log(name, 'browser PID:', b.pid);
   await ownEyes(b);
-  await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('briel.graphics','low');localStorage.setItem('briel.lang','en');localStorage.setItem('briel.look','b0s3o0c4');localStorage.setItem('briel.spawn','house');localStorage.setItem('briel.playMode','action');
+  await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('briel.graphics','low');localStorage.setItem('briel.lang','en');localStorage.setItem('briel.feedback','later');localStorage.setItem('briel.look','b0s3o0c4');localStorage.setItem('briel.spawn','house');localStorage.setItem('briel.playMode','action');
     window.__sent = []; window.__got = [];
     const send = WebSocket.prototype.send;
     WebSocket.prototype.send = function (data) {
@@ -65,6 +65,13 @@ const shot = async (name) => {
 
 const lower = (n) => String(n ?? '').toLowerCase(); // the server's names are lower case
 const getIn = async () => {
+  // Beaten, she starts again on either side of the house, and the server lets nobody through it: to the street by its own trips,
+  // to the next portal and back (one to where you are already is none).
+  const street = async () => Math.abs((await bob.evaluate('[...briel.avatars.avatars.values()][0]?.latest?.z ?? 0')) - 22) < 9.5;
+  for (let i = 0; i < 20 && !(await street()); i++) {
+    await alice.evaluate(`briel.travel('${i % 2 ? 'house' : 'bungalow'}')`, false);
+    await alice.sleep(3000);
+  }
   for (let i = 0; i < 30 && !(await alice.evaluate('briel.askState().driving')); i++) {
     await alice.evaluate(`(() => { const c = briel.cars.find((c) => c.id === 'tesla'); const at = c.exitSpot(false); briel.player.place(at.x, at.z, c.y, 0, 0); setTimeout(() => briel.getIn(), 200); })()`, false);
     await alice.sleep(1500);
@@ -158,11 +165,14 @@ try {
   await settle();
   await reset();
   for (let i = 0; i < 4; i++) await fireAt(CAR);
-  await bob.sleep(400);
-  const hit = (await got()).some((m) => m.t === 'vdmg' && m.k === 'car' && m.hp < 100);
-  ok('the Tesla under fire', hit);
+  let hit = false;
+  for (let i = 0; i < 20 && !hit; i++) { // a busy PC draws, and hears, a few times a second
+    await bob.sleep(250);
+    hit = (await got()).some((m) => m.t === 'vdmg' && m.k === 'car' && m.hp < 100);
+  }
+  ok('the Tesla under fire', hit, JSON.stringify(await sentTypes()));
   await alice.evaluate("window.__drive = { throttle: 1, brake: 0, steer: 0, handbrake: false }", false);
-  await alice.sleep(1600);
+  await alice.waitFor('briel.currentCar().speed > 7', 15000).catch(() => {}); // by its speed: a slow page gives it less time
   const hp0 = await alice.evaluate('briel.combat.hp ?? null');
   const atOut = JSON.parse(JSON.stringify(await bob.evaluate(CAR)));
   await alice.evaluate('window.__drive = null; briel.getOut()', false);

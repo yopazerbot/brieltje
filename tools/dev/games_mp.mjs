@@ -118,8 +118,12 @@ const DARTS = {
     await alice.waitFor(`!!briel.toys().play.near`, 20000).catch(() => {});
     ok('the game is offered', await alice.evaluate('!!briel.toys().play.near'));
     await use(alice);
-    await alice.sleep(1800);
-    let [a, c] = [await state(alice), await state(bob)];
+    let [a, c] = [null, null];
+    for (let i = 0; i < 40 && !(a?.players[0]?.[0] === A && c?.players[0]?.[0] === A); i++) { // the server's word comes late on a busy PC
+      await alice.sleep(250);
+      [a, c] = [await state(alice), await state(bob)];
+    }
+    await alice.sleep(1200); // her figure takes its stand
     ok('Alice plays, and Bob is told', a?.players[0]?.[0] === A && c?.players[0]?.[0] === A, JSON.stringify([a?.players, c?.players]));
     const pose = await bob.evaluate(`!!${table}.seats.get('${A}')`);
     ok('Bob sees her at the board', pose);
@@ -235,8 +239,11 @@ const POOL = {
     await alice.waitFor('!!briel.toys().play.near', 20000).catch(() => {});
     ok('the game is offered', await alice.evaluate('!!briel.toys().play.near'));
     await use(alice);
-    await alice.sleep(1200);
-    let [a, d] = [await state(alice), await state(bob)];
+    let [a, d] = [null, null];
+    for (let i = 0; i < 40 && !(a?.players[0]?.[0] === A && d?.players[0]?.[0] === A); i++) {
+      await alice.sleep(250);
+      [a, d] = [await state(alice), await state(bob)];
+    }
     ok('Alice plays, and Bob is told', a?.players[0]?.[0] === A && d?.players[0]?.[0] === A, JSON.stringify([a?.players, d?.players]));
     await strike(alice, 1, 0.02, 0.8, 'pool-alice-breaks');
     let [fine, p, q] = await same();
@@ -628,6 +635,9 @@ try {
     const l = Math.hypot(to[0] - from[0], to[1] - from[1]), n = [(to[1] - from[1]) / l, -(to[0] - from[0]) / l], inwards = c.contains(at[0] + n[0] * 1.8, at[1] + n[1] * 1.8) ? n : [-n[0], -n[1]];
     return { id: d.id, at, inwards, floor: c.floor };
   })()`);
+  // On a busy PC the trip to where they start comes after they stood at home for a moment.
+  await Promise.all([alice, bob].map((b) => b.waitFor(`Math.hypot(briel.player.x - ${door.at[0]}, briel.player.z - ${door.at[1]}) < 90`, 90000)));
+  await landed(alice, bob);
   const front = [door.at[0] - door.inwards[0] * 1.4, door.at[1] - door.inwards[1] * 1.4];
   const facing = Math.atan2(-door.inwards[0], -door.inwards[1]);
   const [there] = await Promise.all([walk(alice, ...front, door.floor, facing), walk(bob, front[0] - door.inwards[0] * 1.6, front[1] - door.inwards[1] * 1.6, door.floor, facing)]);

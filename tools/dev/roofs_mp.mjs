@@ -124,7 +124,7 @@ try {
   await start('ladder', [507.473, -774.375, 4.67], [504.472, -769.353]);
   let worst = await follow(async () => {
     await hold(climber, { moveY: 1 });
-    await climber.sleep(1900);
+    await climber.waitFor('briel.player.feet > 5.6', 9000).catch(() => {}); // by height: a slow page climbs slower than the clock
     await hold(climber, null);
   });
   let [me, q] = [await own(), await seen()];

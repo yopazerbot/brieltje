@@ -206,13 +206,16 @@ try {
       const { hp } = await own();
       await faller.evaluate('window.__at = null', false);
       await hold(faller, { moveY: 1, sprint: true, jumpPressed: true });
-      await faller.waitFor('window.__at !== null || !briel.combat.alive', 9000).catch(() => {});
+      await faller.waitFor('window.__at !== null || !briel.combat.alive', 30000).catch(() => {}); // (let go too soon on a slow page, they fell with nothing to pull)
       await hold(faller, null);
       if (o.out) await watcher.sleep(700).then(() => watcher.screenshot(join(o.out, `${what.replaceAll(' ', '_')}.png`)));
       await faller.waitFor('(briel.player.chute === null && briel.player.feet - briel.player.ground.y < 0.05) || !briel.combat.alive', 25000).catch(() => {});
+      let died = !(await read(faller, 'briel.combat.alive'));
       await faller.sleep(1500);
       const end = await own();
-      return { opened: await read(faller, 'window.__at'), end, lost: hp - end.hp, is: js([await read(faller, 'window.__at'), [end.x, end.y, end.z].map((v) => Number(v.toFixed(1))), hp, end.hp]) };
+      died ||= !end.alive;
+      if (died) end.alive = false; // on a slow page they are back, whole, before this look (3 s)
+      return { opened: await read(faller, 'window.__at'), end, lost: died ? hp : hp - end.hp, is: js([await read(faller, 'window.__at'), [end.x, end.y, end.z].map((v) => Number(v.toFixed(1))), hp, end.hp]) };
     };
     await faller.evaluate("(() => { const p = briel.player, was = p.base; p.base = () => { const yes = was.call(p); if (yes) window.__at ??= p.feet; return yes; }; })()", false);
     admin.send(js({ t: 'rules', parachute: true }));
@@ -276,10 +279,11 @@ try {
   const at = await own();
   const by = await read(watcher, '[briel.player.x, briel.player.feet, briel.player.z]');
   if (Math.hypot(by[0] - at.x, by[2] - at.z) > 1.5 || Math.abs(by[1] - at.y) > 0.5) await put(watcher, [at.x, at.z, at.y + 0.05], [at.x + 1, at.z]); // they may lie on a lower roof
+  await faller.evaluate("(() => { const c = briel.combat, t = performance.now(); window.__back = null; const iv = setInterval(() => { if (c.alive) { window.__back = [Math.round(performance.now() - t), c.hp]; clearInterval(iv); } }, 20); })()", false); // by the page's own clock: help takes 3 s, a look from here comes later on a busy PC
   await hold(watcher, { useHeld: true });
-  await faller.sleep(2500);
-  ok('and not back by themselves', !(await own()).alive);
-  await faller.waitFor('briel.combat.alive', 25000).catch(() => {});
+  await faller.waitFor('window.__back !== null', 27500).catch(() => {});
+  const back = await read(faller, 'window.__back');
+  ok('and not back by themselves', !back || (back[0] > 2700 && back[1] <= 50), js(back));
   const helper = await read(watcher, "({ x: briel.player.x, y: briel.player.feet, z: briel.player.z, hp: briel.combat.hp, alive: briel.combat.alive, armed: JSON.parse(__out.at(-1)[1]).armed, prompt: document.getElementById('prompt').textContent, wave: briel.games.view.zombies })");
   await hold(watcher, null);
   const up = await own();

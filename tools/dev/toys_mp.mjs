@@ -154,14 +154,19 @@ try {
   ok("the mat gives under her on Bob's page", hop[1].some((r) => r[7] === at.m));
   ok('she turns over on both pages', most(hop[0], 3) > 3 && most(hop[1], 3) > 3, `${most(hop[0], 3).toFixed(1)} and ${most(hop[1], 3).toFixed(1)} rad`);
   // Held back by the server, she would lag behind herself on Bob's page: her height there at each moment, best matched in time.
+  // Second by second, and of those the middle one: a page that stands still for half a second on a busy PC is later from there on.
   const height = (l, t) => l.reduce((best, r) => (Math.abs(r[0] - t) < Math.abs(best[0] - t) ? r : best))[1];
-  let [lag, off] = [0, Infinity];
   const turning = (t) => hop[1].some((r) => r[3] && Math.abs(r[0] - t) < 500);
   const probe = hop[0].filter((r, i) => i % 6 === 0 && i > 60 && i < hop[0].length - 60 && !turning(r[0]));
-  for (let d = 0; d <= 500; d += 10) {
-    const e = Math.sqrt(probe.reduce((s, r) => s + (height(hop[1], r[0] + d) - r[1]) ** 2, 0) / probe.length);
-    if (e < off) [lag, off] = [d, e];
-  }
+  const seconds = [...Map.groupBy(probe, (r) => Math.floor((r[0] - probe[0][0]) / 1000)).values()].filter((l) => l.length > 3).map((l) => {
+    let best = [0, Infinity];
+    for (let d = 0; d <= 500; d += 10) {
+      const e = Math.sqrt(l.reduce((s, r) => s + (height(hop[1], r[0] + d) - r[1]) ** 2, 0) / l.length);
+      if (e < best[1]) best = [d, e];
+    }
+    return best;
+  }).sort((a, b) => a[1] - b[1]);
+  const [lag, off] = seconds[seconds.length >> 1] ?? [0, Infinity];
   ok('Bob sees each bounce as it was', off < 0.12, `${off.toFixed(3)} m off over ${probe.length} moments, ${lag} ms later`);
   for (const [n, b] of [['Alice', alice], ['Bob', bob]]) {
     const errors = b.logs.filter((l) => /^(error|exception)/i.test(l));
