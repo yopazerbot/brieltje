@@ -195,6 +195,18 @@ try {
       for (const g of rings) { const us = g.filter((_, k) => k % 2 === 0), ds = g.filter((_, k) => k % 2); for (let u = Math.min(...us) + 0.3; u < Math.max(...us); u += 0.3) for (let d = Math.min(...ds) + 0.3; d < Math.max(...ds); d += 0.3) all.push([near(g, u, d), u, d]); }
       return all.sort((p, q) => q[0] - p[0]);
     };
+    // Whether a player can stand there: 20 cm clear of the walls of the room they are in, or in an opening. (Straight from spot to
+    // spot, the run through a home cuts the corner of a wall now and then.)
+    const free = (r, x, z, feet) => {
+      const { head } = r.drawn, [a, b] = [x - r.corner.x, z - r.corner.z], h = feet - r.corner.y + 1;
+      const [u, d] = [a * head.u[0] + b * head.u[1], a * head.d[0] + b * head.d[1]];
+      if (head.areas.some((rings, i) => h > head.floors[i] && h < head.seen[i][7] && rings.some((g) => near(g, u, d) > 0.2))) return true;
+      return head.through.some(([p, q, u0, d0, u1, d1, foot, top]) => {
+        if (p < 0 || q < 0 || h < foot || h > top) return false; // a window, or a doorway on another floor
+        const t = Math.max(0, Math.min(1, ((u - u0) * (u1 - u0) + (d - d0) * (d1 - d0)) / ((u1 - u0) ** 2 + (d1 - d0) ** 2 || 1)));
+        return Math.hypot(u - u0 - t * (u1 - u0), d - d0 - t * (d1 - d0)) < 0.5;
+      });
+    };
     const inWorld = (r, u, d, i) => { const { head } = r.drawn; return [r.corner.x + u * head.u[0] + d * head.d[0], r.corner.z + u * head.u[1] + d * head.d[1], r.corner.y + head.floors[i] + 0.02]; };
     // In each room, a grid of places half a metre clear of its walls (at least one, well inside it).
     window.__spots = (id, step) => {
@@ -256,7 +268,8 @@ try {
       const again = () => { performance.now = () => then; try { update.call(I, cam.position, ...rest); } finally { delete performance.now; } };
       C.render = function () {
         const f = frames[k - 1];
-        const there = !!f && Math.hypot(briel.player.x - f.x, briel.player.z - f.z, briel.player.feet - feet) < 0.3; // or something stands there: no eye comes in it
+        const there = !!f && Math.hypot(briel.player.x - f.x, briel.player.z - f.z, briel.player.feet - feet) < 0.3 && free(I.litRooms(id), f.x, f.z, feet)
+          && (briel.footCam.third || free(I.litRooms(id), cam.position.x, cam.position.z, feet)); // or something stands there: no eye comes in it, and none as near a wall as this (your eyes are ahead of your feet)
         if (f && !f.still && !there) away++;
         if (f && !f.still && there) {
           const { aspect } = cam, off = T.hidden.off;
