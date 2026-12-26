@@ -206,6 +206,12 @@ export class Toys implements Toy {
     return this.play.film ?? this.treats.film;
   }
 
+  /** Its camera is on, and films whoever plays rather than you (a game's stays here after you have left it, at 0) */
+  get filmsAll(): boolean {
+    const f = this.film;
+    return !!f?.all && f.w > 0.5;
+  }
+
   /** On a mat or in the air over it. */
   get bouncing(): boolean {
     return this.mat >= 0 || (this.flight?.mat ?? -1) >= 0;

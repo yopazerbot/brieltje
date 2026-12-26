@@ -530,6 +530,7 @@ export class DartCorner implements Table {
     // Back from there at once, as a film cuts.
     const cut = this.front !== 0;
     this.front = 0;
+    f.all = false;
     f.w = cut ? 1 : Math.min(1, f.w + dt / 0.7);
     const look = !!pull && pull.t <= 0.75 && !this.game.winner;
     const to = aiming ? (look ? CLOSE : AIM) : WAIT;
@@ -557,6 +558,7 @@ export class DartCorner implements Table {
     this.front += Math.sign(this.front) * dt;
     const side = Math.sign(this.front) * FRONT.side, back = FRONT.back + 0.06 * Math.min(4, Math.abs(this.front));
     f.w = 1;
+    f.all = true;
     f.fov = FRONT.fov;
     f.p.set(b.x - this.A[0] * back + this.R[0] * side, b.floor + FRONT.up, b.z - this.A[1] * back + this.R[1] * side);
     // Between the line and whoever stands behind it.

@@ -27,6 +27,8 @@ export interface Film {
   w: number;
   /** The view stays yours: only your own figure shows, in your own eyes too */
   stays?: boolean;
+  /** It films whoever plays, not you: nobody is seen through for standing before you (net/seeThrough.ts) */
+  all?: boolean;
 }
 
 /** What a game needs of the page. */

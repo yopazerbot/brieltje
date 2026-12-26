@@ -647,6 +647,7 @@ export class PoolTable implements Table {
   private camera(dt: number, up: boolean, slope: number): void {
     const f = this.film;
     f.w = Math.min(1, f.w + dt / 0.8);
+    f.all = !up;
     const b = this.b;
     const cloth = b.floor + b.cloth;
     const c = this.cam;
