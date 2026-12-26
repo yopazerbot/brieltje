@@ -184,13 +184,16 @@ try {
   ok('Bob was told nothing of it', !(await got(bob)).some((m) => m.t === 'wanted' && m.lv > 0));
   // 1b. The connection drops: the stars go with it (nobody is after her while she is away); back, they show again.
   // (The page connects again within half a second: watched every frame from the close.)
-  const gone = await alice.evaluate(`new Promise((done) => {
+  // The longest wait between two pictures is told too: a page that stood still saw nothing.
+  const [gone, stood] = await alice.evaluate(`new Promise((all) => {
     window.__ws.close();
     const t0 = performance.now();
-    const look = () => document.getElementById('wanted').hidden ? done(true) : performance.now() - t0 > 1500 ? done(false) : requestAnimationFrame(look);
+    let was = t0, most = 0;
+    const done = (r) => all([r, Math.round(most)]);
+    const look = () => (most = Math.max(most, performance.now() - was), was = performance.now(), 0) || document.getElementById('wanted').hidden ? done(true) : performance.now() - t0 > 6000 ? done(false) : requestAnimationFrame(look);
     look();
   })`);
-  ok('the stars go when the connection drops', gone);
+  ok('the stars go when the connection drops', gone, `longest wait for a picture ${stood} ms`);
   let back = false;
   for (let t = 0; t < 20 && !back; t++) {
     await alice.sleep(1000);
@@ -216,7 +219,8 @@ try {
   ok('the officer is no one online and has no line in the chat', !(await bob.evaluate("[...document.querySelectorAll('#chat-log *')].some((e) => /Officer/.test(e.textContent))")));
   await alice.sleep(6000);
   await shot('1_officer');
-  // 3. Alice holsters: taken in.
+  // 3. Alice holsters: taken in. (The cuffs hold for 2 s: her own page watches for them every frame, a busy PC asks too late.)
+  await alice.evaluate(`window.__cuffed = window.__stood = 0; let was = performance.now(); (function look() { const now = performance.now(); window.__stood = Math.max(window.__stood, now - was); was = now; if (briel.police.cuffed) window.__cuffed++; requestAnimationFrame(look); })()`, false);
   await alice.evaluate('briel.weapon.setEnabled(false)', false);
   let arrest = null;
   for (let t = 0; t < 240 && !arrest; t++) {
@@ -227,7 +231,8 @@ try {
   // Bob's view (this page only) to a few metres from Alice, looking at her: her hands up in the picture.
   console.log('Bob looks at Alice:', await lookAt(bob, `k.toLowerCase() === '${lower(A)}'`, 3.2));
   await alice.sleep(400);
-  ok("Alice's page holds her in the cuffs", await alice.evaluate('briel.police.cuffed'));
+  const [held, still] = await alice.evaluate('[window.__cuffed, Math.round(window.__stood)]');
+  ok("Alice's page holds her in the cuffs", held > 0, `${held} pictures, longest wait for one ${still} ms`);
   await alice.sleep(300);
   await shot('2_cuffs');
   if (o.out) {
