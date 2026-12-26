@@ -210,8 +210,11 @@ const droppedAt = drop?.got ?? Date.now();
 const foot = Math.hypot(a.view.x - drop?.x, a.view.z - drop?.z);
 ok('at its foot, six grenades, 3 minutes', Math.abs(foot - D.beaten.foot) < 0.02 && drop.n === L.rounds && drop.ms === L.lie * 1000, JSON.stringify(drop));
 ok('not taken at once by a fighter standing near', !all.some((c) => c.of('sgl', 'left').length));
-a.goal = { x: drop.x, z: drop.z + 8 };
-b.goal = { x: drop.x, z: drop.z - 8 };
+for (const c of [a, b]) {
+  // Out of its way, straight from it: walking over it, a fighter would have it.
+  const far = Math.hypot(c.at.x - drop.x, c.at.z - drop.z) || 1;
+  c.goal = { x: drop.x + ((c.at.x - drop.x) / far) * 8, z: drop.z + ((c.at.z - drop.z) / far) * 8 };
+}
 
 // ---- The third, who did not fight it, stands on it: nothing in the first 20 s, then it is theirs.
 f.goal = { x: drop.x, z: drop.z };
