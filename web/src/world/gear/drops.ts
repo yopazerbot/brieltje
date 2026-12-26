@@ -356,9 +356,9 @@ export class DropsView {
     const y = i.at.y + top;
     this.glow.put(Glow.glint, i.at.x + 0.05 * (beat - 0.5), y, i.at.z, 0.11, 0.11, WARM, lit * shine * (0.5 + 1.1 * night));
     // A thread in its colour over it, so that you know from afar that something lies there and roughly what: light by
-    // night, a tint by day. Within 6 m you see the thing itself.
+    // night, a tint by day, never under two dots wide. Within 6 m you see the thing itself.
     const away = step(6, 13, far);
-    if (away > 0) this.glow.put(Glow.thread, i.at.x, y - 0.05, i.at.z, 0.014, 0.75, hue.copy(c).lerp(WARM, 0.35 * night), lit * away * (0.62 * (1 - night) + 0.5 * night) * (0.85 + 0.15 * breathe + 0.4 * shine * night), undefined, lit * away * 0.8 * (1 - night));
+    if (away > 0) this.glow.put(Glow.thread, i.at.x, y - 0.05, i.at.z, Math.max(0.014, 0.0022 * far), 0.75, hue.copy(c).lerp(WARM, 0.35 * night), lit * away * (0.48 * (1 - night) + 0.5 * night) * (0.85 + 0.15 * breathe + 0.4 * shine * night), undefined, lit * away * 0.62 * (1 - night));
   }
 
   /** The bundles of stakes, into the wood's batch. */
