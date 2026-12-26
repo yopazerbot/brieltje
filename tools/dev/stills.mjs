@@ -324,7 +324,7 @@ function inPage() {
     Object.assign(h, at);
     B.mountHorse(i);
     B.hold({ moveY: 1 });
-    undo.push(() => (B.hold(null), B.getOffHorse()));
+    undo.push(() => (B.hold(null), B.getOffHorse(), B.horses.reset())); // and it walks its meadow again
     keep(() => Object.assign(h, at));
   };
   /** Yourself at the wheel of the car. */
