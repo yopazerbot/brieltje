@@ -80,7 +80,7 @@ export function woodMaterial(maps: SpiritMaps, u: SpiritUniforms, fine: boolean)
   m.envMapIntensity = fine ? 0.8 : 0.4;
   m.color.setRGB(0.52, 0.49, 0.45); // as dark as the trunks round it: it has stood in the wet for years
   m.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { uLight: u.uLight, uInner: u.uInner, uCrack: u.uCrack, uEdge: u.uEdge, uSleep: u.uSleep, uTime: u.uTime, uSoak: u.uSoak, uRain: u.uRain });
+    Object.assign(shader.uniforms, { uLight: u.uLight, uInner: u.uInner, uCrack: u.uCrack, uEdge: u.uEdge, uSleep: u.uSleep, uTime: u.uTime, uSoak: u.uSoak, uRain: u.uRain, ...(fine ? { uPaint: u.uPaint, uPaintIn: u.uPaintIn, uPainted: u.uPainted } : {}) });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>${PLACE}`)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMade = (bindMatrix * vec4(position, 1.0)).xyz;');
