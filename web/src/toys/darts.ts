@@ -50,6 +50,8 @@ const BY = 0.6;
 const ASIDE: [number, number][] = [[0.4, -0.95], [1.05, -0.8], [1.0, 0.95], [1.5, 0.3]];
 /** Where the café's regular does: further back, out of your camera */
 const BEHIND: [number, number][] = [[1.35, -0.95], [1.5, -0.35], [1.75, 0.9], [1.0, 0.95], [0.4, -0.95]];
+/** s a throw let go too early still counts */
+const SOON = 0.5;
 /** s a result shows */
 const SAY = 2.2;
 const KEEP = 'briel.darts';
@@ -129,7 +131,9 @@ export class DartCorner implements Table {
   private turn = 0;
   private aim: [number, number] = [0, 0];
   private hand = { held: 0, w: 0, seed: Math.random() * 100 };
+  /** The key was down for a throw that is still to come, and s since it was let go */
   private was = false;
+  private late = 0;
   private pointing: [number, number] = [0, 0];
   private walk = 0;
   private sent = -1;
@@ -213,7 +217,7 @@ export class DartCorner implements Table {
     this.turn = p.yaw;
     this.aim = [0, 0];
     this.hand.held = this.hand.w = this.walk = this.asked = 0;
-    this.was = true; // the key that was down before doesn't throw
+    this.was = false;
     this.sent = -1;
     this.said = null;
     this.film.w = 0;
@@ -451,9 +455,14 @@ export class DartCorner implements Table {
     if (pose) {
       const line = next && !moving && !pull;
       pose.draw += ((this.up && (input.fireHeld || input.aimHeld) ? 1 : 0) - pose.draw) * (1 - Math.exp(-dt * 9));
-      const down = input.fireHeld;
-      if (this.was && !down && this.up && pose.ready) this.throwNow(pose);
-      this.was = down && this.up && pose.ready ? true : down && this.was;
+      // Let go throws; let go while the arm still comes up, it throws once it is.
+      if (input.fireHeld) {
+        this.was = mine;
+        this.late = 0;
+      } else if (this.was && this.up && pose.ready) {
+        this.was = false;
+        this.throwNow(pose);
+      } else if (this.was && (this.late += dt) > SOON) this.was = false;
       this.grab(pose, this.name);
       const x = p.x + ux * go, z = p.z + uz * go;
       this.mine = pose.step(dt, x, z, b.floor, line || (mine && !!this.flying.length), this.at(...this.pointing));
@@ -538,8 +547,9 @@ export class DartCorner implements Table {
     for (const c of ['side', 'up', 'back'] as const) s[c] += (to[c] - s[c]) * k;
     const near = aiming && !look ? 1 - 0.2 * this.hand.w : 1;
     s.fov += (to.fov * near - s.fov) * (cut ? 1 : 1 - Math.exp(-dt * 5));
-    // It looks at the board, a little after your aim; aside, at the board and the slate.
-    const [lx, ly] = aiming ? (look ? this.middle() : [this.aim[0] / 4000, this.aim[1] / 4000]) : [this.b.slate[0] * 0.42, this.b.slate[1] - 0.16];
+    // It looks at the board, a little after your aim, and lower as it comes nearer: the line below lay over its lower numbers.
+    // Aside, at the board and the slate.
+    const [lx, ly] = aiming ? (look ? this.middle() : [this.aim[0] / 4000, this.aim[1] / 4000 - 0.05 * this.hand.w]) : [this.b.slate[0] * 0.42, this.b.slate[1] - 0.16];
     s.x += (lx - s.x) * k;
     s.y += (ly - s.y) * k;
     const b = this.b;
