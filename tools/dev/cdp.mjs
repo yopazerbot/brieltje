@@ -120,12 +120,22 @@ export async function launch({ port = 9340, width = 1600, height = 900, swiftsha
       else resolve(msg.result);
     } else if (msg.method) for (const l of listeners) l(msg);
   });
-  const send = (method, params = {}) =>
+  const ask = (method, params) =>
     new Promise((resolve, reject) => {
       const n = ++id;
       waiting.set(n, { resolve, reject });
       ws.send(JSON.stringify({ id: n, method, params }));
     });
+  /** A page that couldn't be opened (the PC's network changed at that moment, say) says so only in its answer: three more tries. */
+  const send = async (method, params = {}) => {
+    let r = await ask(method, params);
+    for (let more = 3; method === 'Page.navigate' && r?.errorText && more > 0; more--) {
+      console.log(`the page didn't open (${r.errorText}): again`);
+      await new Promise((done) => setTimeout(done, 1500));
+      r = await ask(method, params);
+    }
+    return r;
+  };
   await send('Page.enable');
   await send('Runtime.enable');
   if (downloads) await send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads });
@@ -149,7 +159,8 @@ export async function launch({ port = 9340, width = 1600, height = 900, swiftsha
       if (await evaluate(expression, false).catch(() => false)) return;
       await sleep(500);
     }
-    throw new Error(`timed out waiting for ${expression}`);
+    const at = await evaluate("location.href.split('?')[0] + ', ' + document.readyState", false).catch((e) => `no answer: ${e.message}`);
+    throw new Error(`timed out waiting for ${expression} (the page: ${at})`);
   };
   const screenshot = async (file) => {
     const r = await send('Page.captureScreenshot', { format: 'png' });
