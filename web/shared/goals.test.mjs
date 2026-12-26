@@ -62,7 +62,7 @@ test('no route point on the school grounds', () => {
 });
 
 test('routes: one for each way of going, each leg from 8 to 260 m', () => {
-  assert.deepEqual(ROUTES.map((r) => r.by).sort(), ['bike', 'car', 'foot', 'mtb']);
+  assert.deepEqual(ROUTES.map((r) => r.by).sort(), ['bike', 'car', 'foot', 'mtb', 'quad']);
   assert.equal(new Set(ROUTES.map((r) => r.id)).size, ROUTES.length);
   for (const r of ROUTES) {
     assert.ok(Number.isInteger(r.rev) && r.rev >= 1, r.id);

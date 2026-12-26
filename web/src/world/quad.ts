@@ -59,7 +59,7 @@ const GRIP = new THREE.Vector3(0.335, 1.105, -0.115);
 const HIPS = 0.927; // m: the figures' hip joints over their own floor (world/bike.ts)
 const SEAT = 0.91; // m: those joints when they sit
 /** How far the bars turn for the wheels, times: 35 degrees at a standstill, some 10 at speed, where the rider leans in instead (the outer arm would be drawn out straight). */
-const BARS = { slow: 1.45, fast: 0.72, at: 7 };
+const BARS = { slow: 1.45, fast: 0.72, at: 4.5 };
 const barsFor = (m: QuadMotion) => m.turn * (BARS.fast + (BARS.slow - BARS.fast) * Math.exp(-((m.speed / BARS.at) ** 2)));
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));

@@ -694,6 +694,7 @@ export class Car {
       Object.assign(paint, { roughness: 0.32, clearcoatRoughness: 0.05, envMapIntensity: 1.4 });
       Object.assign(this.plainPaint, { roughness: 0.25, envMapIntensity: 1.3 });
     }
+    if (spec.quad) Object.assign(paint, { roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.3, envMapIntensity: 1.2 }); // coloured plastic, no lacquer: no mirror of a low sun
     horizonReflection(paint);
     mirrorStreet(paint, Math.min(1, spec.metal * 2.2));
     horizonReflection(this.plainPaint);
