@@ -3,21 +3,23 @@
 // (one that stands open at the start she shuts and opens again), walks in and shoots a window from inside; on Bob's page the same door
 // must open, she must stand on the same floor at the same spot and the same pane must be gone. Bob then opens a door far
 // away: the server must not pass that on.
+// In December Santa's sleigh stands in the way from the church: add ?day=2027-04-20 to the address (world/season.ts).
 //   node tools/dev/cafe_mp.mjs --url http://localhost:5742/ --ports 9926,9927 [--cafe sparrenhof|corner_cafe|keet] [--out <folder>]
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { landed, launch, localOnly, options } from './cdp.mjs';
+import { arrived, landed, launch, localOnly, options } from './cdp.mjs';
 
 const o = options({ url: 'http://localhost:5742/', ports: '9926,9927', out: '', quality: 'medium', cafe: 'sparrenhof' });
 localOnly(o.url, '--url'); // two players join: a throwaway server on this computer only
 const [pa, pb] = o.ports.split(',').map(Number);
 /** Where a player starts for it, how the page hands it over (main.ts `briel`), how far before its front door Alice stands (m),
- * and where she walks by on her way there: a village map on its post and the porch's pillar stand before the corner café's
- * door (the server takes nobody through them). */
+ * the way both take there first (`way`: the church stands between a start behind it and the café beside it), and where only
+ * she walks by after that (`by`): a village map on its post and the porch's pillar stand before the corner café's door (the
+ * server takes nobody through them). */
 const CAFES = {
   sparrenhof: { spawn: 'sparrenhof', it: 'briel.sparrenhof()', before: 1.5 },
   corner_cafe: { spawn: 'church', it: 'briel.cornerCafe()', before: 0.4, by: [[552.2, -762.6], [552.96, -760.6]] },
-  keet: { spawn: 'church', it: 'briel.keetCafe()', before: 1.2 },
+  keet: { spawn: 'church', it: 'briel.keetCafe()', before: 1.2, way: [[537, -772], [536.6, -760.6]] },
 };
 const cafe = CAFES[o.cafe];
 if (!cafe) throw new Error(`--cafe is one of ${Object.keys(CAFES).join(', ')}`);
@@ -73,6 +75,7 @@ const tag = Math.random().toString(36).slice(2, 6);
 const [A, B] = [`alice${tag}`, `bob${tag}`]; // the server writes names in small letters
 const [alice, bob] = await Promise.all([player(pa, A), new Promise((r) => setTimeout(r, 4000)).then(() => player(pb, B))]);
 try {
+  await arrived(cafe.it, alice, bob);
   await landed(alice, bob);
   await Promise.all([alice, bob].map((b) => b.waitFor(`!!${cafe.it}?.drawn`, 180000)));
   // Its front door, the way in through it, and the window nearest to that door.
@@ -87,6 +90,7 @@ try {
   })()`);
   const spot = (m) => [plan.at[0] + plan.inwards[0] * m, plan.at[1] + plan.inwards[1] * m];
   const [out, inside, aside] = [spot(-cafe.before), spot(2.2), [spot(-3.4)[0] + plan.inwards[1] * 2, spot(-3.4)[1] - plan.inwards[0] * 2]];
+  for (const at of cafe.way ?? []) await Promise.all([walk(alice, ...at), walk(bob, ...at)]);
   for (const by of cafe.by ?? []) await walk(alice, ...by);
   const short = await Promise.all([walk(alice, ...out, yawTo(out, plan.at)), walk(bob, ...aside, yawTo(aside, plan.at))]);
   ok('both walked to the front door', short.every((d) => d < 0.3), short.map((d) => d.toFixed(2)).join(' and ') + ' m off');
