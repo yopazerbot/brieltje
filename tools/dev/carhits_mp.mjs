@@ -87,8 +87,8 @@ const stand = (target, back) => bob.evaluate(`(() => {
   briel.weapon.select('rifle');
 })()`, false);
 /** Until Alice's page (the server's ticks) has Bob where his page has him: a long step is walked at running speed. */
-const settle = async () => {
-  for (let i = 0; i < 80; i++) {
+const settle = async (tries = 80) => {
+  for (let i = 0; i < tries; i++) {
     const me = JSON.parse(JSON.stringify(await bob.evaluate('({ x: briel.player.x, z: briel.player.z })')));
     const seen = JSON.parse(JSON.stringify(await alice.evaluate(`(() => { const k = [...briel.avatars.avatars.keys()].find((k) => k.toLowerCase() === '${B}'.toLowerCase()); const a = k && briel.avatars.avatars.get(k); return a?.latest ? { x: a.latest.x, z: a.latest.z } : null; })()`)));
     if (seen && Math.hypot(seen.x - me.x, seen.z - me.z) < 1) return true;
@@ -128,8 +128,13 @@ const byHouse = async () => {
   await bob.waitFor("document.getElementById('wanted')?.hidden !== false && !briel.police.cuffed && briel.askState().alive", 120_000).catch(() => {});
   await bob.sleep(500);
   await landed(bob);
-  await bob.evaluate('briel.player.place(10, 10, briel.world.groundAt(10, 10, 2, 0.3).y, Math.PI * 0.85, -0.05); briel.weapon.setEnabled(true); briel.weapon.select("rifle")', false);
-  await settle();
+  const to = (x, z) => bob.evaluate(`briel.player.place(${x}, ${z}, briel.world.groundAt(${x}, ${z}, 2, 0.3).y, Math.PI * 0.85, -0.05)`, false);
+  await to(10, 10);
+  if (!(await settle(16))) {
+    // He came down behind the house, and the server walks nobody through its walls: back out of it and round its east side.
+    for (const [x, z] of [[6.5, -6], [15, -10], [10, 10]]) { await to(x, z); await settle(30); }
+  }
+  await bob.evaluate('briel.weapon.setEnabled(true); briel.weapon.select("rifle")', false);
 };
 
 try {
