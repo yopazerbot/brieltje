@@ -883,7 +883,9 @@ export class Bikes {
   }
 
   private free(k: Bike, x: number, z: number, yaw: number, others: Obstacle[]): boolean {
-    if (!this.world.boxFree(x, z, yaw, HALF_L, HALF_W, k.y + CLEAR, k.y + RIDER_H, k.key)) return false;
+    // Over a crest the ground between a mountain bike's wheels stands higher than they do: nothing it runs into.
+    const crest = k.springs ? clamp(this.world.groundAt(x, z, k.y + CLEAR + 0.2, CLEAR + 0.2).y - k.y, 0, 0.35) : 0;
+    if (!this.world.boxFree(x, z, yaw, HALF_L, HALF_W, k.y + crest + CLEAR, k.y + RIDER_H, k.key)) return false;
     if (k.springs && this.under(k, x, z, yaw)[0] - k.y > 0.24) return false; // a step in the ground (the end of a ramp from below): no riding up it
     // A standing bike is only in the way of people and bikes (a car knocks it aside): its block is a walking one, so here.
     for (const o of this.bikes) {

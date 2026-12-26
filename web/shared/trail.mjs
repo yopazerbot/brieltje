@@ -69,7 +69,7 @@ export const ON_LOOP = [
  */
 export const ON_SIDE = [
   // Out of the loop over its bank's rim: earth behind it, so that it is a way down and no edge.
-  { kind: 'hill', s: 4.4, up: 0.9, top: 0.4, down: 5.5, h: 1.2 },
+  { kind: 'hill', s: 1.2, up: 4.1, top: 0.5, down: 5.5, h: 1.15 },
   { kind: 'deck', s: 11.5, ramp: 1.8, long: 11, h: 0.42, half: 0.33 },
   { kind: 'drop', s: 28, up: 4, long: 2.6, h: 0.62, half: 0.55 },
   { kind: 'log', s: 41, ramp: 1.4, long: 6.2, h: 0.36, half: 0.2 },

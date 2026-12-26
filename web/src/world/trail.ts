@@ -278,7 +278,7 @@ export class Trail {
         else if (f.kind === 'roots') w.roots(line, f.s, f.to!);
       }
     }
-    for (const b of loop.banks) if (b.h! > 0.7) w.rope(loop, b.s + 1, b.to! - 1, b.side, HALF + 0.9 + 0.42);
+    for (const b of loop.banks) if (b.h! > 0.7) w.rope(loop, b.s + 1, b.to! - 1, b.side, HALF + 0.9 + 0.42, side);
     for (const b of loop.banks) if (b.to! - b.s > 16) w.arrow(loop, b.s - 1.5, b.side);
     for (const b of loop.banks) if (b.h! >= 1) w.torn(loop, b.s + 3, b.to! - 3, b.side);
     for (const f of ON_LOOP) if (f.kind === 'table') w.lip(loop, f.s + f.up!);
@@ -588,8 +588,15 @@ class Woodwork {
     if (some) this.small.push(g.geometry());
   }
 
-  /** Stakes with a tape along the outside of a bend. */
-  rope(line: TrailLine, a: number, b: number, side: 1 | -1, off: number): void {
+  /** Stakes with a tape along the outside of a bend, open where the bikes' own line (`way`) goes through. */
+  rope(line: TrailLine, a: number, b: number, side: 1 | -1, off: number, way: TrailLine): void {
+    const through = (x: number, z: number, room: number): boolean => {
+      for (let s = 0; s <= way.long; s += 0.5) {
+        const [wx, wz] = way.at(s);
+        if ((wx - x) ** 2 + (wz - z) ** 2 < room * room) return true;
+      }
+      return false;
+    };
     const n = Math.max(1, Math.round((b - a) / 2.6));
     let was: V3 | null = null;
     for (let i = 0; i <= n; i++) {
@@ -597,12 +604,16 @@ class Woodwork {
       const [x, z, dx, dz] = line.at(s);
       // A stake never in a tree: it goes a little further along or in.
       const [px, pz] = [x - dz * side * off, z + dx * side * off];
+      if (through(px, pz, 1.25)) {
+        was = null;
+        continue;
+      }
       const y = this.earth(px, pz);
       const lean = [0.05 * (own(i + a, 41) - 0.5), 0.05 * (own(i + a, 42) - 0.5)];
       const top: V3 = [px + lean[0], y + 0.86, pz + lean[1]];
       this.pole([px, y - 0.25, pz], top, 0.032, 0.03, POST, 7, 0.08);
       const tie: V3 = [top[0], top[1] - 0.12, top[2]];
-      if (was) {
+      if (was && !through((was[0] + tie[0]) / 2, (was[2] + tie[2]) / 2, 1.1)) {
         const parts = 6;
         const g = new Solid();
         let from = was;
