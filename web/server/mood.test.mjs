@@ -331,3 +331,34 @@ test("the server's cycle follows its date: the season turns into a new cycle fro
   game.moodSeason(december);
   assert.equal(told.length, 1, 'not in the middle of a blend');
 });
+
+test('while the Christmas market stands snow comes about twice as often, and never outside the winter', () => {
+  const part = (options) => {
+    let snow = 0, all = 0;
+    for (let seed = 1; seed <= 150; seed++) {
+      const c = new MoodCycle(seed * 7919, 0, options);
+      for (let t = 1000; t < 12 * 3600_000; t += 600_000) all++, (snow += c.at(t).mood === 'snow');
+    }
+    return snow / all;
+  };
+  const seldom = part({ winter: true }), white = part({ winter: true, white: true });
+  assert.ok(seldom > 0.03 && seldom < 0.09, `seldom: ${seldom}`);
+  assert.ok(white > 0.1 && white < 0.17, `with the market: ${white}`);
+  assert.equal(part({ winter: false, white: true }), 0);
+});
+
+test('the market goes on 5 January: a new cycle from the mood shown, with snow seldom again', () => {
+  const { game, told } = setup();
+  const before = Date.UTC(2027, 0, 4, 22), after = Date.UTC(2027, 0, 5, 1); // 4 January 23:00 and 5 January 02:00 in Brussels
+  game.moodCycle = newCycle(12345, before - 60_000, true, 'sunny', true);
+  game.moodRun = runOf(game.moodCycle);
+  game.moodSeason(before);
+  assert.equal(told.length, 0, 'the market still stands');
+  game.moodCycle = { ...game.moodCycle, at: after - 60_000 };
+  game.moodSeason(after);
+  assert.equal(told.length, 1);
+  assert.equal(game.moodCycle.white, false);
+  assert.equal(game.moodCycle.winter, true, 'and it still is winter');
+  assert.ok(isCycle(told[0].cycle));
+  assert.equal(isCycle({ ...told[0].cycle, white: 'yes' }), false, 'a page takes no other value');
+});

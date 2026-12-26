@@ -627,7 +627,7 @@ export class Game {
     this.mood = DEFAULT_CHOICE; // the weather and time of day for everyone (shared/moods.mjs), set by the admin
     // Its cycle when it is 'auto': every page works out the same weather from this and the server's clock (MoodCycle),
     // with snow in it only in winter by the server's Belgian date (moodSeason).
-    this.moodCycle = newCycle(randomInt(0, 2 ** 32), Date.now(), winterAt(Date.now()));
+    this.moodCycle = newCycle(randomInt(0, 2 ** 32), Date.now(), winterAt(Date.now()), undefined, marketAt(Date.now()));
     this.moodRun = runOf(this.moodCycle);
     this.broken = new Set(); // window pane numbers that are broken
     this.cracked = new Map(); // pane number -> where its crack is ({ x, y, z }): hit once, standing still
@@ -2456,7 +2456,7 @@ export class Game {
    * it waits for the next minute. Told to everyone as the server's own change (no name).
    */
   moodSeason(now) {
-    const next = seasonCycle(this.moodCycle, this.moodRun, now, winterAt(now), randomInt(0, 2 ** 32));
+    const next = seasonCycle(this.moodCycle, this.moodRun, now, winterAt(now), randomInt(0, 2 ** 32), marketAt(now));
     if (!next) return;
     this.moodCycle = next;
     this.moodRun = runOf(next);

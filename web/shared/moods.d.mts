@@ -29,10 +29,12 @@ export interface Cycle {
   speed: number;
   /** Snow may come (an older server sends none: no snow) */
   winter?: boolean;
+  /** Snow comes more often: the Christmas market stands. */
+  white?: boolean;
   /** The mood it starts in (none: sunny) */
   first?: Mood;
 }
-export function newCycle(seed: number, now: number, winter?: boolean, first?: Mood): Cycle;
+export function newCycle(seed: number, now: number, winter?: boolean, first?: Mood, white?: boolean): Cycle;
 export function cycleTime(c: Cycle, now: number): number;
 /** Whether `c` is a cycle's timing as the server sends it. */
 export function isCycle(c: unknown): c is Cycle;
@@ -44,7 +46,7 @@ export function withSpeed(c: Cycle, now: number, speed: number): Cycle;
 /** The cycle with the mood shown now ended (its blend into the next starts now); null while a change is under way. */
 export function skipCycle(c: Cycle, run: MoodCycle, now: number): Cycle | null;
 /** A new cycle for the season that turned, starting in the mood shown; null while that would show. */
-export function seasonCycle(c: Cycle, run: MoodCycle, now: number, winter: boolean, seed: number): Cycle | null;
+export function seasonCycle(c: Cycle, run: MoodCycle, now: number, winter: boolean, seed: number, white?: boolean): Cycle | null;
 export interface CycleState {
   mood: Mood;
   next: Mood;
@@ -60,7 +62,7 @@ export interface CycleState {
   snow: number;
 }
 export class MoodCycle {
-  constructor(seed: number, start: number, options?: { winter?: boolean; first?: Mood });
+  constructor(seed: number, start: number, options?: { winter?: boolean; first?: Mood; white?: boolean });
   readonly seed: number;
   readonly start: number;
   at(t: number): CycleState;

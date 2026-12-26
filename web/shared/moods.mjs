@@ -42,9 +42,10 @@ export const SNOW_MELT_MS = 600_000;
 /**
  * How often each mood comes, against the others, and how long it holds (minutes, from and to). Sunny weighs most.
  * The night comes only after dusk, so dusk's weight is the night's too; one night in three is a rainy one. Snow only in
- * winter (WINTER), and seldom.
+ * winter (WINTER), and seldom: about 6 % of the time. While the Christmas market stands it is a white one: WHITE, about 13 %.
  */
 const WEIGHT = { sunny: 6, overcast: 3, rain: 2, dusk: 1.6, night: 1, nightrain: 0.5, snow: 1 };
+const WHITE = 3;
 // Every mood holds 10 minutes (Yoshi, 8 Nov 2026: "Change weather every 10 mins"; 5 just before, 10 to 40 at first).
 const MINUTES = { sunny: [10, 10], overcast: [10, 10], rain: [10, 10], dusk: [10, 10], night: [10, 10], nightrain: [10, 10], snow: [10, 10] };
 /**
@@ -95,11 +96,12 @@ export function canFollow(now, winter) {
 }
 
 /** The mood after `now`, the common ones more often. One draw whatever the choice, so the lengths stay in step. */
-function pick(r, now, winter) {
+function pick(r, now, winter, white) {
   const can = canFollow(now, winter);
-  const total = can.reduce((s, m) => s + WEIGHT[m], 0);
+  const weight = (m) => (white && m === 'snow' ? WHITE : WEIGHT[m]);
+  const total = can.reduce((s, m) => s + weight(m), 0);
   let x = r() * total;
-  for (const m of can) if ((x -= WEIGHT[m]) < 0) return m;
+  for (const m of can) if ((x -= weight(m)) < 0) return m;
   return can[can.length - 1];
 }
 
@@ -117,11 +119,11 @@ export const SPEEDS = [1, 10, 60];
 /**
  * A cycle's timing: its `seed`, and its own clock, `tau` ms at the moment `at` (ms on the clock it is read with),
  * running `speed` times as fast. `winter`: snow may come (the date when it was made); `first`: the mood it starts in
- * (sunny, unless it was made again when the season turned: then the mood shown at that moment). MoodCycle reads the
- * cycle's clock (cycleTime).
+ * (sunny, unless it was made again when the season turned: then the mood shown at that moment); `white`: snow comes more
+ * often (the Christmas market stands). MoodCycle reads the cycle's clock (cycleTime).
  */
-export function newCycle(seed, now, winter = false, first = DEFAULT_MOOD) {
-  return { seed: seed >>> 0, at: now, tau: 0, speed: 1, winter: !!winter, first: isMood(first) ? first : DEFAULT_MOOD };
+export function newCycle(seed, now, winter = false, first = DEFAULT_MOOD, white = false) {
+  return { seed: seed >>> 0, at: now, tau: 0, speed: 1, winter: !!winter, first: isMood(first) ? first : DEFAULT_MOOD, white: !!white };
 }
 
 /** The cycle's own clock at `now`. */
@@ -129,20 +131,21 @@ export function cycleTime(c, now) {
   return c.tau + Math.max(0, now - c.at) * c.speed;
 }
 
-/** Whether `c` is a cycle's timing as the server sends it (an older server sends no `winter` or `first`). */
+/** Whether `c` is a cycle's timing as the server sends it (an older server sends no `winter`, `first` or `white`). */
 export function isCycle(c) {
   return !!c && typeof c === 'object' && Number.isInteger(c.seed) && c.seed >= 0 && c.seed < 2 ** 32 && Number.isFinite(c.at) && Number.isFinite(c.tau)
-    && c.tau >= 0 && SPEEDS.includes(c.speed) && (c.winter === undefined || typeof c.winter === 'boolean') && (c.first === undefined || isMood(c.first));
+    && c.tau >= 0 && SPEEDS.includes(c.speed) && (c.winter === undefined || typeof c.winter === 'boolean') && (c.first === undefined || isMood(c.first))
+    && (c.white === undefined || typeof c.white === 'boolean');
 }
 
 /** The run of moods a cycle's timing gives (its seed, season and first mood), read on the cycle's own clock. */
 export function runOf(c) {
-  return new MoodCycle(c.seed, 0, { winter: !!c.winter, first: c.first });
+  return new MoodCycle(c.seed, 0, { winter: !!c.winter, first: c.first, white: !!c.white });
 }
 
 /** Whether two cycles' timings give the same run of moods (only their clocks may differ). */
 export function sameRun(a, b) {
-  return !!a && !!b && a.seed === b.seed && !!a.winter === !!b.winter && (a.first ?? DEFAULT_MOOD) === (b.first ?? DEFAULT_MOOD);
+  return !!a && !!b && a.seed === b.seed && !!a.winter === !!b.winter && !!a.white === !!b.white && (a.first ?? DEFAULT_MOOD) === (b.first ?? DEFAULT_MOOD);
 }
 
 /** The same cycle running at `speed` from `now` on (it goes on from where it is). */
@@ -162,30 +165,31 @@ export function skipCycle(c, run, now) {
 }
 
 /**
- * The season turned (`winter` now, by the date): a new cycle from `seed` that starts in the mood shown, so nothing
- * jumps, with snow now allowed or not. Null while that would show (a change under way, wet ground, snow lying): it is
+ * The season turned (`winter` now, by the date, or the Christmas market came or went: `white`): a new cycle from `seed`
+ * that starts in the mood shown, so nothing jumps, with snow now allowed or not, often or seldom. Null while that would show (a change under way, wet ground, snow lying): it is
  * tried again later.
  */
-export function seasonCycle(c, run, now, winter, seed) {
-  if (!!c.winter === !!winter) return null;
+export function seasonCycle(c, run, now, winter, seed, white = false) {
+  if (!!c.winter === !!winter && !!c.white === !!white) return null;
   const s = run.at(cycleTime(c, now));
   if (s.blend > 0 || s.wet > 0.02 || s.snow > 0.02) return null;
-  return { ...newCycle(seed, now, winter, s.mood), speed: c.speed };
+  return { ...newCycle(seed, now, winter, s.mood, white), speed: c.speed };
 }
 
 /**
  * The cycle of moods from `seed`, starting in `first` (sunny) at `start` (ms, the clock it is read with), with snow
- * only when `winter`. `at(t)` says what it is at time t: `mood` now, `next` after it, `blend` 0 to 1 towards it (the
+ * only when `winter`, and more often when `white`. `at(t)` says what it is at time t: `mood` now, `next` after it, `blend` 0 to 1 towards it (the
  * last BLEND_MS of each mood, eased), `until` when `next` takes over, `progress` 0 to 1 through the mood (dusk
  * darkens with it), `wet` 0 to 1 (the rain's, ramping up as it comes and drying slowly after) and `snow` 0 to 1 (the
  * snow lying: building up while it falls, melting slowly after). Reading forward goes on from where it was; reading
  * back starts again from the start.
  */
 export class MoodCycle {
-  constructor(seed, start, { winter = false, first = DEFAULT_MOOD } = {}) {
+  constructor(seed, start, { winter = false, first = DEFAULT_MOOD, white = false } = {}) {
     this.seed = seed >>> 0;
     this.start = start;
     this.winter = !!winter;
+    this.white = !!white;
     this.first = isMood(first) ? first : DEFAULT_MOOD;
     this.reset();
   }
@@ -195,7 +199,7 @@ export class MoodCycle {
     this.mood = this.first;
     this.from = this.start;
     this.length = span(this.r, this.mood);
-    this.next = pick(this.r, this.mood, this.winter);
+    this.next = pick(this.r, this.mood, this.winter, this.white);
     this.rainEnd = -Infinity;
     // The snow: when it began to fall (the blend into it) and when it stopped (halfway through the blend out of it).
     this.snowFrom = this.mood === 'snow' ? this.from - BLEND_MS : -Infinity;
@@ -218,7 +222,7 @@ export class MoodCycle {
       this.from += this.length;
       this.mood = this.next;
       this.length = span(this.r, this.mood);
-      this.next = pick(this.r, this.mood, this.winter);
+      this.next = pick(this.r, this.mood, this.winter, this.white);
       if (this.mood === 'snow') {
         const begins = this.from - BLEND_MS;
         this.snowBase = this.melted(begins); // the next snow builds on what is left

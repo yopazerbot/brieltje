@@ -3,6 +3,7 @@ import {
   type Choice, type Cycle, cycleTime, DEFAULT_CHOICE, DEFAULT_MOOD, DRY_MS, isChoice, isCycle, type Mood, MoodCycle, MOODS, newCycle, runOf, sameRun,
   skipCycle, winterAt,
 } from '../../shared/moods.mjs';
+import { marketAt } from '../../shared/calendar.mjs';
 import { GROUND } from './airHaze';
 import { hazeRound, hazeWay } from './hazeWay';
 import { bakeMood, setBakeSkySun } from './bakedLight';
@@ -278,7 +279,7 @@ export class Weather {
   readonly lamps: StreetLights;
   /** The player's own choice (the settings) and its cycle (snow in it only in winter, by this page's date), the server's (together, the admin's) and its */
   private solo: Choice = DEFAULT_CHOICE;
-  private soloCycle: Cycle = newCycle(Math.floor(Math.random() * 2 ** 32), Date.now(), winterAt(Date.now()));
+  private soloCycle: Cycle = newCycle(Math.floor(Math.random() * 2 ** 32), Date.now(), winterAt(Date.now()), undefined, marketAt(Date.now()));
   private soloRun = runOf(this.soloCycle);
   private server: Choice | null = null;
   private serverCycle: Cycle | null = null;
