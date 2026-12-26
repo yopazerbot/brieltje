@@ -74,6 +74,8 @@ export function props(S, B) {
       S.back(() => A.remove(p.name));
       made[p.name] = {
         now,
+        /** A shot from their gun: its flash. */
+        fire: () => A.flash(p.name),
         /** A ball of paint towards a place, from the gun as it is held: it bursts on what is first in its way. */
         shoot: (at, colour, size = 0.4) => {
           const { splats, ray } = B.effects, muzzle = A.flash(p.name);
@@ -128,14 +130,28 @@ export function props(S, B) {
     return car;
   };
 
-  /** Horse `i` (0 brown, 1 chestnut, 2 grey) along its keys; its gait goes by its pace (m/s: 1.6 a walk, 3.6 a trot, 7 a gallop). */
-  S.horse = (i, keys, how) => {
-    const h = B.horses.horses[i], was = { x: h.x, y: h.y, z: h.z, yaw: h.yaw, speed: h.speed }, route = S.route(keys, how);
-    S.on((t) => {
-      const p = route(t);
-      Object.assign(h, { x: p.x, y: ground(p.x, p.z), z: p.z, yaw: Math.atan2(-p.vx, -p.vz), speed: Math.hypot(p.vx, p.vz) });
-    });
-    S.back(() => Object.assign(h, was));
+  /**
+   * Horse `i` (0 brown, 1 chestnut, 2 grey) along its keys; its gait goes by its pace (m/s: 1.6 a walk, 4 a trot, 8 a gallop).
+   * `rider`: the name of one of S.players, who sits on it. The game moves it as one that was whistled for, or as someone else's.
+   */
+  S.horse = async (i, keys, { rider = null, ...how } = {}) => {
+    const H = B.horses, h = H.horses[i], { state, track, called } = h ? { ...h, called: H.called } : {}, route = S.route(keys, how);
+    let heading = null;
+    const run = () => {
+      const p = route(S.t), speed = Math.hypot(p.vx, p.vz);
+      if (speed > 0.1 || heading === null) heading = Math.atan2(p.vx, p.vz);
+      return { x: p.x, z: p.z, heading, speed };
+    };
+    if (rider) {
+      h.state = { ...state, rider };
+      h.track = { at: (_, q) => { const p = run(); return ([q[0], q[1], q[2], q[3], q[4]] = [p.x, p.z, p.heading, p.speed, 0]), true; }, push() {}, clear() {} };
+    } else H.called = (j, ms) => (j === i ? run() : called.call(H, j, ms));
+    h.y = ground(run().x, run().z);
+    S.back(() => Object.assign(h, { state, track }) && (H.called = called));
+    for (let k = 0; k < 60 && !h.fine; k++) {
+      await S.pass(0.25); // the finer one comes as you are near
+      await S.clock.wait(100);
+    }
     return h;
   };
 
@@ -250,6 +266,36 @@ export function props(S, B) {
       await S.pass(0.1);
       await S.clock.wait(150);
     }
+  };
+
+  /**
+   * What players set down in the Zombies game: { turret: [x, z], yaw } or { stakes: [x, z], yaw, half (m each side), up (how many still
+   * stand) }. A turret shoots as in the game, every 0.3 s, at the nearest of S.zombies that is before it.
+   */
+  S.gear = async (list) => {
+    const R = B.rewards, Z = B.zombies, stakes = [], turrets = [], last = new Map();
+    list.forEach(({ turret, stakes: row, yaw = 0, half = 0.9, up = 5 }, i) => {
+      const at = here(turret ?? row), y = ground(at[0], at[2]);
+      if (turret) turrets.push([900 + i, at[0], y, at[2], yaw, '']);
+      else stakes.push([900 + i, at[0], y, at[2], yaw, -half, half, up, '']);
+    });
+    S.keep = [...S.keep, 'rewards']; // they are among the game's marks, which a film leaves out
+    S.back(() => (R.setStakes([]), R.setTurrets([], true)));
+    R.setStakes(stakes);
+    R.setTurrets(turrets);
+    for (let i = 0; i < 60 && R.gear?.fine() && !R.view; i++) {
+      await S.pass(0.1);
+      await S.clock.wait(150);
+    }
+    await S.pass(2.5); // unfolded, and looking round
+    S.on((t) => turrets.forEach(([id, x, , z, yaw], i) => {
+      const turn = Math.floor((t + 9) / 0.3 + i * 0.37);
+      if (last.get(id) === turn) return;
+      last.set(id, turn);
+      const near = [...Z.zs.values()].map((q) => ({ id: q.id, d: Math.hypot(q.x - x, q.z - z), off: Math.abs(wrap(Math.atan2(-(q.x - x), -(q.z - z)) - yaw)) })).filter((q) => q.d < 16 && q.off < 1.2).sort((a, b) => a.d - b.d)[0];
+      const at = near && Z.chest(near.id), muzzle = at && R.fire(id, at, 80);
+      if (muzzle) B.effects.zombieHit(at, at.clone().sub(muzzle).normalize());
+    }));
   };
 
   /** Paint left by a paintball fight: [across, down (0 to 1 of the shot's first picture), colour, size (m)], on whatever is seen there. */

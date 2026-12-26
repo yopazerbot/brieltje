@@ -249,3 +249,20 @@ test('the game night: a film says what the sign-up page and the server say, and 
   assert.throws(() => facts(page, "DEFAULTS = { place: 'Elders', date: '2027-02-21', doors: '17:00'"), /the server/);
   assert.throws(() => facts('<p>'), /not where it was/);
 });
+
+test("the reel's list: every cut has a shot that is long enough for it, on half a beat, with words and sounds inside the film", () => {
+  const reel = JSON.parse(readFileSync(new URL('./reel.json', import.meta.url), 'utf8')), shots = new Map(reel.shots.map((s) => [s.name, s]));
+  assert.equal(shots.size, reel.shots.length, 'two shots with one name');
+  let at = 0;
+  for (const c of reel.cuts) {
+    const shot = shots.get(c.shot);
+    assert.ok(shot, `no shot called ${c.shot}`);
+    assert.ok((c.from ?? 0) + c.for * reel.unit <= shot.seconds + 1e-6, `${c.shot} is over before its cut is`);
+    assert.ok(cameraWay(shot).at(0) && Number.isInteger(c.for * 2), c.shot);
+    at += c.for;
+  }
+  assert.equal(at % 4, 0, 'the film does not end with a bar');
+  for (const w of reel.words) assert.ok(w.at < w.until && w.until <= at + 0.1, `${w.text ?? w.kind} from ${w.at} to ${w.until}`);
+  for (const s of reel.sounds) assert.ok(typeof sound[s.sound] === 'function' && s.at < at, `${s.sound} at ${s.at}`);
+  for (const s of reel.shots) assert.ok(s.off || reel.cuts.some((c) => c.shot === s.name), `${s.name} is in no cut`);
+});

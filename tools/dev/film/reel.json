@@ -41,17 +41,23 @@
         { "at": [559.4, 16.9, -754.5], "look": [543.5, 19.6, -743.2], "lens": 22 },
         { "at": [561.6, 20.2, -757.2], "look": [541.5, 20.4, -741.4], "lens": 22 }
       ] },
+    { "name": "street", "seconds": 1.4, "evening": 1.95, "base": "ground", "wet": 0.6, "expose": 1.25,
+      "keys": [
+        { "at": [588.6, 1.95, -760.25], "look": [530, 12.6, -755.2], "lens": 28 },
+        { "at": [586.6, 1.9, -760.45], "look": [529, 12.4, -755.6], "lens": 28 }
+      ] },
     { "name": "cafe", "seconds": 2.6, "mood": "night", "room": "cafe", "clock": 1200,
       "keys": [
         { "at": [1.5, 1.6, 1.5], "look": [5.0, 1.4, 5.3], "lens": 22 },
         { "at": [2.3, 1.5, 2.7], "look": [5.5, 1.35, 6.0], "lens": 24 }
       ] },
-    { "name": "bar", "seconds": 6.2, "mood": "night", "room": "cafe", "clock": 1200,
+    { "name": "bar", "seconds": 6.4, "mood": "night", "room": "cafe", "clock": 1200,
+      "cast": [["woman", 4.24, 3.78, [5.0, 4.1], "Sit", 1.2, {}, 0.39], ["man", 4.24, 6.12, [5.0, 5.7], "Sit2", 0.4, {}, 0.39], ["woman", 4.24, 6.9, [5.0, 6.6], "Sit", 2.2, {}, 0.39], ["man", 3.1, 7.5, [3.6, 6.7], "Talk", 0.6], ["woman", 3.6, 6.75, [3.1, 7.5], "Talk2", 1.4]],
       "keys": [
-        { "at": [1.5, 1.6, 1.5], "look": [5.0, 1.4, 5.3], "lens": 22 },
-        { "at": [2.3, 1.5, 2.7], "look": [5.5, 1.35, 6.0], "lens": 24 }
+        { "at": [1.88, 1.49, 2.1], "look": [5.2, 2.98, 5.7], "lens": 22 },
+        { "at": [2.3, 1.47, 2.75], "look": [5.4, 2.9, 6.25], "lens": 22 }
       ] },
-    { "name": "darts", "seconds": 1.6, "mood": "night", "base": 6.07,
+    { "name": "darts", "seconds": 1.6, "mood": "night", "base": 6.07, "settle": 7,
       "js": "await stage.darts('keet', [{ name: 'Rood', look: 'b0s1o1c1h1' }, { name: 'Blauw', look: 'b1s2o1c2h2' }], [[-2, 21, -12], [-0.15, -7, 3], [0.35, 4, 8]]);",
       "keys": [
         { "at": [539.6, 1.55, -719.6], "look": [537.5, 1.73, -718.85], "lens": 32 },
@@ -76,6 +82,12 @@
         { "at": [752.9, 0.5, -720.9], "look": [738, 1.75, -723.2], "lens": 28 },
         { "at": [752.1, 0.55, -720.95], "look": [738, 1.85, -723.3], "lens": 28 }
       ] },
+    { "name": "horse", "seconds": 1.5, "evening": 0.2, "base": "ground", "calm": { "speed": 9, "gain": 9 },
+      "js": "stage.players([{ name: 'Ruiter', look: 'b0s1o1c1h1', way: [[126.6, 439], [126.6, 452.9]] }]); await stage.horse(1, [[126.6, 439], [126.6, 452.9]], { rider: 'Ruiter' });",
+      "keys": [
+        { "at": [124.5, 0.95, 445.4], "look": [126.6, 1.75, 439.2], "lens": 28 },
+        { "at": [124.1, 0.9, 455.8], "look": [126.6, 1.65, 452.3], "lens": 26 }
+      ] },
     { "name": "drop", "seconds": 2.6, "evening": 0.15, "base": 0, "calm": { "speed": 8, "gain": 6 },
       "js": "stage.players([{ name: 'Rood', look: 'b0s1o1c1h1', chute: true, way: [[484, 49.5, -697], [494, 45.5, -704.5]], yaw: -1.05 }]);",
       "keys": [
@@ -95,11 +107,23 @@
         { "at": [-205.65, 1.45, 394.05], "look": [-208.57, 1.5, 394.73], "lens": 26 },
         { "at": [-205.95, 1.42, 394.05], "look": [-208.6, 1.5, 394.72], "lens": 26 }
       ] },
-    { "name": "zombies", "seconds": 2.6, "mood": "night", "base": 5.9, "empty": true,
-      "js": "stage.mist(0.4); stage.torch(2.2, 0.6, 0.02); await stage.zombies([[0, [[540.6, -764], [540.2, -767.4]]], [3, [[538.6, -763.3], [539.4, -766.5]]], [1, [[537.7, -765.1], [539, -768]]], [4, [[535.0, -762], [536.4, -765]]], [2, [[541.0, -760.4], [540.6, -763.6]]], [0, [[535.6, -760], [537, -763]]], [1, [[538, -758], [538.4, -761.3]]], [3, [[541.3, -755], [541, -758.4]]]]);",
+    { "name": "beast", "seconds": 1.3, "mood": "dusk", "base": "ground", "empty": true,
+      "js": "stage.mist(0.35); await briel.spiritLook({ yaw: 0.2, open: 0.4, anger: 1 }); stage.back(() => briel.spiritLook({ remove: true }));",
+      "cues": [{ "t": 0.05, "js": "briel.spiritLook({ open: 1, roar: true })" }],
       "keys": [
-        { "at": [541.0, 1.35, -771.0], "look": [537.0, 2.2, -756], "lens": 26 },
-        { "at": [541.3, 1.4, -772.4], "look": [537.2, 2.2, -757], "lens": 26 }
+        { "at": [-65.3, 1.0, 499.6], "look": [-67.9, 3.7, 488], "lens": 24 },
+        { "at": [-65.8, 1.0, 497.9], "look": [-68, 3.7, 488], "lens": 24 }
+      ] },
+    { "name": "zombies", "seconds": 2.4, "mood": "night", "base": 5.9, "empty": true,
+      "js": "stage.mist(0.4); stage.torch(1.9, 0.6, 0.02); await stage.zombies([[0, [[540.6, -762], [540.2, -765.4]]], [3, [[538.6, -761.3], [539.4, -764.5]]], [1, [[537.7, -763.1], [539, -766]]], [4, [[535.0, -760], [536.4, -763]]], [2, [[541.0, -758.4], [540.6, -761.6]]], [0, [[535.6, -758], [537, -761]]], [1, [[538, -756], [538.4, -759.3]]], [3, [[541.3, -753], [541, -756.4]]]]); await stage.gear([{ turret: [539.9, -768.7], yaw: 2.88 }, { stakes: [540.9, -766.7], yaw: 2.88 }, { stakes: [538.7, -767.2], yaw: 2.88 }]); stage.team = stage.players([{ name: 'Links', look: 'b1s1o1c5', weapon: 'rifle', at: [541.35, -768.3], to: [540.5, 1.1, -763.5] }, { name: 'Rechts', look: 'b0s3o1c4h1', weapon: 'rifle', at: [538.35, -768.95], to: [537, 1.3, -762] }]);",
+      "cues": [
+        { "t": 0.1, "js": "stage.team.Links.fire()" }, { "t": 0.22, "js": "stage.team.Links.fire()" }, { "t": 0.34, "js": "stage.team.Links.fire()" },
+        { "t": 0.75, "js": "stage.team.Rechts.fire()" }, { "t": 0.87, "js": "stage.team.Rechts.fire()" },
+        { "t": 1.25, "js": "stage.team.Links.fire()" }, { "t": 1.37, "js": "stage.team.Links.fire()" }, { "t": 1.65, "js": "stage.team.Rechts.fire()" }
+      ],
+      "keys": [
+        { "at": [541.0, 1.5, -773.8], "look": [537.6, 1.9, -757], "lens": 26 },
+        { "at": [540.85, 1.45, -773.1], "look": [537.5, 1.9, -757], "lens": 26 }
       ] },
     { "name": "end", "seconds": 4.6, "mood": "night", "wet": 0.6, "base": 5.9, "ease": [0, 0],
       "keys": [
@@ -110,9 +134,9 @@
       "keys": [{ "at": [542.2, 1.1, -769.5], "look": [536.4, 6.6, -738], "lens": 24 }] }
   ],
   "cuts": [
-    { "shot": "tower", "for": 4 }, { "shot": "nave", "for": 5 }, { "shot": "nave-night", "for": 3, "from": 0.1 }, { "shot": "climb", "for": 4 }, { "shot": "view", "for": 4 },
-    { "shot": "cafe", "for": 4 }, { "shot": "darts", "for": 2 }, { "shot": "pool", "for": 2 }, { "shot": "party", "for": 4 }, { "shot": "rain", "for": 4 },
-    { "shot": "drop", "for": 4 }, { "shot": "heli", "for": 4 }, { "shot": "paint", "for": 3 }, { "shot": "zombies", "for": 5 }, { "shot": "bar", "for": 12 }, { "shot": "end", "for": 8 }
+    { "shot": "tower", "for": 4 }, { "shot": "nave", "for": 5 }, { "shot": "nave-night", "for": 3, "from": 0.1 }, { "shot": "climb", "for": 4 }, { "shot": "view", "for": 2 }, { "shot": "street", "for": 2 },
+    { "shot": "cafe", "for": 4 }, { "shot": "darts", "for": 2 }, { "shot": "pool", "for": 2 }, { "shot": "party", "for": 4 }, { "shot": "rain", "for": 2, "from": 1.5 }, { "shot": "horse", "for": 2, "from": 0.2 },
+    { "shot": "drop", "for": 4 }, { "shot": "heli", "for": 4 }, { "shot": "paint", "for": 3 }, { "shot": "beast", "for": 1.5 }, { "shot": "zombies", "for": 3.5 }, { "shot": "bar", "for": 12 }, { "shot": "end", "for": 8 }
   ],
   "words": [
     { "kind": "veil", "at": 0, "until": 52, "side": "top", "dark": 0.42, "reach": 40, "in": 0.01 },
@@ -144,13 +168,18 @@
     { "at": 16, "sound": "wind", "with": [2.0], "gain": 0.45 },
     { "at": 24.5, "sound": "dart", "gain": 0.9 }, { "at": 25.25, "sound": "dart", "gain": 0.9, "pan": 0.15 },
     { "at": 26.5, "sound": "clack", "gain": 1 }, { "at": 26.75, "sound": "clack", "with": [0.6], "gain": 0.7, "pan": 0.3 }, { "at": 27.1, "sound": "clack", "with": [0.4], "gain": 0.6, "pan": -0.3 },
-    { "at": 32, "sound": "rain", "with": [2.0], "gain": 0.5 }, { "at": 32.8, "sound": "whoosh", "with": [1.6, true, 0.55], "gain": 0.6 },
+    { "at": 32, "sound": "rain", "with": [1.05], "gain": 0.5 }, { "at": 32.4, "sound": "whoosh", "with": [0.8, true, 0.55], "gain": 0.6 },
+    { "at": 34.05, "sound": "step", "with": [1, 40], "gain": 0.9, "pan": -0.2 }, { "at": 34.27, "sound": "step", "with": [0.9, 43], "gain": 0.8 }, { "at": 34.48, "sound": "step", "with": [1, 38], "gain": 1, "pan": 0.1 },
+    { "at": 35.03, "sound": "step", "with": [1, 40], "gain": 1 }, { "at": 35.25, "sound": "step", "with": [0.9, 43], "gain": 0.9, "pan": 0.15 }, { "at": 35.46, "sound": "step", "with": [1, 38], "gain": 1.1, "pan": 0.25 },
     { "at": 36, "sound": "wind", "with": [2.0], "gain": 0.8 },
     { "at": 40, "sound": "chopper", "with": [2.0], "gain": 0.5 },
     { "at": 44.2, "sound": "splat", "gain": 0.9, "pan": -0.25 }, { "at": 44.5, "sound": "puff", "gain": 0.7, "pan": 0.3 }, { "at": 45, "sound": "splat", "with": [1, 50], "gain": 0.95, "pan": -0.2 },
     { "at": 45.3, "sound": "puff", "gain": 0.6 }, { "at": 45.5, "sound": "splat", "gain": 0.5, "pan": 0.3 }, { "at": 46, "sound": "splat", "with": [1, 48], "gain": 1, "pan": -0.25 },
     { "at": 46.4, "sound": "puff", "gain": 0.7, "pan": 0.3 }, { "at": 46.65, "sound": "splat", "gain": 0.5, "pan": -0.1 },
-    { "at": 47.5, "sound": "groan", "with": [1.0, 40], "gain": 0.7, "pan": -0.35, "hall": 0.3 }, { "at": 49.5, "sound": "groan", "with": [0.95, 36], "gain": 0.75, "pan": 0.35, "hall": 0.3 }
+    { "at": 47, "sound": "groan", "with": [1.1, 29], "gain": 1, "hall": 0.45 }, { "at": 47, "sound": "boom", "with": [0.6], "gain": 0.6, "hall": 0.3 },
+    { "at": 48.6, "sound": "groan", "with": [0.9, 40], "gain": 0.7, "pan": -0.35, "hall": 0.3 },
+    { "at": 48.7, "sound": "puff", "gain": 0.6, "pan": -0.3 }, { "at": 48.94, "sound": "puff", "gain": 0.6, "pan": -0.3 }, { "at": 49.18, "sound": "puff", "gain": 0.6, "pan": -0.3 },
+    { "at": 50, "sound": "puff", "gain": 0.6, "pan": 0.3 }, { "at": 50.24, "sound": "puff", "gain": 0.6, "pan": 0.3 }, { "at": 51, "sound": "puff", "gain": 0.6, "pan": -0.3 }, { "at": 51.24, "sound": "puff", "gain": 0.6, "pan": -0.3 }, { "at": 50, "sound": "groan", "with": [0.95, 36], "gain": 0.75, "pan": 0.35, "hall": 0.3 }
   ],
   "cover": { "picture": "cover-01.jpg", "at": 0.9, "words": [
     { "kind": "veil", "at": 0, "until": 9, "side": "bottom", "dark": 0.82, "reach": 62, "in": 0.01 },
