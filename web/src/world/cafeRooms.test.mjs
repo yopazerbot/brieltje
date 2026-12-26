@@ -58,6 +58,20 @@ test('a file cut short or with something behind it is refused, not drawn', () =>
   assert.throws(() => unpack(new Uint8Array(50), true), /not its file/);
 });
 
+test("each café's Low things stand in for the full ones, from the street and in the shadows", () => {
+  for (const id of ['sparrenhof', 'corner_cafe', 'keet']) {
+    const bytes = (name) => new Uint8Array(gunzipSync(readFileSync(new URL(`../../public/models/${id}_inside${name}.bin`, import.meta.url))));
+    const got = unpack(bytes(''), true, bytes('_low'));
+    assert.ok(got.street, `${id}: its two files are of one café, also where Low leaves a thing out or draws it in a way of its own`);
+    const triangles = (rooms) => rooms.reduce((s, r) => s + ((r.big?.index.length ?? 0) + (r.small?.index.length ?? 0)) / 3, 0);
+    const [all, few] = [triangles(got.rooms), triangles(got.street)];
+    assert.ok(few > all / 20 && few < all / 2, `${id}: ${few} of ${all} triangles`);
+    assert.ok(got.head.palette.length <= 256, id);
+    for (const b of [...got.street.flatMap((r) => [r.big, r.small]), ...got.leaves.map((l) => l.street)].filter(Boolean))
+      for (let i = 2; i < b.more.length; i += 4) assert.ok(got.head.kinds[got.head.palette[b.more[i]]?.[1]], `${id}: everything is made of something`);
+  }
+});
+
 test('the Christmas greens only at Christmas', () => {
   const count = (g) => g.rooms.reduce((s, r) => s + Object.values(r).reduce((t, b) => t + (b ? b.index.length : 0), 0), 0);
   assert.ok(count(full) > count(unpack(files.full, false)));

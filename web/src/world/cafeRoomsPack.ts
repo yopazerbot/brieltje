@@ -162,22 +162,49 @@ function read(all: Uint8Array): File {
   return { head, pieces, light, rows };
 }
 
-/** What a file's own numbers are in another's: its rows in that palette, and how many of that one's steps of light one of its own is. */
-interface Turned { made: Uint8Array; gain: number[] }
+/** What a file's own numbers are in another's: its rows in that palette, how many of that one's steps of light one of its own is, and its places in that one's list. */
+interface Turned { made: Uint8Array; gain: number[]; at: number[] }
 
-/** Low's numbers as the full file's: the colours `head` hasn't got are added to it. Null where the two are not of one café. */
+/** The row of a palette nearest to `row`: of the same kind, if it has any, and as like it in colour and roughness as can be. */
+function nearest(palette: PackHead['palette'], row: PackHead['palette'][number]): number {
+  const rgb = ([hex]: PackHead['palette'][number]) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const mine = rgb(row);
+  let best = 0, least = Infinity;
+  palette.forEach((other, i) => {
+    const off = rgb(other).reduce((s, v, k) => s + (v - mine[k]) ** 2, 0) + 0.1 * (other[2] - row[2]) ** 2 + (other[1] === row[1] ? 0 : 10);
+    if (off < least) [best, least] = [i, off];
+  });
+  return best;
+}
+
+/**
+ * Low's numbers as the full file's. The kinds and the colours `head` hasn't got are added to it; where its 256 rows are full, a
+ * colour is the nearest of its kind there. Low may leave things out. Null where the two are not of one café.
+ */
 function turned(low: PackHead, head: PackHead): Turned | null {
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-  if (!same([low.kinds, low.rooms, low.step, low.grain], [head.kinds, head.rooms, head.step, head.grain]) || !same(low.places.map((p) => p.slice(1)), head.places.map((p) => p.slice(1)))) return null;
-  const at = new Map(head.palette.map((row, i) => [row.join(), i]));
-  const made = Uint8Array.from(low.palette, (row) => {
-    let i = at.get(row.join());
-    if (i === undefined && head.palette.length < 256) at.set(row.join(), (i = head.palette.push(row) - 1));
-    return i ?? 0;
-  });
+  // A kind has a name in the file of a café that has things of it (tools/sparrenhof_pack.py), and the same number in both.
+  if (!same([low.rooms, low.step, low.grain, low.kinds.length], [head.rooms, head.step, head.grain, head.kinds.length]) || low.kinds.some((k, i) => k && head.kinds[i] && k !== head.kinds[i])) return null;
+  const at: number[] = [];
+  let next = 0;
+  for (const place of low.places) {
+    while (next < head.places.length && !same(place.slice(1), head.places[next].slice(1))) next++;
+    if (next === head.places.length) return null;
+    at.push(next++);
+  }
+  const has = new Map(head.palette.map((row, i) => [row.join(), i]));
+  const made = new Uint8Array(low.palette.length);
+  const alone = (i: number) => (head.kinds[low.palette[i][1]] ? 1 : 0); // of a kind the full file has nothing of: these first
+  for (const i of [...low.palette.keys()].sort((a, b) => alone(a) - alone(b))) {
+    const row = low.palette[i];
+    let to = has.get(row.join());
+    if (to === undefined && head.palette.length < 256) has.set(row.join(), (to = head.palette.push(row) - 1));
+    made[i] = to ?? nearest(head.palette, row);
+  }
+  low.kinds.forEach((k, i) => (head.kinds[i] ||= k));
   // A corner's light is the square root of its share of the brightest there is.
   const [lamps, sky, flames, bounce] = low.scale.map((v, i) => Math.sqrt(v / head.scale[i]));
-  return { made, gain: [lamps, lamps, lamps, sky, flames, bounce] };
+  return { made, gain: [lamps, lamps, lamps, sky, flames, bounce], at };
 }
 
 /** The surface of a piece's things, in steps by steps. */
@@ -305,12 +332,16 @@ const PARTS: Part[] = ['big', 'small', 'cut', 'glass', 'net'];
 export function unpack(all: Uint8Array, christmas: boolean, low?: Uint8Array): Unpacked {
   const file = read(all);
   const { head, pieces } = file;
-  const big = (i: Item) => !!head.pieces[head.places[i.place][0]][4];
+  const light = low && read(low);
+  const as = light && turned(light.head, head);
+  /** A thing's place in the full file's list, whichever of the two files it comes from */
+  const placed = (i: Item) => head.places[i.file === file ? i.place : as!.at[i.place]];
+  const big = (i: Item) => !!head.pieces[placed(i)[0]][4];
   const lists = head.rooms.map(() => Object.fromEntries(PARTS.map((k) => [k, []])) as unknown as Record<Part, Item[]>);
   const leaves = new Map<string, Item[]>();
   const hung = new Map<string, Item[]>();
   const hang = (on: Map<string, Item[]>, i: Item) => {
-    const [, , , , , , , door, panel] = head.places[i.place];
+    const [, , , , , , , door, panel] = placed(i);
     const key = `${door}/${panel ?? 0}`;
     if (i.g.kind !== 2) on.set(key, [...(on.get(key) ?? []), i]);
   };
@@ -328,21 +359,20 @@ export function unpack(all: Uint8Array, christmas: boolean, low?: Uint8Array): U
     }),
     street: null,
   };
-  const light = low && read(low);
-  const as = light && turned(light.head, head);
   if (light && as) {
     // What Low only has a sketch of stays the full one: the pictures on the walls, and what lacks half its surface there.
     const picture = head.kinds.indexOf('picture');
+    const its = new Map(as.at.map((to, i) => [to, light.pieces[light.head.places[i][0]]])); // what Low has in a place of the full file's
     const whole = pieces.map((p, i) => {
       if (p.some((g) => g.made.some((row) => head.palette[row][1] === picture))) return true;
       const place = head.places.findIndex((at) => at[0] === i);
-      return p.reduce((s, g) => s + g.tri.length / 3, 0) < DEAR && surface(light.pieces[light.head.places[place][0]]) < SKETCH * surface(p);
+      return p.reduce((s, g) => s + g.tri.length / 3, 0) < DEAR && surface(its.get(place) ?? []) < SKETCH * surface(p);
     });
     const street = head.rooms.map(() => ({ big: [] as Item[], small: [] as Item[] }));
-    const own = (i: Item) => whole[head.places[i.place][0]];
+    const own = (i: Item) => whole[placed(i)[0]];
     for (const from of [standing(light, christmas), standing(file, christmas)]) {
       for (const i of from) {
-        const [, room, , , , , , door] = head.places[i.place];
+        const [, room, , , , , , door] = placed(i);
         const turned = i.file === file ? i : { ...i, as };
         if (door) {
           if (i.file !== file) hang(hung, turned);
