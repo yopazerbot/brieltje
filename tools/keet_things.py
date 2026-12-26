@@ -1058,8 +1058,10 @@ def pub_coat(k, color, long, seed, scarf=None):
         return -deep + s * (0.013 * math.sin(a * 4 + p[0] + 0.5 * y) + 0.009 * math.sin(a * 7 + p[1] - 1.1 * y)) + (0.35 + 0.65 * s) * 0.0045 * math.sin(a * 15 + p[2] + 4 * y) \
             + 0.004 * math.sin(y * 21 + a * 3 + p[3]) * ease((y - 0.05) / 0.1) * (1 - ease((y - 0.3) / 0.3))
 
+    about = 2 * math.pi * (1.0 if k.low else 0.97)                              # Low has no lapels: its front is shut, or you see the wall through it
+
     def body(u, v):
-        a = (u - 0.5) * 2 * math.pi * 0.97                                      # 0 at its back's middle, the front's edges at both ends
+        a = (u - 0.5) * about                                                   # 0 at its back's middle, the front's edges at both ends
         y = v * long
         w = 0.05 + 0.115 * ease(y / 0.13) + 0.045 * v
         z = 0.03 + 0.036 * ease(y / 0.14) + 0.016 * v
@@ -1073,7 +1075,7 @@ def pub_coat(k, color, long, seed, scarf=None):
     k.sheet(body, 34 if k.low else 54, 16, mat, out=(0, -long / 2, 0.6), both=not k.low, color=color)
 
     def on(a, y, off):                                                          # a point on its cloth, `off` before it
-        x, h, z = body(a / (2 * math.pi * 0.97) + 0.5, y / long)
+        x, h, z = body(a / about + 0.5, y / long)
         return x, h, z - off
     for s in (-1, 1):
         # a sleeve: out of the shoulder and down along its slope, then straight down before the side, creased in the bend
