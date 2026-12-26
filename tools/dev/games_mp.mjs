@@ -875,8 +875,8 @@ const CHURCH = {
     await alice.sleep(900);
     ok('made-up values do nothing', (await both()).every((e) => e.t === null));
     await use(alice);
-    // (her hand goes there first, and the lever over slowly)
-    await Promise.all([alice, bob].map((b) => b.waitFor(`${party}?.t > 1.2`, 20000).catch(() => {})));
+    // (her hand goes there first, and the lever over slowly; a page that was busy just then hears within four seconds how far it is)
+    await Promise.all([alice, bob].map((b) => b.waitFor(`${party}?.t > 5.5`, 20000).catch(() => {})));
     [p, q] = await both();
     ok('Alice pulls it: it has begun for both, as far along', p.t > 0.3 && Math.abs(p.t - q.t) < 0.35 && p.lever === 1 && q.lever === 1, `${p.t?.toFixed(2)} s and ${q.t?.toFixed(2)} s`);
     await shot(bob, 'church-bob-dark');
