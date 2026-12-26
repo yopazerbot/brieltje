@@ -26,8 +26,8 @@
 //   empty  true: none of the villagers in it (nobody put there either); calm: true: no car drives by
 //   me     your own figure in the picture: { x, z, yaw, h, look, js }
 //   keep   of what is left out of the pictures, what this one shows: portals, pickups, rewards, goals, games, flagWorld
-//   js     what else happens before the picture: still.heli, chute, horse, car, party, onRope, spirit, zombies, mist, torch,
-//          race, players, paint (inPage below), put back after it, or a line of its own (undo: and what puts that back)
+//   js     what else happens before the picture: still.heli, chute, horse, car, party, santa, onRope, spirit, zombies, mist,
+//          torch, race, players, paint (inPage below), put back after it, or a line of its own (undo: and what puts that back)
 //   wait   seconds at least before the picture; until: and until this holds
 //   expose  a longer exposure than the game's own, for a dark room (1.5 is half as long again)
 //   scale    drawn so many times larger than the picture, instead of --scale
@@ -338,6 +338,10 @@ function inPage() {
     await S.go(672.34, 950.98, B.sparrenhof().cafe.floor, () => k()?.ours);
     keep(() => (k().since = performance.now() / 1000 - at)); // the lamps stand still there
     S.stay();
+  };
+  /** Santa on the square with his sleigh: he flies every ten minutes, so this can take three (world/santaFlight.ts). */
+  S.santa = async () => {
+    for (let t; (t = B.santa.state().t) < 128 || t > 500; ) await new Promise((r) => setTimeout(r, 500));
   };
   /** Weight on the rope bridge at (x, z) for whom the view's `cast` puts there: it gives under them, and its small lights light
    *  who is on it (roofs/ways.ts). */

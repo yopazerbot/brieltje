@@ -1,6 +1,6 @@
 {
   "slides": [
-    {"name": "christmas-square", "day": "2026-12-19", "at": [538.6, -772.4, 1.3], "look": [529, 9.6, -765.5], "aside": 0.68, "fov": 58, "mood": "night", "clock": 101000, "wait": 9, "calm": true},
+    {"name": "christmas-square", "day": "2026-12-19", "at": [538.6, -772.4, 1.3], "look": [529, 9.6, -765.5], "aside": 0.68, "fov": 58, "mood": "night", "clock": 101000, "wait": 9, "js": "await still.santa();", "calm": true},
     {"name": "square-dusk", "day": "2027-02-10", "at": [523.5, -778.5, 1.6], "look": [541, 14, -742], "aside": 0.62, "fov": 54, "mood": "dusk", "wet": 0.9, "clock": 66000, "wait": 9},
     {"name": "christmas-dusk", "day": "2026-12-19", "at": [517.8, -778.4, 1.3], "look": [529, 9.6, -765.5], "aside": 0.7, "fov": 56, "mood": "dusk", "wet": 0.9, "clock": 100600, "wait": 12},
     {"name": "market-night", "day": "2026-12-19", "at": [524.8, -771.6, 1.5], "look": [518, 6.7, -764.6], "aside": 0.66, "fov": 44, "mood": "night", "clock": 100600, "wait": 6},
@@ -9,7 +9,7 @@
     {"name": "church", "day": "2027-02-10", "at": [531.98, -736.61, 7.75, "y"], "look": [518.48, 8.3, -745.93], "aside": 0.64, "rise": 0.56, "fov": 55, "mood": "sunny", "wait": 14},
     {"name": "cafe", "day": "2027-02-10", "room": "cafe", "at": [1.95, 2.15, 1.5], "look": [4.4, 6, 1.3], "aside": 0.62, "fov": 50, "mood": "night", "clock": 72000, "wait": 14},
     {"name": "parachute", "day": "2027-02-10", "at": [478, -694, 47, "y"], "look": [491.9, 46.5, -702], "aside": 0.68, "rise": 0.46, "fov": 56, "mood": "dusk", "wait": 12, "me": {"x": 493, "z": -703}, "js": "await still.chute(491.9, 46, -702, -1.05);"},
-    {"name": "christmas-roofs", "day": "2026-12-19", "at": [559.2, -754.2, 17, "y"], "look": [534, 15.5, -741], "aside": 0.64, "rise": 0.42, "fov": 48, "mood": "night", "wait": 8, "js": "still.onRope(545.02, -748.21);", "cast": [["teen", 545.02, -748.21, 1.941, "Walk", 0.4, {}, {"y": 15.42}]]},
+    {"name": "christmas-roofs", "day": "2026-12-19", "at": [559.2, -754.2, 17, "y"], "look": [534, 15.5, -741], "aside": 0.64, "rise": 0.42, "fov": 48, "mood": "night", "wait": 8, "js": "still.onRope(545.02, -748.21);", "cast": [["teen", 545.02, -748.21, 1.941, "Walk", 0.4, {"2": "#b07a3a", "3": "#3b4d6b"}, {"y": 15.42}]]},
     {"name": "roofs", "day": "2027-02-10", "at": [559.2, -754.2, 17, "y"], "look": [534, 15.5, -741], "aside": 0.64, "rise": 0.42, "fov": 48, "mood": "dusk", "wet": 0.8, "wait": 9, "cast": [["teen", 545.02, -748.21, 1.941, "Walk", 0.4, {}, {"y": 15.75}]]},
     {"name": "street-night", "day": "2026-12-19", "at": [568.5, -759, 1.4], "look": [545, 7.6, -758.5], "aside": 0.6, "fov": 48, "mood": "nightrain", "clock": 100300, "wait": 9},
     {"name": "spirit", "day": "2027-02-10", "at": [-62.3, 498.2, 1.4], "look": [-68, -2.6, 488], "aside": 0.72, "rise": 0.5, "fov": 52, "mood": "dusk", "wait": 12, "js": "await still.spirit(0.75, 0.4, 0.5);", "samples": 1},
@@ -30,7 +30,7 @@
     {"name": "heli", "day": "2027-02-10", "at": [563, -706, 33], "look": [555.4, 40.2, -721.8], "aside": 0.56, "rise": 0.4, "fov": 38, "mood": "dusk", "wet": 0.7, "wait": 8, "js": "still.heli(555.4, 39.5, -721.8, 2.6, -0.1, 0.16);"},
     {"name": "spirit", "day": "2027-02-10", "at": [-61, 500.5, 1.5], "look": [-68, -2.6, 488], "aside": 0.5, "rise": 0.48, "fov": 44, "mood": "dusk", "wait": 9, "js": "await still.spirit(0.75, 0.4, 0.5);", "samples": 1},
     {"name": "square", "day": "2027-02-10", "at": [523.5, -778.5, 1.6], "look": [541, 11, -742], "aside": 0.55, "fov": 50, "mood": "dusk", "wet": 0.9, "clock": 66000, "wait": 6},
-    {"name": "square-christmas", "day": "2026-12-19", "at": [540.6, -770.6, 1.2], "look": [529, 9.6, -765.5], "aside": 0.6, "fov": 50, "mood": "night", "clock": 101000, "wait": 6, "calm": true},
+    {"name": "square-christmas", "day": "2026-12-19", "at": [540.6, -770.6, 1.2], "look": [529, 9.6, -765.5], "aside": 0.6, "fov": 50, "mood": "night", "clock": 101000, "wait": 6, "js": "await still.santa();", "calm": true},
     {"name": "playground", "day": "2027-02-10", "at": [467.4, -832.6, 1], "under": 3, "look": [472.4, 5.9, -826], "aside": 0.54, "fov": 40, "mood": "dusk", "wait": 9, "cast": [["child", 471.2, -826.1, 1.2, "Cheer", 0.4, {}, {"y": 5.83}], ["child", 474.1, -825.94, 1.57, "Sit", 0.5, {}, {"y": 4.7769}], ["child", 476.9, -827.2, 3.6, "Wave", 0.6], ["child", 473.4, -829.4, 2.4, "Run", 0.25], ["child", 471.6, -830.6, 2.7, "Run", 0.5]]},
     {"name": "ride", "day": "2027-02-10", "at": [-243.2, 424.2, 1.5], "look": [-250.2, -6.3, 432.1], "aside": 0.56, "rise": 0.54, "fov": 28, "mood": "dusk", "wait": 9, "me": {"x": -248, "z": 430}, "js": "still.horse(2, -250.2, 432.1, 2.6, 3.6);"},
     {"name": "market", "day": "2026-12-19", "at": [520.5, -763.2, 1.5], "look": [517.4, 6.45, -761.9], "aside": 0.55, "fov": 44, "mood": "night", "clock": 100300, "wait": 6},
@@ -51,6 +51,6 @@
     {"name": "zombies-ropes", "day": "2027-02-10", "at": [556.8, -748.2, 16.7, "y"], "look": [546.5, 16, -748.6], "fov": 50, "mood": "night", "wait": 6, "empty": true, "js": "still.mist(0.4); still.torch(1.7, 0.75); await still.zombies([[0,552.2,-751,1.94,'Walk',0.3,15.02],[3,550.14,-750.2,1.94,'Lurch',0.8,15.05],[1,547.8,-749.29,1.94,'Walk',1.1,15.16],[2,544.97,-748.19,1.94,'Lurch',0.4,15.42],[0,541.57,-746.87,1.94,'Walk',0.7,15.9]]);"},
     {"name": "brook-spirit", "day": "2027-02-10", "at": [-61, 500.5, 1.5], "look": [-68, -2.6, 488], "aside": 0.5, "rise": 0.48, "fov": 48, "mood": "dusk", "wait": 9, "js": "await still.spirit(0.75, 0.4, 0.5);", "samples": 1},
     {"name": "gnome", "day": "2027-02-10", "at": [475.1, -821.6, 0.35], "under": 3, "look": [473.4, 4.66, -823.1], "aside": 0.5, "rise": 0.6, "fov": 36, "mood": "dusk", "wait": 9, "keep": ["goals"]},
-    {"name": "christmas-night", "day": "2026-12-19", "at": [538.6, -772.4, 1.3], "look": [529, 9.6, -765.5], "aside": 0.6, "fov": 58, "mood": "night", "clock": 101000, "wait": 9}
+    {"name": "christmas-night", "day": "2026-12-19", "at": [538.6, -772.4, 1.3], "look": [529, 9.6, -765.5], "aside": 0.6, "fov": 58, "mood": "night", "clock": 101000, "wait": 9, "js": "await still.santa();"}
   ]
 }
