@@ -4,7 +4,8 @@ import { test } from 'node:test';
 
 // The modules name each other without `.ts`, as the bundler wants them.
 registerHooks({ resolve: (name, context, next) => next(name.startsWith('./') && !/\.\w+$/.test(name) ? `${name}.ts` : name, context) });
-const { Hidden } = await import('./hidden.ts');
+const THREE = await import('three');
+const { Hidden, leaveOut } = await import('./hidden.ts');
 const { behind, Horizon } = await import('./behindWalls.ts');
 
 const flat = () => 0;
@@ -156,6 +157,56 @@ test('hidden: a village of 300 houses hides all it did with every wall of every 
   } finally {
     Horizon.prototype.wall = wall;
   }
+});
+
+test('hidden: what fills less than a dot of the picture isn\'t drawn, a light is; what has nothing in it goes to the chip once in a while', (t) => {
+  let now = 1000;
+  t.mock.method(performance, 'now', () => now);
+  const calls = [];
+  const renderer = { shadowMap: { render() {} }, renderBufferDirect: (...a) => void calls.push(a[4].name) };
+  leaveOut(renderer);
+  const hidden = new Hidden(roofs([]), flat);
+  const eye = new THREE.PerspectiveCamera(60, 1.5, 0.1, 3000);
+  eye.position.set(0, 1.65, 0);
+  eye.updateMatrixWorld();
+  const view = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(eye.projectionMatrix, eye.matrixWorldInverse));
+  const ball = (m, away) => {
+    m.position.set(0, 1.65, -away);
+    m.updateMatrixWorld();
+    return m.intersectsFrustum(view);
+  };
+  const plain = () => new THREE.MeshStandardMaterial();
+  const one = new THREE.Mesh(new THREE.SphereGeometry(0.1), plain());
+  const lamp = new THREE.Mesh(one.geometry, new THREE.MeshStandardMaterial({ emissive: '#ffffff', emissiveIntensity: 3 }));
+  const copies = new THREE.InstancedMesh(one.geometry, plain(), 1);
+  copies.computeBoundingSphere();
+  assert.equal(ball(one, 2000), true, 'before you play everything');
+  hidden.look(eye, 700);
+  // 20 cm across, 700 dots high over 60 degrees: a dot at 121 m.
+  for (const [m, away, seen] of [[one, 100, true], [one, 150, false], [copies, 100, true], [copies, 150, false], [lamp, 150, true], [one, -5, false]]) assert.equal(ball(m, away), seen, `${m.type} ${away} m`);
+  hidden.look(eye, 1400);
+  assert.equal(ball(one, 150), true, 'a finer picture');
+  const put = (name, m, material = m.material) => renderer.renderBufferDirect(eye, null, m.geometry, material, Object.assign(m, { name }), null);
+  const took = () => calls.splice(0).join(' ');
+  const none = new THREE.InstancedMesh(one.geometry, plain(), 4), shadow = new THREE.MeshDepthMaterial();
+  none.count = 0;
+  for (let i = 0; i < 3; i++) put('one', one), put('none', none);
+  assert.equal(took(), 'one none one one');
+  for (let i = 0; i < 3; i++) put('shade', none, shadow), put('none', none);
+  assert.equal(took(), 'shade');
+  now += 11000;
+  for (let i = 0; i < 3; i++) put('shade', none, shadow), put('none', none);
+  assert.equal(took(), 'shade none', 'and again: the light may have changed');
+  none.count = 2;
+  for (let i = 0; i < 3; i++) put('two', none);
+  assert.equal(took(), 'two two two');
+  hidden.done();
+  hidden.off = true;
+  hidden.look(eye, 700);
+  assert.equal(ball(one, 2000), true, 'off: everything');
+  none.count = 0;
+  for (let i = 0; i < 3; i++) put('none', none);
+  assert.equal(took(), 'none none none');
 });
 
 test('hidden: standing, the walls round a head that breathes are those of the picture before', () => {

@@ -17,6 +17,7 @@
  *   draws it is held against the same one with all of it drawn, its rooms chosen for that very eye: nothing may be missing
  *   for a frame either.
  *   MOOD=night (or rain, snow, sunny ...) for another weather than a sunny day.
+ *   SMALL=1: also what is left out for being smaller than a dot of the picture. A few pixels may differ then: far things flicker.
  *
  * A development build (`window.briel`): the dev server, or a build made with NODE_ENV=development.
  */
@@ -66,6 +67,7 @@ try {
   await b.waitFor('briel.three.hidden && !briel.three.hidden.off && briel.three.hidden.roofed', 60000);
   await b.evaluate(`(() => {
     const T = briel.three, R = T.renderer, cam = T.composer.passes.map((p) => p.camera).find((c) => c?.isPerspectiveCamera), scene = T.scene;
+    if (!${!!process.env.SMALL}) T.hidden.dot = 0;
     const [W, H] = [640, 400];
     // The picture's own kind of target: a byte one, with depth.
     const target = cam.position.constructor && new (T.composer.renderTarget1.constructor)(W, H, { depthBuffer: true });

@@ -22,6 +22,10 @@ import { solidBlock } from '../../shared/solidBlocks.mjs';
  * street behind closed walls nothing is drawn, up to nine in ten triangles of a picture indoors. One
  * whose walls are known one by one (the church) gives them as they are (`walls`), and its doors' leaves (`leaf`): it
  * hides from the street and from its own rooms alike.
+ *
+ * Two more are left out (`leaveOut`): what is smaller on the screen than one of its dots, as big games do (in the
+ * Sparrenhof's hall 246 of a picture's 634 parts were horses, guards and guns up to two kilometres off, measured on 26 Dec
+ * 2026), and what has nothing in it: a splash nobody made yet was drawn all the same, with its own shader.
  */
 
 /** Metres round the eye within which houses hide what is behind them. */
@@ -43,8 +47,12 @@ const ROOM = 0.3;
 const TOUCH = 0.2;
 /** Metres: an eye this deep under the ground is a mirror's of one high up: a puddle may lie behind a house it looks over. */
 const DEEP = 4;
+/** Dots of the picture: what is less than this across isn't drawn. That small it only flickers. */
+const DOT = 0.9;
 /** Houses whose ridge is worked out in one go. */
 const EACH = 2;
+/** Milliseconds after which what has nothing in it goes through once more: the light or the graphics may have changed. */
+const AGAIN = 10000;
 /** Metres a square of the map is wide in which an upper part looks for what it stands on. */
 const SQUARE = 16;
 
@@ -106,6 +114,8 @@ export class Hidden {
   private stack: (Horizon | null)[] = [];
   /** Off: everything is drawn (the start's own rounds, and the checks, which compare with and without). */
   off = false;
+  /** Dots across under which nothing is drawn (tools/dev/hidden_check.mjs sets it to 0: the walls alone). */
+  dot = DOT;
   /** What an eye in a home's rooms sees of out of doors (world/insides.ts), or null. */
   indoors: ((x: number, y: number, z: number) => Outlook | null) | null = null;
   private readonly roofs: RoofField;
@@ -205,8 +215,8 @@ export class Hidden {
     return this.houses.length;
   }
 
-  /** The scene is about to be drawn through `camera`. */
-  look(camera: THREE.Camera): void {
+  /** The scene is about to be drawn through `camera`, `high` dots high. */
+  look(camera: THREE.Camera, high = 0): void {
     this.stack.push(behind.walls);
     const e = camera.matrixWorld.elements;
     for (const { wall, ajar } of this.leaves) {
@@ -216,7 +226,10 @@ export class Hidden {
     }
     const on = !this.off && !camera.userData?.behindGlass && this.houses.length > 0 && (camera as THREE.PerspectiveCamera).isPerspectiveCamera && this.ground(e[12], e[14]) - e[13] < DEEP;
     behind.walls = on ? this.from(e[12], e[13], e[14]) : null;
-    behind.listing = !!behind.walls;
+    behind.all = this.off;
+    behind.listing = !this.off;
+    [behind.x, behind.y, behind.z] = [e[12], e[13], e[14]];
+    behind.least = high > 0 && (camera as THREE.PerspectiveCamera).isPerspectiveCamera ? (2 * this.dot) / (high * camera.projectionMatrix.elements[5]) : 0;
   }
 
   /** It is drawn. */
@@ -347,20 +360,36 @@ export class Hidden {
   }
 }
 
-/** Where a mesh last stood, and its box there: x0, z0, x1, z1 and the top, with room round it. `gone`: whether the walls numbered `by` hid it. */
-interface Placed { at: Float64Array; shape: THREE.BufferGeometry; box: [number, number, number, number, number]; by: number; gone: boolean }
+/**
+ * Where a mesh last stood, its box there (x0, z0, x1, z1 and the top, with room round it), and its ball's middle and size.
+ * `gone`: whether the walls numbered `by` hid it.
+ */
+interface Placed { at: Float64Array; shape: THREE.BufferGeometry; box: [number, number, number, number, number]; ball: [number, number, number, number]; by: number; gone: boolean }
 const placed = new WeakMap<THREE.Mesh, Placed>();
 const box = new THREE.Box3();
 const ball = new THREE.Sphere();
 
-/** Whether the houses hide a mesh, wholly. */
-function hides(walls: Horizon, mesh: THREE.Mesh): boolean {
+/** Less than a dot of the picture across, and no light: a lamp shows however far it is. */
+const tiny = (x: number, y: number, z: number, r: number, mesh: THREE.Mesh): boolean => {
+  const [dx, dy, dz] = [x - behind.x, y - behind.y, z - behind.z];
+  if (4 * r * r >= behind.least * behind.least * (dx * dx + dy * dy + dz * dz)) return false;
+  const lit = (m: THREE.Material): boolean => {
+    const { emissive, emissiveIntensity: k = 0 } = m as THREE.MeshStandardMaterial;
+    return m.blending === THREE.AdditiveBlending || (!!emissive && k * Math.max(emissive.r, emissive.g, emissive.b) > 0.3);
+  };
+  return !(Array.isArray(mesh.material) ? mesh.material.some(lit) : lit(mesh.material));
+};
+
+/** Whether nothing shows of a mesh in the picture's angle: too small, or wholly behind the houses. */
+function unseen(mesh: THREE.Mesh): boolean {
   if (mesh.userData.cells) return false; // cell by cell, as it is drawn (world/viewCells.ts)
+  const { walls } = behind;
   const own = (mesh as THREE.InstancedMesh).boundingSphere as THREE.Sphere | null | undefined;
   if (own) { // copies, or a body that moves: the ball three.js itself goes by
     ball.copy(own).applyMatrix4(mesh.matrixWorld);
+    if (tiny(ball.center.x, ball.center.y, ball.center.z, ball.radius, mesh)) return true;
     const r = ball.radius + ROOM;
-    return walls.hides(ball.center.x - r, ball.center.z - r, ball.center.x + r, ball.center.z + r, ball.center.y + r);
+    return !!walls && walls.hides(ball.center.x - r, ball.center.z - r, ball.center.x + r, ball.center.z + r, ball.center.y + r);
   }
   const shape = mesh.geometry;
   const m = mesh.matrixWorld.elements;
@@ -370,25 +399,48 @@ function hides(walls: Horizon, mesh: THREE.Mesh): boolean {
   if (!same) {
     if (!shape.boundingBox) shape.computeBoundingBox();
     box.copy(shape.boundingBox!).applyMatrix4(mesh.matrixWorld);
-    if (!p) placed.set(mesh, (p = { at: new Float64Array(16), shape, box: [0, 0, 0, 0, 0], by: 0, gone: false }));
+    if (!p) placed.set(mesh, (p = { at: new Float64Array(16), shape, box: [0, 0, 0, 0, 0], ball: [0, 0, 0, 0], by: 0, gone: false }));
     p.at.set(m);
     p.shape = shape;
     p.box = [box.min.x - ROOM, box.min.z - ROOM, box.max.x + ROOM, box.max.z + ROOM, box.max.y + ROOM];
+    ball.copy(shape.boundingSphere!).applyMatrix4(mesh.matrixWorld); // there: three.js asked for it just before
+    p.ball = [ball.center.x, ball.center.y, ball.center.z, ball.radius];
     p.by = 0;
   }
+  const { ball: o, box: b } = p!;
+  if (tiny(o[0], o[1], o[2], o[3], mesh)) return true;
+  if (!walls) return false;
   if (p!.by !== walls.made) {
-    const b = p!.box;
     p!.by = walls.made;
     p!.gone = walls.hides(b[0], b[1], b[2], b[3], b[4]);
   }
   return p!.gone;
 }
 
-/** Put it before three.js: a mesh hidden by the houses isn't listed for the picture. The sun's maps, drawn between the listing and the drawing, take everything. */
-export function hideBehindHouses(renderer: THREE.WebGLRenderer): void {
+/** Nothing would come of drawing it: no copies, or no corners. */
+const empty = (shape: THREE.BufferGeometry, mesh: THREE.Object3D): boolean =>
+  (mesh as THREE.InstancedMesh).count === 0 || (shape as THREE.InstancedBufferGeometry).instanceCount === 0 || shape.drawRange.count === 0 || shape.index?.count === 0;
+
+/**
+ * Put it before three.js: a mesh hidden by the houses or too small to see isn't listed for the picture. The sun's maps,
+ * drawn between the listing and the drawing, take everything. Once you play, what has nothing in it goes through once in
+ * AGAIN with each of its materials (its own, and its shadow's), so that its shader is ready when it is wanted.
+ */
+export function leaveOut(renderer: THREE.WebGLRenderer): void {
   const inView = THREE.Mesh.prototype.intersectsFrustum;
   THREE.Mesh.prototype.intersectsFrustum = function (this: THREE.Mesh, frustum) {
-    return inView.call(this, frustum) && !(behind.listing && behind.walls !== null && hides(behind.walls, this));
+    return inView.call(this, frustum) && !(behind.listing && unseen(this));
+  };
+  const ready = new WeakMap<THREE.Object3D, { until: number; by: THREE.Material[] }>();
+  const one = renderer.renderBufferDirect;
+  renderer.renderBufferDirect = (camera, scene, shape, material, mesh, group) => {
+    if (!behind.all && empty(shape, mesh)) {
+      const now = performance.now(), had = ready.get(mesh);
+      if (!had || now > had.until) ready.set(mesh, { until: now + AGAIN, by: [material] });
+      else if (had.by.includes(material)) return;
+      else had.by.push(material);
+    }
+    one.call(renderer, camera, scene, shape, material, mesh, group);
   };
   const maps = renderer.shadowMap;
   const draw = maps.render;

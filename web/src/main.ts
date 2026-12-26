@@ -181,7 +181,7 @@ import { castLayers, SunShadow } from './world/sunShadow';
 import { groundPiece, groundPieceCoarse, groundPieces, groundSkirt, pieceOf, PIECE, terrain, type GroundCuts } from './world/terrain';
 import { houseIndex } from './world/houseIndex';
 import { behind } from './world/behindWalls';
-import { Hidden, hideBehindHouses } from './world/hidden';
+import { Hidden, leaveOut } from './world/hidden';
 import { lessWalk } from './world/lessWalk';
 import { CAST_LAYER, SHADOW_LAYER, splitTiles, Tiles } from './world/tiles';
 import { Furnishing, buildFixtures, footprint, type Piece } from './world/furnishing';
@@ -346,8 +346,9 @@ const NOTHING = new THREE.Object3D();
 let sceneRenders = 0;
 /** What lays out only what is in view, told the camera before each drawing of the scene through it. */
 const pickers: ((through: THREE.Camera) => void)[] = [];
-/** What stands behind the houses isn't drawn (world/hidden.ts); from the moment you play, so the start draws everything once. */
+/** What stands behind the houses isn't drawn, nor what is too small to see (world/hidden.ts); from the moment you play, so the start draws everything once. */
 let hidden: Hidden | null = null;
+const canvasSize = new THREE.Vector2();
 /** Of the trees, hedges and posts only those a picture takes in (world/tiles.ts): yours, a reflection, or any other, all of them. */
 const pickCopies = (through: THREE.Camera): void => {
   if (through === camera) tiles.look(through, behind.walls);
@@ -359,7 +360,7 @@ const drawing: THREE.Camera[] = [];
 scene.onBeforeRender = (_renderer, _scene, through) => {
   if (sceneRenders++ === 0) walk.lights(() => renderer.compile(NOTHING, through, scene));
   drawing.push(through);
-  hidden?.look(through);
+  hidden?.look(through, renderer.getRenderTarget()?.height ?? renderer.getDrawingBufferSize(canvasSize).y);
   pickCopies(through);
   for (const pick of pickers) pick(through);
 };
@@ -1165,7 +1166,7 @@ const ringWalked = (house.surroundings?.prisms ?? []).filter((p) => !ringPlots?.
 const ringFirst = world.addPrisms(ringWalked, (p) => ringModelled.has(p));
 hidden = new Hidden(world.roofs, (x, z) => house.ground + terrain.height(x, z));
 hidden.off = true;
-hideBehindHouses(renderer);
+leaveOut(renderer);
 hidden.add(house.surroundings?.prisms ?? [], (p) => ringModelled.has(p));
 world.addPrisms(homeStreet.blocks);
 // Their roofs as drawn, once they are in (world/modelRoofs.ts); not over the main house or the bungalow.

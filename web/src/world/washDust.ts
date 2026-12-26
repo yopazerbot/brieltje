@@ -258,7 +258,11 @@ export class WashDust {
         new THREE.ShaderMaterial({ defines: PHONE ? { SIMPLE: '' } : {}, uniforms: u, vertexShader: SHEEN_VERT, fragmentShader: SHEEN_FRAG, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
       );
       mesh.renderOrder = 1;
-      mesh.frustumCulled = false; // parked far under the ground when unused (its program made in the warm-up)
+      mesh.frustumCulled = false; // drawn once, so that its program is made in the warm-up
+      mesh.onAfterRender = () => {
+        mesh.frustumCulled = true; // then only in view: unused it is parked far under the ground
+        mesh.onAfterRender = () => {};
+      };
       mesh.position.y = -1e4;
       mesh.raycast = () => {};
       mesh.userData.ignoreRay = true;

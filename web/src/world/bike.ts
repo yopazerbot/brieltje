@@ -12,6 +12,7 @@ import type { Body, Pose } from '../net/swat';
 import { newBar, type Bar } from '../net/grip';
 import type { Obstacle } from './car';
 import type { Point, World } from './collision';
+import { behind } from './behindWalls';
 import { SADDLE_FAST, SADDLE_NEAR, Saddling, type BikeSeat, type Stood } from './bikeBoard';
 import { BikeSound, ringBell } from './bikeSound';
 import { pedalTilt, STAND, StandFoot } from './bikeStand';
@@ -319,6 +320,9 @@ const _q = new THREE.Quaternion();
 const _e = new THREE.Euler();
 const _v = new THREE.Vector3();
 const _s = new THREE.Vector3(1, 1, 1);
+const _ball = new THREE.Sphere();
+/** Metres round its middle (0.5 m up) a bike takes, whichever way it lies. */
+const AROUND = 1.4;
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 const POSE = { x: 0, z: 0, yaw: 0, lean: 0, hop: 0 };
 
@@ -374,7 +378,7 @@ export class Bikes {
       for (const p of PARTS) {
         const mesh = new THREE.InstancedMesh(rig.geometry[p], this.material, n);
         mesh.name = `bike-${p}`;
-        mesh.frustumCulled = false; // spread over the map: their bounds would be the whole map
+        mesh.intersectsFrustum = (frustum) => this.inView(frustum as THREE.Frustum); // spread over the map: bike by bike, not their bounds
         mesh.castShadow = p === 'FramePaint' || p === 'Frame' || p === 'WheelF' || p === 'WheelR';
         mesh.userData.ignoreRay = true; // shots go through (and the bikes take no paint)
         mesh.raycast = () => {};
@@ -1079,6 +1083,14 @@ export class Bikes {
     const left = this.world.groundAt(k.x + fz * 0.4, k.z - fx * 0.4, k.y + 0.3, 0.3).y;
     Object.assign(c, { x: k.x, z: k.z, yaw: k.yaw, v: clamp(-Math.atan2(right - left, 0.8), -0.4, 0.4) });
     return c.v;
+  }
+
+  /** Whether a picture has any of them in view, a sun's map too; asked for each of their parts. */
+  private inView(frustum: THREE.Frustum): boolean {
+    if (behind.all) return true; // before you play each part is drawn, so that its shader is ready
+    const { walls } = behind;
+    return this.bikes.some((k) => k.shown && frustum.intersectsSphere(_ball.set(_v.set(k.x, k.y + 0.5, k.z), AROUND))
+      && !(walls && walls.hides(k.x - AROUND, k.z - AROUND, k.x + AROUND, k.z + AROUND, k.y + 0.5 + AROUND)));
   }
 
   /** Bike `k` takes place `i` in the meshes this frame, in its own colour. */

@@ -51,9 +51,10 @@ export interface Outlook { ways: number[][]; corners: number[]; doors: number }
 
 /**
  * What the picture being made leaves out (world/hidden.ts sets it), for those that draw: `walls` while it is drawn,
- * `listing` while three.js lists its objects for it.
+ * `listing` while three.js lists its objects for it. (`x`, `y`, `z`): its eye; `least`: how large something has to be
+ * across, per metre it is away, to fill a dot of it; `all`: nothing is left out (before you play).
  */
-export const behind: { walls: Horizon | null; listing: boolean } = { walls: null, listing: false };
+export const behind: { walls: Horizon | null; listing: boolean; all: boolean; x: number; y: number; z: number; least: number } = { walls: null, listing: false, all: true, x: 0, y: 0, z: 0, least: 0 };
 
 /** How many were begun, all of them together. */
 let begun = 0;
