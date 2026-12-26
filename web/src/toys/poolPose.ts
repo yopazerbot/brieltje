@@ -23,17 +23,24 @@ export interface Aim {
 
 /** m from the white to the bridge hand; from there to the shoulders, to the feet and to the hand at the butt */
 const BRIDGE = 0.29;
-const CHEST = 0.42;
-const FEET = 0.87;
+const CHEST = 0.46;
+const FEET = 0.82;
 const GRIP = 0.74;
 /** m from the feet a bridge hand can be at most: bent all the way, the arm straight */
-const REACH = 0.93;
+const REACH = 0.85;
 /** m the body stands to the left of the line it shoots along */
 const BESIDE = 0.13;
-/** From the hips to the shoulders (m), the most the back bends (rad), how far the hips go down (m) */
-const TRUNK = 0.5;
-const BEND = 1.2;
-const DROP = 0.085;
+/** From the hips to the shoulders (m), the most the back bends (rad), how much of that at the hips, how far the chest turns to bring the left shoulder ahead (rad), how far the hips go down (m) */
+const TRUNK = 0.42;
+const BEND = 1.4;
+const HINGE = 0.62;
+const TURN = 0.55;
+const DROP = 0.05;
+/**
+ * The figures' own bones, from the hips' joint (`up` m over the floor) to the shoulders: how long each piece is and how much
+ * of the bend it has by then; a shoulder `out` m from the middle, the arm to the palm. The shorter arm of the two figures.
+ */
+const BONES = { up: 0.97, long: [0.11, 0.08, 0.147, 0.075], has: [0, 0.62, 0.85, 1].map((v) => HINGE + (1 - HINGE) * v), out: 0.17, arm: 0.545 } as const;
 /** The cue's slope over the cloth (rad): the least; the most, over a cushion or a ball */
 const SLOPE = [0.045, 0.52] as const;
 /** The rail's top over the cloth, the cushion's depth, half a cue with a little room (m) */
@@ -123,11 +130,36 @@ export function standFor(r: Round, white: { x: number; z: number }, dx: number, 
   return offPlan(r, px, pz);
 }
 
+/** How far ahead of the feet the shoulders come and how high they are over the floor, bent `bend` rad (m). */
+function shoulders(bend: number): [number, number] {
+  let ahead = 0, high = BONES.up - DROP;
+  BONES.long.forEach((l, i) => {
+    ahead += l * Math.sin(bend * BONES.has[i]);
+    high += l * Math.cos(bend * BONES.has[i]);
+  });
+  return [ahead, high];
+}
+
+/**
+ * How far to bend towards (ux, uz) for the left hand to get to a place (hx, hz) from the feet, `high` m over the floor: no
+ * less than `least`, and further down the further off and the lower it is. The chest faces `face` and turns over the cue.
+ */
+export function bendFor(hx: number, hz: number, high: number, ux: number, uz: number, face: number, least: number): number {
+  const turned = face - TURN;
+  const [sx, sz] = [-Math.cos(turned) * BONES.out, Math.sin(turned) * BONES.out]; // the left shoulder from the chest's middle
+  let b = least;
+  for (; b < BEND; b += 0.05) {
+    const [ahead, up] = shoulders(b);
+    if (Math.hypot(hx - sx - ux * ahead, hz - sz - uz * ahead, high - up) < BONES.arm) break;
+  }
+  return Math.min(BEND, b);
+}
+
 /** One player at the table, as their figure stands there. */
 export class CuePlayer {
   readonly left = newHand();
   readonly right = newHand();
-  readonly pose: AtPlay = { yaw: 0, hands: [this.left, this.right], lean: [0, 0], twist: 0, feet: null, drop: 0, level: 0 };
+  readonly pose: AtPlay = { yaw: 0, hands: [this.left, this.right], lean: [0, 0], twist: 0, feet: null, drop: 0, level: 0, hinge: 0 };
   /** The cue: its tip at `tip`, `turn` lays its length along the way back from it */
   readonly tip = new THREE.Vector3();
   readonly turn = new THREE.Quaternion();
@@ -212,11 +244,13 @@ export class CuePlayer {
       this.raised = high >= RAIL;
       const [sx, sz] = [aim.white.x - d.x * chest - ax * 0.06 - x, aim.white.z - d.z * chest - az * 0.06 - z];
       const by = Math.hypot(sx, sz) || 1;
-      const bend = Math.min(BEND, Math.asin(Math.min(1, by / TRUNK)));
+      const face = Math.atan2(-(d.x * 0.6 + (sx / by) * 0.4), -(d.z * 0.6 + (sz / by) * 0.4));
+      const bend = bendFor(l.at.x - x, l.at.z - z, l.at.y - floor, sx / by, sz / by, face, Math.min(BEND, Math.asin(Math.min(1, by / TRUNK))));
       p.lean = [(sx / by) * bend * k, (sz / by) * bend * k];
       p.drop = DROP * k;
       p.level = 0.8;
-      const face = Math.atan2(-(d.x * 0.6 + (sx / by) * 0.4), -(d.z * 0.6 + (sz / by) * 0.4));
+      p.hinge = HINGE;
+      p.twist = -TURN * k;
       p.yaw = yaw + Math.atan2(Math.sin(face - yaw), Math.cos(face - yaw)) * k;
       // The left foot ahead, the right one back under the line.
       const [bx, bz] = [-Math.sin(face), -Math.cos(face)];

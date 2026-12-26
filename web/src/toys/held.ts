@@ -148,6 +148,8 @@ export interface AtPlay {
   /** Bent far over: the hips this much lower (m), and how much of the lean the head makes good, looking ahead (0 to 1) */
   drop?: number;
   level?: number;
+  /** How much of the lean is in the hips (0 to 1): over a low table the back stays nearly straight; the rest, or all of it, at the waist */
+  hinge?: number;
   /** Your own figure, filmed from so near that it would be in the way: not drawn; 'head': only that, you look out from where it is */
   hidden?: boolean | 'head';
   /** The whole of `figure` moves by itself: laid on it after all the rest of its pose, `w` of the way (0 to 1; toys/danceBody.ts) */

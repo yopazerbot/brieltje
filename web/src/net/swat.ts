@@ -3244,7 +3244,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         if (by > 1e-3) {
           swimT.set(z / by, 0, -x / by);
           // Bent far over it is shared by the whole back, and the head comes up out of it.
-          if (level) spine.forEach((b, i) => rotateWorld(b, swimT, by * playW * PLAY.back[i]));
+          const hinge = playOf.hinge ?? 0;
+          if (hinge) rotateWorld(leanBones[0], swimT, by * playW * hinge); // (the thighs hang from Body: they stay)
+          if (level) spine.forEach((b, i) => rotateWorld(b, swimT, by * playW * PLAY.back[i] * (1 - hinge)));
           else rotateWorld(spine[0], swimT, by * playW);
           if (level) for (const b of [neck, head]) rotateWorld(b, swimT, -by * playW * level * 0.5);
         }
