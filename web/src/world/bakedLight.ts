@@ -340,6 +340,15 @@ function unbakedSun(root: THREE.Object3D): void {
   });
 }
 
+/**
+ * A model without a bake to wait for: its walls get their sun before its shaders are asked for (main.ts), not in play. A
+ * wall like no other (one laid brick by brick) then built its shader as one came near, and the game stood still for more
+ * than a second; asked for before the sun was on it, it was built twice.
+ */
+export function sunWithoutBake(root: THREE.Object3D): void {
+  if (!bakedMeshes(root).size) unbakedSun(root);
+}
+
 /** A model's surfaces that have a light layout, by the bake they belong to. */
 function bakedMeshes(root: THREE.Object3D): Map<string, THREE.Mesh[]> {
   const byModel = new Map<string, THREE.Mesh[]>();
@@ -366,12 +375,6 @@ export async function bakeShaders(root: THREE.Object3D, prepare: (o: THREE.Objec
   blank.needsUpdate = true;
   const swaps: [THREE.Mesh, THREE.Material, THREE.Material][] = [];
   const byModel = bakedMeshes(root);
-  if (!byModel.size) {
-    // No bake to wait for: its walls get their sun now, not in play. A wall like no other (one laid brick by brick) then
-    // built its shader as one came near: the game stood still for more than a second.
-    unbakedSun(root);
-    return void (await prepare(root).catch(() => undefined));
-  }
   for (const [model, meshes] of byModel) {
     const info = await fetch(`/baked/${model}.json`).then((r) => (r.ok ? (r.json() as Promise<BakeInfo>) : null)).catch(() => null);
     if (!info) continue;

@@ -219,13 +219,18 @@ export class Sky {
     if (u.mix2.value === 0 && k > 0) u.gain.value = a.gain + (b.gain - a.gain) * k; // one photo: only its brightness blends
   }
 
+  /** From now on its shader can draw the fair-weather clouds (setFair). Said before it is asked for: it isn't made twice then, nor in the frame the clouds come in. */
+  carryFair(): void {
+    const m = this.mesh.material as THREE.ShaderMaterial;
+    if (!m.defines.FAIR) m.defines.FAIR = 1, (m.needsUpdate = true); // Low's sky never carries them
+  }
+
   /**
    * The fair-weather clouds (world/clouds.ts, each frame): their two maps and how far from one to the other, how much of
    * them (0: not a texture read more), and the light on them: the sun's, the sky's and where the sun stands.
    */
   setFair(a: THREE.Texture, b: THREE.Texture, k: number, amount: number, sun: THREE.Color, sky: THREE.Color, dir: THREE.Vector3): void {
-    const m = this.mesh.material as THREE.ShaderMaterial;
-    if (!m.defines.FAIR) m.defines.FAIR = 1, (m.needsUpdate = true); // Low's sky never carries them
+    this.carryFair();
     const u = this.fair;
     u.fairA.value = a;
     u.fairB.value = b;

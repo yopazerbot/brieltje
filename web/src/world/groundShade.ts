@@ -923,7 +923,11 @@ export class GroundShade {
     // Nothing else is drawn: whatever shares a group with the casters (the furniture in the house's) is hidden too.
     const swapped: [THREE.Mesh, THREE.Material | THREE.Material[]][] = [];
     const casting = new Set(shown);
+    // A thing with levels of detail shows one of them itself as it is drawn, hidden or not: the houses came into this
+    // picture in their own colours, each with a shader made for it alone.
+    const levels: THREE.LOD[] = [];
     scene.traverse((o) => {
+      if ((o as THREE.LOD).isLOD && (o as THREE.LOD).autoUpdate) levels.push(o as THREE.LOD);
       const mesh = o as THREE.Mesh;
       if (!(mesh.isMesh || (o as THREE.Line).isLine || (o as THREE.Points).isPoints || (o as THREE.Sprite).isSprite)) return;
       // The ponds' and ditches' water (world/surroundings.ts, waterMesh) lies in the scene itself.
@@ -942,7 +946,9 @@ export class GroundShade {
       renderer.clear();
     }
     renderer.autoClear = false;
+    for (const l of levels) l.autoUpdate = false;
     draw(scene, topCam);
+    for (const l of levels) l.autoUpdate = true;
     let lawns: THREE.Mesh | null = null;
     if (this.grass.pos.length) {
       const g = new THREE.BufferGeometry();

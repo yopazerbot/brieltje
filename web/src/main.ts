@@ -200,7 +200,7 @@ import { Glass } from './world/glass';
 import { BaubleBreak } from './world/baubleBreak';
 import { curtainNight, Curtains } from './world/curtains';
 import { World } from './world/collision';
-import { loadEnvironment } from './world/environment';
+import { environment, loadEnvironment } from './world/environment';
 import { churchBed, foldedPlants } from './world/churchBed';
 import { ownPlants } from './world/frontGardens';
 import { house, type DipSpec, type Prism, type Ring, type VillageData } from './world/houseData';
@@ -269,7 +269,7 @@ import { addModelRoofs, privateHomes, villageRoofs } from './world/modelRoofs';
 import { type TreeSpot, zombieTrunks } from '../shared/trees.mjs';
 import { claimModelGround, claimModelGroundSoon } from './world/modelGround';
 import { GroundCutter, releaseGroundClaims } from './world/groundCutter';
-import { bakeLight, bakeShaders, setBakeDetail } from './world/bakedLight';
+import { bakeLight, bakeShaders, setBakeDetail, sunWithoutBake } from './world/bakedLight';
 import { setWindowDetail, setWindowNight } from './world/windows';
 import { setRoofDetail } from './world/roofRelief';
 import { wet, WetMirror, wetOnModel } from './world/wetGround';
@@ -6517,6 +6517,7 @@ async function buildVillage(): Promise<void> {
   const bakes = Promise.all(models.filter((m) => !later(m)).map((m) => bakeLight(m, renderer)));
   // Their shaders, with the baked light on, compile while the tiles are built (the compile of what the village adds,
   // below, then finds them ready: it waited a quarter of a second for them).
+  models.filter(later).forEach(sunWithoutBake);
   const modelsCompiled = Promise.all([bakes, ...surfaces]).then(() => Promise.all([...models.map((m) => precompile(m)), ...models.filter(later).map((m) => bakeShaders(m, precompile))]));
   // The rest STREET_BAKES_AFTER seconds into play, not with its first frames, or at once for a trip (see there).
   const due = new Promise<void>((r) => {
@@ -7243,7 +7244,12 @@ function warmLowSoon(): void {
  * baked light are in, for what came or changed since. The graphics test, or one frame behind the start screen, then
  * draws the rest (the shadow's and the passes' own shaders), so play begins with nothing left to compile.
  */
-const firstCompile = environmentReady.then(() => precompile(scene));
+const firstCompile = environmentReady.then(() => {
+  const { sky } = environment;
+  if (!phone && quality !== 'low') sky?.carryFair(); // (its clouds come in a moment later)
+  if (sky) void precompile(sky.mesh); // before all others: a slow PC's play begins under it, whatever else is still being made
+  return skyGridReady; // the walls' shaders read the sky's grid: asked for without it, twenty were made that nothing was ever drawn with
+}).then(() => precompile(scene));
 /**
  * A start in the village: the village loads from the click, alongside the sky, the textures and the shaders (it took
  * 2 s after them), and is in before the graphics test, so the test never meets it half built.
