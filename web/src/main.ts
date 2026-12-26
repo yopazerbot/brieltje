@@ -6791,6 +6791,8 @@ async function buildVillage(): Promise<void> {
   if (schoolModel) {
     const rooms = hallRooms(hallAccess, schoolModel, (x, z) => house.ground + terrain.height(x, z), cafeDeps), [x, z] = HALL_DATA.origin;
     cafes.push(rooms);
+    hidden!.building(hallAccess.sight, () => rooms.shown); // it hides what stands behind it, but for what shows through its windows
+    for (const d of hallAccess.doors) for (const { a, b, glass: pane } of d.panels) if (!pane) hidden!.leaf(a[0], a[1], b[0], b[1], hallAccess.sight.top, () => doors.ajar(d.id));
     lan = new LanNear({ hall: hallAccess, rooms, scene, villagers, origin: new THREE.Vector3(x, house.ground + terrain.height(x, z), z), low: phone || quality === 'low', prepare: precompile, after: playing, names: () => [...online.keys()].map(playerName), open: (id) => doors.isOpen(id), lamps: (...a) => keetLife.lend(...a) });
   }
   for (const c of cafes) {

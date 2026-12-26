@@ -79,6 +79,11 @@ export class Horizon {
   private ends = new Float32Array(COLUMNS);
   private home = false;
   private lowest = Infinity;
+  /** Of a building one looks into (`over`): the rise from which it is closed over its openings, up to which, and how far it goes. */
+  private foot = new Float32Array(COLUMNS).fill(Infinity);
+  private edge = new Float32Array(COLUMNS);
+  private past = new Float32Array(COLUMNS);
+  private open = false;
 
   /** Nothing hidden yet, seen from here. */
   begin(x: number, y: number, z: number): void {
@@ -90,6 +95,8 @@ export class Horizon {
     this.from.fill(1);
     this.to.fill(0);
     this.home = false;
+    if (this.open) this.foot.fill(Infinity);
+    this.open = false;
   }
 
   /** A wall straight from (ax, az) to (bx, bz), closed from the ground up to `top`. */
@@ -189,8 +196,57 @@ export class Horizon {
     }
   }
 
+  /**
+   * A building one looks into, before its walls and any other: outline `ring` (x and z of each corner, no corner inwards), closed
+   * over its rooms and all round from over its openings up to `top`; `heads`: how high those go in the side that ends in each corner.
+   * Under its windows' heads one looks through it, over its eaves past it, and in between never: what comes in there goes up
+   * against its ceiling. So a wall (its own or whichever) that closes a column up to those heads closes it up to the eaves, and
+   * to an eye in there for good.
+   */
+  over(ring: ArrayLike<number>, heads: ArrayLike<number>, top: number, inside: boolean): void {
+    const { foot, edge, past, x, y, z } = this;
+    if (y >= top) return;
+    this.open = true;
+    /** Of the way at a column's side: where it comes in and goes out, and the lowest rise over an opening there. */
+    let [near, far, low] = [0, 0, Infinity];
+    const way = (k: number): boolean => {
+      [near, far, low] = [Infinity, 0, Infinity];
+      let hits = 0;
+      for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
+        const [ax, az, ex, ez] = [ring[j] - x, ring[j + 1] - z, ring[i] - ring[j], ring[i + 1] - ring[j + 1]];
+        const cross = wayX[k] * ez - wayZ[k] * ex;
+        if (Math.abs(cross) < 1e-9) continue;
+        const [on, part] = [(ax * ez - az * ex) / cross, (ax * wayZ[k] - az * wayX[k]) / cross];
+        if (on <= 0 || part < 0 || part > 1) continue;
+        hits++;
+        near = Math.min(near, on);
+        far = Math.max(far, on);
+        low = Math.min(low, (heads[i / 2] - y) / on);
+      }
+      return hits > (inside ? 0 : 1);
+    };
+    let was = way(0);
+    for (let c = 0; c < COLUMNS; c++) {
+      const [n, f, l] = [near, far, low], had = was;
+      was = way(c + 1);
+      if (!had || !was) continue; // beside it, or only partly behind it
+      foot[c] = Math.max(l, low);
+      edge[c] = inside ? Infinity : (top - y) / Math.max(n, near);
+      past[c] = Math.max(f, far);
+    }
+    for (let i = 0; i < ring.length; i += 2) {
+      const [dx, dz] = [ring[i] - x, ring[i + 1] - z], c = Math.floor(round(dx, dz) * QUARTER) % COLUMNS;
+      past[c] = Math.max(past[c], Math.hypot(dx, dz));
+    }
+  }
+
   /** Column `c` is closed from `far` metres out for all below the line that rises `rise` a metre. */
   private hold(c: number, far: number, rise: number): void {
+    this.keep(c, far, rise);
+    if (rise >= this.foot[c] && rise < this.edge[c]) this.keep(c, Math.max(far, this.past[c]), this.edge[c]);
+  }
+
+  private keep(c: number, far: number, rise: number): void {
     const { many } = this;
     const [fars, rises] = [this.far, this.rise];
     const o = c * DEEP;

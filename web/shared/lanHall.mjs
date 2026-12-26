@@ -18,12 +18,26 @@ export const HALL = 'lan_hall';
 /** What marks its piers, posts and roof's edge out of doors: solid at any time, also where the hall itself stays a plain block. */
 export const HALL_OUT = 'lan_hall_out';
 
-/** The hall in the world, as shared/sparrenhof.mjs makeCafe gives one; `ground`: the game's height of the ground at its origin. */
+/** m over the floor: all its openings are lower, and a wall that is higher goes on up to the eaves */
+const ROOM_HIGH = 3.3;
+/**
+ * The hall in the world, as shared/sparrenhof.mjs makeCafe gives one; `ground`: the game's height of the ground at its origin.
+ * `sight`: what nobody looks past (web/src/world/hidden.ts `building`): its plain `walls`, each closed from the ground to its top; and
+ * all round (`ring`), from over the openings (`heads`: how high they go in the side that ends in each corner) up to its `top`.
+ */
 export function makeLanHall(data, ground) {
   const hall = makeCafe(data, ground, null, { name: 'the hall', lm: HALL, panes: HALL_PANES, door: HALL_DOOR });
   const middle = (ring) => [0, 1].map((k) => ring.reduce((t, q) => t + q[k], 0) / ring.length);
   const outdoors = hall.prisms.filter((p) => !data.outlines.some((ring) => inside(ring, ...middle(p.p[0]))));
-  return { ...hall, outdoors: outdoors.map((p) => ({ ...p, lm: HALL_OUT })), outer: hall.doors.filter((d) => d.panels.some((p) => p.outside)).map((d) => d.id), gate: data.gate };
+  // Its walls between and under the openings, and all that lies behind the hall. Over every wall lies the slab on the rooms' ceilings.
+  const plain = hall.prisms.filter((p) => !outdoors.includes(p) && p.m === 'nb_white');
+  const walls = plain.filter((p) => p.y0 < hall.floor && p.y1 > hall.floor + 0.5);
+  const top = Math.max(...walls.map((p) => p.y1));
+  const over = plain.filter((p) => p.y0 > hall.floor + 1.5 && p.y0 < hall.floor + ROOM_HIGH);
+  const [ring] = data.outlines;
+  const heads = ring.map((q, i) => over.reduce((h, p) => (off([ring.at(i - 1), q], ...middle(p.p[0])) < 0.3 ? Math.max(h, p.y0) : h), hall.floor));
+  const sight = { ring, heads, top, walls: walls.map((p) => (p.y1 > hall.floor + ROOM_HIGH ? { ...p, y1: top } : p)) };
+  return { ...hall, sight, outdoors: outdoors.map((p) => ({ ...p, lm: HALL_OUT })), outer: hall.doors.filter((d) => d.panels.some((p) => p.outside)).map((d) => d.id), gate: data.gate };
 }
 
 const inside = (ring, x, z) => {

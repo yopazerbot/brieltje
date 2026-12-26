@@ -124,6 +124,32 @@ test('no wall, pane or piece of furniture stands in a doorway, and each outer do
   }
 });
 
+test('nobody looks past its plain walls, nor over its openings: closed from the ground, and from their heads up to the eaves', () => {
+  const { walls, ring, heads, top } = hall.sight;
+  const closed = (x, z, y0, y1) => {
+    for (let y = y0; y < y1 - 0.01; y += 0.1) assert.ok(inHere.some((k) => y > k.y0 && y < k.y1 && k.m !== 'glass' && inRings(x, z, k.p)), `open at ${x.toFixed(2)}, ${z.toFixed(2)}, ${(y - F).toFixed(2)} m up`);
+  };
+  assert.ok(walls.length > 40);
+  for (const w of walls) {
+    const [a, b, c, d] = w.p[0], mid = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+    const [p, q] = Math.hypot(b[0] - a[0], b[1] - a[1]) > Math.hypot(d[0] - a[0], d[1] - a[1]) ? [mid(a, d), mid(b, c)] : [mid(a, b), mid(d, c)];
+    for (let t = 0.02; t < 1; t += 0.04) closed(p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, F - 0.1, w.y1);
+    assert.ok(w.y1 <= top);
+  }
+  const free = (x, z, y0) => assert.ok(!walls.some((w) => w.y1 > y0 + 0.01 && inRings(x, z, w.p)), `${x.toFixed(2)}, ${z.toFixed(2)}`);
+  for (const w of hall.prisms.filter((p) => p.m === 'glass')) free(...[0, 1].map((k) => w.p[0].reduce((s, q) => s + q[k], 0) / w.p[0].length), w.y0);
+  for (const door of hall.doors) for (const { a, b } of door.panels) for (const t of [0.1, 0.5, 0.9]) free(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, door.y0);
+  // All round, 15 cm in from each side.
+  const [cx, cz] = [0, 1].map((k) => ring.reduce((s, q) => s + q[k], 0) / ring.length);
+  ring.forEach(([bx, bz], i) => {
+    const [ax, az] = ring.at(i - 1), l = Math.hypot(bx - ax, bz - az);
+    let n = [-(bz - az) / l, (bx - ax) / l];
+    if (n[0] * (cx - ax) + n[1] * (cz - az) < 0) n = n.map((v) => -v);
+    for (let s = 0.2; s < l - 0.2; s += 0.2) closed(ax + ((bx - ax) * s) / l + n[0] * 0.15, az + ((bz - az) * s) / l + n[1] * 0.15, heads[i] + 0.01, top);
+  });
+  assert.deepEqual(heads.map((h) => Math.round((h - F) * 100) / 100).sort(), [0, 2.47, 2.57, 2.72]);
+});
+
 test('one walks from its front door to every room, to every free chair and round every row', (t) => {
   // Its floor in steps of 15 cm, a body 0.28 m round.
   const STEP = 0.15, id = (i, j) => `${i},${j}`;

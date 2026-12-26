@@ -93,6 +93,48 @@ test('hidden: plain walls hide from the street and from inside; a door only whil
   assert.equal(from(0, -12, ...altar), false, 'and open again');
 });
 
+test('hidden: a building one looks into hides all but what shows under its windows\' heads; far off it is one block', () => {
+  const none = { top: 0, bottom: 0, sample: () => false };
+  const wall = (x0, z0, x1, z1, y1 = 4) => ({ p: [[[x0, z0], [x1, z0], [x1, z1], [x0, z1]]], y0: -1, y1, m: 'nb_white' });
+  // A hall of 20 by 10 m, 4 m high, with windows from 1 to 2.5 m up: at x -6 to -2 and 2 to 6 in its front (z 0), at 2 to 6 in its back.
+  const ring = [[-10, 0], [10, 0], [10, 10], [-10, 10]];
+  const walls = [wall(-10, 0, -6, 0.3), wall(-2, 0, 2, 0.3), wall(6, 0, 10, 0.3), wall(-10, 9.7, 2, 10), wall(6, 9.7, 10, 10), wall(-10, 0, -9.7, 10), wall(9.7, 0, 10, 10), ...[[-6, 0, -2, 0.3], [2, 0, 6, 0.3], [2, 9.7, 6, 10]].map((w) => wall(...w, 1))];
+  const make = (shown, ...more) => {
+    const hidden = new Hidden(none, flat);
+    hidden.building({ ring, heads: [0, 2.5, 0, 2.5], top: 4, walls }, shown);
+    hidden.walls(more);
+    return hidden;
+  };
+  const from = (hidden, [x, z, y = 1.65], ...what) => {
+    hidden.look({ isPerspectiveCamera: true, matrixWorld: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1] } });
+    const it = behind.walls.hides(...what);
+    hidden.done();
+    return it;
+  };
+  const tree = (x, top) => [x - 0.4, 29, x + 0.4, 30, top], hall = make(() => true);
+  // 10 m before it, by its left window: the eaves (4 m, 10 m off) hide up to 1.65 + 0.235 * 39 = 10.8 m where the tree stands.
+  assert.equal(from(hall, [-4, -10], ...tree(-4, 9)), true, 'behind the back wall and the roof');
+  assert.equal(from(hall, [-4, -10], ...tree(-4, 12)), false, 'over the roof');
+  assert.equal(from(hall, [4, -10], ...tree(4, 3)), false, 'through both windows');
+  assert.equal(from(hall, [4, -10], ...tree(4, 0)), true, 'low on the ground, under the sills');
+  // A shed right behind it shuts what shows through both windows (up to 1.65 + 0.0425 * 25 = 2.71 m at 25 m).
+  assert.equal(from(make(() => true, wall(1, 14.5, 7, 15, 3)), [4, -10], ...tree(4, 9)), true, 'the shed, the windows\' heads and the roof');
+  assert.equal(from(make(() => true, wall(1, 14.5, 7, 15, 2.6)), [4, -10], ...tree(4, 9)), false, 'a lower one');
+  assert.equal(from(make(() => true, wall(1, 14.5, 7, 15, 3)), [4, -10], 3.6, 11, 4.4, 12, 2), false, 'and before the shed');
+  // From inside: over the back window's head nothing shows, however high.
+  assert.equal(from(hall, [4, 5], ...tree(4, 3)), false, 'out by the window');
+  assert.equal(from(make(() => true, wall(1, 14.5, 7, 15, 4)), [4, 5], ...tree(4, 40)), true, 'behind the shed');
+  assert.equal(from(hall, [4, 5], ...tree(-20, 40)), true, 'behind the closed wall');
+  assert.equal(from(hall, [4, 5], 3, 6, 5, 7, 1), false, 'what stands in the room');
+  // Nothing to look into: one block. And from over the roof as ever.
+  let near = false;
+  const far = make(() => near);
+  assert.equal(from(far, [4, -10], ...tree(4, 3)), true);
+  near = true;
+  assert.equal(from(far, [4, -10], ...tree(4, 3)), false);
+  assert.equal(from(hall, [4, -10, 9], 3.6, 12, 4.4, 13, 3), false);
+});
+
 test('hidden: from a home one sees out by its windows only, also while standing still as a door opens', () => {
   const hidden = new Hidden({ top: 0, bottom: 0, sample: () => false }, flat);
   // A room of 6 by 4 m, the eye in its middle: a window to the right with its sill below the eye, a door behind you.

@@ -5,6 +5,8 @@ import type { Cafe } from './sparrenhof.mjs';
 export interface LanHall extends Cafe {
   /** Its piers, its posts, its roof's edge and what else stands out of doors: solid at any time */
   outdoors: Prism[];
+  /** What nobody looks past: its plain walls, and all round from over its openings (`heads`, a side each) up to its `top` */
+  sight: { ring: [number, number][]; heads: number[]; top: number; walls: Prism[] };
   /** The ids of its two doors to outside */
   outer: string[];
   gate: { ends: [number, number][]; p: [number, number][] };

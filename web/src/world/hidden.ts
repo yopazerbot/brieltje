@@ -21,7 +21,8 @@ import { solidBlock } from '../../shared/solidBlocks.mjs';
  * eye in the rooms of one whose openings are known (`indoors`) sees out only through those it can see from there: of a
  * street behind closed walls nothing is drawn, up to nine in ten triangles of a picture indoors. One
  * whose walls are known one by one (the church) gives them as they are (`walls`), and its doors' leaves (`leaf`): it
- * hides from the street and from its own rooms alike.
+ * hides from the street and from its own rooms alike. So does a `building` one looks into, but for what shows through its windows,
+ * under their heads: the hall beside the school. Too far off for its rooms to be drawn it is one shut block.
  *
  * Two more are left out (`leaveOut`): what is smaller on the screen than one of its dots, as big games do (in the
  * Sparrenhof's hall 246 of a picture's 634 parts were horses, guards and guns up to two kilometres off, measured on 26 Dec
@@ -100,7 +101,9 @@ const toRing = (x: number, z: number, ring: ArrayLike<number>): number => {
 
 export class Hidden {
   private houses: House[] = [];
-  /** The doors' leaves among them, and whether each stands ajar. */
+  /** The buildings one looks into, while `shown` says so. */
+  private buildings: { ring: number[]; heads: number[]; top: number; wall: House; shown: () => boolean }[] = [];
+  /** The doors' leaves among them (and what else isn't always shut), and whether each stands ajar. */
   private leaves: { wall: House; ajar: () => boolean }[] = [];
   private eyes = [new Horizon(), new Horizon(), new Horizon()];
   private used = [0, 0, 0];
@@ -185,12 +188,22 @@ export class Hidden {
 
   /** A door's leaf without glass, shut from (ax, az) to (bx, bz) and closed up to `top` as long as `ajar` says no. */
   leaf(ax: number, az: number, bx: number, bz: number, top: number, ajar: () => boolean): void {
-    const wall = this.plain([ax, az, bx, bz], top);
-    wall.away = true; // until it was asked
-    this.leaves.push({ wall, ajar });
+    this.leaves.push({ wall: this.plain([ax, az, bx, bz], top, true), ajar });
   }
 
-  private plain(ring: number[], top: number): House {
+  /**
+   * A building one looks into for as long as `shown` says so, and else one shut block. `walls`: its plain ones, inside and out, as
+   * `walls` has them; `ring`, `heads` and `top` as Horizon.over (world/behindWalls.ts) has them.
+   */
+  building({ ring, heads, top, walls }: { ring: [number, number][]; heads: number[]; top: number; walls: Prism[] }, shown: () => boolean): void {
+    this.walls(walls);
+    const wall = this.plain(ring.flat(), top, true);
+    this.leaves.push({ wall, ajar: shown });
+    this.buildings.push({ ring: wall.ring, heads, top, wall, shown });
+  }
+
+  /** `away`: until its turn comes to be asked. */
+  private plain(ring: number[], top: number, away = false): House {
     let [x0, z0, x1, z1, area] = [Infinity, Infinity, -Infinity, -Infinity, 0];
     for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
       x0 = Math.min(x0, ring[i]);
@@ -199,7 +212,7 @@ export class Hidden {
       z1 = Math.max(z1, ring[i + 1]);
       area += ring[j] * ring[i + 1] - ring[i] * ring[j + 1];
     }
-    const wall: House = { ring, turn: Math.sign(area) || 1, top, x: (x0 + x1) / 2, z: (z0 + z1) / 2, r: Math.hypot(x1 - x0, z1 - z0) / 2, under: [], box: [x0, z0, x1, z1, top], modelled: false };
+    const wall: House = { ring, turn: Math.sign(area) || 1, top, x: (x0 + x1) / 2, z: (z0 + z1) / 2, r: Math.hypot(x1 - x0, z1 - z0) / 2, under: [], box: [x0, z0, x1, z1, top], modelled: false, away };
     this.houses.push(wall);
     this.made++;
     return wall;
@@ -258,6 +271,9 @@ export class Hidden {
     h.begin(x, y, z);
     this.doorsFor[oldest] = doors;
     if (home) h.within(home);
+    for (const { ring, heads, top, wall, shown } of this.buildings) {
+      if (shown() && Math.hypot(wall.x - x, wall.z - z) - wall.r < REACH && toRing(x, z, ring) >= TOUCH * TOUCH) h.over(ring, heads, top, inRing(x, z, ring));
+    }
     const { near, nearAt } = this;
     if (nearAt.made !== this.made || !(Math.hypot(nearAt.x - x, nearAt.z - z) < STEP)) {
       nearAt.x = x;
