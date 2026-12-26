@@ -142,7 +142,7 @@ await auth.loadSessions();
 const game = new Game(auth);
 await game.loadFurniture();
 await game.loadRules();
-// The host's evening (server/host.mjs) over a restart: taken back when kept less than 8 hours ago (server/hostKeep.mjs).
+// The host's evening (server/host.mjs) over a restart: taken back, however old, until "Start a new evening" (server/hostKeep.mjs).
 game.host.keeper = new EveningKeeper(game.host, store);
 await game.host.keeper.load();
 // The open world and the Zombies rooms (server/rooms.mjs); the players' accounts (server/accounts.mjs).
