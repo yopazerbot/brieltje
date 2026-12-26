@@ -161,7 +161,7 @@ def mouse(k, x, z, turn, color=None):
             k.box(-0.027, 0.027, 0, 0.028, -0.05, 0.05, "plastic_black", r=0.008, color=color)
             return
         k.sheet(lambda u, v: (0.03 * math.sin(math.pi * v) ** 0.6 * math.cos(math.pi * u) * (1 if v < 0.6 else 1.06), 0.034 * math.sin(math.pi * u) ** 0.7 * math.sin(math.pi * v) ** 0.55, (v - 0.5) * 0.11),
-                12, 9, "plastic_black", out=(0, 1, 0), color=color)
+                12, 9, "plastic_black", out=(0, -1, 0), color=color)
 
 
 def headset(k, x, z, turn):
@@ -374,10 +374,10 @@ def cables(k):
         for x in (left, right):
             for i, d in enumerate(np.arange(first + 0.45, cross - 0.1, 0.92)):
                 with k.at(x + rnd.uniform(-0.01, 0.01), 0.0, d, turn=rnd.uniform(-6, 6)):
-                    k.sheet(lambda u, v: ((u - 0.5) * 0.21, 0.0012 + 0.0135 * math.exp(-((u - 0.5) * 6.4) ** 2), (v - 0.5) * 0.05), 8, 1, "tape", out=(0, 1, 0))
+                    k.sheet(lambda u, v: ((u - 0.5) * 0.21, 0.0012 + 0.0135 * math.exp(-((u - 0.5) * 6.4) ** 2), (v - 0.5) * 0.05), 8, 1, "tape", out=(0, -1, 0))
         for i, u in enumerate((5.3, 5.9, 6.5, 7.0)):
             with k.at(u, 0, cross, turn=90 + rnd.uniform(-6, 6)):
-                k.sheet(lambda a, v: ((a - 0.5) * 0.21, 0.0012 + 0.0135 * math.exp(-((a - 0.5) * 6.4) ** 2), (v - 0.5) * 0.05), 8, 1, "tape", out=(0, 1, 0))
+                k.sheet(lambda a, v: ((a - 0.5) * 0.21, 0.0012 + 0.0135 * math.exp(-((a - 0.5) * 6.4) ** 2), (v - 0.5) * 0.05), 8, 1, "tape", out=(0, -1, 0))
     # the ramp over the bundle where people walk
     a, b = plan.TABLES[1] + plan.TABLE["long"] + 0.02, plan.TABLES[2] - 0.02
     ring = [(-0.16, 0.0), (-0.06, 0.032), (0.06, 0.032), (0.16, 0.0)]

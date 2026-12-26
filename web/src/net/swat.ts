@@ -400,7 +400,7 @@ export function offLap(bone: (name: string) => THREE.Vector3, s: 'L' | 'R'): num
  * as far as the arms are too short for that (`arm` m from the hips) the body leans to it, at most `lean` rad. With a computer
  * before them (the desk's third number) the left hand lies on its keys, `key` m to the left, the right one on its mouse.
  */
-const DESK = { on: 0.13, over: -0.012, stack: 0.026, arm: 0.36, lean: 0.34, ease: 5, key: 0.07, mouse: 0.36, high: 0.022 };
+const DESK = { on: 0.13, over: -0.012, stack: 0.026, arm: 0.36, lean: 0.34, ease: 5, key: 0.07, mouse: 0.285, high: 0.022 };
 /**
  * At a game (toys/play.ts): each hand to what it holds, the body leaning and turned at the waist as it says; the feet go
  * to their places one after the other, `lift` m off the floor, in `step` s.

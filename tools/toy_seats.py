@@ -101,10 +101,11 @@ for u, d in tables:
 for p in lan.PLACES:
     if p["who"] or p["kind"] == "none":
         continue
-    u, d = p["u"] + p["chair"][0], p["d"] - lan.CHAIR - 0.05          # drawn up to the table as you sit down
+    (ku, kd), edge = [sum(c) / 2 for c in list(zip(*p["keys"]))[:2]], p["d"] - lan.TABLE["deep"] / 2
+    u, d = ku, p["d"] - lan.CHAIR - 0.05                               # drawn up to the table as you sit down, right before the keys
     x, z = lan.P(u, d)
     yaw = round(math.atan2(-lan.DVEC[0], -lan.DVEC[1]), 3)
-    seats.append([round(x, 2), round(z, 2), yaw, 0.0, 0.467, 0, None, lan.TABLE["h"], round(p["d"] - lan.TABLE["deep"] / 2 - d, 2), 0.2])       # their hands on its keys and mouse
+    seats.append([round(x, 2), round(z, 2), yaw, 0.0, 0.467, 0, None, lan.TABLE["h"], round(edge - d, 2), round(kd - edge, 2)])       # their hands on its keys and mouse
 for i, d in enumerate(lan.STOOLS):
     if i not in lan.AT_BAR:
         x, z = lan.P(3.14 + 0.03, d)
