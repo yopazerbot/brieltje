@@ -181,22 +181,24 @@ function discMaterial(plane: 'xz' | 'yz', outer: number, blades: number): DiscMa
   m.onBeforeCompile = (shader) => {
     shader.uniforms.discPhase = phase;
     shader.uniforms.discOuter = { value: outer };
+    shader.uniforms.discSide = { value: plane === 'yz' ? 1 : 0 };
+    shader.uniforms.discBlades = { value: Number((blades / (2 * Math.PI)).toFixed(5)) };
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vDisc;')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvDisc = position.${plane};`);
+      .replace('#include <common>', '#include <common>\nvarying vec2 vDisc;\nuniform float discSide;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvDisc = discSide > 0.5 ? position.yz : position.xz;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vDisc;\nuniform float discPhase;\nuniform float discOuter;')
+      .replace('#include <common>', '#include <common>\nvarying vec2 vDisc;\nuniform float discPhase;\nuniform float discOuter;\nuniform float discBlades;')
       .replace('#include <opaque_fragment>', `float discR = length( vDisc ) / discOuter;
         float discA = atan( vDisc.y, vDisc.x );
         // The blades' smears: a sharp leading edge, a trail fading over most of the way to the next blade.
-        float discU = fract( ( discA + discPhase ) * ${(blades / (2 * Math.PI)).toFixed(5)} );
+        float discU = fract( ( discA + discPhase ) * discBlades );
         float discBlade = smoothstep( 0.0, 0.1, discU ) * exp( - discU * 4.0 );
         float sweep = 0.5 + 0.85 * discBlade * smoothstep( 0.12, 0.5, discR );
         diffuseColor.a *= ( 0.45 + 0.55 * smoothstep( 0.1, 0.8, discR ) ) * sweep * ( 1.0 - smoothstep( 0.96, 1.0, discR ) );
         diffuseColor.a += 0.3 * opacity * ( smoothstep( 0.88, 0.93, discR ) - smoothstep( 0.96, 1.0, discR ) );
         #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => `heli-disc-${plane}`;
+  m.customProgramCacheKey = () => 'heli-disc';
   return m as DiscMaterial;
 }
 

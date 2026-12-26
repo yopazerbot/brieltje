@@ -143,8 +143,9 @@ export function thinMaterial<T extends THREE.MeshStandardMaterial>(material: T, 
   material.onBeforeCompile = (shader, renderer) => {
     first.call(material, shader, renderer);
     shader.uniforms.wirePixel = wirePixel;
+    shader.uniforms.thinNear = { value: near ? 1 : 0 };
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 thinOut;\nuniform float wirePixel;\nvarying float vThinCover;')
+      .replace('#include <common>', '#include <common>\nattribute vec4 thinOut;\nuniform float wirePixel;\nuniform float thinNear;\nvarying float vThinCover;')
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
@@ -167,7 +168,7 @@ export function thinMaterial<T extends THREE.MeshStandardMaterial>(material: T, 
             thinGrow = max(1.0, wirePixel * thinFar * ${LEAST.toFixed(3)} / max(thinShows, 0.1 * thinWide));
           }
           transformed += thinWay * (thinGrow - 1.0);
-          vThinCover = 1.0 / thinGrow${near ? ` * (1.0 - ${givesWay})` : ''};
+          vThinCover = 1.0 / thinGrow * (1.0 - thinNear * ${givesWay});
           #ifdef USE_COLOR
             vColor.rgb = mix(vColor.rgb, vec3(${zinc.r.toFixed(4)}, ${zinc.g.toFixed(4)}, ${zinc.b.toFixed(4)}), thinOut.w * ${givesWay});
           #endif
@@ -178,6 +179,6 @@ export function thinMaterial<T extends THREE.MeshStandardMaterial>(material: T, 
       .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.a *= vThinCover;');
   };
   const key = material.customProgramCacheKey.bind(material);
-  material.customProgramCacheKey = () => `${key()}|thin${near ? 'near' : ''}`;
+  material.customProgramCacheKey = () => `${key()}|thin`;
   return material;
 }

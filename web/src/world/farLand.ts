@@ -628,7 +628,7 @@ export class FarTrees {
     const terrainBox = new THREE.Vector4(terrain.x0 - terrain.step / 2, terrain.z0 - terrain.step / 2, terrain.nx * terrain.step, terrain.nz * terrain.step);
     const geometry = treeCards(treeRows);
     const patch = (shader: THREE.WebGLProgramParametersWithUniforms, veil: boolean) => {
-      Object.assign(shader.uniforms, farLandUniforms, { ftTerrain: { value: terrainMap }, ftBox: { value: terrainBox }, ftAutumn: wind.autumn, ftLeafBare: wind.bare });
+      Object.assign(shader.uniforms, farLandUniforms, { ftTerrain: { value: terrainMap }, ftBox: { value: terrainBox }, ftAutumn: wind.autumn, ftLeafBare: wind.bare, ftVeil: { value: veil ? 1 : 0 } });
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>
 uniform sampler2D ftTerrain;
@@ -688,7 +688,7 @@ ${FAR_LAND_GLSL}`)
           transformed.y += texture2D(ftTerrain, clamp((ftFoot.xz - ftBox.xy) / ftBox.zw, 0.0, 1.0)).r;`,
         );
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying float vFtPoplar;\nvarying float vFtTurn;\nvarying float vFtBare;\nvarying float vFtOak;\nuniform float ftLeafBare;')
+        .replace('#include <common>', '#include <common>\nvarying float vFtPoplar;\nvarying float vFtTurn;\nvarying float vFtBare;\nvarying float vFtOak;\nuniform float ftLeafBare;\nuniform float ftVeil;')
         // The poplars' pictures are of the end of November, yellow: green before they turn. A bare tree's crown is cut
         // out only where wood fills the picture; the rest is the veil's.
         .replace(
@@ -696,7 +696,8 @@ ${FAR_LAND_GLSL}`)
           `#include <map_fragment>
           #ifdef USE_MAP
           float ftWhole = vFtBare > 0.5 ? 0.85 : 0.55;
-          ${veil ? 'if (diffuseColor.a >= ftWhole || diffuseColor.a < 0.02) discard;' : 'if (diffuseColor.a < ftWhole) discard;\n          diffuseColor.a = 1.0;'}
+          if (ftVeil > 0.5 ? diffuseColor.a >= ftWhole || diffuseColor.a < 0.02 : diffuseColor.a < ftWhole) discard;
+          if (ftVeil < 0.5) diffuseColor.a = 1.0;
           // The odd oak that keeps its leaves into the winter: dead ones, a dull brown.
           if (vFtOak > 0.5) diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)) * vec3(1.35, 0.92, 0.6), smoothstep(0.62, 0.85, ftLeafBare));
           if (vFtBare < 0.5 && vFtPoplar > 0.5) {
@@ -736,7 +737,7 @@ ${FAR_LAND_GLSL}`)
     const lay = (veil: boolean) => {
       const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, transparent: veil, depthWrite: !veil });
       m.onBeforeCompile = (shader) => patch(shader, veil);
-      m.customProgramCacheKey = () => `farTrees${veil ? 'Veil' : ''}`;
+      m.customProgramCacheKey = () => 'farTrees';
       return m;
     };
     this.materials = [lay(false), lay(true)];

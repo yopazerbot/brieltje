@@ -51,7 +51,8 @@ const n = (v: number): string => v.toFixed(4);
 /** `m` lit by the lamp too. `cloth`: with the balls' shadows; `gloss`: how much of the lamp it mirrors (0 to 1), `soft`: how blurred (m at the lamp). */
 function underLamp<T extends THREE.MeshStandardMaterial>(m: T, u: Lit, o: { cloth?: boolean; gloss: number; soft: number }): T {
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { poolFrom: u.from, poolEye: u.eye, poolBall: u.balls, poolLamp: u.lamp, poolRoom: u.room });
+    Object.assign(s.uniforms, { poolFrom: u.from, poolEye: u.eye, poolBall: u.balls, poolLamp: u.lamp, poolRoom: u.room, poolGloss: { value: Number(n(o.gloss * 9)) } });
+    s.uniforms.poolSoft = { value: new THREE.Vector4(...[LAMP.x - o.soft, LAMP.x + o.soft, LAMP.z - o.soft, LAMP.z + o.soft].map((v) => Number(n(v)))) };
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nuniform mat4 poolFrom;\nvarying vec3 vPoolP;\nvarying vec3 vPoolN;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvPoolP = (poolFrom * modelMatrix * vec4(transformed, 1.0)).xyz;\nvPoolN = mat3(poolFrom) * mat3(modelMatrix) * objectNormal;');
@@ -60,6 +61,8 @@ function underLamp<T extends THREE.MeshStandardMaterial>(m: T, u: Lit, o: { clot
 uniform vec3 poolEye;
 uniform vec3 poolBall[${BALLS + 1}];
 uniform float poolLamp;
+uniform vec4 poolSoft; // the mirrored lamp's edges, along and across
+uniform float poolGloss;
 uniform vec3 poolRoom;
 varying vec3 vPoolP;
 varying vec3 vPoolN;
@@ -117,14 +120,14 @@ float poolLight(vec3 p, vec3 n) {
   vec3 r = reflect(-pv, pn);
   if (r.y > 0.05) {
     vec2 q = abs(vPoolP.xz + r.xz * ((${n(LAMP.y)} - vPoolP.y) / r.y));
-    float seen = (1.0 - smoothstep(${n(LAMP.x - o.soft)}, ${n(LAMP.x + o.soft)}, q.x)) * (1.0 - smoothstep(${n(LAMP.z - o.soft)}, ${n(LAMP.z + o.soft)}, q.y));
+    float seen = (1.0 - smoothstep(poolSoft.x, poolSoft.y, q.x)) * (1.0 - smoothstep(poolSoft.z, poolSoft.w, q.y));
     float f = 0.045 + 0.955 * pow(1.0 - max(0.0, dot(pn, pv)), 5.0);
-    outgoingLight += lampC * seen * f * ${n(o.gloss * 9)};
+    outgoingLight += lampC * seen * f * poolGloss;
   }
 }
 #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => `pool ${o.cloth ? 1 : 0} ${o.gloss} ${o.soft}`;
+  m.customProgramCacheKey = () => `pool ${o.cloth ? 1 : 0}`;
   return m;
 }
 

@@ -1138,10 +1138,11 @@ export function barkMaterial(lean = 0, fine = false): THREE.MeshStandardMaterial
         }
         #endif
         #include <project_vertex>`);
+      shader.uniforms.barkFine = { value: fine ? 1 : 0 };
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying float vWoodCover;\nvarying float vWoodR;')
+        .replace('#include <common>', '#include <common>\nvarying float vWoodCover;\nvarying float vWoodR;\nuniform float barkFine;')
         .replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
-          if (${fine ? `vWoodR >= ${FINE.toFixed(4)} && vWoodCover > 0.97` : 'vWoodCover <= 0.97'}) discard;
+          if (barkFine > 0.5 ? vWoodR >= ${FINE.toFixed(4)} && vWoodCover > 0.97 : vWoodCover <= 0.97) discard;
           diffuseColor.a *= vWoodCover;`);
     }
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vBarkAt;').replace(
@@ -1181,7 +1182,7 @@ export function barkMaterial(lean = 0, fine = false): THREE.MeshStandardMaterial
     );
   };
   const key = material.customProgramCacheKey.bind(material);
-  material.customProgramCacheKey = () => `${key()}|cardBark${lean ? (fine ? 'Fine' : 'Branch') : ''}`;
+  material.customProgramCacheKey = () => `${key()}|cardBark${lean ? 'Branch' : ''}`;
   enlist([material], []);
   return material;
 }

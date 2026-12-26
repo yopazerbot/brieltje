@@ -109,6 +109,7 @@ uniform float bakeDuskK; // how much of it to show (0: noon's alone)
 uniform sampler2D bakeNoonMap; // the day's noon sun's shadow on the page, where it stands off the photo's (world/wallDusk.ts wallNoon)
 uniform float bakeNoonK; // how much of it to show (0: the bake's own)
 uniform vec4 bakeSkySun; // the sunny photo's sun as a bake holds it: its way (world) and light per unit of cosine
+uniform float bakeSunless; // 1: the bake was made without the photo's sun
 uniform float bakeSkySunShare; // how much of it the real-time sun stands for now (0 under clouds, 1 in the sun)
 uniform float bakeWholeSky; // the whole sunny photo's light onto open ground, its sun in it (for the snow)
 varying vec3 vBakeWorld;
@@ -198,11 +199,7 @@ float bakeOpen = 1.0;
     // shines (never below a fifth), into a sunless one under clouds.
     float bakeWhole = max( bakeLum, 1e-5 );
     float bakePhotoSun = bakePhotoSunOf( bakeTexel );
-    #ifdef BAKE_SUNLESS
-      bakeLum += bakePhotoSun * ( 1.0 - bakeSkySunShare );
-    #else
-      bakeLum = max( bakeLum - bakePhotoSun * bakeSkySunShare, 0.2 * bakeLum );
-    #endif
+    bakeLum = bakeSunless > 0.5 ? bakeLum + bakePhotoSun * ( 1.0 - bakeSkySunShare ) : max( bakeLum - bakePhotoSun * bakeSkySunShare, 0.2 * bakeLum );
     // Never less than about a quarter of what open ground gets from the sky: by day a wall in the shade still gets light off
     // the street and the walls across it. The bakes had some at nothing (a neighbour's block against the wall, a
     // garden's conifers as closed cones), and those stood pitch black in the middle of the day.
@@ -289,6 +286,7 @@ function baked(original: THREE.MeshStandardMaterial, light: THREE.Texture, wear:
     shader.uniforms.bakeMood = bakeMood;
     shader.uniforms.bakeSkySun = bakeSkySun;
     shader.uniforms.bakeSkySunShare = bakeSkySunShare;
+    shader.uniforms.bakeSunless = { value: sunless ? 1 : 0 };
     shader.uniforms.bakeWholeSky = bakeWholeSky;
     Object.assign(shader.uniforms, wallDusk.uniforms(light));
     const noon = wallNoon.uniforms(light);
@@ -298,13 +296,12 @@ function baked(original: THREE.MeshStandardMaterial, light: THREE.Texture, wear:
     // so none under eaves, in porches or in the rooms. Low thresholds: the sky's light holds the photo's sun too, and
     // an open roof in a neighbour's noon shadow gets far less of it. A sunless bake gets the photo's sun added back, so
     // both kinds measure the same, whatever the weather.
-    const open = `dot(bakeTexel.rgb * bakeTexel.rgb * lightMapIntensity, vec3(0.2126, 0.7152, 0.0722))${sunless ? ' + bakePhotoSunOf(bakeTexel)' : ''}`;
+    const open = `dot(bakeTexel.rgb * bakeTexel.rgb * lightMapIntensity, vec3(0.2126, 0.7152, 0.0722)) + bakeSunless * bakePhotoSunOf(bakeTexel)`;
     snowOn(shader, `smoothstep(0.06, 0.2, (${open}) / bakeWholeSky)`);
   };
-  m.customProgramCacheKey = () => `${programKey}|baked${sunless ? '|sunless' : ''}`;
+  m.customProgramCacheKey = () => `${programKey}|baked`;
   if (fine) m.defines = { ...m.defines, BAKE_FINE: '' };
   brickCopy(original, m); // the brickwork's switch, which clone() leaves out (world/brickSurface.ts)
-  if (sunless) m.defines = { ...m.defines, BAKE_SUNLESS: '' };
   all.push(m);
   cache.set(key, m);
   return m;

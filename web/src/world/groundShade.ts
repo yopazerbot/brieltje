@@ -253,8 +253,9 @@ void main() {
 /** Draws a surface into the cover image in one of its channels, added to what is there. */
 function coverMaterial(rgb: string): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
+    uniforms: { coverRgb: { value: new THREE.Vector3(...rgb.split(',').map(Number)) } },
     vertexShader: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `void main() { gl_FragColor = vec4(${rgb}, 0.0); }`,
+    fragmentShader: 'uniform vec3 coverRgb; void main() { gl_FragColor = vec4(coverRgb, 0.0); }',
     blending: THREE.CustomBlending,
     blendSrc: THREE.OneFactor,
     blendDst: THREE.OneFactor,
@@ -648,6 +649,7 @@ export class GroundShade {
       shader.uniforms.grassDetail = grassDetail;
       shader.uniforms.grassWinter = grassWinter;
       if (hard) shader.uniforms.groundGrain = { value: groundNoise() };
+      shader.uniforms.gsLoose = { value: loose ? 1 : 0 };
       if (grass && !PHONE) Object.assign(shader.uniforms, { lawnClumps: { value: lawnClumps() }, bladeNear: bladeReach.near, bladeFar: bladeReach.far });
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nuniform vec3 groundArea;\nuniform vec3 groundAreaAll;\nuniform mat4 liveMatrix;\nvarying vec2 vGroundUv;\nvarying vec2 vGroundUvAll;\nvarying vec3 vGroundLive;' + (hard || grass ? '\nvarying vec2 vGroundXZ;' : ''))
@@ -664,7 +666,7 @@ export class GroundShade {
       shader.fragmentShader = shader.fragmentShader
         .replace(
           '#include <common>',
-          '#include <common>\nuniform sampler2D groundShade;\nuniform sampler2D groundShadeAll;\nuniform float groundDuskK;\nuniform float groundDuskKAll;\nuniform sampler2D groundContact;\nuniform sampler2D groundContactAll;\nuniform float liveOn;\nuniform float grassDetail;\nuniform float grassWinter;\nvarying vec2 vGroundUv;\nvarying vec2 vGroundUvAll;\nvarying vec3 vGroundLive;' + (hard ? '\nuniform sampler2D groundGrain;\nvarying vec2 vGroundXZ;' : grass ? `\nvarying vec2 vGroundXZ;\nuniform float bladeNear;\nuniform float bladeFar;\n${PHONE ? '' : LAWN_AT_FRAGMENT}\n${GRASS_LOOK_GLSL}` : ''),
+          '#include <common>\nuniform float gsLoose;\nuniform sampler2D groundShade;\nuniform sampler2D groundShadeAll;\nuniform float groundDuskK;\nuniform float groundDuskKAll;\nuniform sampler2D groundContact;\nuniform sampler2D groundContactAll;\nuniform float liveOn;\nuniform float grassDetail;\nuniform float grassWinter;\nvarying vec2 vGroundUv;\nvarying vec2 vGroundUvAll;\nvarying vec3 vGroundLive;' + (hard ? '\nuniform sampler2D groundGrain;\nvarying vec2 vGroundXZ;' : grass ? `\nvarying vec2 vGroundXZ;\nuniform float bladeNear;\nuniform float bladeFar;\n${PHONE ? '' : LAWN_AT_FRAGMENT}\n${GRASS_LOOK_GLSL}` : ''),
         )
         .replace(
           '#include <map_fragment>',
@@ -695,7 +697,7 @@ export class GroundShade {
             ? `#include <normal_fragment_maps>
           // A low sun lights one side of each clump and leaves the other in its shade.
           normal = normalize(normal - mat3(viewMatrix) * vec3(gsLawn.z, 0.0, gsLawn.w) * 0.11);`
-            : hard || loose ? `#include <normal_fragment_maps>\n${SMALL_STONES}${loose ? LOOSE_STONES : ''}` : '#include <normal_fragment_maps>',
+            : hard || loose ? `#include <normal_fragment_maps>\n${SMALL_STONES}${LOOSE_STONES}` : '#include <normal_fragment_maps>',
         )
         .replace(
           '#include <lights_fragment_end>',
@@ -743,7 +745,7 @@ export class GroundShade {
       wetOn(shader, { hollow: `(gs.b - 0.5) * 0.3${hard ? ' + gsGutter' : ''}`, ...(grass ? { dark: 0.8, pools: 0.35, gloss: 0.12, mirror: 0.06 } : loose ? SOAKS : earth ? EARTH : {}) });
     };
     if (grass) material.customProgramCacheKey = () => 'groundShade|grass';
-    else if (hard || loose || earth) material.customProgramCacheKey = () => `groundShade${hard ? '|hard' : ''}${loose ? '|loose' : ''}${earth ? '|earth' : ''}`;
+    else if (hard || loose || earth) material.customProgramCacheKey = () => `groundShade${hard ? '|hard' : loose ? '|loose' : ''}${earth ? '|earth' : ''}`;
     material.needsUpdate = true;
   }
 
@@ -1055,7 +1057,7 @@ const SMALL_STONES = /* glsl */ `
  * already, long before they are smaller than a pixel, and the half polished sheet that left mirrored a low sun as white as snow.
  */
 const LOOSE_STONES = /* glsl */ `
-          roughnessFactor = mix(max(roughnessFactor, 0.95), roughnessFactor, max(wetK, wetPuddle));`;
+          if (gsLoose > 0.5) roughnessFactor = mix(max(roughnessFactor, 0.95), roughnessFactor, max(wetK, wetPuddle));`;
 
 /**
  * The lawn's own part (after the texture and the slow variation): its kind from the shading's fourth

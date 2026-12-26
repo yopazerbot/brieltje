@@ -35,24 +35,23 @@ function thinned(m: THREE.MeshStandardMaterial, bare: boolean): void {
   const before = m.onBeforeCompile;
   m.onBeforeCompile = (shader, renderer) => {
     before.call(m, shader, renderer);
+    shader.uniforms.hcBare = { value: bare ? 1 : 0 };
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float hcSprig;')
+      .replace('#include <common>', '#include <common>\nattribute float hcSprig;\nuniform float hcBare;')
       .replace('#include <project_vertex>', `#ifdef USE_INSTANCING
         float hcFar = distance((modelMatrix * instanceMatrix[3]).xz, cameraPosition.xz);
         // The last ones go one by one before their patch does (world/treeReach.ts FULL).
         if (hcSprig > mix(1.0, 0.3, smoothstep(14.0, 55.0, hcFar)) * (1.0 - smoothstep(47.0, 60.0, hcFar))) transformed = vec3(0.0);
         #endif
-        #include <project_vertex>`);
-    if (bare) {
+        #include <project_vertex>`)
       // Hawthorn drops its leaves: the same cards show twigs (the atlas's last square) while the date has it bare.
-      shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>
+      .replace('#include <uv_vertex>', `#include <uv_vertex>
         #ifdef USE_MAP
-        if (hcSprig < hedgeYear.y) vMapUv.x += 0.5;
+        if (hcBare > 0.5 && hcSprig < hedgeYear.y) vMapUv.x += 0.5;
         #endif`);
-    }
   };
   const key = m.customProgramCacheKey.bind(m);
-  m.customProgramCacheKey = () => `${key()}|sprigs${bare ? 'Bare' : ''}`;
+  m.customProgramCacheKey = () => `${key()}|sprigs`;
 }
 
 // Hardly any light through them from behind: the face behind them doesn't glow either.
