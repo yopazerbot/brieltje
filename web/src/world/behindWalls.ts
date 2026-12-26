@@ -55,8 +55,11 @@ export interface Outlook { ways: number[][]; corners: number[]; doors: number }
  */
 export const behind: { walls: Horizon | null; listing: boolean } = { walls: null, listing: false };
 
+/** How many were begun, all of them together. */
+let begun = 0;
+
 export class Horizon {
-  /** How often it was begun anew */
+  /** Another number each time one is begun anew */
   made = 0;
   x = Number.NaN;
   y = 0;
@@ -76,7 +79,7 @@ export class Horizon {
 
   /** Nothing hidden yet, seen from here. */
   begin(x: number, y: number, z: number): void {
-    this.made++;
+    this.made = ++begun;
     this.x = x;
     this.y = y;
     this.z = z;

@@ -26,6 +26,13 @@ import { solidBlock } from '../../shared/solidBlocks.mjs';
 
 /** Metres round the eye within which houses hide what is behind them. */
 const REACH = 130;
+/** Metres: the houses round an eye are looked up anew once it is this far from where they last were. */
+const STEP = 4;
+/**
+ * Metres: a head that breathes moves some 0.2 mm a picture. Out of doors the walls round it stay until it went this far:
+ * past a wall a metre before you that shifts what lies 100 m off by no more than ROOM, which is kept clear anyway.
+ */
+const STILL = 0.003;
 /** Metres over the ground a block has to reach to hide anything worth it. */
 const TALL = 1.9;
 /** Metres: a block may start this much over the ground (a slope under it). */
@@ -54,6 +61,8 @@ interface House {
   r: number;
   /** The walls under its roof: ax, az, bx, bz, top of each; null until they are worked out */
   under: number[] | null;
+  /** The box round it on the plan: x0, z0, x1, z1, and with its ridge the height it hides to */
+  box: number[];
   /** One of our models stands for it */
   modelled: boolean;
   /** It hides nothing now: a door's leaf that isn't shut */
@@ -90,7 +99,9 @@ export class Hidden {
   private made = 0;
   private looks = 0;
   private roofed = false;
+  /** The houses round an eye, the nearest first, and where that was. */
   private near: { house: House; d: number }[] = [];
+  private nearAt = { x: NaN, z: NaN, made: -1 };
   /** The eyes of the pictures being made, one inside the other (a mirror's in yours). */
   private stack: (Horizon | null)[] = [];
   /** Off: everything is drawn (the start's own rounds, and the checks, which compare with and without). */
@@ -152,7 +163,7 @@ export class Hidden {
         area += ring[j] * ring[i + 1] - ring[i] * ring[j + 1];
       }
       if (Math.abs(area) < 4) continue; // under 2 m2: a chimney, a sliver
-      this.houses.push({ ring, turn: Math.sign(area), top: p.y1, x: (x0 + x1) / 2, z: (z0 + z1) / 2, r: Math.hypot(x1 - x0, z1 - z0) / 2, under: null, modelled: own });
+      this.houses.push({ ring, turn: Math.sign(area), top: p.y1, x: (x0 + x1) / 2, z: (z0 + z1) / 2, r: Math.hypot(x1 - x0, z1 - z0) / 2, under: null, box: [x0, z0, x1, z1, p.y1], modelled: own });
     }
     this.made++;
   }
@@ -178,7 +189,7 @@ export class Hidden {
       z1 = Math.max(z1, ring[i + 1]);
       area += ring[j] * ring[i + 1] - ring[i] * ring[j + 1];
     }
-    const wall: House = { ring, turn: Math.sign(area) || 1, top, x: (x0 + x1) / 2, z: (z0 + z1) / 2, r: Math.hypot(x1 - x0, z1 - z0) / 2, under: [], modelled: false };
+    const wall: House = { ring, turn: Math.sign(area) || 1, top, x: (x0 + x1) / 2, z: (z0 + z1) / 2, r: Math.hypot(x1 - x0, z1 - z0) / 2, under: [], box: [x0, z0, x1, z1, top], modelled: false };
     this.houses.push(wall);
     this.made++;
     return wall;
@@ -214,7 +225,7 @@ export class Hidden {
     behind.listing = false;
   }
 
-  /** The walls round an eye: those of its last picture while it stands still. */
+  /** The walls round an eye: those of an earlier picture while it stands still. */
   private from(x: number, y: number, z: number): Horizon {
     let oldest = 0;
     this.looks++;
@@ -222,7 +233,7 @@ export class Hidden {
     const doors = home ? home.doors : NaN;
     for (let i = 0; i < this.eyes.length; i++) {
       const h = this.eyes[i];
-      if (h.x === x && h.y === y && h.z === z && this.madeFor[i] === this.made && Object.is(this.doorsFor[i], doors)) {
+      if (Math.hypot(h.x - x, h.y - y, h.z - z) <= (home ? 0 : STILL) && this.madeFor[i] === this.made && Object.is(this.doorsFor[i], doors)) {
         this.used[i] = this.looks;
         return h;
       }
@@ -230,19 +241,29 @@ export class Hidden {
     }
     this.used[oldest] = this.looks;
     const h = this.eyes[oldest];
+    this.madeFor[oldest] = this.made;
     h.begin(x, y, z);
     this.doorsFor[oldest] = doors;
     if (home) h.within(home);
-    const { near } = this;
-    near.length = 0;
-    for (const house of this.houses) {
-      const d = Math.hypot(house.x - x, house.z - z) - house.r;
-      if (d < REACH && (this.roofed || !house.modelled) && !house.away) near.push({ house, d });
+    const { near, nearAt } = this;
+    if (nearAt.made !== this.made || !(Math.hypot(nearAt.x - x, nearAt.z - z) < STEP)) {
+      nearAt.x = x;
+      nearAt.z = z;
+      nearAt.made = this.made;
+      near.length = 0;
+      for (const house of this.houses) {
+        const d = Math.hypot(house.x - x, house.z - z) - house.r;
+        if (d < REACH + STEP && (this.roofed || !house.modelled) && !house.away) near.push({ house, d });
+      }
+      near.sort((a, b) => a.d - b.d);
     }
-    near.sort((a, b) => a.d - b.d);
     let fresh = 0;
-    for (const { house, d } of near) {
-      const { ring } = house;
+    for (const { house } of near) {
+      const { ring, box } = house;
+      const d = Math.hypot(house.x - x, house.z - z) - house.r;
+      if (d >= REACH) continue;
+      // Itself behind the walls so far: whatever its own walls hide, they hide. In a village that is most of them.
+      if (house.under && h.hides(box[0], box[1], box[2], box[3], box[4])) continue;
       if (d < TOUCH && (inRing(x, z, ring) || toRing(x, z, ring) < TOUCH * TOUCH)) continue;
       if (!house.under && fresh < EACH) {
         this.ridge(house);
@@ -255,7 +276,6 @@ export class Hidden {
       }
       for (let i = 0; i < house.under.length; i += 5) h.wall(house.under[i], house.under[i + 1], house.under[i + 2], house.under[i + 3], house.under[i + 4]);
     }
-    this.madeFor[oldest] = this.made;
     return h;
   }
 
@@ -323,16 +343,17 @@ export class Hidden {
       }
     }
     house.under = under;
+    house.box[4] = Math.max(low, ...under.filter((_, i) => i % 5 === 4));
   }
 }
 
-/** Where a mesh last stood, and its box there: x0, z0, x1, z1 and the top, with room round it. */
-interface Placed { at: Float64Array; shape: THREE.BufferGeometry; box: [number, number, number, number, number] }
+/** Where a mesh last stood, and its box there: x0, z0, x1, z1 and the top, with room round it. `gone`: whether the walls numbered `by` hid it. */
+interface Placed { at: Float64Array; shape: THREE.BufferGeometry; box: [number, number, number, number, number]; by: number; gone: boolean }
 const placed = new WeakMap<THREE.Mesh, Placed>();
 const box = new THREE.Box3();
 const ball = new THREE.Sphere();
 
-/** Whether a mesh in the picture's angle lies wholly behind the houses. */
+/** Whether the houses hide a mesh, wholly. */
 function hides(walls: Horizon, mesh: THREE.Mesh): boolean {
   if (mesh.userData.cells) return false; // cell by cell, as it is drawn (world/viewCells.ts)
   const own = (mesh as THREE.InstancedMesh).boundingSphere as THREE.Sphere | null | undefined;
@@ -349,13 +370,18 @@ function hides(walls: Horizon, mesh: THREE.Mesh): boolean {
   if (!same) {
     if (!shape.boundingBox) shape.computeBoundingBox();
     box.copy(shape.boundingBox!).applyMatrix4(mesh.matrixWorld);
-    if (!p) placed.set(mesh, (p = { at: new Float64Array(16), shape, box: [0, 0, 0, 0, 0] }));
+    if (!p) placed.set(mesh, (p = { at: new Float64Array(16), shape, box: [0, 0, 0, 0, 0], by: 0, gone: false }));
     p.at.set(m);
     p.shape = shape;
     p.box = [box.min.x - ROOM, box.min.z - ROOM, box.max.x + ROOM, box.max.z + ROOM, box.max.y + ROOM];
+    p.by = 0;
   }
-  const b = p!.box;
-  return walls.hides(b[0], b[1], b[2], b[3], b[4]);
+  if (p!.by !== walls.made) {
+    const b = p!.box;
+    p!.by = walls.made;
+    p!.gone = walls.hides(b[0], b[1], b[2], b[3], b[4]);
+  }
+  return p!.gone;
 }
 
 /** Put it before three.js: a mesh hidden by the houses isn't listed for the picture. The sun's maps, drawn between the listing and the drawing, take everything. */

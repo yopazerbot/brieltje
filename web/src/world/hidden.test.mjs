@@ -5,7 +5,7 @@ import { test } from 'node:test';
 // The modules name each other without `.ts`, as the bundler wants them.
 registerHooks({ resolve: (name, context, next) => next(name.startsWith('./') && !/\.\w+$/.test(name) ? `${name}.ts` : name, context) });
 const { Hidden } = await import('./hidden.ts');
-const { behind } = await import('./behindWalls.ts');
+const { behind, Horizon } = await import('./behindWalls.ts');
 
 const flat = () => 0;
 /** A house 10 m long and 8 m deep round (x, z), its eaves at 3 m, its ridge along it at 6 m. */
@@ -111,4 +111,57 @@ test('hidden: from a home one sees out by its windows only, also while standing 
   assert.equal(hidden.from(...eye).hides(...street), false, 'and now it stands open');
   assert.equal(hidden.from(0, 1.6, 9).hides(...left), false, 'from out of doors');
   assert.ok(asked > 5);
+});
+
+test('hidden: a village of 300 houses hides all it did with every wall of every house put in, for a part of the work', () => {
+  let seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const at = Array.from({ length: 300 }, () => ({ x: (rnd() - 0.5) * 240, z: (rnd() - 0.5) * 240 })).filter((o) => Math.hypot(o.x, o.z) > 9);
+  const hidden = new Hidden(roofs(at), flat);
+  hidden.add(at.map((o) => house(o.x, o.z)));
+  const eyes = [[0, 1.65, 0], [2.5, 1.7, -1], [0.6, 12, 0.4]];
+  for (const eye of eyes) for (let i = 0; i < at.length; i++) hidden.from(...eye); // the ridges
+  const { wall } = Horizon.prototype;
+  let walls = 0;
+  Horizon.prototype.wall = function (...a) { walls++; wall.apply(this, a); };
+  try {
+    for (const eye of eyes) {
+      hidden.made++; // begun anew
+      walls = 0;
+      const quick = hidden.from(...eye), few = walls;
+      // The same with nothing passed over.
+      const all = new Horizon();
+      all.begin(...eye);
+      for (const h of [...hidden.houses].sort((a, b) => Math.hypot(a.x - eye[0], a.z - eye[2]) - Math.hypot(b.x - eye[0], b.z - eye[2]))) {
+        if (Math.hypot(h.x - eye[0], h.z - eye[2]) - h.r >= 130) continue;
+        const { ring } = h;
+        for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
+          const [ax, az, bx, bz] = [ring[j], ring[j + 1], ring[i], ring[i + 1]];
+          if (((ax - eye[0]) * (bz - eye[2]) - (az - eye[2]) * (bx - eye[0])) * h.turn < 0) all.wall(ax, az, bx, bz, h.top);
+        }
+        for (let i = 0; i < h.under.length; i += 5) all.wall(...h.under.slice(i, i + 5));
+      }
+      let [hid, lost] = [0, 0];
+      for (let i = 0; i < 20000; i++) {
+        const [x, z, w] = [(rnd() - 0.5) * 300, (rnd() - 0.5) * 300, 0.3 + rnd() * 6];
+        const box = [x, z, x + w, z + w, rnd() * 7];
+        if (!all.hides(...box)) continue;
+        hid++;
+        if (!quick.hides(...box)) lost++;
+      }
+      assert.ok(hid > 1000, `${hid} hidden`);
+      assert.equal(lost, 0, `${lost} of ${hid} lost from ${eye}`);
+      if (eye[1] < 3) assert.ok(few * 3 < walls - few, `${few} walls instead of ${walls - few}`);
+    }
+  } finally {
+    Horizon.prototype.wall = wall;
+  }
+});
+
+test('hidden: standing, the walls round a head that breathes are those of the picture before', () => {
+  const hidden = new Hidden(roofs([{ x: 0, z: 0 }]), flat);
+  hidden.add([house(0, 0)]);
+  const was = seen(hidden, [0, 1.65, -14]).made;
+  assert.equal(hidden.from(0.002, 1.65, -14.001).made, was);
+  assert.notEqual(hidden.from(0.004, 1.65, -14).made, was);
 });
