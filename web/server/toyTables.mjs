@@ -36,6 +36,12 @@
 // - Holding a place: who walks off, sits in a car, goes down or leaves the game is out of it at the next tick, and whoever
 //   doesn't play for `idle` ms when it is their turn too, so nobody keeps the others waiting. A game that is won stands for
 //   half a minute; when none of its players asks for another by then, they are out of it and the place is free.
+// - The café's regular (shared/regular.mjs), who plays against whoever is alone at a board or the pool table: the server has
+//   them throw and strike, by its own dice, and a page can only say that it would rather play alone or have them back (`do:
+//   'regular'` with on 0 or 1, taken from the one player in that game, twice a second at most). So nobody can have them miss
+//   (parameter tampering), play for them (forgery: their name is none a player can have) or have the server work out more
+//   than one shot of theirs every few seconds (CPU use). They never keep a place: whoever comes gets theirs, and they are
+//   out of the game with the last player. There is nothing to win from them.
 // - Nothing from a page goes anywhere else: the place is looked up in a map of our own (never an object's prototype), and
 //   what is sent on is the server's own state and numbers it has checked.
 
@@ -46,6 +52,7 @@ import { FPS, Kicker, movesOf } from '../shared/kicker.mjs';
 import { Party } from '../shared/party.mjs';
 import { ALL, DOOR, FLOOR } from '../shared/partyGuests.mjs';
 import { Pool, shotOf } from '../shared/poolGame.mjs';
+import { Regular, REGULAR } from '../shared/regular.mjs';
 import { BOARDS, DRUMS, KEYBOARDS, KICKERS, POOLS, sideAt, SWITCHES, throwSpot } from '../shared/toyPlaces.mjs';
 
 /** m around a game who hears of it; ms between a player's messages, and between looks at who has come near. */
@@ -66,7 +73,8 @@ const SILENT = 180;
  * message calls a turn of it, one per `pace` ms; `up`: whose turn it is, or null; `idle`: ms they may take over it; `play`:
  * a turn out of a message, checked and played: what everyone hears of it, or null. `runs`: it never stands still (the table
  * football); `enter`: how one joins it, when their name isn't all there is to it; `asleep`: who has left their place.
- * `rests`: nobody plays, but it goes on for whoever comes near. `notes`: an instrument, and which (shared/band.mjs playedOf); `sits`: m from its middle to be heard; `sounds`: how many a
+ * `regular`: somebody of the café plays against whoever is alone (shared/regular.mjs), and how their turn goes: what
+ * everyone hears of it. `rests`: nobody plays, but it goes on for whoever comes near. `notes`: an instrument, and which (shared/band.mjs playedOf); `sits`: m from its middle to be heard; `sounds`: how many a
  * second, and at once after a hitch.
  */
 const KINDS = {
@@ -76,6 +84,7 @@ const KINDS = {
       if (!Number.isInteger(m.x) || !Number.isInteger(m.y) || Math.abs(m.x) > FAR || Math.abs(m.y) > FAR) return null;
       return g.throw(name, m.x, m.y, now) ? [name, m.x, m.y] : null;
     },
+    regular: 'darts', turn: (g, a, now) => (g.throw(REGULAR, a[0], a[1], now) ? [REGULAR, ...a] : null),
   },
   pool: {
     // Round the table's middle: its corners are 1.3 m from it, a player at one 0.3 m further. Alone nobody waits for you.
@@ -84,6 +93,7 @@ const KINDS = {
       const s = shotOf(m);
       return s && g.shoot(name, s, now) ? [name, m.x, m.y, m.v, m.top] : null;
     },
+    regular: 'pool', turn: (g, a, now) => (g.shoot(REGULAR, shotOf(a), now) ? [REGULAR, a.x, a.y, a.v, a.top] : null),
   },
   kicker: {
     // From the table's middle to a player at the rods it is 1 m. They get the side they stand on, by the server's own position.
@@ -133,7 +143,7 @@ export class ToyTables {
   constructor(game) {
     this.game = game;
     this.tables = new Map();
-    const add = (id, kind, x, z, floor) => this.tables.set(id, { id, kind, x, z, floor, game: kind.make(), told: new WeakSet(), look: 0, moved: 0 });
+    const add = (id, kind, x, z, floor) => this.tables.set(id, { id, kind, x, z, floor, game: kind.make(), regular: kind.regular ? new Regular(kind.regular) : null, told: new WeakSet(), look: 0, moved: 0 });
     for (const b of BOARDS) add(b.id, KINDS.darts, ...throwSpot(b), b.floor);
     for (const b of POOLS) add(b.id, KINDS.pool, b.x, b.z, b.floor);
     for (const b of KICKERS) {
@@ -159,7 +169,7 @@ export class ToyTables {
     return !!s && Math.hypot(s.x - e.x, s.z - e.z) < reach && Math.abs(s.y - e.floor) < 1.2;
   }
 
-  /** A page's message `m`: { at: which place, do: 'join' | 'leave' | 'dart' with x, y | 'shot' with x, y, v, top | 'rods' with f, v | 'notes' with v | 'party' with on | 'dance' with d }. True when it did something. */
+  /** A page's message `m`: { at: which place, do: 'join' (with regular 1: against the café's regular as long as they are alone) | 'leave' | 'regular' with on | 'dart' with x, y | 'shot' with x, y, v, top | 'rods' with f, v | 'notes' with v | 'party' with on | 'dance' with d }. True when it did something. */
   hear(name, p, m, now) {
     const e = typeof m.at === 'string' ? this.tables.get(m.at) : null;
     if (e?.kind.runs && m.do === 'rods') return this.rods(e, name, p, m, now);
@@ -168,21 +178,34 @@ export class ToyTables {
     p.toyAt = now + EVERY;
     if (m.do === 'leave') {
       if (!e.game.leave(name)) return false;
+      if (e.regular && !e.game.players.some((q) => q.name !== REGULAR)) e.regular.part(e.game);
       e.moved = now;
       this.tell(e);
       return true;
     }
     const { kind } = e;
     if (!this.free(name, p) || !this.near(p, e, kind.reach)) return false;
+    if (m.do === 'regular') {
+      // Rather alone, or with the café's regular after all: up to whoever has the game to themselves.
+      const { regular, game } = e;
+      if (!regular || !game.find(name) || now < (p.regularAt ?? 0) || (m.on !== 0 && m.on !== 1) || !(m.on ? regular.meet(game) : regular.part(game))) return false;
+      p.regularAt = now + 500;
+      e.moved = now;
+      this.tell(e);
+      return true;
+    }
     if (m.do === 'join') {
       if (e.game.find(name)) {
         // There already: another game once this one is over, and else only how it stands.
         if (e.game.again?.(name, now)) {
+          if (m.regular === 1) e.regular?.meet(e.game);
           e.moved = now;
           this.tell(e);
         } else this.game.send(p.ws, this.state(e));
-      } else if (!(kind.enter ? kind.enter(e.game, name, m, sideAt(e, p.state.x, p.state.z), now, p.state) : e.game.join(name))) return false;
+      } else if ((e.regular?.part(e.game), !(kind.enter ? kind.enter(e.game, name, m, sideAt(e, p.state.x, p.state.z), now, p.state) : e.game.join(name)))) return false;
       else {
+        // Alone at it: somebody of the café gets up and comes. For another player they make room, above.
+        if (m.regular === 1) e.regular?.meet(e.game);
         e.moved = now;
         this.tell(e);
       }
@@ -224,9 +247,16 @@ export class ToyTables {
       if (e.game.players.length || rests) {
         let changed = false;
         for (const q of [...e.game.players]) {
+          if (e.regular && q.name === REGULAR) continue;
           const p = this.game.players.get(q.name);
           const asleep = e.kind.asleep ? !p?.state || e.kind.asleep(e.game, q, now, p.state) : e.kind.up(e.game) === q.name && now - e.moved > e.kind.idle(e.game);
           if (!p || asleep || !this.free(q.name, p) || !this.near(p, e, e.kind.stay)) changed = e.game.leave(q.name) || changed;
+        }
+        if (changed && e.regular && !e.game.players.some((q) => q.name !== REGULAR)) e.regular.part(e.game);
+        const turn = e.regular?.act(e.game, now), did = turn && e.kind.turn(e.game, turn, now);
+        if (did) {
+          e.moved = now;
+          this.tell(e, did);
         }
         const went = e.game.step(now);
         if (changed || (went && !e.kind.runs)) {

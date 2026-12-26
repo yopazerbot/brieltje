@@ -7,6 +7,7 @@ import { DANCERS, DANCES } from '../shared/danceFloor.mjs';
 import { PARTY_MS, PULL_MS as PULL } from '../shared/party.mjs';
 import { ALL, FLOOR, GUESTS, HOLD, onFloor } from '../shared/partyGuests.mjs';
 import { FULL, Pool, TOP, WAY } from '../shared/poolGame.mjs';
+import { REGULAR } from '../shared/regular.mjs';
 import { BOARDS, DRUMS, KEYBOARDS, KICKERS, POOLS, SWITCHES, throwSpot } from '../shared/toyPlaces.mjs';
 import { ToyTables } from './toyTables.mjs';
 
@@ -721,4 +722,90 @@ test('dance: who walks off, goes down or leaves is out of it; so many at once, a
   game.players.delete('p3');
   toys.tick((now += 50));
   assert.deepEqual(['p0', 'p1', 'p2', 'p3', 'p4'].filter((n) => floor.find(n)), ['p0', 'p4']);
+});
+
+// ---- The café's regular (shared/regular.mjs) -------------------------------------------------------------------------
+
+/** Everything the server plays by itself in `ms` from `now` on, 20 looks a second; the messages to `who`. */
+function goOn({ toys, take }, who, now, ms) {
+  const heard = [];
+  for (let t = now; t < now + ms; t += 50) {
+    toys.tick(t);
+    heard.push(...take().filter((m) => m.to === who).map((m) => ({ ...m, now: t })));
+  }
+  return heard;
+}
+
+test("the café's regular comes when a page asks for them, throws by the server's dice, and everyone near sees it", () => {
+  const s = setUp('ann', 'ben');
+  const { say, take } = s;
+  assert.ok(say('ann', { do: 'join' }, 1000));
+  assert.equal(take()[0].s.p.length, 1, 'not asked for: alone');
+  say('ann', { do: 'leave' }, 1200);
+  assert.ok(say('ann', { do: 'join', regular: 1 }, 1400));
+  assert.deepEqual(take().at(-1).s.p.map(([name]) => name), ['ann', REGULAR]);
+  let now = 2000;
+  for (let i = 0; i < 3; i++) assert.ok(say('ann', { do: 'dart', x: 0, y: 0 }, (now += 500)));
+  take();
+  const theirs = goOn(s, 'ben', now, 17_000).filter((m) => m.e);
+  assert.equal(theirs.length, 3, 'three darts, and then it is her throw again');
+  assert.ok(theirs.every((m) => m.e[0] === REGULAR && Number.isInteger(m.e[1]) && Number.isInteger(m.e[2])));
+  assert.ok(say('ann', { do: 'dart', x: 0, y: 0 }, now + 20_000));
+});
+
+test('nobody plays for them, takes their name or tells them how: what a page says of them is on or off, from the one who plays', () => {
+  const s = setUp('ann', 'ben', REGULAR);
+  const { say, take, game } = s;
+  game.players.delete(REGULAR); // (nobody can be called that; a page can only write it into a message)
+  say('ann', { do: 'join', regular: 1 }, 1000);
+  let now = 2000;
+  for (const on of [undefined, null, true, '1', 2, -1, [1], { on: 1 }]) assert.equal(say('ann', { do: 'regular', on }, (now += 600)), false, String(on));
+  assert.equal(say('ben', { do: 'regular', on: 0 }, (now += 600)), false, 'ben only watches');
+  assert.equal(say('ann', { do: 'regular', on: 1 }, (now += 600)), false, 'there already');
+  for (let i = 0; i < 3; i++) say('ann', { do: 'dart', x: 0, y: 0 }, (now += 500));
+  goOn(s, 'ann', now, 4200);
+  take();
+  for (const m of [{ do: 'dart', x: 0, y: 103, name: REGULAR }, { do: 'dart', x: 0, y: 103, e: [REGULAR, 0, 0] }]) {
+    assert.equal(say('ann', m, now + 4300), false, 'it is not her throw');
+    assert.equal(say('ben', m, now + 4400), false);
+  }
+  assert.equal(take().length, 0);
+  assert.ok(say('ann', { do: 'regular', on: 0 }, (now += 5000)));
+  assert.deepEqual(take()[0].s.p.map(([name]) => name), ['ann'], 'she plays on alone');
+  assert.equal(say('ann', { do: 'regular', on: 1 }, now + 300), false, 'not twice within half a second');
+  assert.ok(say('ann', { do: 'regular', on: 1 }, now + 600));
+});
+
+test('they keep no place: another player gets theirs, and with the last player they are gone', () => {
+  const s = setUp('ann', 'ben', 'cas');
+  const { say, take, toys, game } = s;
+  say('ann', { do: 'join', regular: 1 }, 1000);
+  take();
+  assert.ok(say('ben', { do: 'join', regular: 1 }, 2000));
+  assert.deepEqual(take().at(-1).s.p.map(([name]) => name), ['ann', 'ben']);
+  assert.equal(say('cas', { do: 'join', regular: 1 }, 3000), false, 'full');
+  assert.equal(say('ann', { do: 'regular', on: 1 }, 3100), false, 'the two of them play');
+  say('ben', { do: 'leave' }, 4000);
+  assert.ok(say('ann', { do: 'regular', on: 1 }, 5000));
+  take();
+  game.players.get('ann').state.x += 9; // she walks off
+  toys.tick(6000);
+  assert.deepEqual(take().at(-1).s.p, []);
+  assert.equal(goOn(s, 'ben', 6000, 20_000).filter((m) => m.e).length, 0, 'they do not play on by themselves');
+  say('ben', { do: 'join', regular: 1 }, 30_000);
+  assert.ok(say('ben', { do: 'leave' }, 31_000));
+  assert.deepEqual(take().at(-1).s.p, []);
+});
+
+test('pool: they strike once the balls lie still, one shot every few seconds at the most', () => {
+  const s = setUp('ann');
+  const { game, toys, take } = s;
+  Object.assign(game.players.get('ann').state, { x: pool.x + 1.4, z: pool.z + 0.9, y: pool.floor });
+  const say = (m, now) => toys.hear('ann', game.players.get('ann'), { t: 'toy', at: pool.id, ...m }, now);
+  assert.ok(say({ do: 'join', regular: 1 }, 1000));
+  assert.ok(say({ do: 'shot', x: 0, y: WAY, v: 60, top: 0 }, 2000), 'softly aside: nothing goes down');
+  take();
+  const shots = goOn(s, 'ann', 2000, 90_000).filter((m) => m.e);
+  assert.ok(shots.length >= 1 && shots.every((m) => m.e[0] === REGULAR && m.e.length === 5));
+  for (let i = 1; i < shots.length; i++) assert.ok(shots[i].now - shots[i - 1].now > 4000, 'a while between two');
 });

@@ -5,6 +5,8 @@ import PLACES from './toy_places.json' with { type: 'json' };
 /** m from a dart board's face to the line you throw from, and from the line to the middle of whoever stands at it. */
 export const LINE = 2.37;
 export const STAND = 0.2;
+/** The name the café's regular (shared/regular.mjs) has in a game: letters, digits, _ and - are all a player's name can have (server/accounts.mjs). */
+export const REGULAR = '*';
 
 /** The dart boards: the bull's middle on the face, the way someone looks who looks at it (a camera's yaw), the floor. */
 export const BOARDS = PLACES.boards;

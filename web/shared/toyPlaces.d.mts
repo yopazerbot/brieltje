@@ -1,5 +1,6 @@
 export const LINE: number;
 export const STAND: number;
+export const REGULAR: string;
 export interface BoardPlace {
   id: string;
   x: number;
