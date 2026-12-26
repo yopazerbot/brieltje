@@ -22,17 +22,19 @@ const DOWNSTAIRS = 1.7;
 /** The room as the glass has it (glassLook's ROOM): its cell of the wall, the wall's side, the household. */
 const material = () => spillMaterial('model_light', `
       attribute vec4 pane; // the window: its middle along the wall at its foot, its height
-      attribute vec3 spill; // the way into the house (x, z), the light here
+      attribute vec3 spill; // the way into the house as its glass is shaded (x, z), the light here
       ${GLASS_HASH}`, `
       vec2 cell = floor(vec2(dot(pane.xz, vec2(spill.y, -spill.x)) / 3.6, (pane.y + pane.w) / 3.0));
       float side = floor(spill.x * 4.0 + 0.5) * 7.0 + floor(spill.y * 4.0 + 0.5) * 13.0;
       vec3 h = vec3(glassHash(cell + side * 1.31), glassHash(cell * 1.7 + side + 4.1), glassHash(cell * 0.7 + side + 2.9));
       vec4 room = eveningRoom(h.y, glassHash(floor(pane.xz / 14.0) + 3.3), 0.4, spillNight, spillPower, spillTime);
       float kind = fract(h.z * 23.7);
-      if (room.x > 0.0 && kind > 0.62 && kind < 0.82 && fract(h.x * 41.7) < 0.5) room = vec4(0.35, 0.0, 1.0, room.w);
+      if (room.x > 0.0 && kind > 0.62 && kind < 0.82 && fract(h.x * 41.7) < 0.5) room = vec4(0.12, 0.7, 1.0, room.w);
       // Little gets through drawn curtains and blinds, nothing through a shutter that is down.
       float hangs = glassHash(cell * 2.3 + side + 17.7);
       float open = hangs > 0.38 && hangs < 0.5 ? 0.5 * (1.0 - room.w) : (hangs > 0.3 && hangs < 0.38 ? 0.4 : 1.0) * (1.0 - 0.85 * room.w);
+      // Or a blind behind the glass (glassBlind), which hangs down from the window's head.
+      if (h.z <= 0.25) open *= 1.0 - 0.8 * min(1.0, (0.9 + 1.4 * fract(h.z * 13.0)) / max(pane.w, 0.1));
       vec3 light = eveningLamp(room.y) * room.x + (room.z > 0.5 ? eveningScreen(h.y, spillTime) * 2.0 : vec3(0.0));
       vSpill = light * spill.z * open * eveningGlow(spillNight) * spillNear(transformed);`);
 
@@ -48,17 +50,19 @@ export async function modelWindowLight(models: readonly THREE.Object3D[], ground
     if (!glass.length) continue;
     const middle = new THREE.Box3().setFromObject(model).getCenter(new THREE.Vector3());
     for (const mesh of glass) {
-      const { position, aPane, aPaneWidth } = mesh.geometry.attributes;
+      const { position, normal, aPane, aPaneWidth } = mesh.geometry.attributes;
       const n = position.count;
       const xyz = new Float32Array(n * 3);
       const at = new Float32Array(n * 4);
+      const shade = new Float32Array(n * 3);
       for (let i = 0; i < n; i++) {
         v.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld).toArray(xyz, i * 3);
         v.fromBufferAttribute(aPane, i).applyMatrix4(mesh.matrixWorld).toArray(at, i * 4);
         at[i * 4 + 3] = aPane.getW(i);
+        v.fromBufferAttribute(normal, i).transformDirection(mesh.matrixWorld).toArray(shade, i * 3);
       }
       const index = mesh.geometry.index?.array ?? Uint32Array.from({ length: n }, (_, i) => i);
-      for (const p of panesOf(xyz, index, at, aPaneWidth.array, middle.x, middle.z)) {
+      for (const p of panesOf(xyz, index, at, aPaneWidth.array, middle.x, middle.z, shade)) {
         if (performance.now() - since > 6) {
           await between();
           since = performance.now();
@@ -80,7 +84,7 @@ export async function modelWindowLight(models: readonly THREE.Object3D[], ground
         list.forEach(({ side, out, light }, i) => {
           s.pos.push(p.x - p.nz * side + p.nx * out, high[Math.floor(i / SPILL_ACROSS)] + 0.03, p.z + p.nx * side + p.nz * out);
           s.pane.push(p.x, p.y, p.z, p.h);
-          s.spill.push(-p.nx, -p.nz, light * SHARE);
+          s.spill.push(-p.sx, -p.sz, light * SHARE);
         });
         for (let j = 0; j + 1 < SPILL_OUT.length; j++) {
           for (let i = 0; i + 1 < SPILL_ACROSS; i++) {

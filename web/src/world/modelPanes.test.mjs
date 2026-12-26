@@ -35,3 +35,15 @@ test('small panes and glass lying flat are left out', () => {
   assert.equal(read(pane(0, 1, 1, 1.3, 5)).length, 0);
   assert.equal(read([[0, 3, 0], [0, 3, 2], [2, 3, 2]]).length, 0);
 });
+
+test('the way the glass is shaded comes along, turned out of the house too', () => {
+  const corners = pane(-1, 1, 1, 2.2, 5);
+  const xyz = corners.flat();
+  const index = corners.map((_, i) => i);
+  const { at, width } = paneRooms(xyz, index);
+  const inward = corners.flatMap(() => [-0.24, 0, -0.97]); // 14 degrees off, and pointing into the house
+  const [p] = panesOf(xyz, index, at, width, 0, 0, inward);
+  assert.ok(Math.abs(p.nz - 1) < 1e-6 && Math.abs(p.sx - 0.24) < 0.01 && Math.abs(p.sz - 0.97) < 0.01);
+  const [plain] = panesOf(xyz, index, at, width, 0, 0);
+  assert.deepEqual([plain.sx, plain.sz], [plain.nx, plain.nz]);
+});

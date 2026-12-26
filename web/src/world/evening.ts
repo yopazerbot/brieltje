@@ -55,10 +55,10 @@ vec4 eveningRoom( float seed, float home, float upper, float night, float power,
   float vary = evHash( n + 13.9 );
   float burn = kind < 0.5 ? mix( 0.75, 1.3, vary ) : kind < 0.74 ? mix( 0.2, 0.5, vary ) : mix( 1.4, 2.1, vary );
   float white = kind < 0.5 ? 0.3 * vary : kind < 0.74 ? 0.0 : kind < 0.93 ? 0.5 : 1.0;
-  // A television downstairs in one lit room in six, with little else on.
+  // A television downstairs in one lit room in six, with hardly a lamp beside it: a deep orange one and the screen's blue made pink.
   float screen = on * step( evHash( n + 17.3 ), 0.17 * ( 1.0 - upper ) );
-  burn *= screen > 0.5 ? 0.3 : 1.0;
-  white = screen > 0.5 ? 0.0 : white;
+  burn *= screen > 0.5 ? 0.1 : 1.0;
+  white = screen > 0.5 ? 0.7 : white;
   // Somebody draws the curtains when it is dark enough for them, most of them upstairs, a third downstairs.
   float late = mix( 0.3, 0.85, evHash( n + 19.1 ) );
   float draws = here * step( evHash( n + home * 5.1 + 23.7 ), mix( 0.34, 0.68, upper ) );

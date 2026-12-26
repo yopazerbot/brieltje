@@ -245,7 +245,7 @@ float grShut = 0.0; // 1 where a roller shutter outside covers the glass: lit by
   #ifdef GLASS_ROOMS
     // Half of the rooms with a screen on the cupboard (glassFurnish) have it on, with little else.
     float grKind = fract( grH.w * 23.7 );
-    if ( grPane && grEve.x > 0.0 && grKind > 0.62 && grKind < 0.82 && fract( grH.x * 41.7 ) < 0.5 ) grEve = vec4( 0.35, 0.0, 1.0, grEve.w );
+    if ( grPane && grEve.x > 0.0 && grKind > 0.62 && grKind < 0.82 && fract( grH.x * 41.7 ) < 0.5 ) grEve = vec4( 0.12, 0.7, 1.0, grEve.w );
   #endif
   vec3 grLamp = eveningLamp( grEve.y ) * grEve.x;
   #ifdef GLASS_STAINED
