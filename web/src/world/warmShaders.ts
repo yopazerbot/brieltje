@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { AskedOnce, lightOf } from './askedOnce';
 
 /**
  * Shaders compiled in the background before their first use. A shader program is compiled when something is first
@@ -44,15 +45,27 @@ interface Programs {
   properties: { get(m: THREE.Material): { currentProgram?: { isReady(): boolean } } };
 }
 
+/** What each renderer was asked for already (world/askedOnce.ts). */
+const askedOf = new WeakMap<THREE.WebGLRenderer, AskedOnce>();
+
 /**
  * `renderer.compileAsync` that leaves the page alone: three asks at once whether the programs are ready, and that
  * question waits in the browser's graphics process behind the translating of all of them (up to 2.5 s for the world's
  * 130 on a first visit, the start screen standing still). Here the question comes after `done`, a wait that doesn't
- * stop the page (startWarm.ts chipDone).
+ * stop the page (startWarm.ts chipDone). Only what wasn't asked for before is (world/askedOnce.ts); what was is waited
+ * for all the same.
  */
 export function compileWaiting(renderer: THREE.WebGLRenderer, root: THREE.Object3D, camera: THREE.Camera, scene: THREE.Scene, done: () => Promise<unknown>): Promise<void> {
-  const left = renderer.compile(root, camera, scene) as Set<THREE.Material>; // at once: the caller's target is set now
   const { properties } = renderer as unknown as Programs;
+  let once = askedOf.get(renderer);
+  if (!once) askedOf.set(renderer, (once = new AskedOnce((m) => !properties.get(m).currentProgram)));
+  const { fresh, known } = once.take(root, lightOf(renderer, scene, root, camera));
+  const part = { // stands for `root`: only the new things of it, and its own lights
+    traverse: (look: (o: THREE.Object3D) => void) => fresh.forEach(look),
+    traverseVisible: (look: (o: THREE.Object3D) => void) => void (root !== scene && root.traverseVisible(look)),
+  } as unknown as THREE.Object3D;
+  const left = renderer.compile(part, camera, scene) as Set<THREE.Material>; // at once: the caller's target is set now
+  for (const m of known) left.add(m);
   return (async () => {
     await done();
     for (;;) {
