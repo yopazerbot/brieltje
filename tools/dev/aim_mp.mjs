@@ -1,5 +1,5 @@
 // Two players together on a throwaway game server, through a dev server whose proxy points at it
-// (API_PORT=<server port> npx vite --port <n>): Alice takes the sniper rifle from the roof terrace and
+// (API_PORT=<server port> npx vite --port <n>): Alice takes her sniper rifle where she landed and
 // aims; Bob, 14 m off at her height, watches. Checks that Bob's page hears that she aims and that she stops (the
 // `aim` flag, shared/wire.mjs), that her scope glints for him only while it points his way, that he sees
 // the tracer of her shot, and
@@ -7,7 +7,7 @@
 //   node tools/dev/aim_mp.mjs --url http://localhost:5391/ --ports 9864,9865 [--out <folder>]
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { landed, launch, localOnly, options } from './cdp.mjs';
+import { landed, launch, localOnly, options, ownEyes } from './cdp.mjs';
 
 const o = options({ url: 'http://localhost:5391/', ports: '9864,9865', out: '' });
 localOnly(o.url, '--url'); // two players join: a throwaway server on this computer only
@@ -22,11 +22,12 @@ const ok = (name, pass, extra = '') => {
 async function player(port, name) {
   const b = await launch({ port, width: 1000, height: 560 });
   console.log(name, 'browser PID:', b.pid);
+  await ownEyes(b);
   await b.send('Page.addScriptToEvaluateOnNewDocument', { source: "localStorage.setItem('briel.graphics','low');localStorage.setItem('briel.lang','en');localStorage.setItem('briel.look','b0s3o0c4');localStorage.setItem('briel.spawn','house');" });
   const url = new URL(o.url);
   url.searchParams.set('nobake', '');
   await b.send('Page.navigate', { url: url.href });
-  await b.waitFor("!!document.querySelector('#choose-kbm')");
+  await b.waitFor("!!document.querySelector('#choose-kbm')", 120000);
   await b.sleep(6000); // the dev build attaches the start screen's handlers late
   await b.evaluate(`(() => {
     const n = document.querySelector('#nick'); n.value = '${name}'; n.dispatchEvent(new Event('input', { bubbles: true }));
@@ -66,7 +67,8 @@ try {
     }
     ok(what, false, JSON.stringify(s));
   };
-  // Alice: onto the roof terrace, over the sniper rifle lying there (the server lets her move at a run, so ask until she has it).
+  // Alice takes the sniper rifle: everybody starts with it, so she stays where she landed. (Put on the roof terrace, where one lies,
+  // she was there on her own page only: the server lets nobody through the house, and Bob saw her elsewhere.)
   await alice.evaluate(`(() => {
     const w = briel.weapon;
     const update = w.update.bind(w);
@@ -74,22 +76,20 @@ try {
     w.update = (dt, moving, aiming, look) => update(dt, moving, window.aimTest, look);
   })()`, false);
   for (let i = 0; i < 30 && (await alice.evaluate('briel.weapon.current', false)) !== 'sniper'; i++) {
-    await alice.evaluate(`(() => {
-      const spot = briel.pickups.spots.find((s) => s.w === 'sniper');
-      briel.player.place(spot.x, spot.z, spot.y, 0, 0);
-      briel.weapon.select('sniper');
-    })()`, false);
+    await alice.evaluate("briel.weapon.select('sniper'), 0", false);
     await alice.sleep(1000);
   }
   ok('Alice has the sniper rifle', (await alice.evaluate('briel.weapon.current', false)) === 'sniper');
   await until('Bob sees her with it, not aiming', (s) => s.armed && s.w === 'sniper' && !s.aim);
-  // Bob: 14 m off at her height (hovering, as the house rules allow), looking at her.
+  // Bob: 14 m off at her height (hovering, as the house rules allow), looking at her. The server takes him there at a run, so
+  // ask until her page has him there (his own puts him there at once, and he is set back).
+  const his = () => alice.evaluate('(() => { const a = [...briel.avatars.avatars.values()][0]; return a?.latest ? { x: a.latest.x, z: a.latest.z } : null; })()', false);
   const at = await alice.evaluate('({ x: briel.player.x, y: briel.player.feet, z: briel.player.z })', false);
   for (let i = 0; i < 30; i++) {
-    await bob.evaluate(`briel.player.flying = true; briel.player.place(${at.x + 14}, ${at.z}, ${at.y}, Math.PI / 2, 0)`, false);
+    await bob.evaluate(`briel.player.place(${at.x + 14}, ${at.z}, ${at.y}, Math.PI / 2, 0); briel.player.flying = true`, false); // in this order: being placed ends a flight
     await bob.sleep(700);
-    const b = await bob.evaluate('({ x: briel.player.x, z: briel.player.z })', false);
-    if (Math.abs(b.x - (at.x + 14)) < 1) break;
+    const h = await his();
+    if (h && Math.hypot(h.x - (at.x + 14), h.z - at.z) < 1) break;
   }
   let b = await bob.evaluate('({ x: briel.player.x, y: briel.player.feet, z: briel.player.z })', false);
   // Alice aims, looking away from Bob: he hears of it, and sees no glint.

@@ -17,6 +17,7 @@ import { muzzleFlash } from '../world/effects';
 import { hitBoxMaterial } from '../world/hitBox';
 import { figureShadowMesh } from '../world/figureShadows';
 import { handsUp } from './handsUp';
+import { scopeOnYou } from './scopeGlint';
 import { signShare, solid, view } from './seeThrough';
 import type { Blow } from './limp';
 import { standApart } from './apart';
@@ -1094,8 +1095,8 @@ export class Avatars {
       const lookX = -Math.sin(yaw) * Math.cos(pitch);
       const lookY = Math.sin(pitch);
       const lookZ = -Math.cos(yaw) * Math.cos(pitch);
-      const atYou = !!eye && alive && t.aim && t.w === 'sniper' && !t.d && far > 12 && a.root.visible
-        && (lookX * (eye.x - x) + lookY * (eye.y - y - 1.55) + lookZ * (eye.z - z)) / far > 0.996; // within 5 degrees
+      const you = view.you ?? eye; // filmed from behind it is you they aim at, not the camera
+      const atYou = !!you && alive && t.aim && t.w === 'sniper' && !t.d && a.root.visible && scopeOnYou(x, y, z, lookX, lookY, lookZ, you);
       if (atYou && !a.glint) {
         a.glint = new THREE.Sprite((glintMat ??= new THREE.SpriteMaterial({ map: glintTexture(), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }))); // one material for every player's glint
         a.glint.userData.ignoreRay = true;
