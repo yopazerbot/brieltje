@@ -16,7 +16,7 @@ import { gearSound } from './sounds';
  * smokes. When its rounds are gone it clicks on nothing, sinks, folds and falls over, and is gone.
  *
  * One small lamp on its head says whose it is by its colour (green yours, red the other side's) and how it is by its
- * rhythm: ready, slow as breathing; firing, steady; nearly empty, two short blinks and a rest (yours amber then).
+ * rhythm: ready, slow as breathing (the other side's: a short blink each second); firing, steady; nearly empty, two short blinks and a rest (yours amber then).
  *
  * Numbers as tools/gear/turret.py has them, in the game's axes: the gun along -z, right +x, up +y.
  */
@@ -475,6 +475,7 @@ export class TurretView {
       : t.age < LOOT.turretArm / 1000 ? 0
       : low ? (beat < 0.16 || (beat > 0.34 && beat < 0.5) ? 1 : 0.05)
       : t.since < 0.6 ? 1
+      : !t.friend ? (t.age % 1.1 < 0.14 ? 1 : 0.12) // the other side's: a short blink, for who can't tell red from green
       : 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(t.age * 1.9)) ** 2;
     barrel.paint = t.paint;
     barrel.open = look.open;
@@ -483,7 +484,8 @@ export class TurretView {
     assemble(this.batch, root, s, this.batch.level(t.at.x, t.at.y, t.at.z), look, lamp, barrel);
     if (lamp.glow > 0.06) {
       v.set(0, 0.074, 0).applyMatrix4(M[3]);
-      this.glow.put(Glow.glint, v.x, v.y, v.z, 0.06, 0.06, !t.friend ? THEIRS : low ? WARM : OURS, lamp.glow * (0.18 + 0.75 * mood.night));
+      const from = 0.05 + 0.011 * v.distanceTo(eye); // as large on the screen from afar: whose it is and how it is
+      this.glow.put(Glow.glint, v.x, v.y, v.z, from, from, !t.friend ? THEIRS : low ? WARM : OURS, lamp.glow * (0.22 + 0.9 * mood.night));
     }
     // Its fire on the ground before it: warm and steady while it shoots quickly (world/shotLight.ts), more of it at night.
     const warm = Math.max(t.light.flame, 0.7 * t.light.warmth) * (1 - t.paint);

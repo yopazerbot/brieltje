@@ -64,11 +64,11 @@ def polewood():
     # `tone`: 0 a pale young tree split this week, 0.5 one that lay a season, 1 an old grey one, lichen on its bark.
     tone, streak = rgb.outputs["Green"], smooth(nt, along, 0.40, 0.66)
     young, lain = smooth(nt, tone, 0.0, 0.5), smooth(nt, tone, 0.5, 1.0)
-    hewn = mix(nt, srgb("#b8a684"), srgb("#8c7852"), streak)
+    hewn = mix(nt, srgb("#b2a68f"), srgb("#83755d"), streak)
     hewn = mix(nt, hewn, mix(nt, srgb("#998468"), srgb("#63523a"), streak), young)
     hewn = mix(nt, hewn, mix(nt, srgb("#8f897c"), srgb("#5d574d"), streak), lain)
     hewn = mix(nt, hewn, srgb("#8d8271"), math_(nt, "MULTIPLY", smooth(nt, big, 0.42, 0.68), 0.5))  # greyed where it stood in the weather
-    pale = mix(nt, srgb("#e0cfab"), srgb("#b3986c"), smooth(nt, along, 0.44, 0.72))
+    pale = mix(nt, srgb("#d9ceb8"), srgb("#a8977c"), smooth(nt, along, 0.44, 0.72))
     skin = mix(nt, srgb("#77604a"), srgb("#2c221a"), smooth(nt, split, 0.42, 0.60))
     skin = mix(nt, skin, mix(nt, srgb("#7d766b"), srgb("#38332d"), smooth(nt, split, 0.42, 0.60)), lain)
     skin = mix(nt, skin, mix(nt, srgb("#8c8272"), srgb("#97a083"), lain), math_(nt, "MULTIPLY", smooth(nt, mid, 0.52, 0.70), mixf(nt, 0.45, 0.75, lain)))

@@ -156,8 +156,8 @@ const eye = new THREE.Vector3();
 export class GearBatch {
   readonly mesh: THREE.BatchedMesh;
   /** m from the eye within which a thing is drawn in full, and past which it is drawn at its lightest */
-  near = 7;
-  far = 18;
+  near = 6;
+  far = 14;
   private readonly ids = new Map<string, number[]>();
   private n = 0;
   private shown = 0;
@@ -182,6 +182,7 @@ export class GearBatch {
     this.fill(0);
     mesh.setColorAt(0, tone.set(0, 0, 0, 1)); // its list of colours is part of the shader
     mesh.sortObjects = false;
+    mesh.perObjectFrustumCulled = false; // else its list goes to the chip anew for the picture and for each shadow map: 32 rows cost twice as much
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.userData.ignoreRay = true; // shots and blasts go through: the server knows of none
     mesh.raycast = () => {};

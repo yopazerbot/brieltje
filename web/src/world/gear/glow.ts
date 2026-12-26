@@ -7,13 +7,13 @@ import * as THREE from 'three';
  */
 
 export const enum Glow { pool, glint, thread }
-const MOST = 160;
+const MOST = 256;
 
 export class GlowSheet {
   readonly mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
   private readonly at = new THREE.InstancedBufferAttribute(new Float32Array(MOST * 4), 4);
   private readonly size = new THREE.InstancedBufferAttribute(new Float32Array(MOST * 4), 4);
-  private readonly color = new THREE.InstancedBufferAttribute(new Float32Array(MOST * 3), 3);
+  private readonly color = new THREE.InstancedBufferAttribute(new Float32Array(MOST * 4), 4);
   private n = 0;
 
   constructor() {
@@ -29,13 +29,13 @@ export class GlowSheet {
       vertexShader: /* glsl */ `
         attribute vec4 aAt; // where, and which kind
         attribute vec4 aSize; // its half width and height; a pool's ground: the normal's x and z
-        attribute vec3 aColor;
+        attribute vec4 aColor; // its light, and how much of what is behind it hides: light alone doesn't show by day on a white wall
         varying vec2 vAt;
-        varying vec3 vColor3;
+        varying vec4 vLight;
         varying float vKind;
         void main() {
           vAt = position.xy;
-          vColor3 = aColor;
+          vLight = aColor;
           vKind = aAt.w;
           vec4 mv;
           if ( aAt.w < 0.5 ) {
@@ -57,26 +57,28 @@ export class GlowSheet {
         }`,
       fragmentShader: /* glsl */ `
         varying vec2 vAt;
-        varying vec3 vColor3;
+        varying vec4 vLight;
         varying float vKind;
         void main() {
           float k;
           if ( vKind < 0.5 ) {
             float r = 1.0 - min( 1.0, dot( vAt, vAt ) );
-            k = r * r;
+            k = r * r * sqrt( r );
           } else if ( vKind < 1.5 ) {
             vec2 a = abs( vAt );
             float core = exp( - 26.0 * dot( vAt, vAt ) );
             k = core + 0.55 * ( exp( - 26.0 * a.x ) * ( 1.0 - a.y ) + exp( - 26.0 * a.y ) * ( 1.0 - a.x ) ) * ( 1.0 - min( 1.0, dot( vAt, vAt ) ) );
           } else {
             float up = 0.5 + 0.5 * vAt.y;
-            k = exp( - 5.0 * vAt.x * vAt.x ) * ( 1.0 - vAt.x * vAt.x ) * smoothstep( 0.0, 0.18, up ) * pow( 1.0 - up, 1.6 );
+            k = exp( - 5.0 * vAt.x * vAt.x ) * ( 1.0 - vAt.x * vAt.x ) * smoothstep( 0.0, 0.18, up ) * pow( max( 0.0, 1.0 - up ), 1.6 );
           }
-          gl_FragColor = vec4( vColor3 * k, 1.0 );
+          gl_FragColor = vec4( vLight.rgb * k, 1.0 );
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
+          gl_FragColor.a = vLight.a * k;
         }`,
-      side: THREE.DoubleSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide, transparent: true, depthWrite: false, premultipliedAlpha: true,
+      blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
     }));
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 1;
@@ -90,13 +92,13 @@ export class GlowSheet {
     this.n = 0;
   }
 
-  /** `w`, `h`: half its width and height (m). `c` times `k` is its light. */
-  put(kind: Glow, x: number, y: number, z: number, w: number, h: number, c: THREE.Color, k: number, normal?: THREE.Vector3): void {
+  /** `w`, `h`: half its width and height (m). `c` times `k` is its light; it hides `hides` (0 to 1) of what is behind it. */
+  put(kind: Glow, x: number, y: number, z: number, w: number, h: number, c: THREE.Color, k: number, normal?: THREE.Vector3, hides = 0): void {
     if (this.n >= MOST || k <= 0.002) return;
     const i = this.n++;
     this.at.setXYZW(i, x, y, z, kind);
     this.size.setXYZW(i, w, h, normal?.x ?? 0, normal?.z ?? 0);
-    this.color.setXYZ(i, c.r * k, c.g * k, c.b * k);
+    this.color.setXYZW(i, c.r * k, c.g * k, c.b * k, hides);
   }
 
   end(): void {

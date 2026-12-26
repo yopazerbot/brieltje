@@ -270,6 +270,13 @@ try {
     await step('Zombies begins', `briel.zombiesSolo.start('church');`, 6000);
     await step('the first wave', '', 9000);
     for (const k of ['ammo', 'scope', 'claymore', 'stakes', 'turret', 'nades', 'medkit', 'armor', 'lull', 'gun', 'rifle', 'laser']) await step(`a drop: ${k}`, `briel.dropLoot('${k}');`, 1300);
+    // What a player sets down: at work, then gone (world/gear/): cases, smoke, splinters, coins.
+    await step('set down', `{ const l = briel.zombiesSolo.state()?.loot, p = briel.player, t = performance.now(), one = (id, u) => ({ id, owner: '__me', x: p.x + u, y: p.feet, z: p.z - 2.5, yaw: 0 });
+      if (l) { l.turrets.set(9e5, { ...one(9e5, -1.5), set: 0, armedAt: t + 1200, rounds: 40, next: 0, target: -1, at: t }); l.rows.set(9e5 + 1, { ...one(9e5 + 1, 0.8), a: -0.9, b: 0.9, wear: 0, up: 3, in: new Set() });
+        l.mines.set(9e5 + 2, { ...one(9e5 + 2, 2.2), armedAt: t + 9e5 }); l.lulls.set(9e5 + 3, { ...one(9e5 + 3, 3), until: t + 9e5 }); } }`, 4000);
+    await step('fired, broken, gone', `{ const r = briel.rewards, p = briel.weapon.camera.position.clone(), l = briel.zombiesSolo.state()?.loot; p.z -= 9;
+      for (let i = 0; i < 12; i++) setTimeout(() => r.fire(9e5, p, 12 - i), i * 160); r.boom(9e5 + 2); r.view?.coins.drop(p.clone().setZ(p.z + 6), 4, p);
+      setTimeout(() => { for (const k of ['turrets', 'rows', 'mines', 'lulls']) for (const id of [...(l?.[k].keys() ?? [])]) if (id >= 9e5) l[k].delete(id); }, 2600); }`, 8000);
     // One that throws cobblestones, its sack, the stone in the air and its pieces: there is none before the fourth wave.
     // (Whoever plays here only stands: it stays well till one has thrown, and begins again when it was caught before this.)
     await step('the sixth wave', `{ const s = briel.zombiesSolo; if ((s.state()?.horde.phase ?? 'over') === 'over') s.start('church'); window.__well = setInterval(() => { briel.combat.hp = 100; }, 50); s.state()?.horde.selectWave(performance.now(), 6, 1); }`, 10000);

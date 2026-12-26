@@ -111,7 +111,7 @@ export class StallDress {
         case 'claymore': mineOnLegs(gear, on(-0.02, 0.15, 1.1), level, look, dark); break;
         case 'armor': gear.put('armor', on(0.08, -0.1, 0.86), level, plain); break;
         case 'gun': weaponsCrate(gear, on(0.02, Math.PI / 2 + 0.06, 0.66), level, plain, 0.12); break;
-        case 'turret': foldedTurret(gear, on(0.10, 0.5, 0.82), level, look); break;
+        case 'turret': foldedTurret(gear, on(0.10, 0.5, 0.70), level, look); break;
       }
     });
   }

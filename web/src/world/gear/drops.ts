@@ -27,6 +27,7 @@ const TAKE = 0.62; // s from being taken until it is gone
 const DOTS = 40; // lights on a playing music box's circle
 const PINK = new THREE.Color('#ff9fd0');
 const WARM = new THREE.Color('#ffdca8');
+const hue = new THREE.Color();
 
 interface Item {
   id: number;
@@ -348,13 +349,16 @@ export class DropsView {
     const lit = (1 - goes) * Math.min(1, i.age * 1.5) * (i.gone >= 0 && !i.hand ? 1 - i.gone / TAKE : 1);
     if (lit <= 0) return;
     const c = this.colors[i.kind], night = mood.night;
-    this.glow.put(Glow.pool, i.at.x, i.at.y, i.at.z, pool * 1.5, pool * 1.5, c, lit * (0.017 + 0.27 * night) * (1 + 0.12 * breathe), i.normal);
+    this.glow.put(Glow.pool, i.at.x, i.at.y, i.at.z, pool * 1.5, pool * 1.5, c, lit * (0.017 + 0.083 * night) * (1 + 0.12 * breathe), i.normal);
     // The glint: once every 3.4 s it goes over it, slowly.
     const beat = ((this.clock / 3.4 + i.phase) % 1 + 1) % 1;
     const shine = Math.exp(-(((beat - 0.5) * 11) ** 2));
     const y = i.at.y + top;
     this.glow.put(Glow.glint, i.at.x + 0.05 * (beat - 0.5), y, i.at.z, 0.11, 0.11, WARM, lit * shine * (0.5 + 1.1 * night));
-    this.glow.put(Glow.thread, i.at.x, y - 0.05, i.at.z, 0.014, 0.62, WARM, lit * (0.03 + 0.42 * night) * (0.8 + 0.2 * breathe + 0.5 * shine));
+    // A thread in its colour over it, so that you know from afar that something lies there and roughly what: light by
+    // night, a tint by day. Within 6 m you see the thing itself.
+    const away = step(6, 13, far);
+    if (away > 0) this.glow.put(Glow.thread, i.at.x, y - 0.05, i.at.z, 0.014, 0.75, hue.copy(c).lerp(WARM, 0.35 * night), lit * away * (0.62 * (1 - night) + 0.5 * night) * (0.85 + 0.15 * breathe + 0.4 * shine * night), undefined, lit * away * 0.8 * (1 - night));
   }
 
   /** The bundles of stakes, into the wood's batch. */
@@ -397,12 +401,12 @@ export class DropsView {
     look.glow = 0.06 + 0.4 * mood.night;
     musicBoxOpen(this.gear, M[0], this.gear.level(l.at.x, l.at.y, l.at.z), look, open, l.age * 2.4);
     const k = end * step(0.3, 1.2, l.age);
-    this.glow.put(Glow.pool, l.at.x, l.at.y, l.at.z, 1.1, 1.1, WARM, k * (0.06 + 0.22 * mood.night), l.normal);
+    this.glow.put(Glow.pool, l.at.x, l.at.y, l.at.z, 1.1, 1.1, WARM, k * (0.05 + 0.15 * mood.night), l.normal);
     if (eye.distanceTo(l.at) > 60) return;
     // How far it reaches: a ring of soft lights on the ground, a slow wave going round it with the tune.
     l.dots.forEach((d, i) => {
       const wave = 0.5 + 0.5 * Math.sin((i / DOTS) * Math.PI * 8 - l.age * 1.8);
-      this.glow.put(Glow.pool, d.at.x, d.at.y, d.at.z, 0.20, 0.20, PINK, k * (0.10 + 0.28 * mood.night) * (0.45 + 0.75 * wave), d.n);
+      this.glow.put(Glow.pool, d.at.x, d.at.y, d.at.z, 0.20, 0.20, PINK, k * (0.09 + 0.19 * mood.night) * (0.45 + 0.75 * wave), d.n);
     });
   }
 }
