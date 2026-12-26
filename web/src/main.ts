@@ -850,6 +850,7 @@ groundShade.apply(grassMat, 0.35, true);
 patchFarLand(grassMat, renderer, () => tiles.drawDistance);
 patchMeadowLook(grassMat); // patches of drier and damper grass at the scale of a field (world/meadowLook.ts)
 const farTrees = new FarTrees(renderer, house.ground); // and its tree lines stood up (Medium and up, applyQuality)
+let trackAhead: ((x: number, z: number) => void) | null = null; // on a phone and Low: still to be laid
 const trailMod = import('./world/trail').catch(() => null); // the track in the woods (world/trail.ts), laid with the village
 /** The farm tracks' ruts in the ground's shading (the lawn beside them), a square of the map at a time. `all`: with those laid before. */
 const layRuts = (ruts: typeof ringRuts, all = ruts) => {
@@ -6155,6 +6156,7 @@ renderer.setAnimationLoop((now: number) => {
   if (mapTimer === 0 || !phone) minimap.draw(player.x, player.feet, player.z, minimap.heading(camera)); // it turns with every picture
   horizon.position.x = camera.position.x;
   horizon.position.z = camera.position.z;
+  if (Car.inPlay) trackAhead?.(camera.position.x, camera.position.z);
   tiles.update(dt, camera.position);
   houseDetail?.update(camera.position, quality !== 'low');
   undergrowth.update(camera.position);
@@ -6256,6 +6258,7 @@ function churchOpened({ church: c, indoors }: ChurchRooms): void {
 /** Resolved once play has begun (loaded). */
 let playBegun = () => {};
 const playing = new Promise<void>((r) => (playBegun = r));
+void playing.then(() => setTimeout(() => (Car.inPlay = true), 1000)); // the camera is with you by then
 // Zombies picked on the start screen (src/ui/startFlow.ts): alone, the game at its place at once, on the ground (as
 // the Play tab's button starts it; never from the air, should a drop have begun); a room just opened, how to start
 // it once the friends are in.
@@ -6525,11 +6528,18 @@ async function buildVillage(): Promise<void> {
   const ruts = trackMod?.takeRuts(drawn) ?? []; // the farm tracks as worn ruts
   const trail = await trailMod;
   if (trail) {
-    const track = new trail.Trail(groundShade, renderer, house.ground, trackMod?.loam ?? null);
-    await track.build((mesh, reach) => {
+    const light = phone || quality === 'low'; // laid only once you come near (world/trail.ts)
+    const track = new trail.Trail(groundShade, renderer, house.ground, trackMod?.loam ?? null, light);
+    const lay = (mesh: THREE.Object3D, reach: number) => {
       tiles.group.add(mesh);
       tiles.track(mesh, undefined, reach);
-    }, between);
+    };
+    if (!light) await track.build(lay, between);
+    else trackAhead = (x, z) => {
+      if (!track.near(x, z)) return;
+      trackAhead = null;
+      void track.build((mesh, reach) => void precompile(mesh).then(() => lay(mesh, reach)), () => new Promise((r) => setTimeout(r, 30))); // a stretch at a time between the frames
+    };
     world.addPrisms(track.solids);
     undergrowth.addBare(trail.trailRings());
   }

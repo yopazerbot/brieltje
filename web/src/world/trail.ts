@@ -13,12 +13,14 @@ import { terrain } from './terrain';
  * deck, the plank bridge, the bikes' narrow planks, drop and log, stakes with a rope along the outside of the bends and
  * boards with an arrow. No shader of its own.
  *
- * In stretches of STRETCH m, each drawn within SEEN m. A phone and Low get the earth with fewer corners and without the
- * loam's shader: plain soil in the middle.
+ * In stretches of STRETCH m, each drawn within SEEN m. A phone gets the earth with fewer corners and without the loam's
+ * shader: plain soil in the middle. A phone and Low have it laid only once you come within LAY m of it, its wood with fewer
+ * sides, no clods and no torn roots: in memory it was 6.9 MB for the chip and as much again for the page, for everyone (26 Dec 2026).
  */
 
 const STRETCH = 42;
 export const SEEN = 240;
+const LAY = 270;
 /** Metres the drawn earth lies over the ground everyone stands on, and the loam over that. */
 const OVER = 0.004;
 const LOAM = 0.006;
@@ -64,6 +66,7 @@ const own = (k: number, salt = 0) => {
 };
 
 const _n = new THREE.Vector3();
+const _at = new THREE.Vector2();
 
 function geometryOf(s: Sheet, attribute: string, size: number): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
@@ -87,10 +90,19 @@ export class Trail {
   /** What stands in the way of walking, riding and shots: the gate's posts, the rack, the boards' posts (blocks for World.addPrisms) */
   readonly solids: { m: string; n: string; y0: number; y1: number; p: [number, number][][] }[] = [];
 
-  /** `ground`: the flat ground's height. `loam`: the farm tracks' trodden earth (world/farmTracks.ts); null: the simple version. */
-  constructor(private shade: GroundShade, private renderer: THREE.WebGLRenderer, private ground: number, private loam: typeof import('./farmTracks').loam | null) {
+  /** `ground`: the flat ground's height. `loam`: the farm tracks' trodden earth (world/farmTracks.ts); null: the simple version. `light`: its wood for a phone and Low. */
+  constructor(private shade: GroundShade, private renderer: THREE.WebGLRenderer, private ground: number, private loam: typeof import('./farmTracks').loam | null, private light = false) {
     this.group.name = 'trail';
+    this.timber(new Woodwork((x, z) => this.y(x, z), this.solids, null)); // what stands in the way is there before any of it is drawn
   }
+
+  /** Whether (x, z) is near enough for it to be laid (a phone and Low). */
+  near(x: number, z: number): boolean {
+    if (this.box.isEmpty()) for (let s = 0, l = trailLine('loop'); s < l.long; s += 8) this.box.expandByPoint(_at.set(...(l.at(s).slice(0, 2) as [number, number])));
+    return this.box.distanceToPoint(_at.set(x, z)) < LAY;
+  }
+
+  private readonly box = new THREE.Box2();
 
   /** Builds it, a stretch at a time; `breathe` lets a frame go by between two of them, `lay` takes each finished mesh. */
   async build(lay: (mesh: THREE.Object3D, reach: number) => void, breathe: () => Promise<void>): Promise<void> {
@@ -133,7 +145,10 @@ export class Trail {
         await breathe();
       }
     }
-    for (const mesh of this.timber()) this.add(mesh, lay);
+    const wood = new Woodwork((x, z) => this.y(x, z), [], this.light);
+    this.timber(wood);
+    await breathe();
+    for (const mesh of wood.meshes()) this.add(mesh, lay);
   }
 
   private add(mesh: THREE.Object3D, lay: (mesh: THREE.Object3D, reach: number) => void): void {
@@ -266,8 +281,7 @@ export class Trail {
 
   // ------------------------------------------------------------------------------------------------ what is made of wood
 
-  private timber(): THREE.Mesh[] {
-    const w = new Woodwork((x, z) => this.y(x, z), this.solids);
+  private timber(w: Woodwork): void {
     const loop = trailLine('loop');
     const side = trailLine('side');
     for (const [line, on] of [[loop, ON_LOOP], [side, ON_SIDE]] as const) {
@@ -286,7 +300,6 @@ export class Trail {
     w.gate(loop, 2.2);
     w.start(this.ground);
     w.quads();
-    return w.meshes();
   }
 }
 
@@ -335,7 +348,8 @@ class Woodwork {
   /** The clods: small, so drawn only near. */
   private small: THREE.BufferGeometry[] = [];
   private seed = 0;
-  constructor(private earth: (x: number, z: number) => number, private solids: Trail['solids']) {}
+  /** `light`: fewer sides, nothing small (a phone, Low); null: nothing is made, only `solids` filled. */
+  constructor(private earth: (x: number, z: number) => number, private solids: Trail['solids'], private light: boolean | null) {}
 
   /** Parts by where they are, so each stretch of it is a mesh of its own. */
   private put(g: THREE.BufferGeometry): void {
@@ -371,6 +385,7 @@ class Woodwork {
    */
   private board(a: V3, b: V3, wide: number, thick: number, side: THREE.Vector3, colour?: string): void {
     const k = this.seed++;
+    if (this.light === null) return;
     const [p, q] = [new THREE.Vector3(...a), new THREE.Vector3(...b)];
     const along = q.clone().sub(p);
     const long = along.length();
@@ -382,8 +397,9 @@ class Woodwork {
     const g = new Solid();
     // The top in five strips of grain, its long edges rounded off a little.
     const edge = Math.min(0.012, wide * 0.12);
-    const cuts = [-wide / 2, -wide / 2 + edge, -wide * 0.22, wide * 0.02, wide * 0.24, wide / 2 - edge, wide / 2];
-    const steps = Math.max(1, Math.round(long / 0.9));
+    const e = thick / 2 - edge;
+    const cuts = this.light ? [-wide / 2, wide * 0.02, wide / 2] : [-wide / 2, -wide / 2 + edge, -wide * 0.22, wide * 0.02, wide * 0.24, wide / 2 - edge, wide / 2];
+    const steps = this.light ? 1 : Math.max(1, Math.round(long / 0.9));
     const at = (u: number, v: number, up: number): V3 => {
       const o = p.clone().addScaledVector(along, u).addScaledVector(across, v).addScaledVector(over, up);
       return [o.x, o.y, o.z];
@@ -395,12 +411,11 @@ class Woodwork {
     for (let i = 0; i + 1 < cuts.length; i++) {
       for (let j = 0; j < steps; j++) {
         const [u0, u1] = [(j / steps) * long, ((j + 1) / steps) * long];
-        const [h0, h1] = [i === 0 ? thick / 2 - edge : thick / 2, i === cuts.length - 2 ? thick / 2 - edge : thick / 2];
+        const [h0, h1] = this.light ? [e, e] : [i === 0 ? e : thick / 2, i === cuts.length - 2 ? e : thick / 2];
         g.quad(at(u0, cuts[i], h0), at(u0, cuts[i + 1], h1), at(u1, cuts[i + 1], h1), at(u1, cuts[i], h0), over, base, tone(i, j), tone(i, j + 1));
       }
     }
     const low = -thick / 2;
-    const e = thick / 2 - edge;
     g.quad(at(0, -wide / 2, low), at(0, -wide / 2, e), at(long, -wide / 2, e), at(long, -wide / 2, low), across.clone().negate(), base, 0.7);
     g.quad(at(0, wide / 2, low), at(0, wide / 2, e), at(long, wide / 2, e), at(long, wide / 2, low), across, base, 0.7);
     g.quad(at(0, -wide / 2, low), at(0, wide / 2, low), at(0, wide / 2, e), at(0, -wide / 2, e), along.clone().negate(), base, 0.58);
@@ -412,6 +427,8 @@ class Woodwork {
   /** A round pole from a to b, `r0` m thick at a and `r1` at b (its radius). */
   private pole(a: V3, b: V3, r0: number, r1: number, colour: string, sides = 9, rough = 0.05): void {
     const k = this.seed++;
+    if (this.light === null) return;
+    if (this.light) sides = Math.max(5, Math.round(sides * 0.6));
     const [p, q] = [new THREE.Vector3(...a), new THREE.Vector3(...b)];
     const along = q.clone().sub(p);
     const long = along.length();
@@ -419,7 +436,7 @@ class Woodwork {
     const u = new THREE.Vector3().crossVectors(along, Math.abs(along.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0)).normalize();
     const v = new THREE.Vector3().crossVectors(along, u);
     const base = new THREE.Color(colour).multiplyScalar(0.88 + 0.24 * own(k, 1));
-    const rows = Math.max(1, Math.round(long / 0.5));
+    const rows = Math.max(1, Math.round(long / (this.light ? 2 : 0.5)));
     const g = new Solid();
     const ring = (i: number, s: number): [V3, THREE.Vector3] => {
       const t = i / rows;
@@ -436,7 +453,7 @@ class Woodwork {
         g.quad(a0, a1, b1, b0, n0.clone().add(n1).normalize(), base, tone, tone, [n0, n1, n1, n0]);
       }
     }
-    for (const [i, out] of [[0, along.clone().negate()], [rows, along]] as const) {
+    if (!this.light || Math.max(r0, r1) > 0.045) for (const [i, out] of [[0, along.clone().negate()], [rows, along]] as const) {
       const o = i ? q : p;
       for (let s = 0; s < sides; s++) g.tri([o.x, o.y, o.z], ring(i, s)[0], ring(i, s + 1)[0], out, new THREE.Color('#b59a72'), 0.8 + 0.2 * (s % 2));
     }
@@ -509,7 +526,7 @@ class Woodwork {
       const i = this.seed;
       const lean = 0.5 * (own(i, 31) - 0.5);
       let was: V3 | null = null;
-      for (let t = -line.half - 0.9; t <= line.half + 0.95; t += 0.3) {
+      for (let t = -line.half - 0.9; t <= line.half + 0.95; t += this.light ? 0.6 : 0.3) {
         const s = u + lean * 0.35 * t + 0.07 * Math.sin(t * 2.3 + i);
         const [x, z, dx, dz] = line.at(s);
         const [px, pz] = [x - dz * t, z + dx * t];
@@ -538,6 +555,7 @@ class Woodwork {
 
   /** Roots cut through by the spade, sticking out of a bank's back. */
   torn(line: TrailLine, a: number, b: number, side: 1 | -1): void {
+    if (this.light !== false) return;
     for (let s = a; s < b; s += 0.9 + 1.7 * own(s, 61)) {
       const [x, z, dx, dz] = line.at(s);
       const t = side * (HALF + 0.9 + 0.35 + 0.35 * own(s, 62));
@@ -554,6 +572,7 @@ class Woodwork {
 
   /** Clods the wheels threw out, along the edges: most in the bends and behind a jump. */
   crumbs(line: TrailLine): void {
+    if (this.light !== false) return;
     const dark = new THREE.Color('#4d3a28');
     let g = new Solid();
     let some = 0;

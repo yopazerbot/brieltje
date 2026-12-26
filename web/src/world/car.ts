@@ -724,6 +724,20 @@ export class Car {
       });
     }
     cars.add(this);
+    if (spec.quad && !fineDetail) this.waits = () => this.fetchModel(own);
+    else this.fetchModel(own);
+    this.update(0, true);
+  }
+
+  /** Its model still to be fetched: a quad's on a phone and on Low, once you come near (they stand in the wood, where few go). */
+  private waits: (() => void) | null = null;
+  /** Play has begun (main.ts): the start screen's own view of the village fetches none. */
+  static inPlay = false;
+
+  /** Fetches its model and puts it together, in its own paint and lamps (`own`). */
+  private fetchModel(own: Record<string, THREE.Material>): void {
+    const { spec } = this;
+    const street = spec.model.startsWith('proc:street-');
     void modelCopy(spec.model).then((scene) => {
       if (this.gone) return;
       // The simple copy goes straight on the body, hidden until the car is far off; its lamps aren't the lamps' spots.
@@ -765,7 +779,6 @@ export class Car {
       this.wheels = wheels;
       this.dress();
     }, () => {});
-    this.update(0, true);
   }
 
   /** An everyday car's windows in a glass of its own, which can crack (the traffic's is shared: world/traffic.ts). */
@@ -1437,6 +1450,10 @@ export class Car {
   update(dt: number, local: boolean, eye?: THREE.Vector3): void {
     const away = eye ? (this.x - eye.x) ** 2 + (this.z - eye.z) ** 2 : 0;
     this.close = local || away < HEARD * HEARD;
+    if (this.waits && Car.inPlay && eye && (fineDetail || away < (DRAW + 70) ** 2)) {
+      this.waits();
+      this.waits = null;
+    }
     this.group.visible = this.ready && !this.away && !this.taken && away < DRAW * DRAW;
     // Far off, the simple copy instead of the full model (a little nearer again before it swaps back).
     const farOn = !!this.far && away > (this.farOn ? FAR_IN * FAR_IN : FAR_OUT * FAR_OUT);
