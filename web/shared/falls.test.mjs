@@ -429,6 +429,24 @@ test('uneven pictures: down onto a slope that faces them and on up it at a run, 
   }
 });
 
+test('down, off with a jump at once and down from the next edge: two falls, with few messages as well', () => {
+  // (Half the messages of a page of before, lost: a few of those falls still go unseen.)
+  for (const [through, every] of [[false, 1], [true, 1], [true, 2]]) {
+    let missed = 0, n = 0;
+    for (const first of [4, 6]) for (const then of [4, 7]) for (const [fps, uneven] of [[60, 0], [60, 0.5], [30, 0], [30, 0.5], [20, 0.25]]) for (let seed = 1; seed <= 12; seed++) {
+      let t = 0, at = 0;
+      const got = seen(page((dt, s) => {
+        t += dt;
+        if (t < 0.5 || at === 2) return;
+        if (drops(dt, s, at ? 0 : then) && ++at === 1) s.vy = 3.13;
+      }, { fps, uneven, seed, y: then + first, seconds: 7, through, keep: (k) => k % every === 0 }));
+      n += 2;
+      missed += 2 - got.filter((m) => m > 3.4).length;
+    }
+    assert.ok(missed <= n * 0.02, `one message in ${every}, ${through}: ${missed} of ${n}`);
+  }
+});
+
 test('a trampoline on a slow page: nothing with even pictures, and hardly ever anything with uneven ones', () => {
   for (const through of [false, true]) for (const [uneven, most] of [[0, 0], [0.25, 0.03], [0.5, 0.05], [0.8, 0.08]]) {
     let hurt = 0, n = 0;

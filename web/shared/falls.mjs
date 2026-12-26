@@ -123,7 +123,7 @@ function fell(s, i, real, single) {
     const rest = s[k].y + CM + deep((max + PICTURE / 2) / 1000);
     // By the clock itself so long on the curve is enough: over a rail they go down with some speed already, and what a silence hid nobody knows.
     if (i - k >= 3 && lo <= rest) found = { from: k, lo, hi: Math.min(hi, rest), up: Math.min(hi, rest) + CM };
-    else if (i - k >= 6 && whole && most >= LEAST) found = { from: k, lo, hi, up: hi + BRUSH };
+    else if (i - k >= 4 && whole && most >= LEAST) found = { from: k, lo, hi, up: hi + BRUSH };
     if (!k) break;
     least += min;
     most += max;
@@ -184,13 +184,16 @@ export class FallWatch {
     const hit = this.hit;
     if (hit) {
       hit.n++;
-      const up = this.rise();
+      const up = this.rise(), { rose, stood } = hit;
+      hit.rose ||= w < -0.6;
+      hit.stood ||= w < 0.35 * hit.v;
       if (w >= 0.75 * hit.v && !hit.sure) this.hit = null; // it went on: one slow picture
       else if ((w < -THROWN && this.sinking(THROW_MS) < -THROWN) || (hit.mat > 0 && up > MAT.over)) this.drop(); // a trampoline
       else if (hit.n < 2 || w < -THROWN || (w < -0.6 && up < MAT.over && (hit.mat > 0 || (hit.mat > -2 && hit.n < 10)))) hit.w = w; // (or on their way up, and it may be one yet)
       // The same way twice: standing still, running on over a slope, or jumping off again, slower and slower up. (Or never the
-      // same for ten positions, on a stair: they are down.)
-      else if (hit.n >= 10 || (w - hit.w > -0.5 && w - hit.w < 0.12 * hit.v)) return this.landed(w);
+      // same for ten positions, on a stair: they are down.) So they are once they came up and go down again, or had all but
+      // stopped and go down fast: that is the next fall.
+      else if (hit.n >= 10 || (rose && w > 0) || (stood && w >= 0.75 * hit.v) || (w - hit.w > -0.5 && w - hit.w < 0.12 * hit.v)) return this.landed(w);
       else hit.w = w; // still turning round (a jump that began in between), or off down a slope after a moment on the spot: the next one tells
       return null;
     }
@@ -203,7 +206,7 @@ export class FallWatch {
     // The same again, or a slow picture: at the pace of the step before they came as far in PICTURE ms.
     const falls = w >= 0.92 * v || (last.y - y >= 0.92 * step * Math.max(1, PICTURE / (last.t - before.t)) && t - last.t >= PICTURE - 6);
     const on = falls ? null : this.on(i);
-    if (!falls && !on) this.hit = { i, y, v, n: 0, w: 0, sure: on === false, mat: 0 };
+    if (!falls && !on) this.hit = { i, y, v, n: 0, w: 0, sure: on === false, mat: 0, rose: false, stood: false };
     return null;
   }
 
