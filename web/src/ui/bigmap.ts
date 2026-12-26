@@ -129,6 +129,7 @@ const PLACES: Place[] = [
   { name: 'place.keet', sub: 'place.keetSub', x: 540, z: -716, color: '#8a5a3a', small: true }, // the café at the church (world/keet.ts)
   { name: 'place.football', sub: 'place.footballSub', x: FC.centre[0], z: FC.centre[1], color: '#e53935', portal: portal('football') },
   { name: 'place.horses', sub: 'place.horsesSub', x: herd.reduce((a, p) => a + p[0], 0) / herd.length, z: herd.reduce((a, p) => a + p[1], 0) / herd.length, color: '#8a5a3a', small: true },
+  { name: 'place.track', sub: 'place.trackSub', x: -329, z: -112, color: '#8a5a3a', small: true }, // the bikes and quads at the track in the woods (shared/trail.mjs)
 ];
 /** A place's line under its name: the village (a name in both languages) or a text to translate. */
 const subOf = (p: Place) => (p.sub.startsWith('place.') ? t(p.sub as PlainKey) : p.sub);

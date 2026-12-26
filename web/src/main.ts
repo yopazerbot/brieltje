@@ -108,6 +108,7 @@ import { DropView } from './world/dropView';
 import { CarCrashes } from './world/carCrashes';
 import { CarJacks } from './world/carJack';
 import { CarPeople } from './world/carPeople';
+import { QUAD_BOARD_S, QuadPeople } from './world/quadPeople';
 import type { CarCockpit } from './world/carCockpit';
 import { isStreet, StreetRide } from './streetRide';
 import { warmStreet } from './world/streetCar';
@@ -1560,6 +1561,8 @@ bikes.onSaddle = (at, up, mine) => saddle('bike', at, up, mine);
 scene.add(bikes.group);
 const carPeople = new CarPeople((c) => avatars.figure(me?.username ?? '', c)); // who sits in the Teslas (world/carPeople.ts)
 scene.add(carPeople.group);
+const quadPeople = new QuadPeople((c) => avatars.figure(me?.username ?? '', c)); // and who rides the quads (world/quadPeople.ts)
+scene.add(quadPeople.group);
 let cockpit: CarCockpit | null = null; // V in a car: from its seat (world/carCockpit.ts), fetched the first time you get into one; a phone keeps the view from behind
 const heliPeople = new HeliPeople((c) => avatars.figure(me?.username ?? '', c)); // who sits in the helicopters (world/heliPeople.ts)
 scene.add(heliPeople.group);
@@ -2213,7 +2216,7 @@ parachutes.prepare = precompile; // its shaders built before it shows
 const myChute = new THREE.Group();
 scene.add(myChute);
 const dropView = new DropView((colour) => avatars.figure(me?.username ?? '', colour), myChute, (x, z, y) => world.groundAt(x, z, y, 0).y, (a, b) => world.blocked(a, b, 0.25));
-dropView.wears = carPeople.wears = heliPeople.wears = () => avatars.dressOf(me?.username ?? '');
+dropView.wears = carPeople.wears = quadPeople.wears = heliPeople.wears = () => avatars.dressOf(me?.username ?? '');
 dropView.motion = () => player.motion.strength; // the camera's movement, as the settings have it
 dropView.fov = () => (weapon.enabled ? 0 : weapon.baseFov); // the view set back each frame (above) while no gun is up
 avatars.onFigure = (name, root, body, colour, chute, open, air, dt) => parachutes.fly(name, root, body, colour, chute, open, air, dt, camera.position);
@@ -2266,7 +2269,7 @@ player.base = () => {
 let cordPulled = false;
 let baseHint = 8; // s left to say so, standing that high up
 const mayBase = (): boolean => rules.parachute !== false && combat.alive && !games.active && !rooms.current && !solo && !soloStarting && !trip && (net.connected || alone());
-avatars.seatOf = (name) => carPeople.seat(name) ?? heliPeople.seat(name) ?? horses.seat(name) ?? bikes.seat(name); // a rider sits in the saddle as their horse (or bike, or car) is drawn
+avatars.seatOf = (name) => carPeople.seat(name) ?? quadPeople.seat(name) ?? heliPeople.seat(name) ?? horses.seat(name) ?? bikes.seat(name); // a rider sits in the saddle as their horse (or bike, or car) is drawn
 const chat = new Chat();
 chat.paused = () => menu.open; // T and Enter belong to the menu while it is open
 const combat = new Combat();
@@ -3561,14 +3564,15 @@ function spareStreet(): void {
  * out, to where you then stand (`leftCar`, while your figure on foot is not drawn).
  */
 const boardIn = { t: BOARD_S, from: new THREE.Vector3() };
+const boardS = () => (car.rig ? QUAD_BOARD_S : BOARD_S); // a leg over a quad takes longer
 let leftCar: { car: Car; passenger: boolean; t: number; x: number; z: number } | null = null;
 const _leftFrom = new THREE.Vector3();
 function boardStart(): void {
-  if (!phone && !cockpit) {
+  if (!phone && !cockpit && !car.rig) {
     void import('./world/carCockpit').then((m) => (cockpit ??= new m.CarCockpit(() => settings.value.motion === 'off' || matchMedia('(prefers-reduced-motion: reduce)').matches)));
   }
   boardIn.from.set(player.x, player.feet, player.z);
-  boardIn.t = Math.hypot(player.x - car.x, player.z - car.z) < BOARD_NEAR + 1 ? 0 : BOARD_S;
+  boardIn.t = Math.hypot(player.x - car.x, player.z - car.z) < BOARD_NEAR + 1 ? 0 : boardS();
   leftCar = null;
 }
 function startDriving(): void {
@@ -3579,7 +3583,7 @@ function startDriving(): void {
   warmStreet(spareStreet); // the village's cars you may run into (world/carCrashes.ts) are put together before you do
   car.enter();
   if (!jacks.mine(car)) car.openDoor(true, 0.7);
-  belt = act('belt', 0.8, undefined, 1.1);
+  if (!car.spec.quad) belt = act('belt', 0.8, undefined, 1.1);
 }
 /** In the passenger seat: the car (someone else drives) carries you, the camera behind it. */
 function startRiding(): void {
@@ -3588,10 +3592,11 @@ function startRiding(): void {
   wantCar = false;
   sunk.reset();
   car.enter();
-  belt = act('belt', 0.8, undefined, 1.1);
+  if (!car.spec.quad) belt = act('belt', 0.8, undefined, 1.1);
 }
 /** The camera in a car: behind it, or from your seat (V, the square button: world/carCockpit.ts), once you sit in it. */
 function carView(frame: typeof NO_INPUT, viewKey: boolean, dt: number, turn: number, tilt: number): void {
+  if (car.rig) return quadPeople.view(car, camera, dt, turn, tilt, viewKey || frame.squarePressed, frame.lookBackHeld);
   if (viewKey || frame.squarePressed) cockpit?.toggle();
   const seated = !!cockpit && boardIn.t >= BOARD_S && !jacks.mine(car);
   const inside = seated && cockpit!.look(car, dt, turn, tilt, frame.lookBackHeld);
@@ -5565,6 +5570,7 @@ renderer.setAnimationLoop((now: number) => {
       // The car's speed and keys for the first few seconds in it only (Yoshi, as on a horse).
       carOut: (driving || riding) && {
         line: () => (carHint <= 0 || jacks.mine(car) ? '' : riding ? t('prompt.riding', { name: car.driver ?? t('prompt.nobody'), speed: kmh(car.speed), use })
+          : car.spec.quad ? mode === 'touch' ? t('prompt.mtbTouch', { speed: kmh(car.speed), use }) : t('prompt.quadRiding', { speed: kmh(car.speed), brake: key('brake', mode), hb: key('handbrake', mode), view: key('carView', mode), use })
           : mode === 'touch' ? t('prompt.drivingTouch', { speed: kmh(car.speed), use }) : t('prompt.driving', { speed: kmh(car.speed), brake: key('brake', mode), hb: key('handbrake', mode), view: key('carView', mode), use })),
         use: () => getOut(),
       },
@@ -5903,17 +5909,19 @@ renderer.setAnimationLoop((now: number) => {
   jacks.update(dt, camera.position); // a car being taken, and the village's drivers at their wheels (world/carJack.ts)
   for (const c of cars) c.update(dt, driving && c === car, camera.position);
   jacks.shoot(dt, camera);
-  if (boardIn.t < BOARD_S) boardIn.t += dt;
-  if (leftCar && ((leftCar.t += dt) >= BOARD_S || driving || riding || !combat.alive || Math.hypot(player.x - leftCar.x, player.z - leftCar.z) > 0.6)) leftCar = null; // walked off: on your feet at once
+  if (boardIn.t < boardS()) boardIn.t += dt;
+  if (leftCar && ((leftCar.t += dt) >= (leftCar.car.rig ? QUAD_BOARD_S : BOARD_S) || driving || riding || !combat.alive || Math.hypot(player.x - leftCar.x, player.z - leftCar.z) > 0.6)) leftCar = null; // walked off: on your feet at once
   const mySeat = (driving || riding) && !jacks.mine(car)
-    ? { car, passenger: riding, board: { w: boardIn.t / BOARD_S, from: boardIn.from } }
-    : leftCar ? { car: leftCar.car, passenger: leftCar.passenger, board: { w: 1 - leftCar.t / BOARD_S, from: _leftFrom.set(player.x, player.feet, player.z) } } : null;
-  if (!driving && !riding) cockpit?.leave();
+    ? { car, passenger: riding, board: { w: boardIn.t / boardS(), from: boardIn.from } }
+    : leftCar ? { car: leftCar.car, passenger: leftCar.passenger, board: { w: 1 - leftCar.t / (leftCar.car.rig ? QUAD_BOARD_S : BOARD_S), from: _leftFrom.set(player.x, player.feet, player.z) } } : null;
+  const astride = (driving || riding) && !!car.rig; // on a quad
+  if ((!driving && !riding) || astride) cockpit?.leave();
   else if (cockpit?.on && boardIn.t >= BOARD_S && !jacks.mine(car)) cockpit.place(camera, dt, riding, camWeight.shake); // your eyes in the cabin, as it is drawn now
-  const cabin = !!cockpit?.on && boardIn.t >= BOARD_S;
+  const cabin = astride ? quadPeople.eyes && boardIn.t >= QUAD_BOARD_S : !!cockpit?.on && boardIn.t >= BOARD_S;
   prepare(); // what your hands and body sound like, one of them a frame (handlingSound.ts)
   viewGlide.step(camera, dt, !combat.alive || watching || seat || watch || player.chute !== null || dropView.outside ? '' : driving || riding ? (cabin ? '' : 'car')
     : helis.aboard ? 'heli' : horses.mounted >= 0 || horseCall.behind >= 0 ? 'horse' : bikes.mounted ? 'bike' : 'foot', sway.by > 0, (a, b) => world.clearance(a, b, '*') >= 1); // walls only: no car, bike or machine is in its way
+  quadPeople.update(dt, cars, mySeat, myColour(), camera);
   carPeople.update(dt, cars, mySeat, myColour(), camera); // seated as the cars are drawn, or on the way in or out
   helis.update(dt, camera, !menu.open && combat.alive); // the helicopters and, flying, their instruments
   motionBlur.follow(dt, rideFrame(driving || riding ? car : null, helis.heli), () => ridesNear(camera.position, cars, car, roadLife.traffic));
@@ -6041,7 +6049,7 @@ renderer.setAnimationLoop((now: number) => {
   const landing = dropView.outside && player.chute === null;
   const offHorse = horses.mounted < 0 && horseCam.leaving;
   footCam.waits = combat.alive && (bikes.leaving || offHorse || leftCar !== null || landing);
-  if (footCam.waits) footCam.standIn = landing ? ownFigure?.root ?? null : bikes.leaving ? bikes.rider : offHorse ? horseCam.rider : carPeople.mine; // another figure of you, until yours takes over
+  if (footCam.waits) footCam.standIn = landing ? ownFigure?.root ?? null : bikes.leaving ? bikes.rider : offHorse ? horseCam.rider : quadPeople.mine ?? carPeople.mine; // another figure of you, until yours takes over
   footCam.pose(dt, camera, driving || riding || helis.aboard || horses.mounted >= 0 || horseCall.behind >= 0 || bikes.mounted || watching ? null : footNow(weapon.aimAmount > 0.5 || (frame.aimHeld && !menu.open)), dropView.outside || leftCar !== null || ((bikes.leaving || offHorse) && combat.alive));
   // The weight of the camera behind you, and what knocks the view (camWeight.ts). Behind the menu it waits.
   if (!menu.open) {
@@ -6069,7 +6077,7 @@ renderer.setAnimationLoop((now: number) => {
   jumping.enabled = !games.active && !solo && !watching;
   jumping.update(dt, camera.position, combat.alive ? horses.body(horses.mounted) : null, horses.riders());
   if (frame.speedStep > 0) goals.press(); // the controller's race button: the D-pad's right, free while playing (K and a tap: world/goals.ts)
-  goals.update(dt, camera, { x: player.x, z: player.z, feet: player.feet, yaw: player.yaw, by: driving ? 'car' : bikes.ridden ? (bikes.ridden.kind === 'mtb' ? 'mtb' : 'bike') : onFoot ? 'foot' : null, on: goals.group.visible && !menu.open && !trip && combat.alive && !player.flying && player.chute === null && !toys?.play.busy });
+  goals.update(dt, camera, { x: player.x, z: player.z, feet: player.feet, yaw: player.yaw, by: driving ? (car.spec.quad ? 'quad' : 'car') : bikes.ridden ? (bikes.ridden.kind === 'mtb' ? 'mtb' : 'bike') : onFoot ? 'foot' : null, on: goals.group.visible && !menu.open && !trip && combat.alive && !player.flying && player.chute === null && !toys?.play.busy });
   football.update(dt, camera.position, onFoot ? { x: player.x, z: player.z, feet: player.feet, name: me?.username ?? '' } : null, net.connected);
   // The others, after the horses and bikes: a rider sits in the saddle where it is drawn this frame.
   avatars.zoom = Math.tan(THREE.MathUtils.degToRad(camera.getEffectiveFOV()) / 2) / Math.tan(THREE.MathUtils.degToRad(weapon.baseFov) / 2); // a scope: the figures as near as they look
@@ -7280,7 +7288,7 @@ if (import.meta.env.DEV) {
       cats,
       car,
       cars,
-      carPeople,
+      carPeople, quadPeople,
       get cockpit() {
         return cockpit;
       },
@@ -7339,6 +7347,9 @@ if (import.meta.env.DEV) {
       getOffBehind,
       bikes,
       getOnBike,
+      carById,
+      /** Into car (or onto quad) `id`, as by its door: alone from anywhere, together as far as the server lets you. */
+      getInCar: (id: string) => { const c = carById(id); if (c && !driving && !riding) { car = c; getIn(); } },
       getOffBike,
       driving: () => driving,
       /** The helicopters (src/heliPilot.ts): helis.dev.put('church', 1), helis.dev.deck(), helis.dev.state(). */

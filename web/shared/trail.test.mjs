@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { makeTerrain } from './terrain.mjs';
-import { earthLift, ON_LOOP, ON_SIDE, START_DECK, startDeck, trailAt, trailLift, trailLine } from './trail.mjs';
+import { earthLift, ON_LOOP, ON_SIDE, QUAD_STAND, START_DECK, startDeck, trailAt, trailLift, trailLine } from './trail.mjs';
 
 const json = (p) => JSON.parse(readFileSync(new URL(p, import.meta.url), 'utf8'));
 const terrain = makeTerrain(json('./terrain.json'));
@@ -101,4 +101,14 @@ test('the mountain bikes stand in the rack on the start\'s deck, on its planks',
     assert.ok(Math.abs(k.park.y - (-0.1 + terrain.height(k.park.x, k.park.z))) < 0.01, `${id} stands at ${k.park.y}`);
     assert.equal(k.maxSpeed, 12);
   }
+});
+
+test('the quads stand on their own place beside the start, one spot each, off the track', () => {
+  const cars = Object.values(json('./car.json').cars).filter((c) => c.quad);
+  assert.equal(cars.length, QUAD_STAND.at.length);
+  cars.forEach((c, i) => {
+    assert.ok(Math.hypot(c.park.x - QUAD_STAND.at[i][0], c.park.z - QUAD_STAND.at[i][1]) < 0.05, `${c.name} on its spot`);
+    assert.ok(Math.abs(c.park.yaw - QUAD_STAND.yaw) < 0.01);
+    assert.equal(trailAt(c.park.x, c.park.z)?.on ?? null, null, `${c.name} off the track`);
+  });
 });

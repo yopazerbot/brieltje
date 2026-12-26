@@ -80,6 +80,8 @@ export interface TyreIn {
   drive: number;
   /** N the brakes ask for (>= 0), against the way each wheel rolls; ABS shares it by the load on each axle */
   brake: number;
+  /** The front wheels' share of the motors' pull (0..1), when it isn't half */
+  front?: number;
   /** The rear wheels locked by the handbrake */
   locked: boolean;
   /** The grip under the front and the rear wheels (surfaceGrip) */
@@ -121,6 +123,7 @@ export function tyreForces(t: TyreIn): TyreOut {
   const capF = Math.max(0, ok(t.muF)) * nf;
   const capR = Math.max(0, ok(t.muR)) * nr;
   const drive = ok(t.drive);
+  const share = t.front ?? 0.5;
   const brake = Math.max(0, ok(t.brake));
   // ABS shares the braking by the load on each axle; the rear's goes to its locked wheels instead.
   const brakeF = (brake * nf) / (nf + nr);
@@ -147,7 +150,7 @@ export function tyreForces(t: TyreIn): TyreOut {
     const slide = past(vt, vl) + (Math.abs(want) > most && brake > 0 ? 0.12 * Math.abs(vl) : 0); // ABS working: a faint chirp
     return { along, across: lateral(a, Math.sqrt(Math.max(0, cap * cap - along * along))), slide };
   };
-  const front = axle(vl, vt, capF, (t.locked ? 0 : drive / 2) - brakeF * roll(vl));
+  const front = axle(vl, vt, capF, (t.locked ? 0 : drive * share) - brakeF * roll(vl));
   const fl = front.along;
   const ft = front.across;
   slideF = front.slide;
@@ -166,7 +169,7 @@ export function tyreForces(t: TyreIn): TyreOut {
     fyR = -vry * k;
     slideR = v;
   } else {
-    const rear = axle(vrx, vry, capR, drive / 2 - brakeR * roll(vrx));
+    const rear = axle(vrx, vry, capR, drive * (1 - share) - brakeR * roll(vrx));
     fxR = rear.along;
     fyR = rear.across;
     slideR = rear.slide;

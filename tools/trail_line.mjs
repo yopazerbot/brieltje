@@ -164,7 +164,7 @@ function routes(main) {
     const [a, b] = [main[Math.floor(s) % main.length], main[(Math.floor(s) + 1) % main.length]];
     return `[${[0, 1].map((k) => +(a[k] + (b[k] - a[k]) * (s % 1)).toFixed(1)).join(', ')}]`;
   };
-  const rows = Object.entries(TIMED).filter(([id]) => id !== 'quad').map(([id, r]) => `    {
+  const rows = Object.entries(TIMED).map(([id, r]) => `    {
       "id": "${id}", "rev": 1, "by": "${id}", "radius": 4, "colour": "${r.colour}", "trail": true, "splits": [${r.splits.join(', ')}],
       "gate": ${put(0)},
       "checkpoints": [${r.at.map(put).join(', ')}]

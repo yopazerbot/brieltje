@@ -41,6 +41,7 @@ export const HALF_SIDE: number;
 export const ON_LOOP: TrailFeature[];
 export const ON_SIDE: TrailFeature[];
 export const START_DECK: { s: number; t: number; long: number; wide: number; h: number; ramp: number };
+export const QUAD_STAND: { x: number; z: number; r: number; yaw: number; at: [number, number][] };
 export function startDeck(): { x: number; z: number; dx: number; dz: number };
 export function trailLift(x: number, z: number): number;
 export function earthLift(x: number, z: number): number;

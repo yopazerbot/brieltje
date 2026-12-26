@@ -24,9 +24,11 @@ export interface WheelTouch {
 /** m from the eye: nothing thrown up further off; at full amount up to half of it. */
 const FAR = 70;
 const LOOSE = /gravel|dirt|grit|track|sand|soil|field|earth|mud/i;
+/** Earth under trees in winter: never dry. A third of the dust, darker, low behind the wheels and gone within a second; in rain and snow crumbs of it and no dust. */
+const DAMP = /damp|mud/i;
 const GREEN = /grass|lawn|meadow|garden|hedge|leaves|moss|forest|wood_floor/i;
 const c = (s: string) => new THREE.Color(s);
-const DUSTS: [RegExp, THREE.Color][] = [[/gravel|grit/i, c('#c9bda6')], [/sand/i, c('#cdb98f')], [/dark|mud/i, c('#7d644c')], [/./, c('#ab9672')]];
+const DUSTS: [RegExp, THREE.Color][] = [[/gravel|grit/i, c('#c9bda6')], [/sand/i, c('#cdb98f')], [/damp/i, c('#5a4736')], [/dark|mud/i, c('#7d644c')], [/./, c('#ab9672')]];
 const SMOKE = [c('#d9dadb'), c('#b9babb')];
 const SPRAY = [c('#c3cbd1'), c('#b4bdc4')];
 const POWDER = [c('#f2f5f8'), c('#e2e8ee')];
@@ -62,10 +64,12 @@ export class WheelFx {
       const slip = Math.max(0, (w.slip - 0.2) / 0.8);
       let kind: 'smoke' | 'dust' | 'spray' | 'powder' | 'clod';
       let rate: number; // puffs a second
-      if (mood.snow > 0.4) [kind, rate] = ['powder', (rear ? 14 : 5) * fast + 22 * slip];
+      const damp = loose && DAMP.test(w.mat!);
+      if (damp && (mood.snow > 0.4 || dry < 0.6)) [kind, rate] = ['clod', (rear ? 7 : 2) * fast + 10 * slip];
+      else if (mood.snow > 0.4) [kind, rate] = ['powder', (rear ? 14 : 5) * fast + 22 * slip];
       else if (loose || green) {
         // Dry earth: dust the faster the more, a slide throws clods; wet earth and grass only the clods.
-        [kind, rate] = ['dust', (loose ? (rear ? 20 : 7) * fast + 26 * slip : 5 * slip) * dry];
+        [kind, rate] = ['dust', (loose ? (rear ? 20 : 7) * fast + 26 * slip : 5 * slip) * dry * (damp ? 0.33 : 1)];
         if (slip > 0.05 && speed > 1.5 && Math.random() < slip * 26 * much) this.puff(fx, 'clod', w, vx, vz, slip);
       } else if (dry < 0.6 && fast > 0) [kind, rate] = ['spray', (rear ? 34 : 14) * fast * (1 - dry)];
       else [kind, rate] = ['smoke', slip > 0 ? (10 + 26 * slip) * dry : 0];
@@ -84,9 +88,12 @@ export class WheelFx {
       const v = this.v.set(vx * 0.12 + wind.x * 0.5 + r() * 0.7, 0.35 + Math.random() * 0.5, vz * 0.12 + wind.z * 0.5 + r() * 0.7);
       fx.drift(p, v, SMOKE[0], SMOKE[1], { life: 1.1 + Math.random() * 1.3, size0: 0.35, size1: 1.5 + 1.3 * k, alpha: 0.1 + 0.2 * k, cell: PARTICLE.puff, ground: w.y, drag: 1.4, gravity: -0.35, spin });
     } else if (kind === 'dust') {
-      const col = DUSTS.find(([re]) => re.test(w.mat ?? ''))?.[1] ?? DUSTS[3][1];
+      const damp = DAMP.test(w.mat ?? '');
+      const col = DUSTS.find(([re]) => re.test(w.mat ?? ''))?.[1] ?? DUSTS[DUSTS.length - 1][1];
       const v = this.v.set(vx * 0.25 + wind.x * 0.4 + r() * 0.8, 0.4 + Math.random() * 0.7, vz * 0.25 + wind.z * 0.4 + r() * 0.8);
-      fx.drift(p, v, col, col, { life: 1 + Math.random() * 1.4, size0: 0.3, size1: 1.3 + 1.5 * k, alpha: 0.12 + 0.14 * k, cell: PARTICLE.puff, ground: w.y, drag: 1.7, gravity: -0.08, spin });
+      if (damp) p.set(p.x - vx * 0.05, p.y - 0.04, p.z - vz * 0.05); // behind the wheel, not over it
+      const [long, wide] = damp ? [0.35, 0.45] : [1, 1];
+      fx.drift(p, v, col, col, { life: (1 + Math.random() * 1.4) * long, size0: 0.3 * (damp ? 0.7 : 1), size1: (1.3 + 1.5 * k) * wide, alpha: 0.12 + 0.14 * k, cell: PARTICLE.puff, ground: w.y, drag: 1.7, gravity: -0.08, spin });
     } else if (kind === 'clod') {
       const v = this.v.set(vx * -0.15 + r() * 2.2, 1.6 + Math.random() * 2, vz * -0.15 + r() * 2.2);
       fx.drift(p, v, CLOD[0], CLOD[1], { life: 0.6 + Math.random() * 0.3, size0: 0.05 + Math.random() * 0.05, size1: 0.05, alpha: 1, cell: PARTICLE.chip, drag: 0.3, gravity: 9.8, spin: r() * 14 });

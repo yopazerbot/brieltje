@@ -405,3 +405,26 @@ test('every type Game.handle reads is sorted: refused from a seat or let through
   for (const t of SEAT_REFUSED) assert.equal(SEAT_ALLOWED.includes(t), false, t);
   for (const t of [...SEAT_REFUSED, ...SEAT_ALLOWED]) assert.ok(types.has(t), `${t}: a type Game.handle reads`);
 });
+
+test('a quad has a top speed of its own, far under a car\'s; its second seat goes along; a race by quad is no race by car', () => {
+  const s = setup();
+  const CARS = JSON.parse(readFileSync(new URL('../shared/car.json', import.meta.url), 'utf8'));
+  const q = s.game.cars.quad1, top = CARS.cars.quad1.maxSpeed * 1.3;
+  const at = { x: q.x + 1.2, y: q.y, z: q.z };
+  const dan = s.player('dan', at), pam = s.player('pam', { ...at, x: q.x - 1.2 });
+  s.send('dan', dan, { t: 'car', op: 'in', id: 'quad1' });
+  s.send('pam', pam, { t: 'car', op: 'in', id: 'quad1' });
+  assert.deepEqual([q.driver, q.passenger], ['dan', 'pam']);
+  const by = [];
+  s.game.goals = { moved: (name, a, b, way) => by.push([name, way]), left() {} };
+  dan.budget = 0;
+  const from = q.x;
+  for (let i = 0; i < 20; i++) s.state('dan', dan, { x: q.x + 5, d: 1 }); // 100 m/s, says the page
+  const went = q.x - from;
+  assert.ok(went <= top * 1.05 + 0.5 && went > top * 0.9, `${went.toFixed(1)} m in a second on a quad`);
+  assert.ok(top < 22 && top < CARS.cars.tesla.maxSpeed / 2);
+  assert.deepEqual([pam.state.x, pam.state.z], [q.x, q.z], 'the one behind goes along');
+  s.state('pam', pam, { x: q.x - 30, d: 1 });
+  assert.equal(pam.state.x, q.x, 'and nowhere by themselves');
+  assert.deepEqual([...new Set(by.filter(([n]) => n === 'dan').map(([, w]) => w))], ['quad']);
+});

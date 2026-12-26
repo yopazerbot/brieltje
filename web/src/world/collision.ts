@@ -539,7 +539,7 @@ export class World {
       if (spot?.on) {
         g.y = this.baseAt(x, z);
         g.name = 'Trail';
-        g.mat = spot.on === 'planks' ? 'old_wood' : spot.on === 'mud' ? 'mud' : 'track';
+        g.mat = spot.on === 'planks' ? 'old_wood' : spot.on === 'mud' ? 'mud' : 'track_damp';
       }
     }
     // A drawn roof (world/roofField.ts) within a step. Asked from below one (feet inside its solid, a helicopter's hub

@@ -45,6 +45,13 @@ test('a wet road gives spray and no smoke or dust; snow gives powder', () => {
   assert.ok(second({ speed: 18, snow: 1 }).length > 20);
 });
 
+test('the track in the woods is damp earth: a third of the dust, gone within a second; crumbs and no dust in rain and snow', () => {
+  const woods = second({ speed: 14, mat: 'track_damp' }), farm = second({ speed: 14, mat: 'track' });
+  assert.ok(woods.length > 2 && woods.length < farm.length * 0.45, `${woods.length} against ${farm.length}`);
+  assert.ok(woods.every((s) => s.life < 1 && s.size1 < 1.4));
+  for (const sky of [{ wet: 1 }, { snow: 1 }]) assert.ok(second({ speed: 14, mat: 'track_damp', ...sky }).every((s) => s.cell === PARTICLE.chip));
+});
+
 test('nothing far from the eye or on Low, less half way, and every puff knows the ground it fades out on', () => {
   const near = second({ speed: 18, slip: 1 });
   assert.equal(second({ speed: 18, slip: 1, far: 90 }).length, 0);

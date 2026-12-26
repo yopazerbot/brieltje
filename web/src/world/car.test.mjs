@@ -10,6 +10,9 @@ import * as grip from './carGrip.ts';
 import { KNOCK } from '../../shared/bikeKnock.mjs';
 import { sway } from '../camWeight.ts';
 import * as road from './roadFeel.ts';
+import { makeTerrain } from '../../shared/terrain.mjs';
+import { trailLine } from '../../shared/trail.mjs';
+import { leap, QUAD, QuadRig, shy } from './quad.ts';
 
 // Run the actual animation and movement code without the browser-only sound/texture imports.
 const source = readFileSync(new URL('./car.ts', import.meta.url), 'utf8');
@@ -19,7 +22,7 @@ const definition = (name) => {
   assert.ok(start >= 0);
   return stripTypeScriptTypes(source.slice(start, source.indexOf('\n}', start) + 2));
 };
-const constants = ['WHEELBASE', 'WHEEL_R', 'ACCEL', 'BRAKE', 'REVERSE', 'HANDBRAKE', 'REGEN', 'GRIP', 'ESC', 'STEER', 'TYRE', 'STEER_HALF', 'STEER_FALL', 'STEER_IN', 'STICK_CURVE', 'REVERSE_HOLD', 'SPIN_FROM', 'SPIN_DAMP', 'CAM_FOLLOW', 'CAM_SLIDE', 'CAM_SWING', 'CLEAR', 'SPIN_STEP', 'DRAW', 'ROLL_H', 'TILT', 'HANG', 'NOSE', 'NOSE_RATE', 'AIRBORNE', 'ROUGH', 'JIGGLE', 'HEARD', 'angle']
+const constants = ['WHEELBASE', 'WHEEL_R', 'ACCEL', 'BRAKE', 'REVERSE', 'HANDBRAKE', 'REGEN', 'GRIP', 'ESC', 'STEER', 'TYRE', 'STEER_HALF', 'STEER_FALL', 'STEER_IN', 'STICK_CURVE', 'REVERSE_HOLD', 'SPIN_FROM', 'SPIN_DAMP', 'CAM_FOLLOW', 'CAM_SLIDE', 'CAM_SWING', 'CLEAR', 'SPIN_STEP', 'DRAW', 'ROLL_H', 'TILT', 'HANG', 'NOSE', 'NOSE_RATE', 'AIRBORNE', 'ROUGH', 'JIGGLE', 'HEARD', 'angle', 'CAM_ROOM', 'CAR']
   .map(name => source.match(new RegExp(`^const ${name} = .*?;`, 'm'))?.[0]).join('\n');
 const classCode = source.slice(source.indexOf('export class Car')).replace('export class Car', 'class Car');
 // The marks and sounds a car makes, counted instead of drawn and played.
@@ -29,9 +32,9 @@ const skidMarks = { lay: (...a) => laid.push(a) };
 const mood = { wet: 0, snow: 0, snowing: 0 };
 // What lies on it (world/snowBlanket.ts): only whether it stands under a roof counts here.
 const blankets = { roofed: () => false };
-const Car = new Function('THREE', 'netClock', 'CarBody', 'groundPlane', 'skid', 'PITCH_MAX', 'ROLL_MAX', 'AIR_GAP', 'rideHeight', 'skidMarks', 'G', 'MASS', 'surfaceGrip', 'tyreForces', 'YAW_INERTIA', 'mood', 'KNOCK', 'sway', 'Joints', 'laid', 'rattle', 'rush', 'treadOf', 'blankets', 'blanketLies',
+const Car = new Function('THREE', 'netClock', 'CarBody', 'groundPlane', 'skid', 'PITCH_MAX', 'ROLL_MAX', 'AIR_GAP', 'rideHeight', 'skidMarks', 'G', 'MASS', 'surfaceGrip', 'tyreForces', 'YAW_INERTIA', 'mood', 'KNOCK', 'sway', 'Joints', 'laid', 'rattle', 'rush', 'treadOf', 'blankets', 'blanketLies', 'QUAD', 'QuadRig', 'shy', 'leap',
   stripTypeScriptTypes(`${constants}\n${classCode}`, { mode: 'transform' }) + '\nreturn Car;')(THREE, { time: 0 }, CarBody, groundPlane, skid, PITCH_MAX, ROLL_MAX, AIR_GAP, rideHeight, skidMarks,
-  grip.G, grip.MASS, grip.surfaceGrip, grip.tyreForces, grip.YAW_INERTIA, mood, KNOCK, sway, road.Joints, road.laid, road.rattle, road.rush, road.treadOf, blankets, () => false);
+  grip.G, grip.MASS, grip.surfaceGrip, grip.tyreForces, grip.YAW_INERTIA, mood, KNOCK, sway, road.Joints, road.laid, road.rattle, road.rush, road.treadOf, blankets, () => false, QUAD, QuadRig, shy, leap);
 
 function vehicle(spec = specs.cars.tesla, groundAt = () => ({ y: 0, name: 'street', mat: 'asphalt' })) {
   return Object.assign(Object.create(Car.prototype), {
@@ -47,7 +50,7 @@ function vehicle(spec = specs.cars.tesla, groundAt = () => ({ y: 0, name: 'stree
     ride: { pitch: 0, roll: 0, lift: 0, twist: 0 }, plane: { pitch: 0, roll: 0, lift: 0, twist: 0 }, still: 0, knock: 0,
     trail: [null, null, null, null], thumps: [], spinKick: 0, hit: null, nextBump: 0,
     touch: [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, slip: 0, mat: undefined })),
-    camBack: 0, camSide: 0, fovScale: 1, camHeading: 0, camYaw: 0, camPitch: 0.22, lookIdle: 0,
+    camBack: 0, camSide: 0, fovScale: 1, camHeading: 0, camYaw: 0, launch: { y: 0, v: 0 }, trunkShy: 1, camPitch: 0.22, lookIdle: 0,
     tread: 'asphalt', beat: 0, joints: new road.Joints(), close: false, beats: [],
     snowLoad: { value: 1 }, snowGlass: { value: 1 }, blanket: null, roofed: false, lookUp: 0,
     noise: { update() {}, latch() { this.owner.latched = (this.owner.latched ?? 0) + 1; }, thump(...a) { this.owner.thumps.push(a); }, joint(v, rear) { this.owner.beats.push(rear ? 'rear' : 'front'); }, dispose() {} },
@@ -96,7 +99,7 @@ for (const name of ['model-y', 'model-3']) {
 }
 
 test('both Teslas reach about 200 km/h progressively, including their spawned variants', () => {
-  for (const spec of Object.values(specs.cars)) {
+  for (const spec of Object.values(specs.cars).filter((s) => !s.quad)) {
     const car = vehicle(spec);
     car.drive(1, throttle, []);
     assert.ok(car.speed > 5 && car.speed < 6, 'initial acceleration stays around the existing 6 m/s²');
@@ -789,4 +792,89 @@ test('the snow on a car: the wind takes it off, whoever gets in wipes the window
   blankets.roofed = () => false;
   car.snowed(2, false);
   assert.equal(car.snowLoad.value, 1);
+});
+
+// The quads (world/quad.ts), on the track in the woods as it lies there (shared/trail.mjs).
+const TRACK = trailLine('loop');
+const data = (f) => JSON.parse(readFileSync(new URL(`../data/${f}.json`, import.meta.url), 'utf8'));
+/** The trunks beside it, as solid as in the game. */
+const TRUNKS = [...data('house_shell').surroundings.trees, ...data('village').trees].filter((t) => t.x > -405 && t.x < -268 && t.z > -123 && t.z < 33).map((t) => ({ x: t.x, z: t.z, r: 0.35 }));
+const WOODS = makeTerrain(JSON.parse(readFileSync(new URL('../../shared/terrain.json', import.meta.url), 'utf8')));
+function quad(groundAt = (x, z) => ({ y: WOODS.height(x, z) - 0.1, name: null, mat: 'forest' })) {
+  const car = vehicle(specs.cars.quad1, groundAt);
+  const h = QUAD.base / 2;
+  car.axle = { at: [[-0.475, -h], [0.475, -h], [-0.46, h], [0.46, h]], base: QUAD.base, track: 0.935, hub: [0.305, 0.305, 0.305, 0.305] };
+  car.noise.owner = car;
+  return car;
+}
+/** Once round by a driver who only looks where the track goes: the throttle always open, or up to `top` m/s. */
+function round(top = 99) {
+  const at = (s) => TRACK.at(((s % TRACK.long) + TRACK.long) % TRACK.long);
+  const car = quad(), [a, b] = [at(0), at(0.5)];
+  Object.assign(car, { x: a[0], z: a[1], y: WOODS.height(a[0], a[1]) - 0.1, yaw: Math.atan2(a[0] - b[0], a[1] - b[1]) });
+  const out = { time: 0, far: 0, slowest: 99, top: 0, flights: [], down: 0 };
+  let s = 0, went = 0, up = -1, from = 0;
+  for (; went < TRACK.long && out.time < 240 && out.far < 8; out.time += 1 / 60) {
+    let best = Infinity, near = s;
+    for (let d = -1; d <= 3; d += 0.25) { const p = at(s + d), e = Math.hypot(p[0] - car.x, p[1] - car.z); if (e < best) [best, near] = [e, s + d]; }
+    went += near - s;
+    s = near;
+    const p = at(s + 1.6 + 0.42 * Math.max(1, car.speed)), want = Math.atan2(car.x - p[0], car.z - p[1]) - car.yaw;
+    car.drive(1 / 60, { throttle: car.speed < top ? 1 : 0, brake: 0, steer: Math.max(-1, Math.min(1, -3 * Math.atan2(Math.sin(want), Math.cos(want)))), handbrake: false }, TRUNKS);
+    car.update(1 / 60, true);
+    out.far = Math.max(out.far, best);
+    out.top = Math.max(out.top, car.speed);
+    if (out.time > 4) out.slowest = Math.min(out.slowest, car.speed);
+    if (car.air && up < 0) [up, from] = [out.time, s];
+    if (car.air) out.down = Math.max(out.down, -car.vy);
+    if (!car.air && up >= 0) {
+      if (out.time - up > 0.12 && from > 1) out.flights.push({ from, time: out.time - up, long: s - from });
+      up = -1;
+    }
+  }
+  return out;
+}
+
+test('a quad round the track in the woods: a child who only holds the throttle and steers gets round, in rain and snow as well', (t) => {
+  for (const [wet, snow, most] of [[0, 0, 74], [1, 0, 76], [1, 1, 80]]) {
+    Object.assign(mood, { wet, snow });
+    const r = round();
+    Object.assign(mood, { wet: 0, snow: 0 });
+    t.diagnostic(`wet ${wet} snow ${snow}: ${r.time.toFixed(1)} s, ${r.far.toFixed(1)} m off the middle, ${r.slowest.toFixed(1)}-${r.top.toFixed(1)} m/s, ${r.flights.length} flights`);
+    assert.ok(r.time < most, `round in ${r.time.toFixed(1)} s`);
+    assert.ok(r.far < 2.6, `never far off it (${r.far.toFixed(1)} m)`);
+    assert.ok(r.slowest > 4, `never stuck (${r.slowest.toFixed(1)} m/s)`);
+    assert.ok(r.down < 7, `no hard landing (${r.down.toFixed(1)} m/s)`);
+  }
+});
+
+test('a quad at a walk rolls over every jump; at 10 m/s it flies the big table', () => {
+  const slow = round(4.2), fast = round(10);
+  assert.equal(slow.flights.length, 0, 'nothing throws it at 15 km/h');
+  assert.ok(slow.far < 0.6 && slow.slowest > 3.5);
+  const big = fast.flights.find((f) => f.from > 268 && f.from < 273);
+  assert.ok(big && big.time > 0.35 && big.long > 3.5, `the big table: ${JSON.stringify(big)}`);
+});
+
+test('a quad driven into a trunk with the throttle open works its way round it; against a wall it stays', () => {
+  for (const off of [0, 0.2, -0.45]) {
+    const car = quad(() => ({ y: 0, name: null, mat: 'forest' }));
+    for (let i = 0; i < 60 * 6; i++) { car.drive(1 / 60, throttle, [{ x: off, z: -6, r: 0.35 }]); car.update(1 / 60, true); }
+    assert.ok(car.z < -8, `${off} m beside its middle: ${car.z.toFixed(1)} after 6 s`);
+  }
+  const wall = Array.from({ length: 41 }, (_, i) => ({ x: (i - 20) * 0.3, z: -6, r: 0.3 }));
+  const car = quad(() => ({ y: 0, name: null, mat: 'forest' }));
+  for (let i = 0; i < 60 * 6; i++) { car.drive(1 / 60, throttle, wall); car.update(1 / 60, true); }
+  assert.ok(car.z > -5.7 && Math.abs(car.x) < 1.5, `${car.x}, ${car.z}`);
+});
+
+test('a quad on a road: 60 km/h, no flight on the flat, a kerb hardly lifts it', () => {
+  const car = quad(() => ({ y: 0, name: 'street', mat: 'asphalt' }));
+  for (let i = 0; i < 1200; i++) { car.drive(1 / 60, throttle, []); car.update(1 / 60, true); assert.equal(car.air, false); }
+  assert.ok(car.speed > 16 && car.speed <= 16.7, `${car.speed}`);
+  const kerb = quad((x, z) => ({ y: z < -8 ? 0.15 : 0, name: 'street', mat: 'concrete' }));
+  let high = 0;
+  Object.assign(kerb, { speed: 8, vz: -8 });
+  for (let i = 0; i < 120; i++) { kerb.drive(1 / 60, { ...throttle, throttle: 0.2 }, []); kerb.update(1 / 60, true); high = Math.max(high, kerb.y); }
+  assert.ok(high < 0.4, `up a 15 cm kerb at 29 km/h: ${high.toFixed(2)} m`);
 });

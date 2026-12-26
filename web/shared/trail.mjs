@@ -88,6 +88,9 @@ export const ON_SIDE = [
  */
 export const START_DECK = { s: 634.2, t: 6.3, long: 5.4, wide: 3.4, h: 0.3, ramp: 1.5 };
 
+/** Where the two quads stand (as in car.json: checked by trail.test.mjs), across the track from the deck, their noses along it: a spot free of trees and plants of `r` m. */
+export const QUAD_STAND = { x: -319.4, z: -109.2, r: 3.2, yaw: 1.042, at: [[-318.92, -110.02], [-319.88, -108.38]] };
+
 const G2 = (v) => v * v * (3 - 2 * v);
 const smooth = (a, b, v) => G2(Math.max(0, Math.min(1, (v - a) / (b - a))));
 
@@ -421,7 +424,7 @@ function loopAt(x, z) {
 /** Rounds [x, z, r] that cover both lines and the start's deck: nothing grows or lies in them. */
 export function keptClear() {
   const { loop, side, deck } = lines();
-  const out = [[deck.x, deck.z, 4.2]];
+  const out = [[deck.x, deck.z, 4.2], [QUAD_STAND.x, QUAD_STAND.z, QUAD_STAND.r]];
   for (const [l, r] of [[loop, 3.4], [side, 1.6]]) for (let s = 0; s < l.long; s += r) out.push([...pointOf(l, s).slice(0, 2), r]);
   return out;
 }

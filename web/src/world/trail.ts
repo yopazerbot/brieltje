@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { earthLift, HALF, HALF_SIDE, ON_LOOP, ON_SIDE, START_DECK, startDeck, trailAt, trailLift, trailLine, type TrailLine } from '../../shared/trail.mjs';
+import { earthLift, HALF, HALF_SIDE, ON_LOOP, ON_SIDE, QUAD_STAND, START_DECK, startDeck, trailAt, trailLift, trailLine, type TrailLine } from '../../shared/trail.mjs';
 import type { GroundShade } from './groundShade';
 import { blockMaterial } from './houseMeshes';
 import { snowy } from './snowCover';
@@ -285,6 +285,7 @@ export class Trail {
     w.crumbs(loop);
     w.gate(loop, 2.2);
     w.start(this.ground);
+    w.quads();
     return w.meshes();
   }
 }
@@ -529,8 +530,9 @@ class Woodwork {
       const y = this.earth(px, pz);
       const lean = side * 0.05;
       const p = (up: number): V3 => [px - dz * lean * up, y + up, pz + dx * lean * up];
-      this.pole(p(-0.3), p(0.62), 0.036, 0.034, POST, 8, 0.05);
-      this.pole(p(0.62), p(0.94), 0.0365, 0.034, PAINT, 8, 0.02);
+      // Thick and tall enough to be read from 20 m away, before the bend that leads up to it is over.
+      this.pole(p(-0.3), p(0.85), 0.052, 0.05, POST, 8, 0.05);
+      this.pole(p(0.85), p(1.42), 0.0525, 0.049, PAINT, 8, 0.02);
     }
   }
 
@@ -688,6 +690,22 @@ class Woodwork {
     for (const side of [-1, 1]) this.pole(over(side * wide, top - 0.75), over(side * (wide - 0.6), top - 0.12), 0.05, 0.045, POST, 8, 0.05);
   }
 
+  /** Where the quads stand: a log behind their wheels, a stake at each corner. */
+  quads(): void {
+    const { x, z, yaw } = QUAD_STAND;
+    const [dx, dz] = [-Math.sin(yaw), -Math.cos(yaw)];
+    const at = (u: number, v: number, up: number): V3 => {
+      const [px, pz] = [x + dx * u - dz * v, z + dz * u + dx * v];
+      return [px, this.earth(px, pz) + up, pz];
+    };
+    this.pole(at(-1.24, -1.75, 0.07), at(-1.24, 1.75, 0.07), 0.1, 0.092, '#6f5d49', 12, 0.04);
+    for (const v of [-1.3, 0, 1.3]) for (const u of [-1.37, -1.11]) this.pole(at(u, v, -0.2), at(u, v, 0.13), 0.022, 0.02, POST, 6);
+    for (const [u, v] of [[-1.5, -1.95], [-1.5, 1.95], [1.5, -1.95], [1.5, 1.95]]) {
+      this.pole(at(u, v, -0.3), at(u, v, 0.6), 0.036, 0.034, POST, 8, 0.05);
+      this.pole(at(u, v, 0.6), at(u, v, 0.8), 0.0365, 0.034, PAINT, 8, 0.02);
+    }
+  }
+
   /** The start's deck beside the loop with its sloping end, and the rack the bikes stand in. */
   start(ground: number): void {
     const d = startDeck();
@@ -796,5 +814,7 @@ export function trailRings(more = 0.55): [number, number][][][] {
     const [u, v] = [a * (long / 2 + 0.5), b < 0 ? -wide / 2 - ramp - 1.2 : wide / 2 + 0.5];
     return [d.x + d.dx * u - d.dz * v, d.z + d.dz * u + d.dx * v];
   })]);
+  const q = QUAD_STAND;
+  out.push([Array.from({ length: 12 }, (_, i) => [q.x + (q.r - 0.4) * Math.cos((i * Math.PI) / 6), q.z + (q.r - 0.4) * Math.sin((i * Math.PI) / 6)])]);
   return out;
 }

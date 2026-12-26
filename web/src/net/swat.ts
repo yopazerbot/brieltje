@@ -98,6 +98,8 @@ export interface Pose {
     /** On the way on or off (world/bikeBoard.ts): how far over the bars (rad), and how far each knee goes out to its side (0..1), the leg over the bike */
     lean?: number;
     out?: [number, number];
+    /** Worn on it (world/helmet.ts): the quads' and mountain bikes' riders */
+    helmet?: { geometry: THREE.BufferGeometry; material: THREE.Material };
   } | null;
   /**
    * In a car's seat (world/carPeople.ts, with `seat`): where the ankles and the wrists go, left then right, in the world;
@@ -1385,6 +1387,22 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   const headBack = head.getWorldQuaternion(new THREE.Quaternion()).invert();
   const headFace = new THREE.Vector3(0, 0, -1).applyQuaternion(headBack), headCrown = new THREE.Vector3(0, 1, 0).applyQuaternion(headBack);
 
+  // A rider's helmet, made when first worn (world/helmet.ts): on the head, whose joint is its origin.
+  const headSize = head.getWorldScale(new THREE.Vector3()).x;
+  let helm: THREE.Mesh | null = null;
+  const wear = (h: { geometry: THREE.BufferGeometry; material: THREE.Material } | null) => {
+    if (h && !helm) {
+      helm = new THREE.Mesh();
+      helm.quaternion.copy(headBack);
+      helm.scale.setScalar(1 / headSize);
+      helm.castShadow = helm.userData.ignoreRay = true;
+      head.add(helm);
+    }
+    if (!helm) return;
+    helm.visible = !!h;
+    if (h && helm.material !== h.material) [helm.geometry, helm.material] = [h.geometry, h.material];
+  };
+
   // The police's cap: a short peak over the eyes, on the head (it turns and nods with it). One shared shape and colour.
   let peak: THREE.Mesh | null = null;
   if (team?.cap) {
@@ -1979,6 +1997,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       deskW += ((sit?.bench && benchDesk && benchK > 0.9 ? 1 : 0) - deskW) * k(sit?.bench && benchK > 0.9 ? DESK.ease : 12);
       const play = alive && !flying && !riding && !sit && !lad ? p.play ?? null : null;
       if (play) playOf = play;
+      wear((alive && p.bike?.helmet) || null);
       const headless = p.headless || play?.hidden === 'head' || (alive && p.hold?.eyes) ? 0.001 : 1;
       if (neck.scale.x !== headless) neck.scale.setScalar(headless); // PLAY: seen from its own eyes; from the collar up, or a stretched chin stays behind
       playW += ((play ? 1 : 0) - playW) * k(PLAY.ease);

@@ -172,8 +172,8 @@ export class CarSound {
   private revs = REVS[0];
   private rolled = false; // it has driven since it last came to a stop
 
-  /** `engine`: a petrol engine with gears (the village's everyday cars), instead of the electric motor's whine. */
-  constructor(private engine = false) {}
+  /** `engine`: a petrol engine with gears (the village's everyday cars), or a quad's one cylinder, instead of the electric motor's whine. */
+  constructor(private engine: boolean | 'quad' = false) {}
 
   /** Every frame the car is in the game. */
   update(n: CarNoise): void {
@@ -190,7 +190,17 @@ export class CarSound {
     // The motor: about 80 Hz at a crawl to 1.5 kHz flat out, its second note a little off three times higher.
     const f = 80 + v * 26;
     const pull = 0.35 + 0.65 * Math.max(n.load, 0.6 * n.regen);
-    if (this.engine) {
+    if (this.engine === 'quad') {
+      // One cylinder on a belt: the revs jump up with the throttle and climb on with the speed, a bang every second turn;
+      // in the air, nothing to push against, they run up. Its note over it is the fat silencer's rasp, open on the throttle.
+      const rpm = 1450 + (n.air ? 4300 : 3000) * n.load + 3300 * Math.min(1, v / 17);
+      this.revs += (rpm - this.revs) * (rpm > this.revs ? 0.11 : 0.05);
+      const hz = this.revs / 60 / 2;
+      a.whine2.frequency.setTargetAtTime(hz, t, 0.03);
+      a.whine.frequency.setTargetAtTime(hz * 2.01, t, 0.03);
+      a.tone.frequency.setTargetAtTime(190 + 950 * n.load + this.revs * 0.06, t, 0.06);
+      a.motor.gain.setTargetAtTime(n.dead || !(n.on || v > 0.3) ? 0 : 0.085 + 0.1 * n.load + Math.min(0.03, v * 0.002), t, 0.1);
+    } else if (this.engine) {
       // Four cylinders: two bangs a turn, and their half as a rougher note under it; up through the gears, down to idle.
       const g = GEARS.findIndex((top) => v < top);
       const from = g > 0 ? GEARS[g - 1] * 0.55 : 0;

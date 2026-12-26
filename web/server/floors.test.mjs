@@ -20,6 +20,7 @@ const MODELS = { height: (x, z) => TERRAIN.height(x, z), bike: { pedal: BIKES.pe
 // The mountain bikes' numbers, as the page has them (src/world/mtb.ts).
 const MTB = Object.fromEntries([...text('../src/world/mtb.ts').matchAll(/\b(pedal|max|accel|power): ([0-9.]+),/g)].map((m) => [m[1], Number(m[2])]));
 MODELS.mtb = MTB;
+MODELS.quad = { top: CARS.cars.quad1.maxSpeed };
 const SIDE = trailLine('side');
 
 test('the page\'s numbers copied here are still the page\'s (src/world/bike.ts, car.ts, main.ts)', () => {
@@ -51,7 +52,7 @@ test('each floor: the tightest line at the page\'s top, a little under; every ho
   const routes = readGoals().routes;
   const f = floors(routes, MODELS);
   // The floors as built (ms) from today's layouts.
-  assert.deepEqual(Object.fromEntries(Object.entries(f).map(([id, v]) => [id, Math.round(v.ms / 100) / 10])), { foot: 26.4, bike: 75.6, car: 39.8, mtb: 48.9 });
+  assert.deepEqual(Object.fromEntries(Object.entries(f).map(([id, v]) => [id, Math.round(v.ms / 100) / 10])), { foot: 26.4, bike: 75.6, car: 39.8, mtb: 48.9, quad: 30.8 });
   // Along the road register (the sat-nav's line), at the page's own top: over the floor, for each way.
   const net = makeRoads(json('../src/data/streets.json').graph);
   for (const r of routes) {
@@ -59,7 +60,7 @@ test('each floor: the tightest line at the page\'s top, a little under; every ho
       // Along the track, and on the mountain bikes' own line where that is the shorter way: over the floor too.
       const all = [r.gate, ...r.checkpoints, r.gate];
       const track = all.slice(1).flatMap((p, i) => (i === 4 && r.by === 'mtb' ? [...alongTrail(all[i], SIDE.at(0).slice(0, 2)), ...alongTrail(SIDE.at(0.5).slice(0, 2), p)] : alongTrail(all[i], p)));
-      const s = bikeTime(track, MODELS.height, MODELS[r.by]);
+      const s = r.by === 'quad' ? carTime(track, MODELS.quad) : bikeTime(track, MODELS.height, MODELS[r.by]);
       assert.ok(s * 1000 > f[r.id].ms, `${r.id}: the track in ${s.toFixed(1)} s, the floor ${f[r.id].ms} ms`);
       continue;
     }

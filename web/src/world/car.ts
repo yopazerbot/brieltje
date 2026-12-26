@@ -21,6 +21,7 @@ import { mirrorStreet } from './carPaint';
 import { CarSound } from './carSound';
 import type { Brush, Point, World } from './collision';
 import { mood } from './mood';
+import { leap, QUAD, QuadRig, shy, type Free, type Tune } from './quad';
 import { Joints, laid, rattle, rush, type Tread, treadOf } from './roadFeel';
 import { skidMarks } from './skidMarks';
 import { blanket, blanketLies, blanketMaterial, blankets, blanketShape, topOf } from './snowBlanket';
@@ -54,7 +55,7 @@ import type { Body } from '../../shared/carCrash.mjs';
  */
 
 /** `accel`: how it pulls away (m/s2, else the Teslas' ACCEL); the village's everyday cars also run on petrol (shared/streetCars.mjs). */
-export type CarSpec = (typeof CARS.cars)[keyof typeof CARS.cars] & { accel?: number };
+export type CarSpec = (typeof CARS.cars)[keyof typeof CARS.cars] & { accel?: number; quad?: boolean };
 type Kind = keyof typeof CARS.placed.kinds;
 /** The most placed Teslas at once. */
 export const PLACED_MAX = CARS.placed.max;
@@ -198,6 +199,8 @@ const TILT = 0.2;       // rad: the most the ground under the wheels tilts the c
 const HANG = 0.08;
 const NOSE = -0.08;
 const NOSE_RATE = 2.5;
+/** The numbers a quad has otherwise (world/quad.ts QUAD), as a car has them. */
+const CAR = { base: WHEELBASE, wheelR: WHEEL_R, steer: STEER, half: STEER_HALF, esc: ESC, hold: 1.15, tyre: TYRE, front: 0.5, banked: 0, knobs: 0, scrub: 0, slope: 0, aloft: 0, tilt: TILT, twist: 0.06, rise: 0.35, hang: HANG, back: 6.5, over: 1.4, room: CAM_ROOM, tip: 0 } satisfies Tune;
 /** What the tyres give in the air: nothing. */
 const AIRBORNE = { fx: 0, fy: 0, mz: 0, roll: 0, slideF: 0, slideR: 0 };
 /** Ground the tyres don't squeal on or mark: grass, earth, gravel (the block's material name, or none for the bare ground). */
@@ -510,9 +513,15 @@ export class Car {
   yaw: number;
   /** Front wheel angle (rad) */
   steer = 0;
+  /** How it drives and is looked at: as a car, or as a quad. */
+  private get tune(): Tune {
+    return this.spec.quad ? QUAD : CAR;
+  }
+  /** A quad's wishbones, springs and bars, and how its rider keeps their balance (world/quad.ts) */
+  rig: QuadRig | null = null;
   /** How far the wheel is turned: 1 full left, -1 full right (world/carPeople.ts: the driver's hands go round with it). */
   get wheelTurn(): number {
-    return this.steer / STEER;
+    return this.steer / this.tune.steer;
   }
   /** You look out of it from its seat (world/carCockpit.ts): the street is heard through its shell. */
   inside = false;
@@ -633,6 +642,8 @@ export class Car {
   private camBack = 0;
   private camUp = 0; // how much steeper it looks down for want of room behind the car
   private camSide = 0;
+  private launch: Free = { y: 0, v: 0 }; // a quad's flight as it would go from here (world/quad.ts leap)
+  private trunkShy = 1; // how near a trunk has the camera (a share of its distance), eased out again
   /** The view a little wider at speed (main.ts multiplies the player's field of view by it). */
   fovScale = 1;
   private halfL: number;
@@ -674,7 +685,7 @@ export class Car {
     this.group.rotation.order = 'YXZ'; // its heading, then the ground's slope under it
     this.body.position.y = ROLL_H;
     const street = spec.model.startsWith('proc:street-');
-    this.noise = new CarSound(street);
+    this.noise = new CarSound(spec.quad ? 'quad' : street);
     this.lamps = new CarLamps(street ? streetLamp() : (MATERIALS.LightBar as THREE.MeshStandardMaterial).clone(), spec.length, spec.width, ROLL_H, street ? 0 : 2);
     // Less metal than car.json's figure under the clear coat: the base keeps its colour, the coat does the mirroring.
     const paint = (this.paint = new THREE.MeshPhysicalMaterial({ color: spec.paint, metalness: spec.metal * 0.6, roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 2, vertexColors: true }));
@@ -697,14 +708,16 @@ export class Car {
       d.lamp(this.lamps.bar, false);
       d.lamp(this.taillight, true);
       this.lamps.lit = d.lamps;
-      this.glass = (street ? [] : ['Glass', 'GlassDark', 'Trim']).map((name) => {
+      this.glass = (street ? [] : spec.quad ? ['Drab'] : ['Glass', 'GlassDark', 'Trim']).map((name) => {
         const shared = MATERIALS[name] as THREE.MeshStandardMaterial;
         const m = shared.clone();
         m.onBeforeCompile = shared.onBeforeCompile; // a clone loses its look's shader
         m.customProgramCacheKey = shared.customProgramCacheKey;
-        if (name === 'Trim') d.paint(m); // the black cladding over the arches and along the sills: scraped and muddy too
+        const solid = name === 'Trim' || name === 'Drab';
+        if (name === 'Drab') Object.assign(m, { roughness: 1, metalness: 0 }); // a quad's seat: matt vinyl, no flash in a low sun
+        if (solid) d.paint(m); // the black cladding over the arches and along the sills: scraped and muddy too
         else d.glass(m);
-        snowOnCar(m, this.snowLoad, name === 'Trim' ? this.snowLoad : this.snowGlass);
+        snowOnCar(m, this.snowLoad, solid ? this.snowLoad : this.snowGlass);
         own[name] = m;
         return m;
       });
@@ -742,6 +755,7 @@ export class Car {
         this.wear?.damage.axles(fl.z, rl.z);
       }
       if (street) this.ownGlass(scene);
+      if (spec.quad) this.rig = new QuadRig(scene);
       this.wear?.damage.attach(scene); // the parts that dent: the body without its wheels and its far copy
       scene.position.y = -ROLL_H;
       this.body.add(scene);
@@ -777,6 +791,7 @@ export class Car {
 
   /** The driver's door open or shut; with `s`, open and shut again after so many seconds. */
   openDoor(open: boolean, s = 0): void {
+    if (this.spec.quad) return;
     if (open && !this.doorTo) this.noise.latch(this.x, this.y, this.z);
     this.doorTo = open ? 1 : 0;
     this.doorShut = open ? s : 0;
@@ -832,6 +847,13 @@ export class Car {
   /** The model's own frame as drawn this frame (on its springs), or null while its full model isn't shown: where its people sit (world/carPeople.ts). */
   cabin(out: THREE.Matrix4): THREE.Matrix4 | null {
     if (!this.near || this.farOn || !this.group.visible) return null;
+    this.body.updateWorldMatrix(true, false);
+    return out.makeTranslation(0, -ROLL_H, 0).premultiply(this.body.matrixWorld);
+  }
+
+  /** A quad's frame as it is drawn this frame, for who rides it (world/quadPeople.ts): also far off, where a car's people are behind its dark glass. */
+  saddle(out: THREE.Matrix4): THREE.Matrix4 | null {
+    if (!this.near || !this.group.visible) return null;
     this.body.updateWorldMatrix(true, false);
     return out.makeTranslation(0, -ROLL_H, 0).premultiply(this.body.matrixWorld);
   }
@@ -992,7 +1014,8 @@ export class Car {
       mat ??= g.mat;
     }
     const was = this.air;
-    const down = rideHeight(this, floor, dt);
+    if (this.launch.y > this.y + 1 || this.launch.y < this.y - 1) [this.launch.y, this.launch.v] = [this.y, 0]; // put somewhere else
+    const down = this.spec.quad ? leap(this, this.launch, floor, Math.max(0, this.speed) * Math.sin(this.ride.pitch), dt) : rideHeight(this, floor, dt);
     // Off a ramp it was still rising onto (its height a little behind the ground's): it flies from where it is drawn.
     if (this.air && !was && this.ride.lift > 0) {
       this.y += this.ride.lift;
@@ -1065,8 +1088,10 @@ export class Car {
     if (wear) wear.sawThick = false;
     const rams = this.ram ? Car.rams : null; // other cars give: they are met after the step (meet)
     const give = rams ? (b: Brush) => rams.gives(b) || !!wear?.give(b) : wear?.give;
-    if (!this.world.boxFree(x, z, yaw, this.halfL, this.halfW, this.y + CLEAR, this.y + this.spec.height, rams ? rams.soft : this.key, give)) return false;
-    if (wear?.held(this.world, x, z, yaw, this.halfL, this.halfW, this.y + CLEAR, this.y + this.spec.height, rams ? rams.soft : this.key)) return false;
+    // Over a crest the ground between a quad's wheels stands higher than they do: nothing it runs into.
+    const low = this.y + CLEAR + (this.spec.quad ? Math.max(0, Math.min(0.4, this.world.groundAt(x, z, this.y + 0.3, CLEAR).y - this.y)) : 0);
+    if (!this.world.boxFree(x, z, yaw, this.halfL, this.halfW, low, this.y + this.spec.height, rams ? rams.soft : this.key, give)) return false;
+    if (wear?.held(this.world, x, z, yaw, this.halfL, this.halfW, low, this.y + this.spec.height, rams ? rams.soft : this.key)) return false;
     const fx = -Math.sin(yaw);
     const fz = -Math.cos(yaw);
     return !others.some((o) => {
@@ -1077,6 +1102,18 @@ export class Car {
       // A young tree that snaps at speed (world/breakage.ts) lets it through; it breaks after the step (CarWear.plough).
       return Math.hypot(u - Math.max(-this.halfL, Math.min(this.halfL, u)), w - Math.max(-this.halfW, Math.min(this.halfW, w))) < o.r && !(o.piece !== undefined && wear?.giveTree(o));
     });
+  }
+
+  /** Up against a trunk or a post with the throttle open, a quad works its way past on the nearer side: whoever only knows how to go forward never sits still. */
+  private roundIt(dt: number, can: (x: number, z: number, yaw: number) => boolean): void {
+    const [fx, fz] = this.forward;
+    const first = this.steer > 0 ? -1 : 1; // the side it is steered to, of two as near
+    for (let w = 0.15; w < 1.3; w += 0.15) for (const s of [first, -first]) {
+      if (!can(this.x - fz * s * w + fx * 0.15, this.z + fx * s * w + fz * 0.15, this.yaw)) continue;
+      const [x, z] = [this.x - fz * s * dt, this.z + fx * s * dt];
+      if (can(x, z, this.yaw)) [this.x, this.z] = [x, z];
+      return;
+    }
   }
 
   private step(dt: number, input: DriveInput, others: Obstacle[]): number {
@@ -1118,7 +1155,8 @@ export class Car {
     // sharp in the village streets, not twitchy flat out. The wheel turns in over about a twelfth of a second and
     // comes back to the middle a little faster, faster still at speed, as a car's wheel centres itself. A stick
     // pushed part way turns the wheel less than in proportion (STICK_CURVE), so small corrections stay small.
-    const lock = STEER / (1 + (speed / STEER_HALF) ** STEER_FALL);
+    const tune = this.tune;
+    const lock = tune.steer / (1 + (speed / tune.half) ** STEER_FALL);
     const sx = Math.max(-1, Math.min(1, input.steer || 0));
     const want = -Math.sign(sx) * Math.abs(sx) ** STICK_CURVE * lock;
     const out = Math.abs(want) > Math.abs(this.steer) && want * this.steer >= 0;
@@ -1134,18 +1172,25 @@ export class Car {
 
     // The tyres on what is under them (front wheels, rear wheels), less in water; a drowned motor gives less or nothing.
     const kept = wear?.gripKept ?? 1;
-    const muF = (TYRE * (this.grip[0] + this.grip[1]) * kept) / 2;
-    const muR = (TYRE * (this.grip[2] + this.grip[3]) * kept) / 2;
+    // (On a bank that rises to the outside of its bend a quad leans on it: tune.banked.)
+    const lean = tune.tyre * (1 + tune.banked * Math.max(0, -this.ride.roll * Math.sign(this.turn)));
+    const bite = tune.knobs ? (g: number) => Math.min(0.95, tune.knobs + (1 - tune.knobs) * g) : (g: number) => g;
+    const muF = (lean * (bite(this.grip[0]) + bite(this.grip[1])) * kept) / 2;
+    const muR = (lean * (bite(this.grip[2]) + bite(this.grip[3])) * kept) / 2;
     if (wear) drive *= wear.motor;
     // In the air they hold nothing: no pull, no brakes, no steering; it flies on as it went, turning as it turned.
     const flying = this.air;
-    const t = flying ? AIRBORNE : tyreForces({ u, s: side, r: this.turn, delta, drive, brake, locked: hb, muF, muR, ax: this.ax });
+    const size = tune.base / WHEELBASE; // the tyres' sums are a car's: a shorter one turns as much quicker
+    const t = flying ? AIRBORNE : tyreForces({ u, s: side, r: this.turn * size, delta, drive, brake, locked: hb, muF, muR, ax: this.ax, front: tune.front });
     // At a crawl the tyres can't slide: the car simply follows its front wheels (the sideways slide dies
     // out), blended into the tyres' own pushing and turning by 5 m/s.
     // (Its whole speed, not only along itself: a car sliding sideways in a handbrake turn is no crawl.)
     const moving = Math.hypot(u, side);
     const grips = flying ? 1 : Math.min(1, Math.max(0, (moving - 2) / 3));
     let du = ((grips * t.fx + (1 - grips) * t.roll) / MASS) * dt;
+    if (tune.slope && !flying && moving > 1) du -= tune.slope * G * Math.sin(this.ride.pitch) * dt; // up a hill it slows, down it gains
+    // Asked round a bend faster than its tyres hold, a quad slows down to what they do, whoever keeps the throttle open.
+    if (tune.scrub && !flying && !hb && u > 3) du -= tune.scrub * Math.min(1, Math.max(0, (Math.abs(Math.tan(delta)) * u * u) / (tune.base * Math.min(muF, muR) * G) - 1)) * dt;
     const ds = (t.fy / MASS) * dt;
     // The brakes stop it, they don't push it back the other way.
     if ((u > 0 && u + du < 0 && drive >= 0) || (u < 0 && u + du > 0 && drive <= 0)) du = -u;
@@ -1156,8 +1201,8 @@ export class Car {
     this.slideR = t.slideR;
 
     // How fast it turns: what the tyres turn it by (at a crawl, the front wheels' way).
-    const follow = (u / WHEELBASE) * Math.tan(delta);
-    let turn = this.turn + (t.mz / YAW_INERTIA) * dt;
+    const follow = (u / tune.base) * Math.tan(delta);
+    let turn = this.turn + (t.mz / (YAW_INERTIA * size)) * dt;
     if (hb && !flying) {
       // A handbrake turn swings the car round as far as about half round, not on into a spin: past SPIN_FROM
       // of slide its turning dies away.
@@ -1167,10 +1212,12 @@ export class Car {
     if (!hb && !flying && moving > 5) {
       // The stability control: turning faster than the wheel asks (the back sliding out), or the other way,
       // it is brought back to what the tyres can hold. Not while the handbrake is on: that is the point of it.
-      const most = (1.15 * Math.min(muF, muR) * G) / moving;
+      const most = (tune.hold * Math.min(muF, muR) * G) / moving;
       const asked = Math.max(-most, Math.min(most, follow));
-      if (Math.abs(turn) > Math.abs(asked) + 0.05 || (turn * asked < 0 && Math.abs(turn) > 0.05)) turn += (asked - turn) * (1 - Math.exp(-dt * ESC));
+      if (Math.abs(turn) > Math.abs(asked) + 0.05 || (turn * asked < 0 && Math.abs(turn) > 0.05)) turn += (asked - turn) * (1 - Math.exp(-dt * tune.esc));
     }
+    // Off a jump the rider leans it round a little the way they steer, and it comes down that way: the bend behind the biggest one begins where it lands.
+    if (flying && tune.aloft) turn += (Math.max(-tune.aloft, Math.min(tune.aloft, follow)) - turn) * (1 - Math.exp(-dt * 4));
     turn = grips * turn + (1 - grips) * follow;
     this.turn = turn;
     const yaw = angle(this.yaw - turn * dt + this.spinKick * dt);
@@ -1182,6 +1229,10 @@ export class Car {
     const crawl = side * Math.exp(-dt * GRIP);
     let vx = grips * (fx * un - fz * sn) + (1 - grips) * (gx * un - gz * crawl);
     let vz = grips * (fz * un + fx * sn) + (1 - grips) * (gz * un + gx * crawl);
+    if (flying && tune.aloft) {
+      const [c, s] = [Math.cos(turn * dt * 0.8), Math.sin(turn * dt * 0.8)];
+      [vx, vz] = [vx * c - vz * s, vz * c + vx * s];
+    }
     // Rolling and air: it coasts to a stop (in the air only the air slows it). Never over its top speed, whichever way it goes.
     const v = Math.hypot(vx, vz);
     if (v > 1e-9) {
@@ -1245,6 +1296,7 @@ export class Car {
       const right = this.free(this.x + ox + rx * 0.4, this.z + oz + rz * 0.4, this.yaw, others);
       if (left !== right) this.spinKick += (right ? -1 : 1) * Math.sign(un || 1) * Math.min(1.1, impact * 0.07);
     }
+    if (impact > 0 && !stuck && tune.aloft && this.pedal > 0.3 && going < 2) this.roundIt(dt, can);
     if (impact > 1) this.turn *= 0.3; // what it hit holds it: its own spin mostly stops (the knock above turns it)
     const ram = this.ram;
     if (ram) {
@@ -1341,9 +1393,10 @@ export class Car {
     this.camBack += (0.5 * (this.motion.pitch / PITCH_MAX) + 0.95 * quick - this.camBack) * lag;
     this.camSide += (-0.3 * sway.by * (this.motion.roll / ROLL_MAX) - this.camSide) * lag;
     this.fovScale += (1 + 0.15 * sway.by * quick - this.fovScale) * (1 - Math.exp(-d * 2));
-    const dist = 6.5 + this.camBack;
+    const tune = this.tune;
+    const dist = tune.back + this.camBack;
     // It rides the bumps a little, and dips with the body as the car lands (world/carBody.ts land).
-    const target: Point = { x: this.x, y: this.y + this.ride.lift + 1.4 + sway.by * (0.5 * this.motion.heave + 0.8 * this.motion.sink), z: this.z };
+    const target: Point = { x: this.x, y: this.y + this.ride.lift + tune.over + sway.by * (0.5 * this.motion.heave + 0.8 * this.motion.sink), z: this.z };
     const from = (pitch: number): Point => ({
       x: target.x + Math.sin(h) * Math.cos(pitch) * dist + Math.cos(h) * this.camSide,
       y: target.y + Math.sin(pitch) * dist,
@@ -1353,19 +1406,20 @@ export class Car {
     const roomAt = (pitch: number) => this.world.clearance(target, from(pitch), this.key, give);
     // Its back to a wall or a garage door: from higher up, as far as that gives room, not from inside its own boot.
     let up = 0;
-    if (roomAt(this.camPitch) * dist < CAM_ROOM) {
+    if (roomAt(this.camPitch) * dist < tune.room) {
       let best = 0;
       for (let p = this.camPitch + 0.2; p < 1.25; p += 0.2) {
         const r = roomAt(p);
         if (r > best + 0.02) [best, up] = [r, p - this.camPitch];
-        if (r * dist >= CAM_ROOM) break;
+        if (r * dist >= tune.room) break;
       }
     }
     this.camUp += (up - this.camUp) * (1 - Math.exp(-d * 6));
     const want = from(this.camPitch + this.camUp);
     // Something between the car and the camera (a wall, a hedge): come closer.
     // (Not the hedge it is pushing through: the camera would close in on the car inside it.)
-    const k = Math.max(0.15, this.world.clearance(target, want, this.key, give) - 0.3 / dist);
+    let k = Math.max(0.15, this.world.clearance(target, want, this.key, give) - 0.3 / dist);
+    if (this.spec.quad) k = this.trunkShy = shy(this.trees, target, want, k, this.trunkShy, d); // among the trees
     camera.position.set(target.x + (want.x - target.x) * k, target.y + (want.y - target.y) * k, target.z + (want.z - target.z) * k);
     // Never under the ground there (a bank or a slope behind the car, the car in a ditch): a little over it, as a view
     // from under the ground shows the world upside down. The ground at most the car's roof high: not a roof over it.
@@ -1435,7 +1489,8 @@ export class Car {
     }
     this.group.position.set(this.x, this.y + this.ride.lift, this.z);
     this.group.rotation.set(this.ride.pitch, this.yaw, this.ride.roll, 'YXZ');
-    const turnRate = Math.abs(this.speed) / WHEEL_R; // rad/s
+    const tune = this.tune;
+    const turnRate = Math.abs(this.speed) / tune.wheelR; // rad/s
     this.spin -= Math.sign(this.speed) * Math.min(turnRate * dt, SPIN_STEP);
     for (const w of this.wheels) w.pivot.rotation.x = this.spin * w.flip;
     this.blurMat.opacity = Math.min(0.92, Math.max(0, (turnRate - 12) / 25));
@@ -1443,8 +1498,8 @@ export class Car {
     for (const w of this.front) w.rotation.y = w.userData.baseYaw + this.steer;
     // Each wheel's spring takes the twist of the ground the car can't follow (front left and rear right one way).
     // In the air the wheels hang down on their springs.
-    const twist = Math.max(-0.06, Math.min(0.06, this.ride.twist));
-    this.hang += ((this.flying ? HANG : 0) - this.hang) * (1 - Math.exp(-Math.min(Math.max(dt, 0), 0.1) * 12));
+    const twist = Math.max(-tune.twist, Math.min(tune.twist, this.ride.twist));
+    this.hang += ((this.flying ? tune.hang : 0) - this.hang) * (1 - Math.exp(-Math.min(Math.max(dt, 0), 0.1) * 12));
     for (const w of this.wheels) {
       const i: number | undefined = w.pivot.userData.corner;
       if (i !== undefined) w.pivot.position.y = this.axle.hub[i] + (i === 0 || i === 3 ? twist : -twist) - this.hang;
@@ -1453,6 +1508,7 @@ export class Car {
     // sinking as it lands.
     this.body.position.y = ROLL_H + this.motion.heave + this.motion.sink;
     this.body.rotation.set(this.motion.pitch, 0, this.motion.roll);
+    if (this.rig && this.group.visible && !this.farOn) this.rides(this.rig, dt, local);
     this.lastSpeed = this.speed;
     // Its lights: the brake lights as by day, and at night while someone drives it the headlights and tail lights.
     this.lamps.update(dt, this.group.visible, local || this.driver !== null, this.braking, this.taillight, this.body, this.group);
@@ -1608,7 +1664,7 @@ export class Car {
       mat ??= g.mat;
       step[i] = g.y - this.under[i];
       this.under[i] = g.y;
-      this.rise[i] = Math.max(-0.35, Math.min(0.35, g.y - this.y));
+      this.rise[i] = Math.max(-this.tune.rise, Math.min(this.tune.rise, g.y - this.y));
       this.rough[i] = !g.mat || ROUGH.test(g.mat);
       const t = this.touch[i];
       t.x = this.x + lx * c + lz * s;
@@ -1628,7 +1684,8 @@ export class Car {
       this.settle(dt, false, NOSE_RATE);
       return;
     }
-    this.plane = { pitch: Math.max(-TILT, Math.min(TILT, p.pitch)), roll: Math.max(-TILT, Math.min(TILT, p.roll)), lift: p.lift, twist: p.twist };
+    const tilt = this.tune.tilt;
+    this.plane = { pitch: Math.max(-tilt, Math.min(tilt, p.pitch)), roll: Math.max(-tilt, Math.min(tilt, p.roll)), lift: p.lift, twist: p.twist };
     this.settle(dt, jump);
     // One wheel's ground jumps against the others' (a kerb, the edge of the paving), not a slope under all four.
     if (jump || Math.abs(this.speed) < 1) return;
@@ -1659,6 +1716,15 @@ export class Car {
     r.roll += (p.roll - r.roll) * kt;
     r.lift += (p.lift - r.lift) * k;
     r.twist += (p.twist - r.twist) * k;
+  }
+
+  /** A quad's moving parts and its rider's balance this frame; hard round a bend its inner wheels come up a little. */
+  private rides(rig: QuadRig, dt: number, local: boolean): void {
+    const across = local ? this.ay : -this.speed * this.yawRate;
+    const up = rig.move(dt, { across: this.flying ? 0 : across, speed: this.speed, air: this.flying, y: this.y, pitch: this.ride.pitch, along: this.along, turn: this.steer }, this.tune.tip);
+    this.group.rotation.z += up;
+    this.group.position.y += Math.abs(Math.sin(up)) * (this.axle.track / 2);
+    rig.place(this.body, this.wheels, ROLL_H);
   }
 
   /** The road's own unevenness, a wheel at a time: a little on asphalt, more on clinkers, most on grass and earth (JIGGLE). */

@@ -53,6 +53,36 @@
       "height": 1.44,
       "maxSpeed": 55.6,
       "reverseSpeed": 6
+    },
+    "quad1": {
+      "name": "the red quad",
+      "model": "/models/quad.glb",
+      "quad": true,
+      "paint": "#b3271a",
+      "metal": 0.05,
+      "village": true,
+      "park": { "x": -318.92, "y": -0.83, "z": -110.02, "yaw": 1.042 },
+      "length": 2.02,
+      "width": 1.17,
+      "height": 1.15,
+      "maxSpeed": 16.7,
+      "reverseSpeed": 3,
+      "accel": 5.6
+    },
+    "quad2": {
+      "name": "the blue quad",
+      "model": "/models/quad.glb",
+      "quad": true,
+      "paint": "#1d5fa8",
+      "metal": 0.05,
+      "village": true,
+      "park": { "x": -319.88, "y": -0.936, "z": -108.38, "yaw": 1.042 },
+      "length": 2.02,
+      "width": 1.17,
+      "height": 1.15,
+      "maxSpeed": 16.7,
+      "reverseSpeed": 3,
+      "accel": 5.6
     }
   },
   "placed": {

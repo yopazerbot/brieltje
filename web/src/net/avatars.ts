@@ -1131,7 +1131,7 @@ export class Avatars {
 
       // Just respawned: blink while they can't be hurt (not under a parachute: it shows why). In a car in their seat (world/carPeople.ts) while
       // its full model shows, else only their name, above it.
-      a.body.root.visible = (!t.d || !!sitting) && (!(t.safe && alive && !t.chute) || Math.floor(now / 120) % 2 === 0) && name !== this.hidden;
+      a.body.root.visible = (!t.d || !!sitting || !!cycling) && (!(t.safe && alive && !t.chute) || Math.floor(now / 120) % 2 === 0) && name !== this.hidden;
       // Not at a game with you: right by you, and the line says who.
       a.tag.visible = alive && !a.guest && this.showNames && name !== this.hidden && name !== this.tagless && !(play && this.toy?.play.busy);
       const named = a.tag.visible && this.nameSight?.foe(name) ? this.nameSight.sight.share(name, a.root.position, (a.body.crouched ?? 0) * 0.42, !!seat, now, dt) : 1;

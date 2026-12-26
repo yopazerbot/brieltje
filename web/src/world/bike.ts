@@ -17,6 +17,8 @@ import { SADDLE_FAST, SADDLE_NEAR, Saddling, type BikeSeat, type Stood } from '.
 import { BikeSound, ringBell } from './bikeSound';
 import { pedalTilt, STAND, StandFoot } from './bikeStand';
 import { mood } from './mood';
+import { helmet } from './helmet';
+import { before } from './quad';
 import { lowered, MTB, postAt, shockAt, Springs, swung, type BikeKind, type MtbMarks } from './mtb';
 import { knock } from './propSound';
 import { Joints, laid, rattle, type Tread, treadOf } from './roadFeel';
@@ -1300,7 +1302,7 @@ export class Bikes {
     if (w > 0) root.lerp(_h.copy(k.hips).addScaledVector(k.up, -HIPS), w);
     return {
       x: k.saddle.x, y: k.saddle.y, z: k.saddle.z, yaw: k.yaw - Math.PI, roll: -k.lean, pitch: k.pitch * (1 - 0.7 * w),
-      root: { x: root.x, y: root.y, z: root.z }, bike: { lean: k.springs?.bow, out: w > 0 ? [0.3 * w, 0.3 * w] : undefined, pedals: k.pedals, tilt: k.tilt, stands: rests, grips: k.grips, bars: k.bars, at: { x: k.x, y: k.y, z: k.z, yaw: k.yaw, v: k.speed } },
+      root: { x: root.x, y: root.y, z: root.z }, bike: { lean: k.springs?.bow, out: w > 0 ? [0.3 * w, 0.3 * w] : undefined, pedals: k.pedals, tilt: k.tilt, stands: rests, grips: k.grips, bars: k.bars, helmet: k.springs ? helmet(`#${k.paint.getHexString()}`) : undefined, at: { x: k.x, y: k.y, z: k.z, yaw: k.yaw, v: k.speed } },
     };
   }
 
@@ -1324,16 +1326,3 @@ export class Bikes {
 
 const PEDALS = ['PedalL', 'PedalR'] as const;
 
-/** How far along the way from `a` to `b` (0..1) a camera may go before the trunk `o`: 1, it stands beside it. */
-function before(o: Obstacle, a: Point, b: Point): number {
-  const dx = b.x - a.x, dz = b.z - a.z;
-  const ox = o.x - a.x, oz = o.z - a.z;
-  const len2 = dx * dx + dz * dz;
-  const reach = o.r + 0.22;
-  if (len2 < 1e-6 || ox * ox + oz * oz > (Math.sqrt(len2) + reach) ** 2) return 1;
-  const t = (ox * dx + oz * dz) / len2;
-  if (t <= 0) return 1; // ahead of the bike
-  const off2 = ox * ox + oz * oz - t * t * len2;
-  if (off2 >= reach * reach) return 1;
-  return Math.max(0.12, Math.min(1, t - Math.sqrt((reach * reach - off2) / len2)));
-}
