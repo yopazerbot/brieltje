@@ -192,6 +192,8 @@ class Home:
         k = self.own(name, key, season)
         if edge is None:
             edge = [(0.0, y0), (0.0, y1 - r), (r * 0.3, y1 - r * 0.3), (r, y1)]
+        if edge[-1][1] == y1:                                          # a hair over its top: in one plane with it these corners got half the light, a dark line round every worktop
+            edge = [*edge[:-1], (edge[-1][0], y1 + 0.0003)]
         inner = rim(k, ring, edge, mat)
         if under:
             k.slab(list(Polygon(ring).buffer(-0.001 - edge[0][0], join_style="mitre").exterior.coords)[:-1], y0, y0 + 0.0005, mat, r=0, under=True)
