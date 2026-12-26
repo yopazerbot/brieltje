@@ -38,10 +38,15 @@
 // --phases meadow: Steal the flag on its middle field, red in the meadow halfway along Molenhoek.
 // --phases rooms: Zombies in rooms, everyone dealt over as few rooms as hold eight each (server/nightRooms.mjs).
 // --prof: the server's processor profile (node --cpu-prof) into that folder, to find a slow path.
+// --api http://localhost:18080 with ADMIN_PASSWORD in the environment: play against a throwaway server that runs already
+//   (the LAN night's container, lan/start.ps1), which then stays up. Its figures come from the host page's own (a sample
+//   every 5 s: the tick's average and worst, the loop's delay), so p95 and p99 are over those samples. The warm-up needs a
+//   server started with DUEL_TEST_MINUTE_MS. It starts "a new evening" there: never against the real one.
 import WebSocket from '../../web/node_modules/ws/wrapper.mjs';
 import { fork } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { EventEmitter } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { monitorEventLoopDelay, performance } from 'node:perf_hooks';
 
@@ -173,12 +178,12 @@ async function main() {
   const { dropSize } = await import('../../web/shared/parachute.mjs');
   const { homeAt } = await import('../../web/shared/homes.mjs');
 
-  const o = options({ players: '30', minutes: '3', port: '8611', watchers: '4', seed: '1', phases: 'free,warmup,compact,village,final', 'lift-cap': false, json: '', prof: '' });
+  const o = options({ players: '30', minutes: '3', port: '8611', watchers: '4', seed: '1', phases: 'free,warmup,compact,village,final', 'lift-cap': false, json: '', prof: '', api: '' });
   const PLAYERS = Math.max(4, Math.min(60, Number(o.players) || 30));
   const PHASE_S = Math.max(30, (Number(o.minutes) || 3) * 60);
   const PORT = Number(o.port) || 8611;
   if (PORT === 5173 || PORT === 8080) throw new Error('5173 and 8080 stay free: pick a port of your own');
-  const api = `http://localhost:${PORT}`;
+  const api = o.api || `http://localhost:${PORT}`;
   localOnly(api);
   const PHASES = o.phases.split(',').map((s) => s.trim()).filter(Boolean);
   const SEED = Number(o.seed) || 1;
@@ -225,12 +230,13 @@ async function main() {
   // --- the server
   const dataDir = fileURLToPath(new URL('../../web/.data/', import.meta.url));
   const hadData = existsSync(dataDir);
-  const password = randomBytes(18).toString('base64url');
+  const password = o.api ? process.env.ADMIN_PASSWORD : randomBytes(18).toString('base64url');
+  if (!password) throw new Error('--api needs ADMIN_PASSWORD: a server with a throwaway one');
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(DATABASE_URL|PG|RAILWAY_|NODE_ENV$|STATS_SECRET$|PRIVATE_DATA_KEY$|ADMIN_)/.test(k)));
   Object.assign(env, { PORT: String(PORT), ADMIN_PASSWORD: password, ...(testMinute ? { DUEL_TEST_MINUTE_MS: String(minuteMs) } : {}), ...(o['lift-cap'] ? { NIGHT_LOAD_CAP: String(PLAYERS + 4) } : {}) });
   const execArgv = ['--expose-gc', ...(o.prof ? ['--cpu-prof', '--cpu-prof-dir', o.prof] : [])];
-  const child = fork(fileURLToPath(import.meta.url), ['--serve'], { env, execArgv, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
-  console.log(`server: process ${child.pid} on port ${PORT}${o['lift-cap'] ? `, the open world's limit lifted to ${PLAYERS + 4} in this process only` : ''}`);
+  const child = o.api ? running() : fork(fileURLToPath(import.meta.url), ['--serve'], { env, execArgv, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
+  console.log(o.api ? `server: the one that runs at ${api}` : `server: process ${child.pid} on port ${PORT}${o['lift-cap'] ? `, the open world's limit lifted to ${PLAYERS + 4} in this process only` : ''}`);
   const log = { lines: 0, errors: [], events: {} };
   let ready = null;
   const started = new Promise((r) => (ready = r));
@@ -278,19 +284,47 @@ async function main() {
     if (loop) clearInterval(loop);
     for (const b of bots) b.stop();
     for (const v of watchers) v.stop();
-    if (!exited) {
+    if (!exited && !o.api) {
       child.send({ cmd: 'exit' });
       await Promise.race([new Promise((r) => child.once('exit', r)), sleep(5000)]);
       if (!exited) child.kill();
     }
-    if (!hadData) rmSync(dataDir, { recursive: true, force: true });
+    if (!hadData && !o.api) rmSync(dataDir, { recursive: true, force: true });
   };
   process.on('SIGINT', async () => {
     await cleanup();
     process.exit(130);
   });
-  await Promise.race([started, sleep(30_000)]);
+  if (!o.api) await Promise.race([started, sleep(30_000)]);
   if (exited) throw new Error('the server did not start');
+
+  /** In the server process's place with --api: answers 'stats' and 'gc' from the host page's own figures. */
+  function running() {
+    const on = new Set();
+    let since = Date.now();
+    const answer = async (cmd) => {
+      if (cmd === 'exit') return null;
+      const all = (await view())?.server?.samples ?? [];
+      const last = all.at(-1) ?? {};
+      const mem = { rssMB: last.memMB ?? 0, heapMB: last.heapMB ?? 0, heapTotalMB: NaN, externalMB: NaN };
+      if (cmd === 'gc') return { mem };
+      const l = all.filter((x) => x.at >= since);
+      const secs = (Date.now() - since) / 1000;
+      since = Date.now();
+      const avg = (k) => l.reduce((a, x) => a + (x[k] ?? 0), 0) / Math.max(1, l.length);
+      const ticks = { ...spread(l.map((x) => x.tickMaxMs)), avg: avg('tickMs') };
+      const eld = spread(l.map((x) => x.lagMs));
+      return { secs, ticks: { world: ticks }, period: {}, busy: ticks, eld: { p50: eld.p50, p99: eld.p99, max: eld.max }, cpu: avg('cpu'), elu: NaN, handled: 0, handleMs: 0, in: avg('inPerSec') * secs, inBytes: 0, out: avg('outPerSec') * secs, outBytes: (avg('mbitOut') * 1e6 * secs) / 8, mem };
+    };
+    return {
+      stdout: new EventEmitter(), stderr: new EventEmitter(),
+      on: (name, f) => name === 'message' && on.add(f), off: (_name, f) => on.delete(f), once: () => {}, kill: () => {},
+      send: async ({ cmd, id }) => {
+        const m = await answer(cmd);
+        if (m) for (const f of [...on]) f({ ...m, id });
+      },
+    };
+  }
 
   // --- the admin
   const call = async (method, path, body, cookie = '') => {
@@ -1316,7 +1350,8 @@ async function main() {
   report(results);
   if (o.json) writeFileSync(o.json, JSON.stringify({ players: bots.length, phaseSeconds: PHASE_S, results, log }, null, 1));
   await cleanup();
-  console.log(`server stopped${hadData ? '; the test guests stay in web/.data (it was there before)' : '; web/.data removed (it was made by this run)'}`);
+  if (o.api) console.log('the server was left running');
+  else console.log(`server stopped${hadData ? '; the test guests stay in web/.data (it was there before)' : '; web/.data removed (it was made by this run)'}`);
   process.exit(0);
 
   function summarise(r) {
