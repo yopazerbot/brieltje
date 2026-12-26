@@ -6,11 +6,16 @@ import { paintball } from '../paintball';
 import { ARENAS } from '../../shared/arenas.mjs';
 import { cleanTime, formatTime } from '../../shared/goals.mjs';
 import { onDevice } from '../world/goals';
+import { bestRound } from '../world/jumping';
 import { ROUTE_LIST } from '../world/routes';
 
 /** The places a Zombies game is played at (shared/arenas.mjs), for the board's filter. */
 const PLACES = ARENAS.map((a) => a.id);
 const placeName = (id: string) => (PLACES.includes(id) ? t(`portal.${id}` as PlainKey) : id);
+
+/** The jumping course's two boards (server/jumping.mjs jumpBoards): a round's points, then its time. */
+const JUMPS = ['jumps0', 'jumps1'];
+const ROUTE_IDS = [...ROUTE_LIST.map((r) => r.id), ...JUMPS];
 
 type Tab = 'zombies' | 'races' | 'gnomes' | 'games' | 'fights';
 const TABS: Tab[] = ['zombies', 'races', 'gnomes', 'games', 'fights'];
@@ -24,7 +29,7 @@ const ROWS = 10;
 const BIG = 9999;
 
 interface Boards {
-  races: Map<string, { name: string; ms: number; at: string }[]>;
+  races: Map<string, { name: string; ms: number; points: number; at: string }[]>;
   gnomes: { name: string; n: number; at: string }[];
   games: ({ name: string; wins: number } & Record<(typeof GAMES)[number], number>)[];
   total: number;
@@ -33,7 +38,7 @@ interface Boards {
 interface Mine {
   /** False for a guest (the server's `{}`): no own lines */
   account: boolean;
-  races: Map<string, { ms: number; place: number }>;
+  races: Map<string, { ms: number; points: number; place: number }>;
   gnomes: number | null;
   wins: number | null;
 }
@@ -62,16 +67,16 @@ const rec = (v: unknown): Record<string, unknown> => (v && typeof v === 'object'
  */
 function readBoards(raw: unknown): Boards {
   const o = rec(raw);
-  const races = new Map<string, { name: string; ms: number; at: string }[]>();
+  const races: Boards['races'] = new Map();
   const byRoute = rec(o.races);
-  for (const r of ROUTE_LIST) {
-    const rows: { name: string; ms: number; at: string }[] = [];
-    for (const x of list(Object.hasOwn(byRoute, r.id) ? byRoute[r.id] : null)) {
+  for (const id of ROUTE_IDS) {
+    const rows: { name: string; ms: number; points: number; at: string }[] = [];
+    for (const x of list(Object.hasOwn(byRoute, id) ? byRoute[id] : null)) {
       const v = rec(x);
-      const n = name(v.username), ms = cleanTime(v.ms);
-      if (n !== null && ms !== null && ms === v.ms) rows.push({ name: n, ms, at: day(v.at) });
+      const n = name(v.username), ms = cleanTime(v.ms), points = JUMPS.includes(id) ? whole(v.points, 0, BIG) : 0;
+      if (n !== null && ms !== null && ms === v.ms && points !== null) rows.push({ name: n, ms, points, at: day(v.at) });
     }
-    races.set(r.id, rows);
+    races.set(id, rows);
   }
   const total = whole(o.gnomeTotal, 1, 200) ?? onDevice().total;
   const gnomes: Boards['gnomes'] = [];
@@ -94,12 +99,12 @@ function readBoards(raw: unknown): Boards {
 /** GET /api/boards/mine, checked as the boards: `{}` (a guest) has no own lines. */
 function readMine(raw: unknown): Mine {
   const o = rec(raw);
-  const races = new Map<string, { ms: number; place: number }>();
+  const races: Mine['races'] = new Map();
   const byRoute = rec(o.races);
-  for (const r of ROUTE_LIST) {
-    const v = rec(Object.hasOwn(byRoute, r.id) ? byRoute[r.id] : null);
-    const ms = cleanTime(v.ms), place = whole(v.place, 1, BIG);
-    if (ms !== null && ms === v.ms && place !== null) races.set(r.id, { ms, place });
+  for (const id of ROUTE_IDS) {
+    const v = rec(Object.hasOwn(byRoute, id) ? byRoute[id] : null);
+    const ms = cleanTime(v.ms), place = whole(v.place, 1, BIG), points = JUMPS.includes(id) ? whole(v.points, 0, BIG) : 0;
+    if (ms !== null && ms === v.ms && place !== null && points !== null) races.set(id, { ms, points, place });
   }
   return { account: o.races !== undefined, races, gnomes: whole(o.gnomes, 0, BIG), wins: whole(rec(o.games).wins, 0, BIG) };
 }
@@ -283,29 +288,32 @@ export class Leaderboard {
   }
 
   private races(): HTMLElement[] {
-    const route = ROUTE_LIST.find((r) => r.id === this.route) ?? ROUTE_LIST[0];
-    const by = (id: string) => (id === 'bike' ? t('route.by.bike') : id === 'car' ? t('route.by.car') : t('route.by.foot'));
-    const routeName = (id: string) => (id === 'bike' ? t('route.bike') : id === 'car' ? t('route.car') : t('route.foot'));
+    const route = { id: ROUTE_IDS.includes(this.route) ? this.route : ROUTE_IDS[0] };
+    const jumps = JUMPS.includes(route.id); // a round's points come first, then its time
+    const by = (id: string) => (id === 'bike' ? t('route.by.bike') : id === 'car' ? t('route.by.car') : JUMPS.includes(id) ? t(id === 'jumps1' ? 'lb.jumps1' : 'lb.jumps0') : t('route.by.foot'));
+    const routeName = (id: string) => (id === 'bike' ? t('route.bike') : id === 'car' ? t('route.car') : JUMPS.includes(id) ? `${t('jump.name')} · ${t(id === 'jumps1' ? 'jump.big' : 'jump.small')}` : t('route.foot'));
+    const result = (r: { ms: number; points: number }) => (jumps ? `${r.points ? t(r.points === 1 ? 'jump.points1' : 'jump.points', { n: r.points }) : t('jump.clear')} · ${this.time(r.ms)}` : this.time(r.ms));
     const parts: HTMLElement[] = [
       this.el('h3', 'lb-title', t('lb.races')),
-      this.picker('lb-routes', ROUTE_LIST.map((r) => ({ id: r.id, text: by(r.id) })), route.id, (id) => (this.route = id)),
+      this.picker('lb-routes', ROUTE_IDS.map((id) => ({ id, text: by(id) })), route.id, (id) => (this.route = id)),
       this.el('p', 'lb-sub', routeName(route.id)),
     ];
     const tonightOnly = route.id === 'car'; // the car route counts for tonight only (server/goals.mjs): its list stays empty
     if (!this.boards) parts.push(...this.unavailable());
     else {
       const rows = this.boards.races.get(route.id) ?? [];
-      if (rows.length) parts.push(this.table([t('lb.player'), t('lb.time'), t('lb.date')], rows.map((r, i) => [`${i + 1}. ${r.name}`, this.time(r.ms), r.at])));
+      if (rows.length && jumps) parts.push(this.table([t('lb.player'), t('lb.faults'), t('lb.time'), t('lb.date')], rows.map((r, i) => [`${i + 1}. ${r.name}`, r.points, this.time(r.ms), r.at])));
+      else if (rows.length) parts.push(this.table([t('lb.player'), t('lb.time'), t('lb.date')], rows.map((r, i) => [`${i + 1}. ${r.name}`, this.time(r.ms), r.at])));
       else if (!tonightOnly) parts.push(this.note(t('lb.rEmpty')));
       if (this.boardsFailed) parts.push(this.note(t('board.offline')));
     }
     const own = this.mineLines();
     if (own && !tonightOnly) {
       const mine = own.races.get(route.id);
-      parts.push(this.el('p', 'lb-mine', mine ? t('lb.mine', { time: this.time(mine.ms), n: mine.place }) : t('lb.mineNone')));
+      parts.push(this.el('p', 'lb-mine', mine ? t('lb.mine', { time: result(mine), n: mine.place }) : t('lb.mineNone')));
     }
-    const device = onDevice().best[route.id];
-    if (device !== undefined) parts.push(this.el('p', 'lb-mine', t('lb.device', { time: this.time(device) })));
+    const best = onDevice().best[route.id], device = jumps ? bestRound(route.id === 'jumps1' ? 1 : 0) : best === undefined ? null : { ms: best, points: 0 };
+    if (device) parts.push(this.el('p', 'lb-mine', t('lb.device', { time: result(device) })));
     parts.push(this.note(t(tonightOnly ? 'lb.rTonight' : 'lb.rNote')));
     return parts;
   }

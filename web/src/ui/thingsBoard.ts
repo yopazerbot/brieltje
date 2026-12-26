@@ -17,6 +17,7 @@ import { onLang, t, type Key } from '../i18n';
 import { key, type Action, type Control } from '../shortcuts';
 import { marketNow, seasonNow } from '../world/season';
 import { onDevice } from '../world/goals';
+import { COURSE } from '../world/jumpPlace';
 import { PadNav } from './padNav';
 
 /** A tip: plain text, or a key (by its action, or a held one) with what it does. */
@@ -73,6 +74,15 @@ const TILES: Tile[] = [
       c === 'touch' ? { text: t('todo.race.startTouch') } : { key: k('race', c), text: t('todo.race.start') },
     ],
     way: { x: 542, z: -762 }, // the walking route's gate (shared/routes.json foot)
+  },
+  {
+    id: 'jumps', title: 'todo.jumps.title', where: 'todo.jumps.where', lead: () => t('todo.jumps.lead'),
+    tips: (c) => [
+      { text: t('todo.jumps.horse') }, { key: k('jump', c), text: t('todo.jumps.jump') },
+      c === 'touch' ? { text: t('todo.jumps.startTouch') } : { key: k('race', c), text: t('todo.jumps.start') },
+      { text: t('todo.jumps.size') },
+    ],
+    way: { x: Math.round(COURSE.gate.x), z: Math.round(COURSE.gate.z) }, // its way in (shared/jumping.json)
   },
   {
     id: 'gnome', title: 'todo.gnomes.title', where: 'todo.gnomes.where',

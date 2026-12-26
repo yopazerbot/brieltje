@@ -26,7 +26,7 @@
 //   empty  true: none of the villagers in it (nobody put there either); calm: true: no car drives by
 //   me     your own figure in the picture: { x, z, yaw, h, look, js }
 //   keep   of what is left out of the pictures, what this one shows: portals, pickups, rewards, goals, games, flagWorld
-//   js     what else happens before the picture: still.heli, chute, horse, car, party, santa, onRope, spirit, zombies, mist,
+//   js     what else happens before the picture: still.heli, chute, horse, jump, car, party, santa, onRope, spirit, zombies, mist,
 //          torch, race, players, paint (inPage below), put back after it, or a line of its own (undo: and what puts that back)
 //   wait   seconds at least before the picture; until: and until this holds
 //   expose  a longer exposure than the game's own, for a dark room (1.5 is half as long again)
@@ -326,6 +326,24 @@ function inPage() {
     B.hold({ moveY: 1 });
     undo.push(() => (B.hold(null), B.getOffHorse(), B.horses.reset())); // and it walks its meadow again
     keep(() => Object.assign(h, at));
+  };
+  /** Yourself over fence `n` of the jumping course on horse `i`: ridden at it, then held `share` of the way through the jump (0 to 1); `still.jumped` once it is. */
+  S.jump = (i, n, share, size = 1) => {
+    const ring = B.jumping, f = ring.ride.course.fences[n], x = f.x - f.dx * 15, z = f.z - f.dz * 15, from = performance.now();
+    S.jumped = false;
+    Object.assign(ring, { last: size, stands: size });
+    const h = B.horses.horses[i];
+    let at = null;
+    Object.assign(h, { x, z, y: floor(x, z), yaw: f.yaw, speed: 0 });
+    B.mountHorse(i);
+    undo.push(() => (B.hold(null), B.getOffHorse()));
+    each(() => {
+      if (performance.now() - from < 5000) return void Object.assign(h, { x, z, y: floor(x, z), yaw: f.yaw, speed: 0 }); // up into the saddle first
+      const { air, near } = ring.ride;
+      if (at) return void (air && ((air.t = at.t), Object.assign(h, at.h)));
+      B.hold({ throttle: 1, jumpPressed: !!near && !air && near.s < 0.3 });
+      if (air && air.t >= share * air.jump.time) (at = { t: air.t, h: { x: h.x, z: h.z, y: h.y, yaw: h.yaw, speed: h.speed } }), (S.jumped = true);
+    });
   };
   /** Yourself at the wheel of the car. */
   S.car = (x, z, yaw) => {

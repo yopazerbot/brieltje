@@ -17,7 +17,7 @@ const thing = <K extends string>(picture: string, id: K): Thing => ({ picture, t
 /** What is on at the square. */
 const square = (): Thing => (marketNow() ? thing('market', 'market') : seasonNow().christmas ? { ...thing('square-christmas', 'square'), lead: 'todo.square.leadXmas' } : thing('square', 'square'));
 /** Walking about: places to see. In a fight: what there is to do there. (The gnomes' line has a number in it; they are left out.) */
-const WALK = [thing('roofs', 'roofs'), thing('church', 'church'), thing('ride', 'ride'), thing('sparrenhof', 'sparrenhof'), thing('playground', 'school'), thing('cafe', 'cafe')];
+const WALK = [thing('roofs', 'roofs'), thing('church', 'church'), thing('ride', 'ride'), thing('sparrenhof', 'sparrenhof'), thing('playground', 'school'), thing('cafe', 'cafe'), thing('jumps', 'jumps')];
 const FIGHT = [thing('spirit', 'spirit'), thing('roofs', 'roofs'), thing('heli', 'heli'), thing('ride', 'ride')];
 const ZOMBIES = [thing('zombies', 'zombies')];
 
