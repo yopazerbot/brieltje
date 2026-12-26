@@ -94,8 +94,8 @@ export class ChurchLeads {
     else this.flat(b, 0, 0);
     f.rig.arm(b, 0, to[0], to[1], to[2]);
     // (they laugh in the file: this comes on top of it)
-    f.face.smile = 0.1 + 0.15 * air;
-    f.face.jaw = still ? 0 : 0.14 * on * thump(beat / 2);
+    f.face.smile = 0.05 + 0.1 * air;
+    f.face.jaw = still ? 0 : 0.07 * on * thump(beat / 2);
     f.face.brows = 0.1 + 0.4 * air * thump(beat / 4);
     return b;
   }

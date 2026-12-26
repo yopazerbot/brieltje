@@ -43,8 +43,8 @@ BONES = crowd.BONES + [f"Robe{k}_{j}" for k in range(STRINGS) for j in range(JOI
 NEAR, MID, FEW = 21000, 5200, 2600
 MOST = 62000, 12000
 # How far they laugh in the file already, of MakeHuman's own widest: the corners of the mouth, how open it is, and the brows of both.
-GRIN = dict(priest=0.85, jesus=0.95)
-OPEN = dict(priest=0.75, jesus=0.95)
+GRIN = dict(priest=0.66, jesus=0.95)
+OPEN = dict(priest=0.36, jesus=0.95)
 GLAD = 0.5
 rnd = random.Random(24)
 
@@ -52,7 +52,7 @@ rnd = random.Random(24)
 class Shoulder(hair_cuts.Wavy):
     """Down to the shoulders in waves, parted in the middle, off the face: it lies on them and doesn't get into the cloth as he dances."""
 
-    part, gathered, many = 0.003, 0.03, 260
+    part, gathered, many, ragged, wave = 0.003, 0.55, 330, 0.03, (0.0075, 0.115)
 
     def front(self, s):
         return s[:, 2] + 0.008 * self.noise(s + 4, 0.03) > 0.092
@@ -60,10 +60,15 @@ class Shoulder(hair_cuts.Wavy):
     def end(self, p):
         # Just off the shoulders beside the neck, where a head that leans over would push it into them.
         side = hair_cuts.step(0.045, 0.095, abs(p[:, 0]))
-        return p[:, 1] - (1.488 + 0.022 * side + 0.016 * self.noise(p * [1, 0, 1] + 5, 0.03))
+        return p[:, 1] - (1.468 + 0.026 * side + 0.016 * self.noise(p * [1, 0, 1] + 5, 0.03))
 
     def clear(self, q, s, depth, live):
         super().clear(q, s, depth + 0.8, live)
+
+    def lay(self, lines, depth, wide, cells, *a, tip=0.0, end=1.0, **k):
+        # Each runs out in points. (The combed ones' picture goes on to its edge: they ended as if cut with one snip.)
+        cells = np.where(cells >= hair_cuts.COMBED, hair_cuts.THICK + cells % 6, cells)
+        super().lay(lines, depth, wide, cells, *a, tip=max(tip, 0.40), end=0.7, **k)
 
 
 hair_cuts.CUTS["shoulder"] = Shoulder
@@ -151,6 +156,26 @@ class Figure:
         for part, way in (("body", self.laugh(self.alive.ways) + GLAD * self.alive.ways["brow"]), ("brows", GLAD * self.alive.worn["brows"][1]["brow"])):
             for p, (x, y, z) in zip(self.got[part]["co"], way):
                 p += Vector((x, -z, y))
+        if not self.jesus:
+            self.ease()
+
+    def ease(self):
+        """The folds from his nose down past his mouth softer than MakeHuman's laugh has them: hard ones read as a grimace."""
+        b, k, near = self.got["body"], self.k, {}
+        for i, p in enumerate(b["co"]):
+            if b["w"][i].get("Head", 0) > 0.5 and p.y < self.cy:
+                g = math.exp(-(((abs(p.x) - 0.034 * k) / (0.013 * k)) ** 2 + ((p.z - self.mz - 0.008 * k) / (0.024 * k)) ** 2))
+                if g > 0.08:
+                    near[i] = min(1.0, 1.3 * g)
+        by = {i: set() for i in near}
+        for f in b["faces"]:
+            for i in f:
+                if i in by:
+                    by[i].update(j for j in f if j != i)
+        for _ in range(4):
+            to = {i: b["co"][i].lerp(sum((b["co"][j] for j in by[i]), Vector()) / len(by[i]), 0.6 * near[i]) for i in near}
+            for i, p in to.items():
+                b["co"][i] = p
 
     def mouth(self):
         """What shows between his lips: made between shut ones, and gone along with them."""
