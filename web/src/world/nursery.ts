@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { DipSpec, Prism } from './houseData';
 import { NURSERY_CROPS, nurseryReach, nurseryRows, type NurseryRows } from './fields';
 import { leafLight } from './leaves';
+import { inLeaf } from './nurseryLeaves';
 import { reflectionSkips } from './reflections';
 import { terrain } from './terrain';
 import type { GroundShadeUniforms } from './undergrowth';
@@ -326,8 +327,6 @@ export class Nursery {
       if (!(o instanceof THREE.Mesh)) return null;
       const source = o.geometry as THREE.BufferGeometry;
       const g = new THREE.BufferGeometry();
-      g.setIndex(source.index);
-      g.setAttribute('position', source.getAttribute('position'));
       // The corners' colours as three numbers, their alpha (0: a stem widened far off) as a number of its own.
       const c = source.getAttribute('color');
       const rgb = new Float32Array(c.count * 3);
@@ -336,12 +335,26 @@ export class Nursery {
         rgb.set([c.getX(i), c.getY(i), c.getZ(i)], i * 3);
         thin[i] = c.itemSize > 3 && c.getW(i) < 0.5 ? 1 : 0;
       }
-      g.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
-      g.setAttribute('npThin', new THREE.BufferAttribute(thin, 1));
+      const model = name.replace(/Far$|Stub$/, '') as Model;
+      if (wind.bare.value < 0.5 && source.index) {
+        // In leaf (world/nurseryLeaves.ts), by the date of the moment they come in.
+        const p = source.getAttribute('position');
+        const xyz = Float32Array.from({ length: p.count * 3 }, (_, i) => p.getComponent(Math.floor(i / 3), i % 3));
+        const s = inLeaf(model, name.endsWith('Stub') ? 2 : name.endsWith('Far') ? 1 : 0, { position: xyz, color: rgb, thin, index: Uint32Array.from(source.index.array) });
+        g.setIndex(new THREE.BufferAttribute(s.index, 1));
+        g.setAttribute('position', new THREE.BufferAttribute(s.position, 3));
+        g.setAttribute('color', new THREE.BufferAttribute(s.color, 3));
+        g.setAttribute('npThin', new THREE.BufferAttribute(s.thin, 1));
+      } else {
+        g.setIndex(source.index);
+        g.setAttribute('position', source.getAttribute('position'));
+        g.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
+        g.setAttribute('npThin', new THREE.BufferAttribute(thin, 1));
+      }
       g.applyMatrix4(o.matrixWorld);
       g.computeVertexNormals();
       // The dense evergreens lit by their shape (a column, a ball), as foliage is in games, not by each spray's facet.
-      const shape = SHAPE[name.replace(/Far$|Stub$/, '') as Model];
+      const shape = SHAPE[model];
       if (shape) {
         const p = g.getAttribute('position');
         const n = g.getAttribute('normal');
