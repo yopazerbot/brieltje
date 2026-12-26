@@ -110,7 +110,7 @@ export class GearView {
 /** What the shadow maps draw a batch with: one of its parts in three's own depth material. */
 function shadowOf(b: GearBatch): THREE.BatchedMesh {
   const g = b.kit.parts.values().next().value![2];
-  const m = new THREE.BatchedMesh(1, g.getAttribute('position').count, g.index!.count, new THREE.MeshDepthMaterial({ side: THREE.BackSide }));
+  const m = new THREE.BatchedMesh(1, g.getAttribute('position').count, g.index!.count, new THREE.MeshDepthMaterial({ side: THREE.BackSide, map: b.kit.material.map })); // its picture too: part of the shader's key
   m.addInstance(m.addGeometry(g));
   m.setColorAt(0, new THREE.Vector4(0, 0, 0, 1));
   return m;
