@@ -49,7 +49,7 @@ class Pair:
         for c in np.unique(mine):
             i, j = np.flatnonzero(mine == c), np.flatnonzero(theirs == c)
             if not len(j):
-                continue
+                j = np.arange(len(at2))                         # a colour of Low's own (boards painted in one go, a picture's average): whatever the full thing has there
             middle = at2[j].mean(axis=0)
             b, nb = (at2[j] - middle).astype(np.float32), way2[j].astype(np.float32)
             bb = (b * b).sum(axis=1)

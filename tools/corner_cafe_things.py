@@ -1610,14 +1610,15 @@ def drapes(k, t):
             rings(k, curtain(k, x0, x1, 0.0, h - 0.019, -off, mat, folds, t.get("seed", 1) + i), h, -off)
             continue
         path = [(x0, -off), (x1, -off)] if tie <= 0 else [(x1, -off), (x0, -off)]
-        edge = cloth(k, path, 0.0, h - 0.019, mat, folds, 0.026, tie=(t.get("tie", 0.42) * h, 0.42), seed=t.get("seed", 1) + i, rows=8 if k.low and t.get("back") else 12, a_fold=6 if k.low else 8)
+        rows = 8 if k.low and t.get("back") else 12
+        edge = cloth(k, path, 0.0, h - 0.019, mat, folds, 0.026, tie=(t.get("tie", 0.42) * h, 0.42), seed=t.get("seed", 1) + i, rows=rows, a_fold=6 if k.low else 8)
         rings(k, np.linspace(x0 + 0.01, x1 - 0.01, folds + 1), h, -off)
         if t.get("back"):
             def turned(u, v, wall=path[0][0], s=1 if tie > 0 else -1, edge=edge, p=t.get("seed", 1) + 2.1 * i):
                 x, y, z = edge(0, v)
                 fold = (0.35 + 0.65 * min(1.0, v * 3)) * (0.012 * math.sin(u * 15 + p + 0.6 * v) + 0.005 * math.sin(u * 31 + p - v))
                 return wall + (x - wall) * u + s * (0.006 + fold) * math.sin(math.pi * u), y, -0.002 + (z + 0.002) * u
-            k.sheet(turned, *((3, 24) if k.low else (14, 12)), mat, both=True)     # as many rows as the cloth it meets
+            k.sheet(turned, 3 if k.low else 14, rows, mat, both=True)              # as many rows as the cloth it meets: no slit between them
         if tie:                                                                    # the band that holds it
             s = 1 if tie > 0 else -1
             ex, y = (x1 if s > 0 else x0) - (0.022 * s if t.get("back") else 0), t.get("tie", 0.42) * h
