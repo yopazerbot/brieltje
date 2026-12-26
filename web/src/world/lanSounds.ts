@@ -9,7 +9,7 @@ import { sound } from '../sound';
 
 const RATE = 24000;
 /** Their levels in the hall */
-const KEYS = 0.085, FANS = 0.028, VOICES = 0.05, MUSIC = 0.06, CHEER = 0.16;
+const KEYS = 0.115, FANS = 0.034, VOICES = 0.075, MUSIC = 0.085, CHEER = 0.18;
 /** m: how far off the door they are still heard, and how loud there against inside: the door open, or shut */
 const DOOR = 11, OPEN = 0.5, SHUT = 0.2;
 

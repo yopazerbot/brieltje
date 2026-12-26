@@ -7,7 +7,7 @@
 // shader inside that first draw, some 100 ms in which nothing at all is drawn. Drawn once ahead (src/world/drawAhead.ts) or
 // given as floats, it costs nothing in play.
 //
-//   node tools/dev/late_shaders.mjs [--url http://localhost:5200/] [--port 9447] [--preset high] [--parts home,ride,jumps,track,guns,hits,places,hearts,toys,church,market,spirit,sky,zombies] [--places]
+//   node tools/dev/late_shaders.mjs [--url http://localhost:5200/] [--port 9447] [--preset high] [--parts home,ride,jumps,track,guns,hits,places,hearts,toys,lan,church,market,spirit,sky,zombies] [--places]
 //   --places: also whether all that is drawn on this tour stands where three.js has it (places.mjs); slower
 //
 // Needs a page with window.briel (the dev server, or a build made with NODE_ENV=development), about 5 minutes for all of it.
@@ -24,7 +24,7 @@ import { launch, options, startGame } from './cdp.mjs';
 import { SAID, told, WATCH } from './places.mjs';
 import { show } from './spirit_show.mjs';
 
-const o = options({ url: 'http://localhost:5200/', port: '9447', preset: 'high', parts: 'home,ride,jumps,track,guns,hits,places,hearts,toys,church,market,spirit,sky,zombies', places: false });
+const o = options({ url: 'http://localhost:5200/', port: '9447', preset: 'high', parts: 'home,ride,jumps,track,guns,hits,places,hearts,toys,lan,church,market,spirit,sky,zombies', places: false });
 const parts = o.parts.split(',');
 const JUMPS = makeCourse(JSON.parse(readFileSync(new URL('../../web/shared/jumping.json', import.meta.url), 'utf8')));
 
@@ -194,6 +194,19 @@ try {
       await step(`arriving: ${id}`, `briel.travel('${id}');`, 9000);
       await step(`looking round: ${id}`, round, 4500);
     }
+  }
+  if (parts.includes('lan')) {
+    // The hall beside the school (world/lanHall.ts): up to its door, in among the people at the tables, a free computer, its small game.
+    await step('before the hall', `briel.teleport(486.2, -798.6, briel.world.groundAt(486.2, -798.6, 8, 0).y, 1.4, 0);`, 14000);
+    await step('in the hall', 'briel.teleport(481.4, -806.4, briel.lanHall().cafe.floor, -0.15, -0.1);', 12000);
+    await step('looking round the hall', round, 4500);
+    await step('by a free computer', 'briel.teleport(483.3, -805.4, briel.lanHall().cafe.floor, -0.9, -0.3);', 2500);
+    await step('sat down at it', use, 4500);
+    const sat = await js('return briel.lan()?.party?.seated ?? false');
+    console.log(`${sat ? '     ' : 'FAIL '}the hall: ${sat ? 'sat down' : 'no seat'}`);
+    if (!sat) versions++;
+    await step('its small game', 'briel.lan()?.party?.game.start();', 4500);
+    await step('up again', 'briel.lan()?.party?.stop(); briel.toys()?.stand();', 2500);
   }
   if (parts.includes('hearts')) {
     // One to find (src/hearts.ts), hurt first: seen from a few metres off, then walked into.
