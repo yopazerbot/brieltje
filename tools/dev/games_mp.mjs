@@ -780,9 +780,10 @@ const regular = (kind, id, spawn, cafe) => ({
     };
     const theirs = (s) => s.players.find(([n]) => n === '*');
     const off = (s) => Math.hypot(s.at[0] - s.home[0], s.at[1] - s.home[1]);
-    await walk(alice, ...spot, b.floor, darts ? b.yaw : b.yaw + Math.PI, -0.1);
-    await walk(bob, ...by, b.floor, b.yaw);
+    await walk(alice, ...spot, b.floor, b.yaw, darts ? -0.1 : -0.25);
+    await walk(bob, ...by, b.floor, darts ? b.yaw : b.yaw - Math.PI / 2, darts ? -0.05 : -0.2);
     await alice.waitFor('!!briel.toys().play.near', 20000).catch(() => {});
+    ok('the game is offered', await alice.evaluate('!!briel.toys().play.near'));
     let [a, c] = await until((x, y) => x?.shown && y?.shown);
     ok('the regular stands in the café, on both pages, on no list', a.shown && c.shown && !!a.drawn && !!c.drawn && !a.listed && !c.listed && off(a) < 0.05, JSON.stringify([a.at, a.listed]));
     await use(alice);
