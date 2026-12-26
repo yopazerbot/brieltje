@@ -35,7 +35,7 @@ KEY, ROOMS, SEEN, Rooms, corners, world, world_way = own.KEY, own.ROOMS, own.SEE
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "web/public/models"
-STEP = 0.00025          # metres a step of a place in a piece
+STEP = 0.00025          # metres a step of a place in a piece (a rooms module may have its own: a hall longer than 16 m)
 GRAIN = 0.0003          # and of its grain
 LIGHTS = ("lamps", "sky", "flames", "sun")
 SEASONS = {None: 0, "christmas": 1, "!christmas": 2}
@@ -52,6 +52,8 @@ BIG = ("chair", "stool", "high_chair", "armchair", "bench", "table", "high_table
 BIG = getattr(own, "BIG", BIG)
 THIN = getattr(own, "THIN", set())                          # cloth the light comes through: each of its sides takes part of the other's
 THREADS = getattr(own, "THREADS", set())                    # a lamp's fringe: a little of the light behind it comes through
+PAD = getattr(own, "PAD", ())                               # kinds named though nothing here is of them: then it shares another café's shader programs
+STEP, GRAIN = getattr(own, "STEP", STEP), getattr(own, "GRAIN", GRAIN)
 LOW_LIGHT = getattr(own, "LOW_LIGHT", 1)                    # Low's pictures of the light this many times smaller yet, for a café a phone has around it from the start
 
 
@@ -265,7 +267,8 @@ def pack(work, low):
             groups.append([kind, len(p), len(F) * 3])
         pieces.append([*[round(float(v), 5) for v in lo], groups, int(name.startswith(BIG))])
     # the light of each piece in each of its places
-    scale = [float(np.percentile(every[every[:, a].nonzero()[0]][:, a:b], 99.7)) for a, b in ((0, 3), (3, 4), (4, 5), (5, 6))]
+    lit_by = [every[every[:, a].nonzero()[0]][:, a:b] for a, b in ((0, 3), (3, 4), (4, 5), (5, 6))]
+    scale = [float(np.percentile(rows, 99.7)) if len(rows) else 1.0 for rows in lit_by]        # 1: no fire burns in there
     out.put(np.round(np.concatenate([held(every[:, :3], scale[0]), *[held(every[:, i:i + 1], scale[i - 2]) for i in (3, 4, 5)]], axis=1) * 255), 8)
     # the floors, walls and ceilings
     info = np.load(work / "charts.npz")
@@ -300,10 +303,14 @@ def pack(work, low):
                 q = world(ry @ np.array(l["at"]) + np.array([p["u"], p["y"], p["d"]]))
                 lamps.append([l["kind"], ROOMS.index(p["room"]), *[round(float(v), 2) for v in q]])
     head = dict(
-        kinds=[n if i < OWN or i in kinds else "" for i, n in enumerate(KINDS)], rooms=ROOMS, step=STEP, grain=GRAIN, scale=[round(s, 5) for s in scale],
+        kinds=[n if i < OWN or i in kinds or n in PAD else "" for i, n in enumerate(KINDS)], rooms=ROOMS, step=STEP, grain=GRAIN, scale=[round(s, 5) for s in scale],
         palette=[[r["color"], int(k), r["rough"], r["metal"]] for r, k in zip(rooms.palette.rows, kinds)],
         pieces=pieces, places=[[names.index(p["piece"]), ROOMS.index(p["room"]), round(p["u"], 4), round(p["y"], 4), round(p["d"], 4), round(p["turn"], 2), SEASONS[p["season"]], *p.get("door", [])] for p in rooms.places],
         shell=shell, lamps=lamps, seen=[[*[round(float(v), 3) for v in SEEN[r][0]], *SEEN[r][1], *m] for r, m in zip(ROOMS, means)], through=through(rooms), bright=BRIGHT, corner=[round(plan.CORNER[i] - plan.ORIGIN[i], 5) for i in (0, 1)], u=[round(v, 6) for v in plan.UVEC], d=[round(v, 6) for v in plan.DVEC], floor=plan.FL)
+    while PAD and not head["kinds"][-1]:                       # as long as the other café's list, for its shaders to be the same
+        head["kinds"].pop()
+    if hasattr(own, "in_shade"):
+        head["shade"] = own.in_shade(head["through"])         # openings to outside the sun never comes in by: the look counts them out
     raw = json.dumps(head, separators=(",", ":")).encode() + b"\n" + b"".join(out.parts)
     path = OUT / f"{CAFE}_inside{'_low' if low else ''}.bin"
     path.write_bytes(gzip.compress(raw, 9, mtime=0))
