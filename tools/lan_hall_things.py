@@ -838,7 +838,7 @@ def ceiling_lamp(k, t):
     """A flat round lamp of white glass under a ceiling (y 0)."""
     k.lathe([(0, -0.075), (0.11, -0.07), (0.15, -0.05), (0.158, -0.022)], "gold_in", 12 if k.low else 26, color="#fff0d2")
     k.lathe([(0.158, -0.024), (0.168, -0.02), (0.168, 0)], "tube_grey", 12 if k.low else 26, hard=1)
-    k.lamp("globe", 0, -0.1, 0, w=t.get("w", 1))
+    k.lamp("globe", 0, -0.24, 0, w=t.get("w", 1))                               # well under its glass: its glow on the ceiling is wide and soft
 
 
 def bunting(k, a, b, sag, n, seed=0):

@@ -365,7 +365,7 @@ ROUND = [(3.55, 9.55), (4.34, 9.85), (4.34, 12.10), (2.4, 12.12), (4.34, 12.14),
 FLATS = {
     "big": ((SCREEN["u"], SCREEN["y"] + SCREEN["h"] / 2, SCREEN["d"] - 0.052), (0, -1), SCREEN["w"] - 0.08, SCREEN["h"] - 0.08),
     "poster": ((W + 0.024, 1.52, 4.72), (1, 0), 0.62, 0.88),
-    "poster_in": ((SIDE + INNER + 0.02, 1.55, 2.12), (1, 0), 0.62, 0.88),
+    "poster_in": ((SIDE + INNER + 0.012, 2.03, 2.12), (1, 0), 0.55, 0.78),                 # over the wooden rail
 }
 RACK_LIGHTS = dict(u=RACK[0] - 0.532, d0=RACK[1] - 0.205, step=0.0172, n=24, y=(0.655, 0.745, 0.835))        # three switches with a row of lights each
 # The garden's mesh fence at the chip shop's corner (data/smetlede.json `barriers`, the third) ran right across the lane: it stops here,

@@ -5547,7 +5547,7 @@ renderer.setAnimationLoop((now: number) => {
     const nearSint = onFeet ? [sinterklaas, sintMaarten.rider].find((s) => s.near(player.x, player.z, player.feet)) : undefined;
     // In front of the notice board on the square (world/townBoard.ts): E opens the menu's whole leaderboard.
     const nearBoard = onFeet && !games.zombies && townBoard.near(player.x, player.z, player.feet);
-    const nearPoster = onFeet && !!lan?.atPoster(player.x, player.z, player.feet, -Math.sin(player.yaw), -Math.cos(player.yaw)); // the game night's, by the hall's door
+    const nearPoster = onFeet && !hallShut() && !!lan?.atPoster(player.x, player.z, player.feet, -Math.sin(player.yaw), -Math.cos(player.yaw)); // the game night's, by the hall's door
     // In the church: a candle on the stand, the rope of the bell (world/churchLife.ts).
     const nearChurch = onFeet && church?.level(player.x, player.z, player.feet) ? churchLife.near(player.x, player.feet, player.z, camera.getWorldDirection(churchWay)) : null;
     // A swing's seat within reach (toys/toys.ts): E sits you down on it, and again gets you off.

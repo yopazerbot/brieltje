@@ -72,6 +72,14 @@ corner.SLANTING = []
 sparrenhof_kit.Kit.LESS, sparrenhof_kit.Kit.CUT, sparrenhof_kit.Kit.SLACK = 3, 1.1, 0.006
 
 
+def past_wc(s, stretches):
+    """A wall's stretches without the one the toilets' door stands before (a door that stays shut: no hole in the wall)."""
+    if s.wall.name != "side" or s.sign < 0:
+        return stretches
+    lo, hi = plan.WC_DOOR - 0.468, plan.WC_DOOR + 0.468                       # (things.wc_door: its leaf and the frame round it)
+    return [(a, b) for q0, q1 in stretches for a, b in ((q0, min(q1, lo)), (max(q0, hi), q1)) if b - a > 0.03]
+
+
 class Rooms(corner.Rooms):
     STYLE = {"veer-front": "front", "veer-hall": "glass", "veer-yard": "push", "veer-kitchen": "flush", "veer-store": "flush"}
 
@@ -101,10 +109,10 @@ class Rooms(corner.Rooms):
                 continue
             k, h = kits.get(key) or kits.setdefault(key, self.own("woodwork", key)), look["dado"]
             with s.place(k):
-                for a, b in s.free(0, look["skirt"], 0.06, 0.0) if look["skirt"] else ():
+                for a, b in past_wc(s, s.free(0, look["skirt"], 0.06, 0.0)) if look["skirt"] else ():
                     x0, x1 = s.span(a, b)
                     k.box(x0, x1, 0, look["skirt"], -0.011, 0, "plinth", r=0.003, skip="+z -y")
-                for a, b in s.free(h - 0.05, h + 0.05, 0.06, 0.0) if look["rail"] else ():
+                for a, b in past_wc(s, s.free(h - 0.05, h + 0.05, 0.06, 0.0)) if look["rail"] else ():
                     x0, x1 = s.span(a, b)
                     k.box(x0, x1, h - 0.045, h + 0.045, -0.022, 0, WOOD, r=0.005, skip="+z")
 
