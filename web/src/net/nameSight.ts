@@ -4,8 +4,9 @@
  * Your own side keeps its names through walls, and so does a game without teams.
  *
  * Whether you see them is looked at in turns: LOOKS players a frame at most, the longest waiting first, each once in
- * TURN_MS, one line to one part of them: the head, else at the next looks one shoulder and the other. A name comes once every look for SURE_MS saw them, so one running past a gap or a corner doesn't flash up; it
- * stays LAST_MS after the last look that did, so a pole or the slats of a fence don't make it flicker.
+ * TURN_MS, one line to one part of them: the head, else at the next looks one shoulder and the other. A name comes once
+ * every look for SURE_MS saw them, so one running past a gap or a corner doesn't flash up; it stays LAST_MS after the last
+ * look that did, so a pole or the slats of a fence don't make it flicker.
  */
 export const NAME = { TURN_MS: 120, LOOKS: 2, SURE_MS: 220, LAST_MS: 500, FADE_MS: 150, FORGET_MS: 3000 } as const;
 
