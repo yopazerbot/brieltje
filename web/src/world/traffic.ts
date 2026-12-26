@@ -1059,9 +1059,26 @@ export class Traffic {
     a.road.gain.setTargetAtTime((r.rush + 0.5 * r.hiss) * fade, t, 0.2);
   }
 
-  /** The moving cars where they are now (for the minimap): position and heading. */
+  /** The moving cars where they are now: position and heading. */
   get cars(): { x: number; z: number; yaw: number; length: number; width: number }[] {
     return this.movers.filter((c) => !c.hidden).map((c) => ({ x: c.x, z: c.z, yaw: c.yaw, length: c.model.length, width: c.model.width }));
+  }
+
+  /** The village's cars within `r` m of (x, z), parked and driving: their outlines on the ground, for the minimap. */
+  outlines(x: number, z: number, r: number): { ring: [number, number][]; y: number }[] {
+    const out: { ring: [number, number][]; y: number }[] = [];
+    const add = (o: { x: number; y: number; z: number; yaw: number }, length: number, width: number) => {
+      if (Math.abs(o.x - x) > r || Math.abs(o.z - z) > r) return;
+      const [s, c] = [Math.sin(o.yaw), Math.cos(o.yaw)];
+      const at = (side: number, on: number): [number, number] => [o.x - s * on * length + c * side * width, o.z - c * on * length - s * side * width];
+      out.push({ ring: [at(-0.5, -0.5), at(0.5, -0.5), at(0.5, 0.5), at(-0.5, 0.5)], y: o.y });
+    };
+    for (const p of this.parked) {
+      const m = p.out ? undefined : this.models.get(KINDS[p.kind]);
+      if (m) add(p, m.length, m.width);
+    }
+    for (const c of this.movers) if (!c.hidden && !c.out) add(c, c.model.length, c.model.width);
+    return out;
   }
 
   /** How many cars are drawn now: moving, parked. */

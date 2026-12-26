@@ -276,6 +276,16 @@ export class Christmas {
     return (this.baubleView ??= { baubles: this.fir.baubles, tree: this.tree }); // made once: asked every frame
   }
 
+  /** What stands of it now, as outlines on the ground (the minimap): the chalets, the tree. */
+  outlines(): { ring: [number, number][]; y: number; kind: 'stall' | 'tree' }[] {
+    if (!this.on) return [];
+    const round = Array.from({ length: 10 }, (_, i): [number, number] => [TREE_AT.x + Math.sin((i / 10) * Math.PI * 2) * 2.4, TREE_AT.z + Math.cos((i / 10) * Math.PI * 2) * 2.4]);
+    return [
+      ...(stands.on ? CHALETS.map((c) => ({ ring: chaletRing(c) as [number, number][], y: this.ground, kind: 'stall' as const })) : []),
+      ...(this.treeWanted ? [{ ring: round, y: this.ground, kind: 'tree' as const }] : []),
+    ];
+  }
+
   /** Whether the market may stand: on its days, and in no game (main.ts). */
   setMarket(on: boolean): void {
     this.marketWanted = on;

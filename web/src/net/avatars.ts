@@ -1239,8 +1239,8 @@ export class Avatars {
   }
 
   /** Everyone visible, for the minimap; `shown`: who may be on it. */
-  blips(shown: (name: string) => boolean = () => true): { x: number; y: number; z: number; color: string }[] {
-    return [...this.avatars.entries()].filter(([name, a]) => a.root.visible && a.latest?.alive !== false && shown(name)).map(([, a]) => ({ ...a.root.position, color: a.color }));
+  blips(shown: (name: string) => boolean = () => true): { name: string; x: number; y: number; z: number; color: string }[] {
+    return [...this.avatars.entries()].filter(([name, a]) => a.root.visible && a.latest?.alive !== false && shown(name)).map(([name, a]) => ({ name, ...a.root.position, color: a.color }));
   }
 
   /** The other players you can see, by name: the big map; `shown`: who may be on it. */

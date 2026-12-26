@@ -418,6 +418,8 @@ export interface WalkIn {
   floorAt(x: number, z: number): number | null;
   /** The floor's name for feet at that height inside it, else null */
   level(x: number, z: number, feet: number): string | null;
+  /** Its walls and floors in the world and how high its floors lie, for the minimap (ui/minimap.ts addBuilding): nothing before its inside is in */
+  floors(): { blocks: Prism[]; heights: number[] };
 }
 
 /** How far (x, z) lies from the outline's edges. */
@@ -672,6 +674,7 @@ export async function loadWalkIn(renderer: THREE.WebGLRenderer, spec: WalkInSpec
     return inside(mx, mz, data.plot) || edgeDistance(mx, mz, data.plot) < 0.3;
   };
   const rooms: string[] = [];
+  let walls: Prism[] = [];
   let standIns: number[] = [];
   const look = (m: THREE.Material) => (m.transparent ? onePass(m) : sunless(m));
   const outside = (d: DoorSpec) => d.panels.some((p) => p.outside);
@@ -761,6 +764,7 @@ export async function loadWalkIn(renderer: THREE.WebGLRenderer, spec: WalkInSpec
       const blocks = pack.prisms.filter((b) => b.s !== 0 && b.m !== 'glassfix').map((b) => world(b, SURFACES[b.m]?.hit ?? 'plaster', b.n));
       blocks.push(...pack.prisms.filter((b) => b.m === 'glassfix').map((b) => world(b, 'glass')));
       w.addPrisms(blocks);
+      walls = [...blocks, ...paneBlocks];
       for (const i of standIns) w.setSolid(i, false);
       if (firstSolid >= 0) fills.forEach((fill, i) => fill && w.setSolid(firstSolid + i, false));
       const specs = inFrame(pack.doors);
@@ -799,5 +803,6 @@ export async function loadWalkIn(renderer: THREE.WebGLRenderer, spec: WalkInSpec
       for (const lv of data.levels) if (feet - floor >= lv.floor - 0.3) name = lv.name;
       return name;
     },
+    floors: () => ({ blocks: walls, heights: data.levels.map((lv) => floor + lv.floor) }),
   };
 }

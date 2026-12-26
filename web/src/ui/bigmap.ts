@@ -37,6 +37,13 @@ const toZ = (u: number, v: number) => -0.665617623 * u - 0.746292959 * v;
 /** South in the model (x, z), a unit vector: the way the map's v grows (world/houseTrim.ts faces solar panels to it). */
 export const SOUTH = { x: toV(1, 0), z: toV(0, 1) };
 
+/** A closed ring (u, v by turns) added to a path. */
+function trace(path: Path2D, uv: Float64Array): void {
+  path.moveTo(uv[0], uv[1]);
+  for (let i = 2; i < uv.length; i += 2) path.lineTo(uv[i], uv[i + 1]);
+  path.closePath();
+}
+
 type Layer = 'forest' | 'soil' | 'crop' | 'darkField' | 'track' | 'paving' | 'pitch' | 'water' | 'road' | 'hedge' | 'building' | 'home' | 'bungalow' | 'church' | 'school';
 /** Drawn in this order. Strokes are in screen pixels. */
 const STYLE: [Layer, string, string?, number?][] = [
@@ -56,6 +63,33 @@ const STYLE: [Layer, string, string?, number?][] = [
   ['church', '#d8c6f4', '#8462cc', 2],
   ['school', '#c6ecd6', '#3f9e6d', 2],
 ];
+/**
+ * The same on the minimap (paintGroundGame): the menus' evening blue, dark by day and by night, so your arrow, the marks
+ * and the words on it stand out. The streets are its lightest ground, the buildings its darkest.
+ */
+const EVENING: typeof STYLE = [
+  ['forest', '#22403f'],
+  ['soil', '#33364f'],
+  ['crop', '#2a3f4c'],
+  ['darkField', '#2f3147'],
+  ['track', '#4b5170'],
+  ['paving', '#414b72'],
+  ['pitch', '#2c6450', '#c9e6d3', 1.2],
+  ['water', '#2f74a8', '#68aede', 1],
+  ['road', '#66719c', '#141d3a', 2],
+  ['hedge', '#2f5a4c'],
+  ['building', '#18213f', '#56628f', 1],
+  ['home', '#1f5478', '#7cc9f4', 1.6],
+  ['bungalow', '#6a4a22', '#ffcd86', 1.6],
+  ['church', '#463a78', '#b79bf5', 1.6],
+  ['school', '#23583f', '#72d3a0', 1.6],
+];
+const EVENING_GROUND = '#26335a';
+const EVENING_TREES = 'rgba(66, 122, 96, 0.55)';
+/** The minimap draws a piece at a time: the same outlines again by squares of this many metres, so it pays for what lies in the piece and not for the whole map. */
+const CELL = 64;
+/** An outline over more squares than this is drawn in every piece. */
+const MANY = 16;
 const FIELDS: Record<string, Layer> = { forest: 'forest', field_soil: 'soil', field_crop: 'crop', field_dark: 'darkField', track: 'track', pool_water: 'water' };
 const PAVING = new Set(['pave_light', 'pave_warm', 'pave_grey', 'concrete', 'gravel', 'stone', 'paving', 'terrace']);
 
@@ -126,6 +160,8 @@ export class BigMap {
   private baseItems: HTMLElement[] = [];
   private bases: { mine: [number, number]; theirs: [number, number] } | null = null;
   private paths = new Map<Layer, Path2D>();
+  /** The same by square ("u,v" in CELLs, or '' for the wide ones), for the minimap */
+  private readonly cells = new Map<string, Map<Layer | 'trees', Path2D>>();
   private trees = new Path2D();
   private hull = new Path2D();
   private edge: Path2D | null = null;
@@ -527,19 +563,43 @@ export class BigMap {
     let path = this.paths.get(layer);
     if (!path) this.paths.set(layer, (path = new Path2D()));
     const keep = layer === 'road' || layer === 'building';
+    let own: Path2D[] | null = null; // the squares its outline lies in: its holes go along to each
     for (const ring of rings) {
       if (ring.length < 3) continue;
+      let [u0, v0, u1, v1] = [Infinity, Infinity, -Infinity, -Infinity];
       // A plain loop: the village's rings are many (this ran a fifth of a second while the village loaded).
+      const uv = new Float64Array(ring.length * 2);
       for (let i = 0; i < ring.length; i++) {
         const [x, z] = ring[i];
-        const u = toU(x, z);
-        const v = toV(x, z);
-        if (i) path.lineTo(u, v);
-        else path.moveTo(u, v);
+        const u = (uv[i * 2] = toU(x, z));
+        const v = (uv[i * 2 + 1] = toV(x, z));
         if (keep) this.points.push([u, v]);
+        if (u < u0) u0 = u;
+        if (v < v0) v0 = v;
+        if (u > u1) u1 = u;
+        if (v > v1) v1 = v;
       }
-      path.closePath();
+      trace(path, uv);
+      own ??= this.squares(u0, v0, u1, v1).map((cell) => this.cellPath(cell, layer));
+      for (const cell of own) trace(cell, uv);
     }
+  }
+
+  /** The squares a box in map metres lies in, or the wide one where they are many. */
+  private squares(u0: number, v0: number, u1: number, v1: number): string[] {
+    const [a, b, c, d] = [u0, v0, u1, v1].map((m) => Math.floor(m / CELL));
+    if ((c - a + 1) * (d - b + 1) > MANY) return [''];
+    const out: string[] = [];
+    for (let u = a; u <= c; u++) for (let v = b; v <= d; v++) out.push(`${u},${v}`);
+    return out;
+  }
+
+  private cellPath(cell: string, layer: Layer | 'trees'): Path2D {
+    let own = this.cells.get(cell);
+    if (!own) this.cells.set(cell, (own = new Map()));
+    let path = own.get(layer);
+    if (!path) own.set(layer, (path = new Path2D()));
+    return path;
   }
 
   private addPrism(p: Prism): void {
@@ -573,8 +633,11 @@ export class BigMap {
       const u = toU(t.x, t.z);
       const v = toV(t.x, t.z);
       const r = Math.max(1.2, t.r * 0.85);
-      this.trees.moveTo(u + r, v);
-      this.trees.arc(u, v, r, 0, Math.PI * 2);
+      const own = this.cellPath(this.squares(u, v, u, v)[0], 'trees'); // one square each: they are seen through, twice would show
+      for (const path of [this.trees, own]) {
+        path.moveTo(u + r, v);
+        path.arc(u, v, r, 0, Math.PI * 2);
+      }
     }
     for (const d of dips) {
       this.add('water', [d.rim]);
@@ -673,38 +736,52 @@ export class BigMap {
   private paintGround(g: CanvasRenderingContext2D, pxPerM: number): void {
     g.fillStyle = '#e2e8d4';
     g.fill(this.hull);
-    for (const [layer, fill, stroke, width] of STYLE) {
-      const path = this.paths.get(layer);
-      if (!path) continue;
-      if (stroke && layer === 'road') {
-        g.strokeStyle = stroke;
+    const job = this.paintLayers(g, pxPerM, STYLE, 'rgba(112, 156, 88, 0.55)', (layer) => [layer === 'trees' ? this.trees : this.paths.get(layer)]);
+    while (!job.next().done);
+  }
+
+  private *paintLayers(g: CanvasRenderingContext2D, pxPerM: number, style: typeof STYLE, trees: string, of: (layer: Layer | 'trees') => (Path2D | undefined)[]): Generator<void, void> {
+    g.lineJoin = 'round';
+    for (const [layer, fill, stroke, width] of style) {
+      const paths = of(layer).filter((path) => path !== undefined);
+      if (!paths.length) continue;
+      const lines = function* () { // the dearest part of it: some squares at a time
+        g.strokeStyle = stroke!;
         g.lineWidth = (width ?? 1) / pxPerM;
-        g.lineJoin = 'round';
-        g.stroke(path);
-      }
+        for (const [i, path] of paths.entries()) {
+          g.stroke(path);
+          if (i % 8 === 7) yield;
+        }
+        yield;
+      };
+      if (stroke && layer === 'road') yield* lines();
       g.fillStyle = fill;
-      g.fill(path, 'nonzero');
-      if (stroke && layer !== 'road' && (pxPerM > 0.7 || layer !== 'building')) {
-        g.strokeStyle = stroke;
-        g.lineWidth = (width ?? 1) / pxPerM;
-        g.stroke(path);
-      }
+      for (const path of paths) g.fill(path, 'nonzero');
+      yield;
+      if (stroke && layer !== 'road' && (pxPerM > 0.7 || layer !== 'building')) yield* lines();
       if (layer === 'hedge') {
-        g.fillStyle = 'rgba(112, 156, 88, 0.55)';
-        g.fill(this.trees);
+        g.fillStyle = trees;
+        for (const path of of('trees')) if (path) g.fill(path);
+        yield;
       }
     }
   }
 
   /**
    * The same ground for the minimap (src/ui/minimap.ts), into `g` whose transform takes the game's
-   * metres (x right, z down): the map's metres are the game's turned and mirrored (see toX, toZ).
+   * metres (x right, z down): the map's metres are the game's turned and mirrored (see toX, toZ). In its own, dark
+   * colours, and only what lies within `half` m of (x, z), along either of the game's axes. A layer at a time (yields
+   * between them): `g` is the caller's alone until the last.
    */
-  paintGroundGame(g: CanvasRenderingContext2D, pxPerM: number): void {
-    g.save();
+  *paintGroundGame(g: CanvasRenderingContext2D, pxPerM: number, x: number, z: number, half: number): Generator<void, void> {
+    const [u, v, r] = [toU(x, z), toV(x, z), half * Math.SQRT2 + 8]; // a tree stands in one square only, and reaches over its edge
+    const [a, b, c, d] = [u - r, v - r, u + r, v + r].map((m) => Math.floor(m / CELL));
+    const near = [this.cells.get('')];
+    for (let i = a; i <= c; i++) for (let j = b; j <= d; j++) near.push(this.cells.get(`${i},${j}`));
     g.transform(-0.746292959, -0.665617623, 0.665617623, -0.746292959, 0, 0);
-    this.paintGround(g, pxPerM);
-    g.restore();
+    g.fillStyle = EVENING_GROUND;
+    g.fill(this.hull);
+    yield* this.paintLayers(g, pxPerM, EVENING, EVENING_TREES, (layer) => near.map((cell) => cell?.get(layer)));
   }
 
   private drawBase(): void {

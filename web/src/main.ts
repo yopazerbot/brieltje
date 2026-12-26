@@ -63,7 +63,7 @@ import { AdminPanel } from './ui/admin';
 import { Chat } from './ui/chat';
 import { Combat } from './ui/combat';
 import { Leaderboard } from './ui/leaderboard';
-import { Minimap, type Blip } from './ui/minimap';
+import { Minimap, type Blip, type Shape } from './ui/minimap';
 import { ASK_AFTER, FeedbackCard } from './ui/feedback';
 import { HomeCodeCard } from './ui/homeCode';
 import { gunInHand, startingWeapons } from '../shared/loadout.mjs';
@@ -1624,7 +1624,7 @@ homeLocks.onOpen = (id, pack) => void insides.open(id, pack);
 hidden.indoors = (x, y, z) => insides.outlook(x, y, z); // from a home's rooms only what shows through its windows is drawn
 glassProbe.outside = () => insides.beforeSatin(camera.position); // indoors the street is drawn for the satin glass alone
 bigMap.setEdge(edges.map.ring);
-minimap.setGround((g, k) => bigMap.paintGroundGame(g, k), () => bigMap.groundVersion); // the ground under the minimap, everywhere
+minimap.setGround((g, k, x, z, half) => bigMap.paintGroundGame(g, k, x, z, half), () => bigMap.groundVersion); // the ground under the minimap, everywhere
 // Garden gnomes to find and timed routes, kept in this browser (world/goals.ts).
 const goals = new Goals({ ground: groundY, floor: (x, z, y) => world.groundAt(x, z, y + 0.4, 0).y, particles: effects.particles, announce: (big, small) => hud.announce(big, small), count: (text) => bigMap.setGoals(text), low: () => quality === 'low' || phone });
 goals.enabled = !(import.meta.env.DEV && location.search.includes('nogoals'));
@@ -4977,6 +4977,8 @@ let restAt = 0;
 let wasZombies = false;
 /** Who the two maps show: under hardcore rules your own side alone; a watch view shows everyone. */
 const onMaps = (name: string): boolean => watching || games.onMap(name);
+/** Who may shoot you: their dot is on the minimap only when they are close, however much of the street it shows. */
+const mayShootMe = (name: string): boolean => weapon.enabled && !watching && !games.zombies && !(teamOf(name) && teamOf(name) === teamOf(me?.username ?? ''));
 /** The gun the server gave you as you came in (a final from wave 6, a room you come late into), before this page saw the game begin: yours when it does. */
 let gunAtStart: WeaponId | null = null;
 let hadTeam = false;
@@ -5956,25 +5958,27 @@ renderer.setAnimationLoop((now: number) => {
       ...cats.blips().map((b) => ({ ...b, color: '#e0a050', kind: 'cat' as const })),
       ...clowns.blips().map((b) => ({ ...b, color: b.kind === 'strongman' ? '#d0782e' : '#12a3a0', kind: 'cat' as const })),
       ...horses.blips().map((b) => ({ ...b, color: '#8a5a3a', kind: 'cat' as const })),
-      ...(games.hideOthers ? [] : avatars.blips(onMaps).map((b) => ({ ...b, kind: 'player' as const }))),
+      ...(games.hideOthers ? [] : avatars.blips(onMaps).map((b) => ({ ...b, kind: 'player' as const, near: mayShootMe(b.name) }))),
       ...downedMates().map((b) => ({ ...b, color: '', kind: 'down' as const })),
       ...games.coinSpots().map((c) => ({ ...c, color: '#f2c14e', kind: 'coin' as const })), // the hunt's coins left
-      ...zombies.blips().map((z) => ({ ...z, color: z.big ? '#4f7a3a' : '#8fb070', kind: 'zombie' as const })), // the Zombies game's, small dots
+      ...zombies.blips().map((z) => ({ ...z, color: z.big ? '#5f9a45' : '#9cc478', kind: 'zombie' as const, near: !!partTwo.horror?.on })), // the Zombies game's, small dots; on horror night only what is close
       ...stallOnMap().map((s) => ({ ...s, y: player.feet, color: '', kind: 'stall' as const })),
       ...flagWorld.marks(flagCarrier).map((f) => ({ ...f, y: player.feet, kind: 'flag' as const })), // Steal the flag's, on every floor
       ...flagRacks.marks(flagTeam()).map((r) => ({ ...r, y: player.feet, kind: 'rack' as const })), // your team's bazooka
     ];
-    const shapes = [...furnishing.pieces.values()].filter((p) => !p.item.startsWith('rug')).map((p) => ({ ring: footprint(p), y: p.y }));
-    for (const c of cars) if (c.ready && !c.taken) shapes.push({ ring: c.footprint(), y: c.y }); // gone: a wreck taken away (world/vehicleWear.ts)
-    for (const h of helis.machines) if (!h.taken) shapes.push({ ring: h.footprint(), y: h.s.y });
+    const shapes: Shape[] = [...furnishing.pieces.values()].filter((p) => !p.item.startsWith('rug')).map((p) => ({ ring: footprint(p), y: p.y }));
+    for (const c of cars) if (c.ready && !c.taken) shapes.push({ ring: c.footprint(), y: c.y, kind: 'ride' }); // gone: a wreck taken away (world/vehicleWear.ts)
+    for (const h of helis.machines) if (!h.taken) shapes.push({ ring: h.footprint(), y: h.s.y, kind: 'ride' });
+    shapes.unshift(...roadLife.traffic.outlines(player.x, player.z, 72).map((o) => ({ ...o, kind: 'car' as const })), ...christmas.outlines());
     // The floor by the height above the ground there (the village stands 5 m higher than the plot).
     // A waypoint from the big map is done when you reach it.
     if (bigMap.waypoint && Math.hypot(bigMap.waypoint.x - player.x, bigMap.waypoint.z - player.z) < 6) bigMap.waypoint = bigMap.route = null;
     if (bigMap.waypoint && (routeTimer += 0.05) > 0.5) updateRoute();
     minimap.race = bigMap.race = goals.nav(); // a timed race's way along the roads (world/goals.ts)
     minimap.facing = helis.heli ? helis.heli.s.yaw : driving || riding ? car.yaw : bikes.mounted ? bikes.ridden?.yaw ?? null : horses.mounted >= 0 ? (horses.ridden?.yaw ?? 0) + Math.PI : null; // your arrow: the way your car, bike or horse points
-    minimap.draw(player.x, player.z, player.feet - (endHouse?.floorAt(player.x, player.z) ?? brickHouse?.floorAt(player.x, player.z) ?? friendsHouse?.floorAt(player.x, player.z) ?? home6House?.floorAt(player.x, player.z) ?? keet?.floorAt(player.x, player.z) ?? fromCafes((c) => c.floorAt(player.x, player.z)) ?? church?.floorAt(player.x, player.z) ?? terrain.height(player.x, player.z)), minimap.heading(camera), weapon.enabled ? blips : blips.filter((b) => b.kind !== 'item'), shapes, [...(rules.portals && !portals.shut ? portalMarks : []), ...helis.padMarks()], bigMap.waypoint, bigMap.route, inside);
+    minimap.set(player.feet - (endHouse?.floorAt(player.x, player.z) ?? brickHouse?.floorAt(player.x, player.z) ?? friendsHouse?.floorAt(player.x, player.z) ?? home6House?.floorAt(player.x, player.z) ?? keet?.floorAt(player.x, player.z) ?? fromCafes((c) => c.floorAt(player.x, player.z)) ?? church?.floorAt(player.x, player.z) ?? terrain.height(player.x, player.z)), weapon.enabled ? blips : blips.filter((b) => b.kind !== 'item'), shapes, [...(rules.portals && !portals.shut ? portalMarks : []), ...helis.padMarks()], bigMap.waypoint, bigMap.route, inside);
   }
+  if (mapTimer === 0 || !phone) minimap.draw(player.x, player.feet, player.z, minimap.heading(camera)); // it turns with every picture
   horizon.position.x = camera.position.x;
   horizon.position.z = camera.position.z;
   tiles.update(dt, camera.position);
@@ -6062,7 +6066,7 @@ function roomsByTheStart(keetIn: Promise<void>): Promise<unknown> {
 }
 /** A café's rooms are in: indoors from now on, and its own floor on the minimap while in it. */
 function publicRoomsIn(names: string[], floors: Prism[], whole: { prisms: Prism[]; floor: number; contains: (x: number, z: number) => boolean }): void {
-  minimap.addBuilding(whole.prisms, whole.floor, whole.contains);
+  minimap.addBuilding(whole.prisms, [whole.floor], whole.contains);
   for (const n of names) roomNames.add(n);
   keetFloors = [...keetFloors, ...floors];
   findIndoors();
@@ -7126,6 +7130,7 @@ if (import.meta.env.DEV) {
       /** Back at outside spawn point `i`, as after a fall (a check for the helicopter's set-down and return). */
       respawn: (i = 0) => respawnAt(OUTSIDE_SPAWNS[i] ?? OUTSIDE_SPAWNS[0]),
       /** Your arrow's way on the minimap (null: on foot) and the plan's turn last drawn. */
+      minimap,
       minimapFacing: () => ({ facing: minimap.facing, heading: (minimap as unknown as { drawnYaw: number }).drawnYaw }),
       furnishing,
       feedback,

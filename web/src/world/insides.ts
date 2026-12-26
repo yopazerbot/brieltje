@@ -300,6 +300,8 @@ export class Insides {
     const house = this.deps.walkIn(pack.id);
     if (!house) return;
     house.addInside(pack, this.deps.world, this.deps.doors, this.deps.glass);
+    const { blocks, heights } = house.floors();
+    this.deps.minimap.addBuilding(blocks, heights, (x, z) => house.contains(x, z));
     this.addLit(pack as EndInside & Pick<InsidePack, 'id' | 'lit'>, house.middle, (on) => house.plain(on));
   }
 }
