@@ -77,11 +77,11 @@ function drip(ctx: AudioContext, dest: AudioNode, t: number, peak: number): void
   o.stop(t + 0.06);
 }
 
-/** One step on `surface` at `volume` (0..1); `at` places it in the world; `late`: s from now. */
-export function footstep(surface: Surface, volume: number, at?: { x: number; y: number; z: number }, late = 0): void {
+/** One step on `surface` at `volume` (0..1); `at` places it in the world; `late`: s from now; `precise`: sound.ts `at`. */
+export function footstep(surface: Surface, volume: number, at?: { x: number; y: number; z: number }, late = 0, precise = true): void {
   const ctx = sound.context();
   if (!ctx) return;
-  const dest = at ? sound.at(at.x, at.y, at.z, 1.5, true, 'walls') : sound.out();
+  const dest = at ? sound.at(at.x, at.y, at.z, 1.5, precise, 'walls') : sound.out();
   if (!dest) return;
   const t = ctx.currentTime + late;
   if (surface === 'snow') return snowStep(ctx, dest, t, volume);

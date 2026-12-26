@@ -116,6 +116,7 @@ import { HARDCORE } from '../shared/hardcore.mjs';
 import { HeartHunt } from './hearts';
 import { netClock } from './net/track';
 import { runSteps } from './net/steps';
+import { HeardSteps } from './net/heardSteps';
 import { linkMode } from './net/linkMode';
 import { PROTO, readBike, readBrute, readCar, readHeli, readHorse, readPlayer, readZombie, type Tick } from '../shared/wire.mjs';
 import { sound } from './sound';
@@ -2050,11 +2051,14 @@ function saddle(what: 'horse' | 'bike', at: { x: number; y: number; z: number },
   else if (Math.hypot(at.x - camera.position.x, at.z - camera.position.z) < 16) saddled(what, up, { x: at.x, y: at.y + 1, z: at.z });
 }
 avatars.onHands = (at, what, w) => weapon.remoteHands(at.clone().setY(at.y + 1.2), what, w); // another's reload, close by
+const heardSteps = new HeardSteps();
 avatars.onStep = (_name, at, speed, root) => {
-  if (roofs.floorAt(at.x, at.z, at.y) !== null) return; // on a rope: it creaks (src/roofs/ways.ts)
+  const far = at.distanceTo(camera.position);
+  if (far > 60 || roofs.floorAt(at.x, at.z, at.y) !== null) return; // on a rope: it creaks (src/roofs/ways.ts)
   const ground = world.groundAt(at.x, at.z, at.y + 0.3, 0.6);
   const wet = wetGround(at.x, at.z, ground); // in a pond or ditch: a splash (world/water.ts)
-  footstep(underFoot(ground.mat, at.x, at.y, at.z), Math.min(1, 0.35 + speed / 5), at);
+  const loud = Math.min(1, 0.35 + speed / 5), how = heardSteps.take(performance.now() / 1000, far, loud);
+  if (how) footstep(underFoot(ground.mat, at.x, at.y, at.z), loud, at, 0, how === 'near');
   if (wet) effects.splashes.step(at.x, at.z, wet, speed);
   else if (takesSnow(ground.mat)) snowPrints.step(root, root, at.x, at.y, at.z, root.rotation.y);
 };
