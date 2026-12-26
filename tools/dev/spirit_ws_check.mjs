@@ -1,7 +1,7 @@
 // The Brook Spirit's fight on the server (server/brookSpirit.mjs) against a throwaway game server (a build of this
 // branch on this computer). Three guests take the trip to Moeyweedreef and walk down the lane within the server's
 // movement limits; standing on the lane they do not wake it. Two of them step into the wood and fight it through to
-// the end with honest hits (the rifle, the heart when it is open, the lights when its shell is shut), moving out of its
+// the end with honest hits (the rifle: its light when it is open, the lights when its bark is shut, else its arms), moving out of its
 // attacks as the `sp` messages show them, and are told it is beaten; it gathers again after the return time. The third
 // sends forged hits while the two hold their fire: a gun it does not hold, the bazooka, the launcher, a burst faster
 // than its gun fires, hits on the shut heart, hits from past the leash; each is refused without effect on its health.
@@ -129,21 +129,25 @@ const fightStep = (c, now) => {
   if (!v) return;
   const a = D.attacks;
   const key = `${v.act}|${Math.round((v.at - (actMs(v) - v.ms)) / 400)}`; // when the tell began, near enough
-  if (['sweep', 'bolt', 'pool'].includes(v.act) && key !== c.tellKey) {
+  if (['slam', 'throw', 'roots', 'wave', 'charge', 'rain'].includes(v.act) && key !== c.tellKey) {
     c.tellKey = key;
     const me = c.at;
-    if (v.act === 'sweep') {
+    const half = { slam: a.slam.half, roots: a.roots.half, wave: a.wave.half, charge: a.charge.half }[v.act];
+    if (half !== undefined) {
+      // A lane out from it: to the nearer side of it.
       const ex = v.tx - v.x;
       const ez = v.tz - v.z;
       const len = Math.hypot(ex, ez) || 1;
       const u = ((me.x - v.x) * ex + (me.z - v.z) * ez) / len;
       const side = ((me.x - v.x) * ez - (me.z - v.z) * ex) / len;
-      if (u > -1 && u < len + 1 && Math.abs(side) < a.sweep.half + 1.5) {
+      const off = half + 1.4 - Math.abs(side);
+      if (u > -1 && u < len + 1.5 && off > 0) {
         const sg = side >= 0 ? 1 : -1;
-        c.dodge = { ...inside(me.x + (ez / len) * 3.2 * sg, me.z - (ex / len) * 3.2 * sg), until: now + 3000 };
+        c.dodge = { ...inside(me.x + (ez / len) * off * sg, me.z - (ex / len) * off * sg), until: now + 3000 };
       }
     } else {
-      const r = v.act === 'bolt' ? a.bolt.radius : a.pools.radius;
+      // A round patch: out of it.
+      const r = v.act === 'throw' ? a.throw.radius : a.pools.radius;
       if (Math.hypot(me.x - v.tx, me.z - v.tz) < r + 1.5) {
         const ang = Math.atan2(me.x - v.x, me.z - v.z) + Math.PI / 2;
         c.dodge = { ...inside(me.x + Math.sin(ang) * (r + 2.5), me.z + Math.cos(ang) * (r + 2.5)), until: now + 4000 };
@@ -169,16 +173,13 @@ const fightStep = (c, now) => {
   let part = null;
   if (heartOpen(v)) part = 0;
   else if (v.lights) part = Math.log2(v.lights & -v.lights) + 1;
+  else if (v.mode === 'fight' && !['sink', 'under', 'rise'].includes(v.act) && !v.limp && c.of('spe').filter((m) => m.e === 'limp').length < 2) part = D.lights.length + 1; // an arm, twice: then its attacks
   if (part === null || (part === 0 && c.hold)) return; // holding fire at the heart; the lights still go out
   c.nextShot = now + 110;
   c.send({ t: 'sphit', w: c.w, h: [[part, 1]] });
 };
 /** ms the act of `v` lasts in all (as shared/brookSpirit.mjs actLength), for telling one tell from the next. */
-const actMs = (v) => {
-  const p = Math.min(3, Math.max(1, v.phase)) - 1;
-  const a = D.attacks;
-  return 1000 * ({ sweep: a.sweep.tell[p], bolt: a.bolt.tell[p], pool: a.pools.tell }[v.act] ?? 0);
-};
+const actMs = (v) => 1000 * v.len;
 
 // ---- Three guests, by the trip to Moeyweedreef and down the lane.
 await call('POST', '/api/lockouts', {}, adminCookie);
@@ -241,6 +242,13 @@ for (let k = 0; k < 3; k++) {
   await sleep(250);
 }
 await sleep(300);
+ok('a part that is not there, an arm harder than its gun hits, half a hit: refused', await (async () => {
+  for (const h of [[[11, 1]], [[9, 9]], [[9, 0.5]], [[9, -1]], [[9, 1], [9, 1]]]) {
+    f.send({ t: 'sphit', w: 'pistol', h });
+    await sleep(250);
+  }
+  return hpOf(f) === h2 && f.ws.readyState === 1;
+})());
 ok('hits on the shut heart: refused', hpOf(f) === h2, `${h2} -> ${hpOf(f)}, ${f.view?.act}`);
 // Past the leash: out of the wood (the two fight on meanwhile, so it does not go mending), then at the next open heart
 // in the fight, the two holding their fire again from before it opens.
@@ -269,7 +277,7 @@ const line = a.of('system').find((m) => m.code === 'spBeaten');
 ok('the line names the fighters, as data, at most 8', !!line && Array.isArray(line.args?.names) && line.args.names.length >= 1 && line.args.names.length <= 8 && line.args.names.every((n) => n === a.name || n === b.name || n === f.name), JSON.stringify(line?.args));
 ok('`spe` beaten to the pages near', [a, b].every((c) => c.of('spe').some((m) => m.e === 'beaten')));
 const spe = (e) => a.of('spe').filter((m) => m.e === e).length;
-ok('both shells: lights lit, shot out, two bursts', spe('light') === D.shell.lights.reduce((x, y) => x + y, 0) && spe('burst') === 2, `lights ${spe('light')}, bursts ${spe('burst')}, caps ${spe('cap')}, bolts ${spe('bolt')}, sweeps ${spe('sweep')}`);
+ok('both shells: lights lit, shot out, two bursts', spe('light') === D.shell.lights.reduce((x, y) => x + y, 0) && spe('burst') === 2, `lights ${spe('light')}, bursts ${spe('burst')}, caps ${spe('cap')}, clods ${spe('throw')}, clubs ${spe('slam')}, roots ${spe('roots')}, waves ${spe('wave')}, crashes ${spe('crash')}, limp arms ${spe('limp')}`);
 ok('the one past the leash is told too (to all)', f.of('system').some((m) => m.code === 'spBeaten'));
 const backs = [a, b].flatMap((c) => c.backs);
 ok('a fighter it downed comes back at the wake spot', backs.every((p) => Math.hypot(p.x - D.wake.x, p.z - D.wake.z) < 0.01), backs.length ? JSON.stringify(backs) : 'nobody was downed');

@@ -112,8 +112,8 @@ const DRIVER = String.raw`(() => {
     let tx = d.goal?.x ?? P.x, tz = d.goal?.z ?? P.z;
     let aim = null;
     if (d.on && v && (v.mode === 'fight' || v.mode === 'mend')) {
-      // Keep 13 m from it (Bob: 8 m, in the sweep's reach), round the grove.
-      const a = Math.atan2(P.x - v.x, P.z - v.z), R = d.careful ? 13 : 8;
+      // Keep 13 m from it (Bob: 7 m, in its club's reach), round the grove.
+      const a = Math.atan2(P.x - v.x, P.z - v.z), R = d.careful ? 13 : 7;
       tx = v.x + Math.sin(a) * R; tz = v.z + Math.cos(a) * R;
       const g = Math.hypot(tx - ${G.x}, tz - ${G.z});
       if (g > 24) { tx = ${G.x} + ((tx - ${G.x}) / g) * 24; tz = ${G.z} + ((tz - ${G.z}) / g) * 24; }
@@ -123,14 +123,15 @@ const DRIVER = String.raw`(() => {
           if (l < 0.5) { const sx = P.x - v.x, sz = P.z - v.z, k = Math.hypot(sx, sz) || 1; ux = -sz / k; uz = sx / k; l = 1; }
           tx = fx + (ux / l) * r; tz = fz + (uz / l) * r;
         };
-        if (v.act === 'sweep') {
+        const half = { slam: 1, roots: 0.8, wave: 3.5, charge: 1.5 }[v.act];
+        if (half !== undefined) {
           const ex = v.tx - v.x, ez = v.tz - v.z, len = Math.hypot(ex, ez) || 1;
           const u = ((P.x - v.x) * ex + (P.z - v.z) * ez) / len, side = ((P.x - v.x) * ez - (P.z - v.z) * ex) / len;
-          if (u > -1 && u < len + 1 && Math.abs(side) < 2.4) { const k = side >= 0 ? 1 : -1; tx = P.x + (ez / len) * 3 * k; tz = P.z - (ex / len) * 3 * k; }
+          if (u > -1 && u < len + 1.5 && Math.abs(side) < half + 1.3) { const k = side >= 0 ? 1 : -1; tx = P.x + (ez / len) * 3 * k; tz = P.z - (ex / len) * 3 * k; }
         }
-        if (v.act === 'bolt' && Math.hypot(P.x - v.tx, P.z - v.tz) < 4.2) out(v.tx, v.tz, 5.5);
+        if (v.act === 'throw' && Math.hypot(P.x - v.tx, P.z - v.tz) < 4.2) out(v.tx, v.tz, 5.5);
         for (const p of wire?.pools ?? []) if (Math.hypot(P.x - p.x, P.z - p.z) < 3.6) out(p.x, p.z, 4.6);
-        if (v.act === 'pool' && Math.hypot(P.x - v.tx, P.z - v.tz) < 3.6) out(v.tx, v.tz, 4.6);
+        if (v.act === 'rain' && Math.hypot(P.x - v.tx, P.z - v.tz) < 3.6) out(v.tx, v.tz, 4.6);
       }
       aim = st.heart;
       if (!aim) for (const l of st.lights) if (l && (!aim || Math.hypot(l[0] - P.x, l[2] - P.z) < Math.hypot(aim[0] - P.x, aim[2] - P.z))) aim = l;
@@ -263,7 +264,7 @@ try {
     const sys = await b.evaluate("__ws.sys.filter((m) => m.code === 'spBeaten')", false);
     const names = sys[0]?.args?.names ?? [];
     ok(`${who} is told it is beaten, both named`, names.some((n) => /^alice/i.test(n)) && names.some((n) => /^bob/i.test(n)), JSON.stringify(sys[0]?.args ?? null));
-    ok(`${who}'s page shows the line translated`, /sent the Brook Spirit back into the mist/.test(await b.evaluate('document.body.innerText', false)));
+    ok(`${who}'s page shows the line translated`, /put the Brook Spirit back to sleep/.test(await b.evaluate('document.body.innerText', false)));
     ok(`${who} sent hits`, (await b.evaluate('__ws.out.sphit ?? 0', false)) > 0, String(await b.evaluate('__ws.out.sphit ?? 0', false)));
   }
   if (o.out) await alice.screenshot(join(o.out, 'mp-alice-beaten.png'));

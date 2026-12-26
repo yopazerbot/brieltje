@@ -114,11 +114,7 @@ const inside = (x, z, r = G.leash - 4) => {
   return d <= r ? { x, z } : { x: G.x + ((x - G.x) / d) * r, z: G.z + ((z - G.z) / d) * r };
 };
 const heartOpen = (v) => !!v && v.lights === 0 && ((v.mode === 'fight' && (v.act === 'open' || v.act === 'stun')) || (v.mode === 'mend' && !['sink', 'under', 'rise'].includes(v.act)));
-const actMs = (v) => {
-  const p = Math.min(3, Math.max(1, v.phase)) - 1;
-  const a = D.attacks;
-  return 1000 * ({ sweep: a.sweep.tell[p], bolt: a.bolt.tell[p], pool: a.pools.tell }[v.act] ?? 0);
-};
+const actMs = (v) => 1000 * v.len;
 /** One tenth of a second of a guest: out of the tells' way, to its goal or 13 m from the spirit, and (fighters) a hit. */
 const fightStep = (c, now) => {
   if (c.dead || !c.at || c.ws.readyState !== 1) return;
@@ -126,21 +122,25 @@ const fightStep = (c, now) => {
   if (!v) return state(c, c.at);
   const a = D.attacks;
   const key = `${v.act}|${Math.round((v.at - (actMs(v) - v.ms)) / 400)}`;
-  if (!c.goal && ['sweep', 'bolt', 'pool'].includes(v.act) && key !== c.tellKey) {
+  if (!c.goal && ['slam', 'throw', 'roots', 'wave', 'charge', 'rain'].includes(v.act) && key !== c.tellKey) {
     c.tellKey = key;
     const me = c.at;
-    if (v.act === 'sweep') {
+    const half = { slam: a.slam.half, roots: a.roots.half, wave: a.wave.half, charge: a.charge.half }[v.act];
+    if (half !== undefined) {
+      // A lane out from it: to the nearer side of it.
       const ex = v.tx - v.x;
       const ez = v.tz - v.z;
       const len = Math.hypot(ex, ez) || 1;
       const u = ((me.x - v.x) * ex + (me.z - v.z) * ez) / len;
       const side = ((me.x - v.x) * ez - (me.z - v.z) * ex) / len;
-      if (u > -1 && u < len + 1 && Math.abs(side) < a.sweep.half + 1.5) {
+      const off = half + 1.4 - Math.abs(side);
+      if (u > -1 && u < len + 1.5 && off > 0) {
         const sg = side >= 0 ? 1 : -1;
-        c.dodge = { ...inside(me.x + (ez / len) * 3.2 * sg, me.z - (ex / len) * 3.2 * sg), until: now + 3000 };
+        c.dodge = { ...inside(me.x + (ez / len) * off * sg, me.z - (ex / len) * off * sg), until: now + 3000 };
       }
     } else {
-      const r = v.act === 'bolt' ? a.bolt.radius : a.pools.radius;
+      // A round patch: out of it.
+      const r = v.act === 'throw' ? a.throw.radius : a.pools.radius;
       if (Math.hypot(me.x - v.tx, me.z - v.tz) < r + 1.5) {
         const ang = Math.atan2(me.x - v.x, me.z - v.z) + Math.PI / 2;
         c.dodge = { ...inside(me.x + Math.sin(ang) * (r + 2.5), me.z + Math.cos(ang) * (r + 2.5)), until: now + 4000 };
@@ -207,8 +207,8 @@ a.manual = b.manual = true;
 ok('every page hears it drop', await until(() => all.every((c) => c.of('sgl', 'drop').length), 8000));
 const drop = f.of('sgl', 'drop')[0];
 const droppedAt = drop?.got ?? Date.now();
-const hover = D.hover.some(([x, z]) => Math.abs(x - drop?.x) < 1e-6 && Math.abs(z - drop?.z) < 1e-6);
-ok('at a hover point, six grenades, 3 minutes', hover && drop.n === L.rounds && drop.ms === L.lie * 1000, JSON.stringify(drop));
+const foot = Math.hypot(a.view.x - drop?.x, a.view.z - drop?.z);
+ok('at its foot, six grenades, 3 minutes', Math.abs(foot - D.beaten.foot) < 0.02 && drop.n === L.rounds && drop.ms === L.lie * 1000, JSON.stringify(drop));
 ok('not taken at once by a fighter standing near', !all.some((c) => c.of('sgl', 'left').length));
 a.goal = { x: drop.x, z: drop.z + 8 };
 b.goal = { x: drop.x, z: drop.z - 8 };

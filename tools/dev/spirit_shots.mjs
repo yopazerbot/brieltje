@@ -6,8 +6,8 @@
 //   node tools/dev/spirit_shots.mjs --sound                        every sound by numbers (no ears needed)
 //   node tools/dev/spirit_shots.mjs --bench [--quality high,low]   what the fight's drawing costs, A/B alternating
 //
-// The fight: alone, a simple scripted player stands you in the grove with the rifle, keeps out of the sweep's reach,
-// walks out of every lane, ring and pool it sees coming, shoots the open heart and the lit lights through the game's
+// The fight: alone, a simple scripted player stands you in the grove with the rifle, keeps out of the club's reach,
+// walks out of every lane, clod and pool it sees coming, shoots the open heart and the lit lights through the game's
 // own weapon code (briel.fire), walks off once to let it mend, and plays on until the spirit comes apart; then it
 // walks into the grenade launcher left lying there and fires it. It prints the fight's length (the fight's own clock,
 // without the pauses for pictures), how often you went down, and the launcher's grenades before and after.
@@ -54,8 +54,8 @@ const BOT = String.raw`(() => {
     const sim = st.sim;
     const alive = B.combat.alive;
     if (!alive && bot.wasAlive) { bot.downs++; bot.log.push('down at ' + Math.round(st.clock / 1000) + ' s'); }
-    // What hurt it: the act just before each loss of health (sweep, bolt, pool).
-    if (sim.act !== bot.act) { if (['sweep', 'bolt', 'pool'].includes(sim.act)) bot.tell = sim.act; bot.act = sim.act; }
+    // What hurt it: the act just before each loss of health.
+    if (sim.act !== bot.act) { if (['slam', 'throw', 'rain', 'roots', 'wave', 'charge'].includes(sim.act)) bot.tell = sim.act; bot.act = sim.act; }
     const hp = B.combat.hp;
     if (alive && hp < bot.hp) {
       const k = sim.pools.length && sim.pools.some((p) => Math.hypot(P.x - p.x, P.z - p.z) < 2.6) ? 'pool' : bot.tell;
@@ -81,17 +81,18 @@ const BOT = String.raw`(() => {
       if (d < 0.5) { const sx0 = me.x - sim.x, sz0 = me.z - sim.z, l = Math.hypot(sx0, sz0) || 1; bot.side ??= Math.random() < 0.5 ? 1 : -1; ux = (-sz0 / l) * bot.side; uz = (sx0 / l) * bot.side; d = 1; }
       tx = fx + (ux / d) * r; tz = fz + (uz / d) * r; dodge = true;
     };
-    // Threats first: the sweep's lane, a bolt's ring (tell or flying), a pool.
-    if (sim.act === 'sweep' && sim.aim) {
+    // Threats first: a lane from it (the club, roots, the wave, a charge), a clod (tell or flying), a pool.
+    const half = { slam: 1, roots: 0.8, wave: 3.4, charge: 1.6, run: 1.6 }[sim.act];
+    if (half !== undefined && sim.aim) {
       const a = sim.aim, ex = a.x - a.fx, ez = a.z - a.fz, len = Math.hypot(ex, ez) || 1;
       const u = ((me.x - a.fx) * ex + (me.z - a.fz) * ez) / len;
       const side = ((me.x - a.fx) * ez - (me.z - a.fz) * ex) / len;
-      if (u > -1 && u < len + 1 && Math.abs(side) < 2.2) { const k = side >= 0 ? 1 : -1; tx = me.x + (ez / len) * 3 * k; tz = me.z - (ex / len) * 3 * k; dodge = true; }
+      if (u > -1 && u < len + 1.5 && Math.abs(side) < half + 1.2) { const k = side >= 0 ? 1 : -1; tx = me.x + (ez / len) * 3 * k; tz = me.z - (ex / len) * 3 * k; dodge = true; }
     }
-    if (sim.act === 'bolt' && sim.aim && Math.hypot(me.x - sim.aim.x, me.z - sim.aim.z) < 4) out(sim.aim.x, sim.aim.z, 5);
+    if (sim.act === 'throw' && sim.aim && Math.hypot(me.x - sim.aim.x, me.z - sim.aim.z) < 4) out(sim.aim.x, sim.aim.z, 5);
     for (const bl of sim.bolts) if (Math.hypot(me.x - bl.x, me.z - bl.z) < 4) out(bl.x, bl.z, 5);
     for (const p of sim.pools) if (Math.hypot(me.x - p.x, me.z - p.z) < 3.4) out(p.x, p.z, 4.2);
-    if (sim.act === 'pool' && sim.aim && Math.hypot(me.x - sim.aim.x, me.z - sim.aim.z) < 3.4) out(sim.aim.x, sim.aim.z, 4.2);
+    if (sim.act === 'rain' && sim.aim && Math.hypot(me.x - sim.aim.x, me.z - sim.aim.z) < 3.4) out(sim.aim.x, sim.aim.z, 4.2);
     // Once, after the first shell: walk off past the leash and wait, so it goes to mend.
     if (bot.away > 0) {
       bot.away -= dt;
@@ -101,11 +102,11 @@ const BOT = String.raw`(() => {
     } else if (!bot.mended && sim.phase >= 2 && sim.shell === null && sim.act !== 'stun') { bot.away = 22; bot.log.push('walking off at ' + Math.round(st.clock / 1000) + ' s'); }
     if (!dodge) bot.side = undefined;
     if (!dodge && sim.mode !== 'asleep') {
-      // Keep 13.5 m from it (outside the sweep's 11), round the grove; a new angle when shots stop counting.
+      // Keep 13.5 m from it (outside the club's reach), round the grove; a new angle when shots stop counting.
       if (st.heart && sim.hp === bot.lastHp) bot.stuck += dt; else bot.stuck = 0;
       bot.lastHp = sim.hp;
       if (bot.stuck > 1.5) { bot.angle += 0.7; bot.stuck = 0; }
-      // Now and then in close (a player often is): within the sweep's reach for a few seconds of every 30.
+      // Now and then in close (a player often is): within the club's reach for a few seconds of every 30.
       const R = Math.floor(st.clock / 1000) % 30 < 6 ? 7.5 : 13.5;
       const a = Math.atan2(me.x - sx, me.z - sz) + bot.angle * 0.05;
       tx = sx + Math.sin(a) * R; tz = sz + Math.cos(a) * R;
@@ -153,10 +154,11 @@ async function picture(name, what) {
     let sub = heart, dir = Math.atan2(-68 - s.x, 488 - s.z), dist = 10, look = heart;
     const on = (x, z, up) => ({ x, y: ground(x, z) + up, z });
     if ((what === 'tell' || what === 'pool') && (s.aim || s.pools.length)) {
-      const t = what === 'pool' && s.pools.length ? on(s.pools[0].x, s.pools[0].z, 0.4) : s.act === 'sweep' ? on((s.aim.fx + s.aim.x) / 2, (s.aim.fz + s.aim.z) / 2, 0.4) : on(s.aim.x, s.aim.z, 0.4);
+      const lane = ['slam', 'roots', 'wave', 'charge'].includes(s.act);
+      const t = what === 'pool' && s.pools.length ? on(s.pools[0].x, s.pools[0].z, 0.4) : lane ? on((s.aim.fx + s.aim.x) / 2, (s.aim.fz + s.aim.z) / 2, 0.4) : on(s.aim.x, s.aim.z, 0.4);
       const len = Math.hypot(t.x - heart.x, t.z - heart.z);
-      if (s.act === 'sweep' && what !== 'pool') {
-        // The sweep: from the side of its lane, the lane and the tendrils coming down onto it in one picture.
+      if (lane && what !== 'pool') {
+        // From the side of its lane, the lane and what comes down it in one picture.
         const mx = (t.x + heart.x) / 2, mz = (t.z + heart.z) / 2;
         sub = { x: mx, y: t.y, z: mz };
         const perp = Math.atan2(t.x - heart.x, t.z - heart.z) + Math.PI / 2;
@@ -164,7 +166,7 @@ async function picture(name, what) {
         dist = Math.min(12, Math.max(8, len * 0.62));
         look = { x: t.x * 0.5 + heart.x * 0.5, y: t.y * 0.45 + heart.y * 0.55, z: t.z * 0.5 + heart.z * 0.5 };
       } else {
-        // A ring or a pool: from just beyond it, it on the ground in front and the creature behind, at most 15 m off.
+        // A clod or a pool: from just beyond it, it on the ground in front and the creature behind, at most 15 m off.
         sub = heart;
         dir = Math.atan2(t.x - heart.x, t.z - heart.z);
         dist = Math.min(15, len + 4);
@@ -304,9 +306,12 @@ async function fight() {
   let mendFrom = null;
   const states = [
     ['02-waking', (s) => s.mode === 'fight' && s.clock - s.woke < 900, 'it'],
-    ['03-sweep', (s) => s.act === 'sweep' && s.p > 0.65, 'tell'],
-    ['04-bolt', (s) => s.act === 'bolt' && s.p > 0.6, 'tell'],
-    ['05-bolt-flying', (s) => s.bolts > 0 && s.act !== 'bolt', 'it'],
+    ['03-club', (s) => s.act === 'slam' && s.p > 0.65, 'tell'],
+    ['03b-roots', (s) => s.act === 'roots' && s.p > 0.65, 'tell'],
+    ['03c-wave', (s) => s.act === 'wave' && s.p > 0.65, 'tell'],
+    ['03d-charge', (s) => s.act === 'charge' && s.p > 0.65, 'tell'],
+    ['04-throw', (s) => s.act === 'throw' && s.p > 0.6, 'tell'],
+    ['05-clod-flying', (s) => s.bolts > 0 && s.act !== 'throw', 'it'],
     ['06-heart-open', (s) => s.act === 'open' && s.p > 0.25 && s.p < 0.6, 'it'],
     ['07-shell-lights', (s) => s.lights >= 3 && s.act !== 'idle', 'lights'],
     ['07b-shell', (s) => s.lights >= 2 && s.act !== 'idle', 'it'],
@@ -321,7 +326,7 @@ async function fight() {
   ];
   while (Date.now() - t0 < Number(o.minutes) * 60000) {
     await b.sleep(60);
-    const s = await b.evaluate(`(() => { const st = briel.spirit.state(), s = st.sim, f = briel.spirit.fight; const len = { sweep: 1.7, bolt: 1.9, open: 5, stun: 6, sink: 1, rise: 1.3 }[s.act] ?? 1;
+    const s = await b.evaluate(`(() => { const st = briel.spirit.state(), s = st.sim, f = briel.spirit.fight; const len = f.sim.len || 1;
       const lights = st.lights.filter(Boolean).length;
       return { mode: s.mode, act: s.act, phase: s.phase, hp: s.hp, max: s.max, clock: st.clock, woke: f.sim.woke, p: Math.min(1, (st.clock - s.since) / 1000 / len), bolts: s.bolts.length, pools: s.pools.length, lights, drop: !!st.drop }; })()`, false);
     s.lightOut = s.lights < prevLights && s.lights > 0;
@@ -382,8 +387,9 @@ async function together() {
   // The server's state: fight, phase 1, 80 %, at hover 0, drifting to hover 1, then open; five times a second.
   const res = await b.evaluate(`(async () => {
     const S = briel.spirit, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-    const ACT = { idle: 0, drift: 1, sweep: 2, bolt: 3, pool: 4, open: 5, pause: 6, sink: 7, under: 8, rise: 9, stun: 10 };
-    S.feed({ welcome: { s: [1, 1, 800, -68, -6.63, 486, ACT.idle, 400, -56, 478, 0] } });
+    const ACT = { idle: 0, drift: 1, open: 5 };
+    const REST = [0, 0, -68, 488]; // no arm limp, its act's length, where it looks
+    S.feed({ welcome: { s: [1, 1, 800, -68, -6.63, 486, ACT.idle, 400, -56, 478, 0, ...REST] } });
     const jumps = [];
     let last = null;
     const watch = setInterval(() => {
@@ -395,14 +401,14 @@ async function together() {
     // Drift from hover 0 (-68, 486) to hover 1 (-55, 488) at 2.5 m/s, sent at 5 Hz.
     for (let i = 0; i <= 26; i++) {
       const f = Math.min(1, (i * 0.2 * 2.5) / 13.15);
-      S.feed({ t: 'sp', s: [1, 1, 800, -68 + 13 * f, -6.63, 486 + 2 * f, f < 1 ? ACT.drift : ACT.idle, f < 1 ? 0 : 400, -55, 488, 0] });
+      S.feed({ t: 'sp', s: [1, 1, 800, -68 + 13 * f, -6.63, 486 + 2 * f, f < 1 ? ACT.drift : ACT.idle, f < 1 ? 0 : 400, -55, 488, 0, ...REST] });
       await sleep(200);
     }
     clearInterval(watch);
     const steady = jumps.slice(5); // the first frames: from where it was made to where the server says
     const maxStep = Math.max(...steady), mean = steady.reduce((a, b) => a + b, 0) / steady.length;
     // The heart opens: shoot it with the rifle and the shotgun (real shots through weapon.ts).
-    S.feed({ t: 'sp', s: [1, 1, 800, -55, -6.6, 488, ACT.open, 5000, -56, 478, 0] });
+    S.feed({ t: 'sp', s: [1, 1, 800, -55, -6.6, 488, ACT.open, 5000, -56, 478, 0, ...REST] });
     await sleep(600);
     const st = S.state();
     const h = st.heart;
@@ -418,20 +424,21 @@ async function together() {
     aim(); briel.fire();
     await sleep(300);
     const sent = S.sent().slice();
-    // The server answers: health down while open (a hit's tick and flinch), a light shell (mask), a bolt effect.
-    S.feed({ t: 'sp', s: [1, 1, 760, -55, -6.6, 488, ACT.open, 4000, -56, 478, 0] });
-    S.feed({ t: 'sp', s: [1, 2, 660, -55, -6.6, 488, ACT.idle, 400, -56, 478, 0b10100100] });
-    S.feed({ t: 'spe', e: 'bolt', from: { x: -55, y: -6.6, z: 488 }, to: { x: -59, y: -8.7, z: 484 }, ms: 900 });
+    // The server answers: health down while open (a hit's tick and flinch), a light shell (mask), a clod.
+    S.feed({ t: 'sp', s: [1, 1, 760, -55, -6.6, 488, ACT.open, 4000, -56, 478, 0, ...REST] });
+    S.feed({ t: 'sp', s: [1, 2, 660, -55, -6.6, 488, ACT.idle, 400, -56, 478, 0b10100100, ...REST] });
+    S.feed({ t: 'spe', e: 'throw', from: { x: -55, y: -6.6, z: 488 }, to: { x: -59, y: -8.7, z: 484 }, ms: 900 });
     await sleep(400);
     const lit = S.state().lights.filter(Boolean).length;
     // Garbage: none of it may throw or change what is drawn.
     const before = JSON.stringify(S.fight.wire);
-    const junk = [null, 5, 'sp', { t: 'sp' }, { t: 'sp', s: 'x' }, { t: 'sp', s: [1, 1, 1] }, { t: 'sp', s: [9, 1, 800, 0, 0, 0, 0, 0, 0, 0, 0] },
-      { t: 'sp', s: [1, 1, 800, NaN, 0, 0, 0, 0, 0, 0, 0] }, { t: 'sp', s: [1, 1, 800, 1e9, 0, 0, 0, 0, 0, 0, 0] }, { t: 'sp', s: [1, 1, 800, 0, 0, 0, 0, 0, 0, 0, 999] },
-      { t: 'sp', s: [1, 1, 800, 0, 0, 0, 0, 0, 0, 0, 0], p: 'x' }, { t: 'sp', s: [1, 1, 800, 0, 0, 0, 0, 0, 0, 0, 0], p: [[1, 2]] },
-      { t: 'spe' }, { t: 'spe', e: 'bolt' }, { t: 'spe', e: 'bolt', from: { x: 'a' }, to: {}, ms: 1 }, { t: 'spe', e: 'bolt', from: { x: 0, y: 0, z: 0 }, to: { x: 0, y: 0, z: 0 }, ms: -5 },
+    const junk = [null, 5, 'sp', { t: 'sp' }, { t: 'sp', s: 'x' }, { t: 'sp', s: [1, 1, 1] }, { t: 'sp', s: [9, 1, 800, 0, 0, 0, 0, 0, 0, 0, 0, ...REST] },
+      { t: 'sp', s: [1, 1, 800, NaN, 0, 0, 0, 0, 0, 0, 0, ...REST] }, { t: 'sp', s: [1, 1, 800, 1e9, 0, 0, 0, 0, 0, 0, 0, ...REST] }, { t: 'sp', s: [1, 1, 800, 0, 0, 0, 0, 0, 0, 0, 999, ...REST] },
+      { t: 'sp', s: [1, 1, 800, 0, 0, 0, 0, 0, 0, 0, 0, ...REST], p: 'x' }, { t: 'sp', s: [1, 1, 800, 0, 0, 0, 0, 0, 0, 0, 0, ...REST], p: [[1, 2]] },
+      { t: 'spe' }, { t: 'spe', e: 'throw' }, { t: 'spe', e: 'throw', from: { x: 'a' }, to: {}, ms: 1 }, { t: 'spe', e: 'slam', from: { x: 0, y: 0, z: 0 }, to: { x: 0, y: 0, z: 0 }, ms: -5 },
       { t: 'spe', e: 'light', i: 99 }, { t: 'spe', e: 'beaten', names: [{}, '<b>x</b>'] }, { t: 'spe', e: { toString: 1 } }, { t: 'sgl', e: 'drop', x: 'no' },
-      { t: 'sp', s: [1, 1, 800, 0, 0, 0, 0, 0, 0, 0, 0].map(String) }];
+      { t: 'sp', s: [1, 1, 800, 0, 0, 0, 0, 0, 0, 0, 0, ...REST].map(String) }, { t: 'sp', s: [1, 1, 800, 0, 0, 0, 0, 0, 0, 0, 0, 9, 0, 0, 0] }, { t: 'spe', e: 'charge', from: { x: 0, y: 0, z: 0 }, to: { x: 1e9, y: 0, z: 0 }, ms: 500 },
+      { t: 'spe', e: 'limp', arm: 7 }];
     let threw = 0;
     for (const m of junk) { try { S.feed(m); } catch (e) { threw++; } }
     await sleep(300);
@@ -445,7 +452,7 @@ async function together() {
     const room = S.state();
     const roomLine = document.getElementById('spirit-line').className;
     const roomBoxes = !!S.state().heart || S.state().lights.some(Boolean);
-    S.feed({ welcome: { s: [0, 1, 1000, -80.2, -6.6, 488, 0, 0, -68, 488, 0] } });
+    S.feed({ welcome: { s: [0, 1, 1000, -80.2, -6.6, 488, 0, 0, -68, 488, 0, ...REST] } });
     await sleep(200);
     return { maxStep, mean, frames: jumps.length, sent, lit, threw, unchanged: before === after, badWelcome, roomAbsent: room.absent, roomLine, roomBoxes, asleepAgain: S.state().view?.mode };
   })()`, true);
@@ -455,17 +462,16 @@ async function together() {
 
 async function sounds() {
   await startGame(b, o.url, { noAsk: true });
-  const kinds = ['presence', 'sweep', 'bolt', 'pool', 'rise', 'open', 'hit', 'cap', 'shell', 'chime', 'ping', 'out', 'burst', 'mend', 'land', 'end'];
+  const kinds = ['presence', 'creak', 'tear', 'pool', 'call', 'crack', 'draw', 'wave', 'paw', 'crash', 'snap', 'knock', 'rise', 'open', 'hit', 'cap', 'shell', 'chime', 'ping', 'out', 'burst', 'mend', 'land', 'end', 'step', 'slam', 'roar'];
   for (const k of kinds) {
     const r = await b.evaluate(`briel.spirit.sound(${JSON.stringify(k)})`, true);
     log(`  ${k.padEnd(9)} peak ${r.peak.toFixed(3)}  rms ${r.rms.toFixed(4)}  audible ${r.audible.toFixed(2)} s  nodes ${r.nodes}`);
   }
 }
 
-/** What the fight's drawing costs: a shell up with its lights, three tells showing; with and without, alternating. */
+/** What the fight's drawing costs: a shell up with its lights, its tells showing; with and without, alternating. */
 /**
- * The three tells together, held still: a sweep's lane, a bolt's ring with its bolt on the way, two pools, the shell's
- * lights; pictures of them from two spots in each weather of --moods (a mood takes 9 s to blend in).
+ * Its tells together, held still: the club's lane, a clod on its way and where it falls, two pools, the shell's lights; pictures of them from two spots in each weather of --moods (a mood takes 9 s to blend in).
  */
 async function tells() {
   await startGame(b, o.url, { noAsk: true });
@@ -476,10 +482,10 @@ async function tells() {
     const g = (x, z) => briel.world.groundAt(x, z, -4, 0).y;
     briel.spirit.hold(true);
     for (const i of [1, 3, 6]) Object.assign(s.lights[i], { lit: true, used: true, hp: 300 });
-    Object.assign(s, { mode: 'fight', phase: 2, shell: 0, act: 'sweep', node: 0, x: -68, z: 486, y: g(-68, 486) + up, since: now - 1000, until: now + 700,
+    Object.assign(s, { mode: 'fight', phase: 2, shell: 0, act: 'slam', len: 1.7, node: 0, x: -68, z: 486, y: g(-68, 486) + up, since: now - 1000, until: now + 700,
       aim: { fx: -68, fz: 486, y: g(-68, 486), x: -57, z: 486 }, tx: -57, tz: 486,
       pools: [{ x: -73, y: g(-73, 476), z: 476, from: now - 2000, until: now + 4000 }, { x: -76, y: g(-76, 481), z: 481, from: now - 2000, until: now + 4000 }] });
-    f.fx.flight(f.heart, { x: -62, y: g(-62, 476), z: 476 }, 5000, now / 1000 - 3); })()`, false);
+    f.fx.thrown(f.heart, { x: -62, y: g(-62, 476), z: 476 }, 5000, now / 1000 - 3); })()`, false);
   const views = [['wide', -61, 469, -67, -7.6, 482], ['close', -67, 470, -68, -8.3, 478], ['side', -63, 471.5, -63, -6.8, 486]];
   for (const mood of (o.moods || 'sunny,dusk,night,rain').split(',')) {
     await b.evaluate(`briel.three.weather.setSolo(${JSON.stringify(mood)})`, false);
@@ -502,13 +508,13 @@ async function bench() {
     await b.evaluate(`briel.three.applyQuality(${JSON.stringify(q)})`, false);
     await b.evaluate('briel.teleport(-56, 476, -8.7, Math.atan2(-(-68 + 56), -(488 - 476)), 0.12)', false);
     await b.waitFor('briel.spirit.state().look', 60000);
-    // Pose: awake in phase 2 with its shell and three lights, a bolt's ring, a sweep's lane, two pools.
+    // Pose: awake in phase 2 with its shell and three lights, a clod on its way, the roots' lanes, two pools.
     await b.evaluate(`(() => { const f = briel.spirit.fight, s = f.sim, now = f.clock;
       briel.spirit.hold(true);
       for (const i of [1, 3, 6]) Object.assign(s.lights[i], { lit: true, used: true, hp: 300 });
-      Object.assign(s, { mode: 'fight', phase: 2, shell: 0, act: 'sweep', since: now - 800, until: now + 900, aim: { fx: s.x, fz: s.z, y: -8.8, x: s.x + 11, z: s.z }, tx: s.x + 11, tz: s.z,
+      Object.assign(s, { mode: 'fight', phase: 2, shell: 0, act: 'roots', len: 1.7, since: now - 800, until: now + 900, aim: { fx: s.x, fz: s.z, y: -8.8, x: s.x + 11, z: s.z }, tx: s.x + 11, tz: s.z,
         pools: [{ x: -60, y: -8.7, z: 482, from: now - 2000, until: now + 4000 }, { x: -64, y: -8.8, z: 474, from: now - 2000, until: now + 4000 }] });
-      f.fx.flight(f.heart, { x: -58, y: -8.7, z: 480 }, 5000, now / 1000); })()`, false);
+      f.fx.thrown(f.heart, { x: -58, y: -8.7, z: 480 }, 5000, now / 1000); })()`, false);
     await b.sleep(1500);
     if (o.out) await b.screenshot(join(o.out, `bench-${q}.png`));
     const posed = await b.evaluate('({ motes: briel.spirit.fight.fx.motes.count, view: briel.spirit.state().view })', false);
