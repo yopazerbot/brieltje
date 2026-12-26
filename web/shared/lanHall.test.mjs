@@ -192,9 +192,9 @@ test("a Zombies game's grid at the school has the hall shut: nobody comes out in
   assert.ok(near >= 0);
 });
 
-test("the game night's date is one of the calendar, and the server's", async () => {
+test("the game night's date is one of the calendar, and the one the server starts with", () => {
   assert.match(GAME_NIGHT, /^20\d\d-\d\d-\d\d$/);
   assert.ok(Number.isFinite(Date.parse(`${GAME_NIGHT}T12:00:00Z`)));
   const server = readFileSync(new URL('../server/gamenight.mjs', import.meta.url), 'utf8');
-  assert.match(server, /GAME_NIGHT/);
+  assert.equal(server.match(/date: '(\d{4}-\d\d-\d\d)'/)?.[1], GAME_NIGHT, 'both change together');
 });

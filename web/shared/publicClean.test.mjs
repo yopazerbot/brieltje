@@ -209,6 +209,9 @@ const ALLOWED = [
   // the Sparrenhof's rooms (24 Dec 2026): a public café, its inside our own design, no home's
   { file: /^(tools\/sparrenhof\w*\.py|web\/shared\/sparrenhof(\.json|Rooms\.test\.mjs)|web\/server\/sparrenhof-doors\.test\.mjs|web\/src\/world\/cafeRooms(\w*\.ts|\.test\.mjs))$/, words: /^(kitchen|dining)$/i, why: 'the rooms of a public café, our own design (tools/sparrenhof_plan.py)' },
   { file: /^web\/src\/i18n\.ts$/, line: /'Café kitchen': 'Cafékeuken'|'door to the café kitchen'/, words: /^(kitchen|keuken)$/i, why: 'the same café\'s room and its doors, in Dutch' },
+  // the hall beside the school (26 Dec 2026): a public hall, its inside our own design, no home's
+  { file: /^(tools\/lan_hall_(plan|rooms|things)\.py|web\/shared\/lan_hall\.json|web\/src\/world\/lanHall\.ts)$/, words: /^kitchen$/i, why: 'the serving room behind the bar of the hall beside the school, our own design of a public hall' },
+  { file: /^web\/src\/i18n\.ts$/, line: /'Hall kitchen': |'store door': /, words: /^(kitchen|keuken|berging)$/i, why: 'the same hall\'s rooms, in Dutch' },
   { file: /^tools\/toy_seats\.py$/, line: /"table_dining": \(/, words: /^dining$/i, why: 'a table of that café, by its name in tools/sparrenhof_things.py' },
   { file: /^(web\/src\/i18n\.ts|DECISIONS\.md|PROGRESS\.md|docs\/CODEMAP\.md)$/, line: /café kitchen|Sparrenhof/i, words: /^(kitchen|keuken|dining)$/i, why: 'the same café, in the game\'s texts and the docs' },
   // plans of open data (outlines of the land registry, church drawings of 1896)

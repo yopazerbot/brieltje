@@ -34,7 +34,6 @@
 
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Window } from './feedback.mjs';
-import { GAME_NIGHT } from '../shared/gameNight.mjs';
 import { calendarFile, cancelledNotice, inviteMail, receivedMail, remindMail, statusMail, suspectNotice } from './gamenightMail.mjs';
 
 // An address a mail can reach: no spaces, brackets, commas or " marks; a domain of letters, digits and hyphens that
@@ -51,7 +50,7 @@ const REMIND_AGAIN_MS = 12 * 3600_000; // a second reminder to whoever hasn't an
 // (children's games), part 2 21:00 to 23:00 (16+, Yoshi 9 Dec 2026, shown only: no age is asked for it); the hall next to the school (Yoshi: "voor
 // dit adres mag je een uitzondering maken" on the rule of no addresses in the repository: a public hall). The
 // admin can change them.
-const DEFAULTS = { place: 'Veerleheem Smetlede (naast de school), Smetlededorp 20, 9340 Smetlede', date: GAME_NIGHT, doors: '17:00', parts: [{ from: '18:30', until: '20:30', pcs: 0 }, { from: '21:00', until: '23:00', pcs: 0 }] };
+const DEFAULTS = { place: 'Veerleheem Smetlede (naast de school), Smetlededorp 20, 9340 Smetlede', date: '2027-02-20', doors: '17:00', parts: [{ from: '18:30', until: '20:30', pcs: 0 }, { from: '21:00', until: '23:00', pcs: 0 }] };
 
 /** A day of the calendar as 'YYYY-MM-DD', and only one that exists (no 31 February). */
 const isDate = (v) => {
