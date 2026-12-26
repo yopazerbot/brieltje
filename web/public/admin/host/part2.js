@@ -17,7 +17,7 @@
   const ON = 'Everything here counts from the next game you start on this page. A game with the look Paint switches Part 2 off.';
   const OFF = 'For the evening\'s second half. Everything under it is off.';
   let view = null;
-  let busy = false;
+  const wanted = {}; // ticks pressed and not answered yet: shown as pressed meanwhile
   let told = null; // the server's answer when it refused: { text, until }
   let over = ''; // the tick pointed at
 
@@ -29,18 +29,21 @@
     const box = document.createElement('input');
     box.type = 'checkbox';
     box.checked = false;
-    box.addEventListener('change', () => ask({ tick: id, value: box.checked }));
+    box.addEventListener('change', () => {
+      wanted[id] = box.checked;
+      ask({ tick: id, value: box.checked });
+    });
     label.append(box, ` ${name}`);
     for (const [ev, on] of [['pointerenter', id], ['pointerleave', '']]) label.addEventListener(ev, () => ((over = on), draw()));
     boxes[id] = box;
     $('part2-ticks').append(label);
   }
 
-  async function ask(change) {
-    if (busy) return draw();
-    busy = true;
+  /** The switch or a tick, asked in its turn (presses.js): five ticks in a row are five. */
+  const ask = window.hostPresses(async (change) => {
+    let answered = true;
     try {
-      const r = await fetch('/api/host', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'part2', ...change }) });
+      const r = await fetch('/api/host', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'part2', ...change }), signal: AbortSignal.timeout(10_000) });
       const data = await r.json().catch(() => ({}));
       told = r.ok ? null : { text: data.error || `Refused (${r.status})`, until: Date.now() + 6000 };
       if (r.ok && view?.part2) { // shown at once; the next view (a second at most) has the server's own
@@ -48,12 +51,14 @@
         else view.part2[change.tick] = change.value;
       }
     } catch {
-      told = { text: 'No answer from the server', until: Date.now() + 6000 };
-    } finally {
-      busy = false;
-      draw();
+      answered = false;
+      for (const id of Object.keys(wanted)) delete wanted[id]; // what still waited is let go too
+      told = { text: 'No answer from the server. Press again.', until: Date.now() + 6000 };
     }
-  }
+    if (wanted[change.tick] === change.value) delete wanted[change.tick];
+    draw();
+    return answered;
+  });
 
   function draw() {
     const p = view?.part2;
@@ -65,7 +70,7 @@
     $('part2-switch').classList.toggle('on', on);
     $('part2-switch').setAttribute('aria-pressed', String(on));
     $('part2-ticks').hidden = !on;
-    for (const [id, box] of Object.entries(boxes)) if (document.activeElement !== box || !busy) box.checked = on && p[id] === true;
+    for (const [id, box] of Object.entries(boxes)) box.checked = on && (wanted[id] ?? p[id]) === true;
     $('part2-line').textContent = told && Date.now() < told.until ? told.text : on ? (TICKS[over]?.[1] ?? ON) : OFF;
     $('chip-part2').hidden = !on;
     // What the game being played has of it (it keeps that to its end, whatever is ticked meanwhile).
@@ -76,7 +81,7 @@
 
   document.addEventListener('hostview', (e) => {
     view = e.detail;
-    if (!busy) draw();
+    draw();
   });
   $('part2-switch').addEventListener('click', () => ask({ on: view?.part2?.on !== true }));
 })();

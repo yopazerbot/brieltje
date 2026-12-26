@@ -40,7 +40,6 @@
     },
   };
   let v = null; // the last view
-  let busy = false;
   let sure = null; // a button that asks for a second click: { el, until }
   let sortBy = store.get('sort', 'name');
   let showAddresses = false; // the players' network addresses: off when the page opens, on for this visit only (never stored)
@@ -74,21 +73,21 @@
     toast.t = setTimeout(() => t.classList.remove('on'), bad ? 6000 : 3000);
   }
 
-  async function act(body, done) {
-    if (busy) return;
-    busy = true;
+  /** A press: asked of the server in its turn, never dropped (presses.js). */
+  const act = window.hostPresses(async (body, done) => {
+    let answered = true;
     try {
-      const r = await fetch('/api/host', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const r = await fetch('/api/host', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(10_000) });
       const data = await r.json().catch(() => ({}));
       if (!r.ok) toast(data.error || `Refused (${r.status})`, true);
       else if (done) toast(done);
     } catch {
-      toast('No answer from the server', true);
-    } finally {
-      busy = false;
-      refresh();
+      answered = false;
+      toast('No answer from the server. Look whether it was done, then press again.', true);
     }
-  }
+    await refresh();
+    return answered;
+  });
 
   /** A button that does its thing on the second click within 4 s (for what can't be undone). */
   function twice(btn, label, ask, body, done, after) {
@@ -241,13 +240,13 @@
     if (stale('programme', [v.programme, v.next])) {
       $('programme').replaceChildren(...(v.programme.length ? v.programme.map((e, i) => el('li', { class: i < v.next ? 'done' : i === v.next ? 'next' : '' },
         el('span', { text: describe(e) }),
-        el('select', { class: 'look', 'aria-label': `Look of game ${i + 1}`, title: 'Its look while it runs. Paint: child-friendly for everyone. Real: the house rule’s child-friendly off, a player’s own Paintball kept.', on: { change: (ev) => setProgramme(v.programme.map((x, k) => (k === i ? { ...x, look: ev.target.value || null } : x))) } },
+        el('select', { class: 'look', 'aria-label': `Look of game ${i + 1}`, title: 'Its look while it runs. Paint: child-friendly for everyone. Real: the house rule’s child-friendly off, a player’s own Paintball kept.', on: { change: (ev) => { const look = ev.target.value || null; changeEntry(i, e, (list) => list.map((x, k) => (k === i ? { ...x, look } : x))); } } },
           ...Object.entries(LOOKS).map(([k, n]) => el('option', { value: k, selected: (e.look ?? '') === k, text: n }))),
         el('span', { class: 'acts' },
-          el('button', { class: 'btn ghost small', type: 'button', title: 'Earlier', 'aria-label': 'Earlier', text: '↑', disabled: i === 0, on: { click: () => moveEntry(i, -1) } }),
-          el('button', { class: 'btn ghost small', type: 'button', title: 'Later', 'aria-label': 'Later', text: '↓', disabled: i === v.programme.length - 1, on: { click: () => moveEntry(i, 1) } }),
+          el('button', { class: 'btn ghost small', type: 'button', title: 'Earlier', 'aria-label': 'Earlier', text: '↑', disabled: i === 0, on: { click: () => moveEntry(i, e, -1) } }),
+          el('button', { class: 'btn ghost small', type: 'button', title: 'Later', 'aria-label': 'Later', text: '↓', disabled: i === v.programme.length - 1, on: { click: () => moveEntry(i, e, 1) } }),
           el('button', { class: 'btn ghost small', type: 'button', title: 'Play from here', 'aria-label': 'Play from here', text: '⟲', on: { click: () => act({ op: 'rewind', index: i }) } }),
-          el('button', { class: 'btn ghost small danger', type: 'button', title: 'Remove', 'aria-label': 'Remove', text: '×', on: { click: () => setProgramme(v.programme.filter((_, k) => k !== i)) } }),
+          el('button', { class: 'btn ghost small danger', type: 'button', title: 'Remove', 'aria-label': 'Remove', text: '×', on: { click: () => changeEntry(i, e, (list) => list.filter((_, k) => k !== i)) } }),
         ))) : [el('li', { class: 'empty', text: 'Nothing planned yet. Add games below.' })]));
     }
     drawStarts();
@@ -694,12 +693,19 @@
     return `Team against team, blue at ${startName(e.blue)}, red at ${startName(e.red)}${d === null ? '' : `, ${warn ? hint.replace(/: .*/, '') : `${d} m apart`}`}`;
   };
   const describe = (e) => `${e.kind === 'teams' ? teamsPart(e) : KINDS[e.kind]}${e.kind === 'assault' ? `, ${TEAM_NAMES[e.defend] ?? 'Blue'} defends the church first` : ''}${e.kind === 'duel' ? (e.duel === 'final' ? `, final${e.wave > 1 ? ` from wave ${e.wave}` : ''}` : ', warm-up') : ''}${e.kind === 'zombies' || e.kind === 'rooms' ? ` at ${PLACES[e.place] ?? e.place}` : ''}${e.kind === 'rooms' ? `, ${e.rooms ? `${e.rooms} rooms` : 'as few rooms as hold everyone'}${e.host === false ? ', without you' : ''}` : ''}${e.kind === 'flag' ? `, ${FIELDS[e.place] ?? e.place}` : ''}${e.minutes ? `, ${e.minutes} min` : ''}${e.goal ? `, to ${e.goal}` : e.kind === 'teams' ? ', kills to win by how many play' : ''}`;
-  const setProgramme = (list) => act({ op: 'programme', list });
-  const moveEntry = (i, d) => {
-    const list = [...v.programme];
+  /** The programme as `change` makes it of the one the server has when the press's turn comes (presses.js). */
+  const setProgramme = (change) => act(() => ({ op: 'programme', list: change([...(v?.programme ?? [])]) }));
+  /** The same for the game in row `i`, `e` when it was pressed: another game there by now (a row above it went) is left alone. */
+  const changeEntry = (i, e, change) => act(() => {
+    const list = [...(v?.programme ?? [])];
+    if (JSON.stringify(list[i]) === JSON.stringify(e)) return { op: 'programme', list: change(list) };
+    toast('The programme changed meanwhile: press again', true);
+    return null;
+  });
+  const moveEntry = (i, e, d) => changeEntry(i, e, (list) => {
     [list[i], list[i + d]] = [list[i + d], list[i]];
-    setProgramme(list);
-  };
+    return list;
+  });
   const formEntry = () => {
     const kind = $('g-kind').value;
     const minutes = Number($('g-minutes').value) || undefined;
@@ -825,9 +831,10 @@
     const entry = formEntry();
     if (!wrong(entry)) act({ op: 'start', ...entry }, 'Starting in 10 seconds');
   });
-  $('add').addEventListener('click', () => {
+  $('add').addEventListener('click', (e) => {
+    if (e.detail > 1) return; // a double click adds it once
     const entry = formEntry();
-    if (!wrong(entry)) setProgramme([...(v?.programme ?? []), entry]);
+    if (!wrong(entry)) setProgramme((list) => [...list, entry]);
   });
   $('next').addEventListener('click', () => act({ op: 'next' }, 'Starting in 10 seconds'));
   twice($('reset'), 'Start a new evening', 'Sure? Points, teams, mutes and the lock go', { op: 'reset' }, 'A new evening');

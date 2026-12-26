@@ -204,9 +204,14 @@
       </div>
     </div>
   </section>
-  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <div class="says">
+    <!-- Presses on their way to the server, waiting their turn, or not sent after all (presses.js) -->
+    <div class="presses" id="presses" role="status" hidden></div>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </div>
   <div class="menu-pop" id="menu-pop" role="menu" hidden></div>
 </main>
+<script src="/admin/host/presses.js"></script>
 <script src="/admin/host/host.js"></script>
 <script src="/admin/host/guards.js"></script>
 <script src="/admin/host/swap.js"></script>

@@ -164,13 +164,21 @@
 .menu-pop button:hover, .menu-pop button:focus-visible { background: rgba(255, 255, 255, 0.07); }
 .menu-pop button.danger { color: #ff9d94; }
 .menu-pop button.asking { color: var(--night); background: #ff8a80; }
+/* What the page says at the bottom: the presses above the toast, each as wide as it needs. */
+.says { position: fixed; left: 16px; right: 16px; bottom: 22px; z-index: 30; display: flex; flex-direction: column; align-items: center; gap: 10px; pointer-events: none; }
 .toast {
-  position: fixed; left: 50%; bottom: 22px; z-index: 30; max-width: min(560px, calc(100vw - 32px)); padding: 10px 20px; border-radius: 999px;
+  max-width: 560px; padding: 10px 20px; border-radius: 22px;
   font: 600 16px var(--display); color: var(--night); background: var(--brand-lime, #a6e83a); box-shadow: 0 4px 0 #6f9c22;
-  transform: translate(-50%, 140%); opacity: 0; transition: transform 0.25s, opacity 0.25s; pointer-events: none;
+  transform: translateY(140%); opacity: 0; transition: transform 0.25s, opacity 0.25s; pointer-events: none;
 }
-.toast.on { transform: translate(-50%, 0); opacity: 1; }
+.toast.on { transform: none; opacity: 1; }
 .toast.bad { color: #2a0d0b; background: #ff8a80; box-shadow: 0 4px 0 #b9584f; }
+/* Presses that take a moment (presses.js). */
+.presses {
+  max-width: 560px; padding: 8px 18px; border-radius: 16px; font: 600 15px var(--display); color: var(--ink, #eef1ff); background: #24305e; box-shadow: 0 4px 0 #131b3d;
+}
+.presses[hidden] { display: none; }
+.presses.bad { color: #2a0d0b; background: #ff8a80; box-shadow: 0 4px 0 #b9584f; }
 .host .btn.asking { color: var(--night) !important; background: #ff8a80; box-shadow: 0 3px 0 #b9584f; }
 
 /* The game. */
