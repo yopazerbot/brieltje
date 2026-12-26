@@ -85,6 +85,7 @@ export const CHURCH_LAMPS = /* glsl */ `
 #define CP_LAMPS ${LAMPS.length}
 uniform vec3 cpUp[ CP_LAMPS ];  // each lamp's light (cd)
 uniform vec3 cpTo[ CP_LAMPS ];  // the way it shines
+uniform vec3 spAt;             // where the plan's origin is in the world (the church's own, which only its vertices had)
 uniform vec4 cpBody[ 2 ];       // Jesus and the priest: where, how high the crown is over the ground (y), how much of them (w)
 const vec3 CP_AT[ CP_LAMPS ] = vec3[ CP_LAMPS ]( ${LAMPS.map((p) => `vec3( ${p.map(f).join(', ')} )`).join(', ')} );
 const vec2 CP_CONE[ CP_LAMPS ] = vec2[ CP_LAMPS ]( ${CONES.map(([a, b]) => `vec2( ${cos(b)}, ${cos(a)} )`).join(', ')} );
