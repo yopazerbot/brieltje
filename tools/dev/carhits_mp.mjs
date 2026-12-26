@@ -119,6 +119,18 @@ const back = async () => { // Alice alive again after a death, and out of her st
   for (let i = 0; i < 40 && !(await alice.evaluate('briel.askState().alive')); i++) await alice.sleep(500);
   await alice.sleep(3500);
 };
+/**
+ * Bob by the house, the street before him (tools/dev/drive_mp.mjs), the rifle in hand. The wreck made him wanted (server/police.mjs):
+ * an officer takes him in, and he comes back under a parachute. So first until his stars are gone and he stands: moved out of
+ * the air his parachute is gone, and he falls to his death.
+ */
+const byHouse = async () => {
+  await bob.waitFor("document.getElementById('wanted')?.hidden !== false && !briel.police.cuffed && briel.askState().alive", 120_000).catch(() => {});
+  await bob.sleep(500);
+  await landed(bob);
+  await bob.evaluate('briel.player.place(10, 10, briel.world.groundAt(10, 10, 2, 0.3).y, Math.PI * 0.85, -0.05); briel.weapon.setEnabled(true); briel.weapon.select("rifle")', false);
+  await settle();
+};
 
 try {
   await landed(alice, bob);
@@ -150,6 +162,7 @@ try {
     ok('helicopter: Alice killed, the kill Bob\'s', lower(kill?.killer) === lower(B) && kill?.w === 'wreck', JSON.stringify(kill));
   }
   await back();
+  await byHouse();
 
   // 2. Alice drives the Tesla along the street in front of the house; Bob's shots hit it; she jumps out at speed:
   //    a tumble that hurts a little, and the car rolls on without her.
@@ -161,8 +174,7 @@ try {
     car.place(28, briel.world.groundAt(28, 17.7, 5, 0.3).y, 17.7, Math.PI / 2);
   })()`, false);
   await alice.sleep(2500);
-  await bob.evaluate('briel.player.place(10, 10, briel.player.feet, Math.PI * 0.85, -0.05); briel.weapon.setEnabled(true); briel.weapon.select("rifle")', false); // by the house, the street before him (tools/dev/drive_mp.mjs)
-  await settle();
+  await byHouse();
   await reset();
   for (let i = 0; i < 4; i++) await fireAt(CAR);
   let hit = false;

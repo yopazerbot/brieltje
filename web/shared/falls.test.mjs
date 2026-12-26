@@ -259,6 +259,17 @@ test('no clock of a page makes the list grow: steps of a thousandth of a ms, of 
   assert.ok(w.fell);
 });
 
+test('a fall of more than seven seconds costs as well: what is kept holds only its end, all at the fastest there is', () => {
+  // From 119 m and more it was none at all: its beginning let go of, and no more of a curve in what was left (26 Dec 2026).
+  for (const from of [105, 119, 160, 400]) {
+    for (const fps of [20, 60, 144]) {
+      const falls = seen(page(off(from), { fps, seconds: 4 + from / 14 }));
+      assert.equal(falls.length, 1, `${from} m at ${fps}: one fall`);
+      assert.ok(falls[0] > 90 && falls[0] <= from + 0.1, `${from} m at ${fps}: ${falls[0]}`);
+    }
+  }
+});
+
 test('older than seven seconds by when the server got it: let go, whatever the page calls the time', () => {
   const w = new FallWatch();
   for (let k = 0; k < 2000; k++) w.feed(5000 + k, 9, { t: 1e12 + k * 50 });
