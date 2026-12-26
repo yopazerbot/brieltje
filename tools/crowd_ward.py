@@ -689,6 +689,10 @@ def patients(L):
     y = back + 0.022 * k
     top_z, low_z = head.top - 0.012 * k, T["Spine"][2] - 0.10 * k
     pole = [(0.045 * k, y + 0.004, low_z), (0.085 * k, y + 0.002, T["Chest"][2]), (x, y + 0.012, top_z)]
+    if not fine:  # few corners: it stays off the gown all the way down, and ends above the waist, where that bends another way
+        low_z = T["Spine"][2] - 0.01 * k
+        off = max(L.front(all_, x_, z_, -1)[0][1] for x_, z_ in ((0.045 * k, low_z), (0.065 * k, (low_z + T["Chest"][2]) / 2), (0.085 * k, T["Chest"][2]))) + 0.03 * k
+        pole = [(0.045 * k, off, low_z), (0.085 * k, off, T["Chest"][2]), (x, max(off, y + 0.012), top_z)]
     L.add(form.tube(pole, 0.0085 * k, 7 if fine else 4), METAL, FIRST, bone="Chest")
     hook = np.array(pole[-1])
     L.add(form.tube([hook + (-0.075 * k, 0, 0.0), hook, hook + (0.085 * k, -0.004, 0.0)], 0.0055 * k, 6 if fine else 4), METAL, FIRST, bone="Chest")
@@ -856,7 +860,7 @@ def doctor(L):
     rows, wide = [], None
     full = np.linspace(0, 2 * math.pi, 97)
     fw = np.stack([np.sin(full), -np.cos(full)], 1)
-    for n, z in enumerate(np.linspace(low + 0.05 * k, hem, R)):
+    for n, z in enumerate(np.linspace(low + (0.05 if fine else 0.10) * k, hem, R)):  # Low: further under the coat's edge, no gap as it bends
         t = n / (R - 1)
         near = whole[np.abs(whole[:, 2] - z) < (0.06 if not fine else 0.016 if n == 0 else 0.035) * k]
         now = L.girth(near, fw, (np.interp(t, (0, 0.1, 1), (0.004, 0.008, 0.048)) if fine else 0.016 + 0.032 * t) * k)

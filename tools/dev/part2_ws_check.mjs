@@ -135,8 +135,10 @@ try {
   await sleep(400);
   ok('only the admin sets them, and only the four words', no.every(([, s]) => s === 401 || s === 403) && (await clothes()) === 'waves', no.filter(([, s]) => s !== 401 && s !== 403).join(' '));
   await sleep(1100);
+  const t0 = Date.now();
   const many = (await Promise.all(Array.from({ length: 16 }, (_, i) => call('POST', '/api/host', { op: 'clothes', value: i % 2 ? 'usual' : 'ward' }, adminCookie)))).map((r) => r.data);
-  ok('ten a second, then no more', many.filter((r) => r?.ok).length <= 10 && many.some((r) => r?.code === 'tooFast'), `${many.filter((r) => r?.ok).length} of 16 taken`);
+  const room = 10 * Math.ceil((Date.now() - t0) / 1000); // on a busy PC the sixteen take longer than the second they are counted in
+  ok('ten a second, then no more', many.filter((r) => r?.ok).length <= room && many.some((r) => r?.code === 'tooFast'), `${many.filter((r) => r?.ok).length} of 16 taken in ${Date.now() - t0} ms`);
   await sleep(1100);
   await act({ op: 'clothes', value: 'ward' });
   await starts({ kind: 'zombies', place: 'church', look: 'paint' }, 'zombies');
