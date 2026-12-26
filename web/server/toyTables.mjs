@@ -1,7 +1,7 @@
 // The games people play together at a fixed place (Yoshi, 24 Dec 2026: "fun but in-theme things to include in the game for
 // people to interact with"): the dart boards in the cafés, the pool table, the table football, the drums and the keyboard on
-// the stage of the Sparrenhof, and the switch for the party beside it. The server runs each game by the rules the page has
-// too (shared/darts.mjs, poolGame.mjs, kicker.mjs, party.mjs) and tells whoever is near how it stands; a page only says "I
+// the stage of the Sparrenhof, the switch for the party beside it and its dance floor. The server runs each game by the rules
+// the page has too (shared/darts.mjs, poolGame.mjs, kicker.mjs, party.mjs, danceFloor.mjs) and tells whoever is near how it stands; a page only says "I
 // play", "my dart lands there", "I strike the white that way, that hard" or "my hands did this", "I stop". Of an instrument
 // it passes on what is played (shared/band.mjs), nothing else.
 //
@@ -29,15 +29,21 @@
 // - A light that flashes (dangerous for some), or a party switched on and off to plague others: the switch says on or off, no
 //   more, and turns once in PULL_MS whoever pulls it (shared/party.mjs); every page fades its light in and out over seconds.
 //   The party ends by itself, and at once when a game mode starts; anyone in the hall can end it.
+// - Position forgery (a dancer somewhere else, a guest called through a wall): a page says "I dance, number 3" and nothing of
+//   where. The server takes the player's own place as it has it, picks the guest who comes and the spot they come to, on
+//   the open floor only. Who walks a step away, or a party that ends, ends the dance; DANCERS at once, a new dance twice a
+//   second at most. The guests who are up for the party are no target (server/game.mjs villagersHit).
 // - Holding a place: who walks off, sits in a car, goes down or leaves the game is out of it at the next tick, and whoever
 //   doesn't play for `idle` ms when it is their turn too, so nobody keeps the others waiting.
 // - Nothing from a page goes anywhere else: the place is looked up in a map of our own (never an object's prototype), and
 //   what is sent on is the server's own state and numbers it has checked.
 
 import { playedOf, Seat, SOUNDS as ATONCE } from '../shared/band.mjs';
+import { DanceFloor } from '../shared/danceFloor.mjs';
 import { Darts, FAR } from '../shared/darts.mjs';
 import { FPS, Kicker, movesOf } from '../shared/kicker.mjs';
 import { Party } from '../shared/party.mjs';
+import { ALL, DOOR, FLOOR } from '../shared/partyGuests.mjs';
 import { Pool, shotOf } from '../shared/poolGame.mjs';
 import { BOARDS, DRUMS, KEYBOARDS, KICKERS, POOLS, sideAt, SWITCHES, throwSpot } from '../shared/toyPlaces.mjs';
 
@@ -59,7 +65,7 @@ const SILENT = 180;
  * message calls a turn of it, one per `pace` ms; `up`: whose turn it is, or null; `idle`: ms they may take over it; `play`:
  * a turn out of a message, checked and played: what everyone hears of it, or null. `runs`: it never stands still (the table
  * football); `enter`: how one joins it, when their name isn't all there is to it; `asleep`: who has left their place.
- * `notes`: an instrument, and which (shared/band.mjs playedOf); `sits`: m from its middle to be heard; `sounds`: how many a
+ * `rests`: nobody plays, but it goes on for whoever comes near. `notes`: an instrument, and which (shared/band.mjs playedOf); `sits`: m from its middle to be heard; `sounds`: how many a
  * second, and at once after a hitch.
  */
 const KINDS = {
@@ -100,6 +106,14 @@ const KINDS = {
     // From the switch on the wall to whoever pulls it: an arm's length and a step. Nobody stays at it.
     make: () => new Party(), reach: 1.6, does: 'party', pace: 1000,
     play: (g, name, m, now) => ((m.on === 0 || m.on === 1) && g.pull(m.on === 1, now) ? [name] : null),
+    rests: (g, now) => g.awake(now),
+  },
+  dance: {
+    // The hall's floor, for as long as the party is on. They dance where the server has them; a step away from there is walking off.
+    make: () => new DanceFloor(null), reach: FLOOR.r, stay: FLOOR.r + 1, does: 'dance', pace: 450,
+    enter: (g, name, m, side, now, s) => g.join(name, m.d, s, now),
+    play: (g, name, m, now) => (g.dance(name, m.d, now) ? [name] : null),
+    asleep: (g, q, now, s) => Math.hypot(s.x - q.x, s.z - q.z) > 1.3,
   },
 };
 
@@ -128,6 +142,9 @@ export class ToyTables {
     for (const b of DRUMS) add(b.id, KINDS.drums, b.x, b.z, b.floor);
     for (const b of KEYBOARDS) add(b.id, KINDS.keys, b.x, b.z, b.floor);
     for (const b of SWITCHES) add(b.id, KINDS.party, b.x, b.z, b.floor);
+    this.party = this.tables.get(SWITCHES[0].id).game;
+    add(FLOOR.id, KINDS.dance, FLOOR.x, FLOOR.z, FLOOR.floor);
+    this.tables.get(FLOOR.id).game.guests = this.party.guests;
   }
 
   /** On their own feet and free to play. */
@@ -141,7 +158,7 @@ export class ToyTables {
     return !!s && Math.hypot(s.x - e.x, s.z - e.z) < reach && Math.abs(s.y - e.floor) < 1.2;
   }
 
-  /** A page's message `m`: { at: which place, do: 'join' | 'leave' | 'dart' with x, y | 'shot' with x, y, v, top | 'rods' with f, v | 'notes' with v | 'party' with on }. True when it did something. */
+  /** A page's message `m`: { at: which place, do: 'join' | 'leave' | 'dart' with x, y | 'shot' with x, y, v, top | 'rods' with f, v | 'notes' with v | 'party' with on | 'dance' with d }. True when it did something. */
   hear(name, p, m, now) {
     const e = typeof m.at === 'string' ? this.tables.get(m.at) : null;
     if (e?.kind.runs && m.do === 'rods') return this.rods(e, name, p, m, now);
@@ -158,7 +175,7 @@ export class ToyTables {
     if (!this.free(name, p) || !this.near(p, e, kind.reach)) return false;
     if (m.do === 'join') {
       if (e.game.find(name)) this.game.send(p.ws, this.state(e)); // joined twice: how it stands
-      else if (!(kind.enter ? kind.enter(e.game, name, m, sideAt(e, p.state.x, p.state.z), now) : e.game.join(name))) return false;
+      else if (!(kind.enter ? kind.enter(e.game, name, m, sideAt(e, p.state.x, p.state.z), now, p.state) : e.game.join(name))) return false;
       else {
         e.moved = now;
         this.tell(e);
@@ -194,13 +211,15 @@ export class ToyTables {
 
   /** Every tick: who has gone is out, the darts come out of the board or the balls lie still, the table football's ball rolls on, and who comes near hears how it stands. */
   tick(now) {
+    this.door(now);
     for (const e of this.tables.values()) {
-      if (e.game.on && this.game.modes?.active && e.game.stop()) this.tell(e); // no party while a team game is fought
-      if (e.game.players.length || e.game.on) {
+      if (e.game.on && this.game.modes?.active && e.game.stop(now)) this.tell(e); // no party while a team game is fought
+      const rests = e.kind.rests?.(e.game, now);
+      if (e.game.players.length || rests) {
         let changed = false;
         for (const q of [...e.game.players]) {
           const p = this.game.players.get(q.name);
-          const asleep = e.kind.asleep ? e.kind.asleep(e.game, q, now) : e.kind.up(e.game) === q.name && now - e.moved > e.kind.idle(e.game);
+          const asleep = e.kind.asleep ? !p?.state || e.kind.asleep(e.game, q, now, p.state) : e.kind.up(e.game) === q.name && now - e.moved > e.kind.idle(e.game);
           if (!p || asleep || !this.free(q.name, p) || !this.near(p, e, e.kind.stay)) changed = e.game.leave(q.name) || changed;
         }
         const went = e.game.step(now);
@@ -210,7 +229,7 @@ export class ToyTables {
         }
         if (went && e.kind.runs) this.shows(e);
       }
-      if (now < e.look || !(e.game.players.length || e.game.on)) continue;
+      if (now < e.look || !(e.game.players.length || rests)) continue;
       e.look = now + LOOK_MS;
       for (const p of this.game.players.values()) {
         const here = this.near(p, { ...e, floor: p.state?.y ?? 0 }, HEAR);
@@ -220,6 +239,20 @@ export class ToyTables {
         } else if (!here) e.told.delete(p);
       }
     }
+  }
+
+  /** The guests on their way to the dance floor or back find the hall's door open: when somebody shut it, it opens for them. */
+  door(now) {
+    const { party, game } = this;
+    if (!party.awake(now) || now < (this.doorAt ?? 0)) return;
+    this.doorAt = now + 600;
+    const ms = party.guests.at(now);
+    if (ms > 4000 && ms < ALL && !party.guests.stays(now) && game.doorNow?.(DOOR) === false) game.zombieDoor(DOOR, game.doorDir?.[DOOR] ?? 1);
+  }
+
+  /** Whether guest `g` (shared/partyGuests.mjs) is up from table for the party at `now`. */
+  isUp(g, now) {
+    return this.party.guests.at(now) > g.start * 1000;
   }
 
   /** All that moves at the table football, to whoever can see it. */

@@ -1,9 +1,11 @@
-// The dart boards, the pool table, the table football, the drums, the keyboard and the party's switch together (server/toyTables.mjs): who may play, from where, how often, and what the others hear.
+// The dart boards, the pool table, the table football, the drums, the keyboard, the party's switch and its dance floor together (server/toyTables.mjs): who may play, from where, how often, and what the others hear.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { FAR, PULL_MS, START } from '../shared/darts.mjs';
 import { Kicker, OWN, RODS, SLIDE, SPIN, WRAP } from '../shared/kicker.mjs';
+import { DANCERS, DANCES } from '../shared/danceFloor.mjs';
 import { PARTY_MS, PULL_MS as PULL } from '../shared/party.mjs';
+import { ALL, FLOOR, GUESTS, HOLD, onFloor } from '../shared/partyGuests.mjs';
 import { FULL, Pool, TOP, WAY } from '../shared/poolGame.mjs';
 import { BOARDS, DRUMS, KEYBOARDS, KICKERS, POOLS, SWITCHES, throwSpot } from '../shared/toyPlaces.mjs';
 import { ToyTables } from './toyTables.mjs';
@@ -518,10 +520,10 @@ function atSwitch(...names) {
 test('party: the switch turns it on for everyone near, and off; who comes later hears how long it has been on', () => {
   const { say, take, toys, game, at } = atSwitch('ann', 'ben');
   assert.ok(say('ann', { on: 1 }, 10_000));
-  assert.deepEqual(take(), ['ann', 'ben'].map((to) => ({ to, t: 'toy', at: at.id, s: { p: [], ms: 0 }, e: ['ann'] })));
+  assert.deepEqual(take(), ['ann', 'ben'].map((to) => ({ to, t: 'toy', at: at.id, s: { p: [], ms: 0, g: [0, 0] }, e: ['ann'] })));
   game.players.set('cis', { ws: 'cis', alive: true, state: { ...game.players.get('ben').state } });
   toys.tick(52_000);
-  assert.deepEqual(take(), [{ to: 'cis', t: 'toy', at: at.id, s: { p: [], ms: 42_000 } }]);
+  assert.deepEqual(take(), [{ to: 'cis', t: 'toy', at: at.id, s: { p: [], ms: 42_000, g: [ALL, 0] } }]);
   toys.tick(53_000);
   assert.equal(take().length, 0, 'once');
   assert.equal(say('ann', { on: 1 }, 60_000), false, 'on already');
@@ -568,4 +570,126 @@ test('party: it ends by itself, and when a team game starts', () => {
   game.modes.active = true;
   toys.tick(21_000 + PARTY_MS);
   assert.deepEqual(take().map((m) => m.s.ms), [-1, -1]);
+});
+
+test('party: the guests stay to applaud and walk back; who comes in meanwhile hears how far they are', () => {
+  const { say, take, toys, game, at } = atSwitch('ann', 'ben');
+  say('ann', { on: 1 }, 10_000);
+  say('ann', { on: 0 }, 30_000);
+  assert.deepEqual(take().at(-1).s, { p: [], ms: -1, g: [20_000, HOLD] });
+  game.players.set('cis', { ws: 'cis', alive: true, state: { ...game.players.get('ben').state } });
+  toys.tick(30_000 + HOLD + 5000);
+  assert.deepEqual(take(), [{ to: 'cis', t: 'toy', at: at.id, s: { p: [], ms: -1, g: [15_000, 0] } }]);
+  // All at table again: nothing more to say.
+  game.players.set('dee', { ws: 'dee', alive: true, state: { ...game.players.get('ben').state } });
+  toys.tick(30_000 + HOLD + 20_001);
+  assert.equal(take().length, 0);
+});
+
+test('party: a shut hall door opens for the guests, only while they walk', () => {
+  const { say, toys, game } = atSwitch('ann');
+  const door = { open: false, times: 0 };
+  Object.assign(game, { doorNow: () => door.open, zombieDoor: (id) => { assert.equal(id, 'spar-party'); door.open = true; door.times++; } });
+  toys.tick(9000);
+  assert.equal(door.times, 0, 'no party');
+  say('ann', { on: 1 }, 10_000);
+  toys.tick(11_000);
+  assert.equal(door.times, 0, 'nobody is up yet');
+  toys.tick(15_000);
+  assert.equal(door.times, 1);
+  door.open = false;
+  toys.tick(15_100);
+  assert.equal(door.times, 1, 'not every tick');
+  toys.tick(16_000);
+  assert.equal(door.times, 2);
+  door.open = false;
+  toys.tick(10_000 + ALL + 1000);
+  assert.equal(door.times, 2, 'all of them are in the hall: it may be shut');
+});
+
+/** A party that began at 10 s with everyone named on the dance floor, a metre and a half apart. */
+function onTheFloor(...names) {
+  const g = atSwitch('host', ...names);
+  assert.ok(g.say('host', { on: 1 }, 10_000));
+  names.forEach((n, i) => Object.assign(g.game.players.get(n).state, { x: FLOOR.x - 1 + 1.6 * (i % 3), z: FLOOR.z - 2.4 + 1.5 * Math.floor(i / 3), y: FLOOR.floor, yaw: i }));
+  g.take();
+  return { ...g, dance: (n, m, now) => g.toys.hear(n, g.game.players.get(n), { t: 'toy', at: FLOOR.id, ...m }, now) };
+}
+
+test('dance: you dance where the server has you, and one of the guests comes to stand before you', () => {
+  const { dance, take, toys, game } = onTheFloor('ann', 'ben');
+  assert.ok(dance('ann', { do: 'join', d: 2, x: 0, z: 0, guest: 3 }, 12_000));
+  const s = game.players.get('ann').state;
+  let [name, d, x, z, yaw, ms, guest] = take().find((m) => m.to === 'ann').s.p[0];
+  assert.deepEqual([name, d, x, z, yaw, ms, guest], ['ann', 2, Math.round(s.x * 100), Math.round(s.z * 100), 0, 0, -1], 'nobody has arrived yet: alone at first');
+  toys.tick(10_000 + ALL);
+  const got = take().find((m) => m.to === 'ann').s.p[0];
+  guest = got[6];
+  assert.ok(GUESTS[guest] && !GUESTS[guest].child, 'a grown-up');
+  const to = [got[7] / 100, got[8] / 100];
+  assert.ok(Math.abs(Math.hypot(to[0] - s.x, to[1] - s.z) - 1.3) < 0.02 && onFloor(...to, 0.4));
+  // Ben gets somebody else, who stands clear of everyone.
+  assert.ok(dance('ben', { do: 'join', d: 0 }, 60_000));
+  const both = take().at(-1).s.p;
+  assert.notEqual(both[1][6], guest);
+  if (both[1][6] >= 0) assert.ok(Math.hypot(both[1][7] - both[0][7], both[1][8] - both[0][8]) > 90);
+  assert.ok(dance('ann', { do: 'dance', d: 5 }, 61_000));
+  assert.deepEqual(take().at(-1).s.p[0].slice(0, 7), ['ann', 5, Math.round(s.x * 100), Math.round(s.z * 100), 0, 0, guest], 'another dance, the same partner');
+  assert.ok(dance('ann', { do: 'leave' }, 62_000));
+  assert.deepEqual(take().at(-1).s.p.map((p) => p[0]), ['ben']);
+});
+
+test('dance: no party, no dance; not from off the floor, from a car, in the air, down or in a game mode; only a dance there is', () => {
+  const { dance, game, toys, take, say } = onTheFloor('ann');
+  const p = game.players.get('ann'), here = { ...p.state };
+  let now = 60_000;
+  const no = (why, m = {}) => assert.equal(dance('ann', { do: 'join', d: 1, ...m }, (now += 1000)), false, why);
+  for (const d of [-1, DANCES, 1.5, '1', null, undefined, NaN, {}, [1]]) no(`dance ${String(d)}`, { d });
+  Object.assign(p.state, { x: FLOOR.x + 9 });
+  no('outside the hall');
+  Object.assign(p.state, { ...here, x: FLOOR.tables[0][0] + 0.5, z: FLOOR.tables[0][1] });
+  no('on a table');
+  Object.assign(p.state, { ...here, y: FLOOR.floor + 3 });
+  no('on the roof');
+  Object.assign(p.state, here);
+  game.driving.add('ann');
+  no('in a car');
+  game.driving.clear();
+  p.state.flying = true;
+  no('flying');
+  p.state.flying = false;
+  p.alive = false;
+  no('down');
+  p.alive = true;
+  game.modes.active = true;
+  no('a game mode');
+  game.modes.active = false;
+  assert.equal(dance('ann', { do: 'dance', d: 1 }, (now += 1000)), false, 'not dancing yet');
+  assert.equal(take().length, 0, 'and nobody heard any of it');
+  assert.ok(dance('ann', { do: 'join', d: 1 }, (now += 1000)));
+  assert.equal(dance('ann', { do: 'dance', d: DANCES }, (now += 1000)), false);
+  say('host', { on: 0 }, (now += 1000));
+  toys.tick((now += 50));
+  assert.equal(toys.tables.get(FLOOR.id).game.players.length, 0, 'the party is over');
+  no('no party');
+});
+
+test('dance: who walks off, goes down or leaves is out of it; so many at once, and not a new dance every moment', () => {
+  const names = Array.from({ length: DANCERS + 1 }, (_, i) => `p${i}`);
+  const { dance, game, toys } = onTheFloor(...names);
+  names.forEach((n, i) => Object.assign(game.players.get(n).state, { x: FLOOR.x - 1.4 + 0.7 * (i % 5), z: FLOOR.z - 3 + 0.9 * Math.floor(i / 5) }));
+  let now = 50_000;
+  names.forEach((n, i) => assert.equal(dance(n, { do: 'join', d: 0 }, (now += 10)), i < DANCERS, `${n}`));
+  const floor = toys.tables.get(FLOOR.id).game;
+  const spots = floor.players.filter((q) => q.to).map((q) => q.to);
+  spots.forEach((a, i) => spots.forEach((b, j) => i < j && assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) > 0.94)));
+  assert.equal(new Set(floor.players.map((q) => q.guest).filter((g) => g >= 0)).size, spots.length, 'each guest with one');
+  let went = 0;
+  for (let i = 0; i < 100; i++) went += dance('p0', { do: 'dance', d: (Math.floor(i / 4) % 2) + 1 }, (now += 20)) ? 1 : 0;
+  assert.ok(went >= 3 && went <= 6, `${went} new dances in 2 s`);
+  game.players.get('p1').state.x += 1.5;
+  game.players.get('p2').alive = false;
+  game.players.delete('p3');
+  toys.tick((now += 50));
+  assert.deepEqual(['p0', 'p1', 'p2', 'p3', 'p4'].filter((n) => floor.find(n)), ['p0', 'p4']);
 });

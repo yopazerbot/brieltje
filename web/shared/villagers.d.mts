@@ -19,6 +19,8 @@ export interface VillagerPaths {
   seats: number[][];
   /** x, z, facing, the café's number, 1 for a cook: someone standing there all the time (behind its bar, at its stove) */
   stands?: number[][];
+  /** As `seats`: the children at table in a café, with their parents */
+  kids?: number[][];
   /** x, z, radius, kind */
   hubs: number[][];
   hubspots: number[][];

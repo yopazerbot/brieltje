@@ -65,6 +65,7 @@ import { DROP, dropFrom, dropSize, HOME_DROP } from '../shared/parachute.mjs';
 import { BikeHits } from './bikeHits.mjs';
 import { BrookSpirit } from './brookSpirit.mjs';
 import { CarSeats, SEAT_REFUSED } from './carSeats.mjs';
+import { guestsOf } from '../shared/partyGuests.mjs';
 import { ToyTables } from './toyTables.mjs';
 import { ARMS, Treats } from './treats.mjs';
 import { HorseRide } from './horseRide.mjs';
@@ -171,6 +172,7 @@ const BOUNDS = loadBounds(shared('bounds.json'));
 const houseData = (file) => JSON.parse(readFileSync(new URL(`../src/data/${file}`, import.meta.url), 'utf8'));
 /** The villagers, on the shared clock (shared/villagers.mjs): the same list the pages build from the same paths. */
 const VILLAGERS = buildVillagers(houseData('villagers.json'));
+const PARTY_GUESTS = guestsOf(VILLAGERS); // of them, who comes to dance when there is a party in the Sparrenhof (server/toyTables.mjs)
 /** ms: how long after the server set off a player's blast its page may still name the villagers it caught */
 const BLAST_MS = 1500;
 // The house data is the shell plus the insides of the main house and the bungalow, when the private data holds them
@@ -3087,6 +3089,7 @@ export class Game {
     for (const i of m.ids.slice(0, blast ? VILLAGER_HIT_MAX : VILLAGER_SHOT_MAX)) {
       if (ids.includes(i) || !villagerHittable(VILLAGERS, i, now / 1000, fx, fz, reach)) continue;
       if (now < (this.vilDown.get(i) || 0)) continue;
+      if (PARTY_GUESTS.has(i) && this.toyTables.isUp(PARTY_GUESTS.get(i), now)) continue; // nobody at a party is a target, with children among them
       ids.push(i);
       if (!paint) this.police?.crime(name, player, 'villager', 1, now); // knocked over: heat (server/police.mjs)
       if (paint) this.vilPaint.set(i, { until: now + VILLAGER_PAINT_S * 1000, w });

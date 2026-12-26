@@ -418,6 +418,14 @@ export function buildVillagers(data) {
     timed(d, pts, pause, pause.map(() => false));
     d.phase = m.at;
   });
+  // ---- the children at table in a café: after everybody else, for the same reason. Their seats come after the others' too.
+  const kids = data.kids ?? [];
+  kids.forEach(([x, z, face, , cafe], i) => {
+    const d = add(CHILD, 'sit', 'cafe', 0, 1);
+    Object.assign(d, { seat: data.seats.length + i, face, cafe, on: 1, period: 1, pts: [x, z], cx: x, cz: z });
+    // Whoever is at table with them is no target either, as on the street.
+    for (const p of list) if (p.role === 'sit' && p.cafe === cafe && p !== d && far(p.cx, p.cz, x, z) < 1.8) Object.assign(p, { guards: true, shootable: false });
+  });
   // Whoever walks beside someone is where that one is.
   for (const d of list) {
     if (d.role !== 'follow') continue;
@@ -427,7 +435,7 @@ export function buildVillagers(data) {
     d.r = l.r + 2;
     d.gone = l.gone;
   }
-  const set = { list, hubBase, hubs: data.hubs, seats: data.seats };
+  const set = { list, hubBase, hubs: data.hubs, seats: [...data.seats, ...kids] };
   data.hubs.forEach((_, h) => rebuildHub(set, h, data.hubspots?.[h] ?? []));
   return set;
 }

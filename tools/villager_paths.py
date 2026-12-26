@@ -23,7 +23,7 @@ The villagers (web/src/world/villagers.ts, our own models from tools/villagers.p
 - `seats`: [x, z, facing, height] places to sit: the benches of the church square, the chip shop and the
   bus shelter (tools/town/houses.json). Facing is the game's heading (atan2 of the way they look). Two chairs in
   the café at the church (web/src/data/keet_shell.json's frame) carry a fifth number, 1.
-- `stands`: [x, z, facing] someone standing there all the time: behind the café's bar.
+- `stands`: [x, z, facing] someone standing there all the time: behind the café's bar. `kids`: as `seats`, a child at table.
 - `hubs`: [x, z, radius, kind] busier places: 0 the church square, 1 the school, 2 the café Sparrenhof, 3 FC Smetlede's
   car park by the gate to its ground (its training and spectators are world/footballLife.ts's, inside the fence);
   `hubspots`, per hub, the spots there people stand about on (x, z, ...): public paving off the carriageways and the
@@ -391,7 +391,7 @@ for f in TOWN["fittings"]:
         seats.append([round(sx, 2), round(sz, 2), round(face, 3), h])
 
 # The cafés' people: chairs taken and who stands behind the bar (tools/cafe_people.py; a seat's fifth number is the café's).
-inside, stands = cafe_people()
+inside, stands, kids = cafe_people()
 seats += inside
 
 # Where people may stand about at the busy places: a grid of spots on public paving (the village's road surface,
@@ -433,6 +433,7 @@ data = {
     "bnext": bnext,
     "seats": seats,
     "stands": stands,
+    "kids": kids,
     "hubs": [list(h) for h in HUBS],
     "hubspots": hubspots,
 }

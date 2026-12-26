@@ -15,9 +15,12 @@ const pose = () => ({ x: 0, z: 0, yaw: 0, hx: 0, hz: 1, speed: 0, here: true, ro
 const OPEN = Date.UTC(2026, 11, 25, 12) / 1000;
 const SHUT = Date.UTC(2027, 1, 25, 12) / 1000;
 
-test('the market’s people come last in the list, one each, and nobody else’s number changes with them', () => {
+test('the market’s people come after everybody else, one each, and nobody else’s number changes with them', () => {
   assert.equal(people.length, MARKET_PEOPLE.length);
-  people.forEach((d, i) => assert.equal(d.id, set.list.length - people.length + i));
+  // After them only the children at table in a café, who came to the village later.
+  const kids = set.list.slice(people.at(-1).id + 1);
+  assert.ok(kids.every((d) => d.what === 'cafe' && d.kind === 4 && d.role === 'sit'));
+  people.forEach((d, i) => assert.equal(d.id, set.list.length - kids.length - people.length + i));
   assert.equal(set.list[people[0].id - 1].what, 'cafe');
   assert.deepEqual(people.map((d) => d.market), MARKET_PEOPLE.map((_, i) => i));
 });

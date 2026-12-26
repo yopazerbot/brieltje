@@ -1,7 +1,8 @@
 """The places to sit in and behind the café Sparrenhof, for sitting down on them (web/src/toys/perch.ts): its chairs, its
 bar stools, the leather bench and the terrace's chairs, and the church's chairs, into web/src/data/seats.json. And the places to play in the two
 cafés, for the page and the server (web/shared/toy_places.json): the dart boards, the pool table, the table football, the
-stage's drums and keyboard, the switch for the party beside it.
+stage's drums and keyboard, the switch for the party beside it. And who of the café comes to dance then, and the way they
+go (web/shared/party_guests.json).
 
 What you walk against there is a table with its chairs as one block, so the game can't find the seats by itself. They come
 from the plan the furniture is drawn from (tools/sparrenhof_plan.py). The terrace's tables stand in tools/sparrenhof.py,
@@ -22,6 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import church_plan as church  # noqa: E402
+from cafe_people import looking  # noqa: E402
 import sparrenhof_plan as plan  # noqa: E402
 
 # A seat's top over the floor, how far the hips come behind the thing's middle, its foot rail (tools/sparrenhof_things.py).
@@ -168,3 +170,21 @@ switches = [dict(id="sparrenhof-party", x=round(float(x), 4), y=round(SPARRENHOF
 out = ROOT / "web/shared/toy_places.json"
 out.write_text(json.dumps({"_source": "tools/toy_seats.py", "boards": boards, "pools": pools, "kickers": kickers, **stage, "switches": switches}, separators=(",", ":")) + "\n", encoding="utf-8", newline="\n")
 print(len(boards), "dart boards,", len(pools), "pool table,", len(kickers), "table for table football, on the stage:", *stage, "and", len(switches), "switch")
+
+# A party's guests (web/shared/partyGuests.mjs): the dance floor (its corners, its middle, how far it reaches from there, the
+# round tables on it),
+# and who comes to dance: their seat as web/src/data/villagers.json has it (tools/cafe_people.py), where they get up to, the
+# way they go, their place and the middle of the ring they stand in.
+at = lambda p: [round(float(c), 3) for c in plan.P(*p)]
+seats = [(*s, 0) for s in plan.GUESTS] + [(*s, 1) for s in plan.KIDS]
+guests = []
+for g in plan.DANCERS:
+    u, d, turn, height, child = seats[g["seat"]]
+    seat = looking(plan.P, u, d, math.sin(math.radians(turn)), -math.cos(math.radians(turn)))
+    guests.append(dict(seat=[*seat, height], child=child, start=g["start"], pace=g["pace"], side=at(g["side"]), way=[at(p) for p in g["way"]], at=at(g["at"]), ring=at(plan.RINGS[g["ring"]])))
+corners = [at(p) for p in plan.FLOOR]
+mid = [round(sum(c[i] for c in corners) / 4, 3) for i in (0, 1)]
+floor = dict(id="sparrenhof-floor", x=mid[0], z=mid[1], r=round(max(math.dist(mid, c) for c in corners), 2), floor=SPARRENHOF_FLOOR, corners=corners, tables=[at((t["u"], t["d"])) for t in plan.THINGS if t["kind"] == "table_round"])
+out = ROOT / "web/shared/party_guests.json"
+out.write_text(json.dumps({"_source": "tools/toy_seats.py", "floor": floor, "guests": guests}, separators=(",", ":")) + "\n", encoding="utf-8", newline="\n")
+print(len(guests), "who come to dance")

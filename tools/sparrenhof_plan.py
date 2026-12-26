@@ -345,10 +345,47 @@ GUESTS = [
     (0.95, 1.12, 90, CHAIR), (2.15, 1.12, -90, CHAIR),
     (4.15, 6.5, 180, STOOL),
     (9.35, 2.16, 180, 0.46), (9.6, 3.55, 0, CHAIR),
-    (8.45, 11.6, 180, CHAIR), (8.45, 12.8, 0, CHAIR), (9.05, 12.8, 0, CHAIR),
+    (7.85, 11.6, 180, CHAIR), (7.85, 12.8, 0, CHAIR), (9.05, 12.8, 0, CHAIR),
     (11.7, 11.47, 180, CHAIR), (11.7, 12.63, 0, CHAIR),
 ]
 STAFF = [(3.3, 7.98, 0, 0), (3.5, 11.6, -90, 1)]  # the last: 1 for a cook, in white
+# The children at two of the tables, with their parents.
+KIDS = [(9.05, 11.6, 180, CHAIR), (12.3, 11.47, 180, CHAIR), (12.3, 12.63, 0, CHAIR)]
+
+# A party in the hall (web/shared/partyGuests.mjs): who comes to dance when somebody pulls the switch, everyone but whoever sits
+# at the bar. `seat`: which of GUESTS, then of KIDS; `start`: s into the party that they get up; `side`: where they stand
+# then, on the free side of their chair; `way`: round the tables and through the hall's double door; `at`: their place, in
+# one of three loose rings (RINGS: the middles, which they face); `pace`: m/s. web/shared/partyGuests.test.mjs walks them
+# all: clear of the furniture and of each other, whenever the party starts or stops.
+RINGS = [(4.3, 18.9), (4.45, 22.2), (8.6, 22.3)]
+DANCERS = [
+    dict(seat=5, start=5.9, pace=1.2, ring=0, side=(7.2, 11.6), at=(3.96, 17.96),
+         way=[(7.3, 10.9), (9.2, 10.84), (9.9, 11.1), (10.1, 13), (10.1, 15.55), (9.75, 16.35), (8.6, 16.8), (7, 16.95), (5.6, 17.67)]),
+    dict(seat=6, start=8.7, pace=1.15, ring=0, side=(7.2, 12.8), at=(5.14, 18.51),
+         way=[(7.2, 11.66), (7.35, 11.04), (9.2, 10.98), (10.26, 11.1), (10.46, 13), (10.46, 15.55), (10.11, 16.35), (8.6, 17.16), (7, 17.31), (5.9, 17.86)]),
+    dict(seat=7, start=7.1, pace=1.2, ring=0, side=(9.7, 12.8), at=(3.31, 19.26),
+         way=[(10.2, 13.8), (10.35, 15.55), (10, 16.35), (8.6, 17.05), (7, 17.2), (5.5, 17.72)]),
+    dict(seat=10, start=3.4, pace=1.45, ring=0, side=(9.7, 11.6), at=(4.61, 19.75),
+         way=[(10.08, 12.8), (10.18, 15.55), (9.83, 16.35), (8.6, 16.88), (7, 17.03), (5.6, 17.95)]),
+    dict(seat=8, start=4.5, pace=1.25, ring=1, side=(11.06, 11.47), at=(3.45, 21.84),
+         way=[(10.8, 12.6), (10.5, 15.55), (10.4, 16.4), (10.1, 18), (9.45, 19.78), (8.1, 20.83), (6, 21.28)]),
+    dict(seat=9, start=11.2, pace=1.15, ring=1, side=(11.06, 12.63), at=(4.77, 21.31),
+         way=[(10.55, 13.7), (10.25, 15.55), (10.15, 16.4), (9.85, 18), (9.45, 19.68), (8.1, 20.73), (6.1, 20.98)]),
+    dict(seat=11, start=2, pace=1.5, ring=1, side=(12.94, 11.47), at=(4.14, 23.06),
+         way=[(12.95, 13.14), (12.2, 13.64), (10.9, 14.2), (10.4, 15.55), (10.3, 16.4), (10, 18), (9.45, 19.74), (8.1, 20.79), (6.2, 21.44)]),
+    dict(seat=12, start=7.6, pace=1.45, ring=1, side=(12.94, 12.63), at=(5.28, 22.5),
+         way=[(12.8, 13.23), (12, 13.58), (10.62, 14.3), (10.12, 15.55), (10.02, 16.4), (9.72, 18), (9.45, 19.63), (8.1, 20.68), (6.2, 21.23)]),
+    dict(seat=3, start=11.9, pace=1.2, ring=2, side=(8.72, 2.68), at=(7.64, 21.95),
+         way=[(8.72, 3.46), (9.3, 4.24), (10.44, 4.45), (10.69, 6), (10.89, 8.75), (10.35, 10.3), (10.25, 13), (10.2, 15.55), (10.1, 16.4), (9.8, 18), (9.5, 19.96)]),
+    dict(seat=4, start=14, pace=1.15, ring=2, side=(10.2, 3.55), at=(8.92, 21.42),
+         way=[(10.6, 4.45), (10.82, 6), (11.02, 8.75), (10.57, 10.3), (10.47, 13), (10.42, 15.55), (10.32, 16.4), (10.02, 18), (9.72, 20)]),
+    dict(seat=0, start=2.3, pace=1.3, ring=2, side=(0.95, 1.75), at=(8.24, 23.3),
+         way=[(1.4, 2.71), (3, 3.21), (5.2, 4.01), (7.2, 4.29), (9.3, 4.31), (10.51, 4.5), (10.76, 6), (10.96, 8.75), (10.47, 10.3), (10.37, 13), (10.32, 15.55), (10.22, 16.4), (9.92, 18), (9.62, 20)]),
+    dict(seat=1, start=4, pace=1.3, ring=2, side=(2.15, 1.75), at=(9.5, 22.63),
+         way=[(2.9, 2.98), (5.2, 4.08), (7.2, 4.36), (9.3, 4.38), (10.62, 4.5), (10.87, 6), (11.07, 8.75), (10.65, 10.3), (10.55, 13), (10.5, 15.55), (10.4, 16.4), (10.1, 18), (9.9, 20.4)]),
+]
+# Where one dances: the hall's open floor, before the stage and between the round tables.
+FLOOR = [(2.35, 16.7), (14.3, 16.7), (14.3, 26.2), (2.35, 26.2)]
 
 
 def solids():

@@ -10,6 +10,7 @@ import { noShoot } from '../shared/zones.mjs';
 import { makeKeet } from '../shared/keet.mjs';
 import { makeCornerCafe } from '../shared/cornerCafe.mjs';
 import { makeCafe } from '../shared/sparrenhof.mjs';
+import { ALL, guestsOf, HOLD } from '../shared/partyGuests.mjs';
 import { inside } from '../src/world/houseKeys.ts';
 import { Game } from './game.mjs';
 
@@ -65,14 +66,18 @@ test('in the café at the church: two grown-ups on its chairs and one behind its
   }
 });
 
-test('in the café Sparrenhof: guests on its chairs and two at work, each in a room of it, none in a wall or a table', () => {
+test('in the café Sparrenhof: guests on its chairs, three of them children, and two at work, each in a room of it, none in a wall or a table', () => {
   const rooms = makeCafe(JSON.parse(readFileSync(new URL('../shared/sparrenhof.json', import.meta.url), 'utf8')), 10);
   const cafe = set.list.filter((d) => d.what === 'cafe' && d.cafe === 2);
-  assert.equal(cafe.filter((d) => d.role === 'sit').length, 10);
+  const kids = cafe.filter((d) => d.kind === VKIND.child);
+  assert.equal(cafe.filter((d) => d.role === 'sit').length, 10 + kids.length);
+  assert.equal(kids.length, 3);
   assert.equal(cafe.filter((d) => d.role === 'stand').length, 2);
   const p = pose();
   for (const d of cafe) {
-    assert.ok([VKIND.man, VKIND.woman].includes(d.kind) && d.shootable && !d.gone && d.rank === 0);
+    // A child is no target, and neither is who sits at table with one.
+    const child = kids.some((k) => Math.hypot(k.cx - d.cx, k.cz - d.cz) < 1.8);
+    assert.ok([VKIND.man, VKIND.woman, VKIND.child].includes(d.kind) && d.shootable === !child && !d.gone && d.rank === 0);
     villagerPose(set, d.id, 1.7e9, p);
     assert.ok(p.here && p.speed === 0 && rooms.contains(p.x, p.z), `inside, still: ${p.x}, ${p.z}`);
     if (d.role !== 'stand') continue;
@@ -150,6 +155,33 @@ test('the server decides: in reach it falls and the others hear, out of reach or
     assert.equal(sent.filter(([, m]) => m.t === 'vil').length, 0, 'it is down');
     assert.deepEqual(g.villagersView(now + 1000).vils, [[v.id, VILLAGER_DOWN_S * 1000 - 1000]], 'a page that joins hears who is down');
     assert.deepEqual(g.villagersView(now + VILLAGER_DOWN_S * 1000 + 1).vils, [], 'and it is back after its time');
+  } finally {
+    g.close();
+  }
+});
+
+test('who is up for the party in the Sparrenhof is no target, from getting up until they sit at table again', () => {
+  const g = new Game(auth());
+  try {
+    const guests = guestsOf(set), [id, guest] = [...guests].find(([i]) => set.list[i].shootable);
+    assert.equal(guests.size, 12);
+    const anna = someone('anna', set.list[id].pts[0] + 3, set.list[id].pts[1]);
+    g.players.set('anna', anna);
+    g.players.set('bert', someone('bert', anna.state.x + 1, anna.state.z));
+    const now = Date.now(), party = g.toyTables.party;
+    const falls = (at) => {
+      sent.length = 0;
+      g.villagersHit('anna', anna, { ids: [id] }, at);
+      return sent.filter(([, m]) => m.t === 'vil').length;
+    };
+    assert.ok(party.pull(true, now));
+    assert.equal(falls(now + 10), 1, 'still at table');
+    g.vilDown.clear();
+    for (const s of [guest.start + 0.5, guest.start + 6, 60]) assert.equal(falls(now + s * 1000), 0, `${s} s into the party`);
+    assert.ok(party.pull(false, now + 100_000));
+    assert.equal(falls(now + 100_000 + HOLD), 0, 'applauding');
+    assert.equal(falls(now + 100_000 + HOLD + ALL - guest.start * 1000 - 500), 0, 'nearly at table again');
+    assert.equal(falls(now + 100_000 + HOLD + ALL), 1, 'at table again');
   } finally {
     g.close();
   }
