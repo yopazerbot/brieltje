@@ -516,7 +516,9 @@ async function bench() {
       took[what].push(await b.evaluate(`(() => { const f = briel.spirit.fight; f.fx.group.visible = ${what === 'all'}; f.look.group.visible = ${what !== 'nothing'}; return briel.bench(${Number(o.frames)}).msPerFrame; })()`, false));
     }
     const middle = (a) => [...a].sort((x, y) => x - y)[a.length >> 1];
-    log(`${q}: ` + Object.entries(took).map(([k, a]) => `${k} ${middle(a).toFixed(2)} ms (${Math.min(...a).toFixed(2)} to ${Math.max(...a).toFixed(2)})`).join(' | ') + ` | it costs ${(middle(took.all) - middle(took.nothing)).toFixed(2)} ms, its body ${(middle(took.body) - middle(took.nothing)).toFixed(2)}`);
+    // Against the turn right beside it: other work on the chip then weighs on both alike.
+    const more = (k) => middle(took[k].map((v, r) => v - took.nothing[r])).toFixed(2);
+    log(`${q}: ` + Object.entries(took).map(([k, a]) => `${k} ${middle(a).toFixed(2)} ms (${Math.min(...a).toFixed(2)} to ${Math.max(...a).toFixed(2)})`).join(' | ') + ` | it costs ${more('all')} ms, its body ${more('body')}`);
     await b.evaluate('briel.spirit.fight.fx.group.visible = briel.spirit.fight.look.group.visible = true; briel.spirit.hold(false); briel.spirit.reset()', false);
   }
 }
