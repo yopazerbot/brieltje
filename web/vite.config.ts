@@ -1,6 +1,7 @@
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { brotliCompressSync, constants } from 'node:zlib';
+import { promisify } from 'node:util';
+import { brotliCompress, constants } from 'node:zlib';
 import { defineConfig, type Plugin } from 'vite';
 
 /**
@@ -12,8 +13,10 @@ const PACK = /\.(js|css|html|json|svg|txt|hdr|glb|wasm)$/;
 /**
  * After the build, a brotli copy (.br) next to every file it shrinks by at least a tenth.
  * server.mjs sends that copy to browsers that accept it: the sky photo goes from 5.5 to
- * 2.9 MB, the character model from 1.6 to 0.25 MB.
+ * 2.9 MB, the character model from 1.6 to 0.25 MB. Four at a time, the biggest first (Node keeps four threads
+ * for such work): one after the other this was nearly all of a build, over five minutes on this PC.
  */
+const PACK_AT_ONCE = 4;
 function brotli(): Plugin {
   let out = 'dist';
   return {
@@ -22,15 +25,20 @@ function brotli(): Plugin {
     configResolved(config) {
       out = resolve(config.root, config.build.outDir);
     },
-    closeBundle() {
+    async closeBundle() {
       const walk = (dir: string): string[] =>
         readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]));
-      for (const file of walk(out)) {
-        if (!PACK.test(file)) continue;
-        const raw = readFileSync(file);
-        const packed = brotliCompressSync(raw, { params: { [constants.BROTLI_PARAM_QUALITY]: 11, [constants.BROTLI_PARAM_SIZE_HINT]: raw.length } });
-        if (packed.length < raw.length * 0.9) writeFileSync(`${file}.br`, packed);
-      }
+      const files = walk(out).filter((f) => PACK.test(f)).map((file) => ({ file, size: statSync(file).size })).sort((a, b) => b.size - a.size);
+      const pack = promisify(brotliCompress);
+      let next = 0;
+      const packer = async (): Promise<void> => {
+        for (let f = files[next++]; f; f = files[next++]) {
+          const raw = readFileSync(f.file);
+          const packed = await pack(raw, { params: { [constants.BROTLI_PARAM_QUALITY]: 11, [constants.BROTLI_PARAM_SIZE_HINT]: raw.length } });
+          if (packed.length < raw.length * 0.9) writeFileSync(`${f.file}.br`, packed);
+        }
+      };
+      await Promise.all(Array.from({ length: PACK_AT_ONCE }, packer));
     },
   };
 }
