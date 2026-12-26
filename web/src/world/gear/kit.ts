@@ -8,7 +8,8 @@ import { loadFile } from '../textureFiles';
  * the set `gear` (the turret, the claymore, the music box and the rewards of the street) and the set `wood` (the rows of
  * stakes). A set is one atlas and one material. Everything of a set that is out is one GearBatch: a list of parts with
  * where each stands, made again each time something moves, drawn at once (three's BatchedMesh), each part with a lighter
- * copy for further off.
+ * copy for further off. What stands still a while further off (a row of stakes, a turret's legs) is made into one piece
+ * of its own: one draw instead of twenty.
  *
  * What a part looks like at the moment goes along in its colour, which is read as four numbers: how far it is painted
  * (paintball's pink), how much it glows, the glow's hue (GLOW), and how open it stands to rain and snow.
@@ -150,6 +151,10 @@ export interface Look {
   open?: number;
 }
 
+/** A place in a batch for something made into one piece: what it is of, how much of it is drawn, when it was last drawn. */
+interface Whole { id: number; of: object | null; level: number; used: number }
+const MAKES = 2; // pieces made in one picture
+
 const tone = new THREE.Vector4();
 const eye = new THREE.Vector3();
 
@@ -165,8 +170,16 @@ export class GearBatch {
   private readonly low = new THREE.Vector3();
   private readonly high = new THREE.Vector3();
   private missing = new Set<string>();
+  private readonly wholes: Whole[] = [];
+  private pictures = 0;
+  private makes = 0;
+  /** While a piece is being made: what goes into it */
+  private tape: { g: THREE.BufferGeometry; m: THREE.Matrix4 }[] | null = null;
+  /** Something could not be made into one piece yet: draw it again next picture */
+  more = false;
 
-  constructor(readonly kit: Kit, room: number) {
+  /** Room for `wholes` things of one piece, each at most as large as the parts `of` it: their middle copies, or the one named (`lash1_2`). */
+  constructor(readonly kit: Kit, room: number, wholes = 0, of: string[] = []) {
     let [corners, index] = [0, 0];
     const all = new Set<THREE.BufferGeometry>();
     for (const list of kit.parts.values()) for (const g of list) all.add(g);
@@ -175,10 +188,19 @@ export class GearBatch {
       index += g.index!.count;
     }
     this.room = room;
-    const mesh = (this.mesh = new THREE.BatchedMesh(room, corners, index, kit.material));
+    let [most, mostIndex] = [0, 0];
+    for (const name of of) {
+      const [part, copy = 1] = name.split('_');
+      const g = kit.parts.get(part)?.[Number(copy)];
+      most += g?.getAttribute('position').count ?? 0;
+      mostIndex += g?.index!.count ?? 0;
+    }
+    const mesh = (this.mesh = new THREE.BatchedMesh(room, corners + wholes * most, index + wholes * mostIndex, kit.material));
     const at = new Map<THREE.BufferGeometry, number>();
     for (const g of all) at.set(g, mesh.addGeometry(g));
     for (const [name, list] of kit.parts) this.ids.set(name, list.map((g) => at.get(g)!));
+    const some = [...all][0];
+    for (let i = 0; i < wholes; i++) this.wholes.push({ id: mesh.addGeometry(kit.parts.get(of[0])![2] ?? some, most, mostIndex), of: null, level: -1, used: -1 });
     this.fill(0);
     mesh.setColorAt(0, tone.set(0, 0, 0, 1)); // its list of colours is part of the shader
     mesh.sortObjects = false;
@@ -211,17 +233,88 @@ export class GearBatch {
   begin(from: THREE.Vector3): void {
     eye.copy(from);
     this.n = 0;
+    this.pictures++;
+    this.makes = 0;
+    this.more = false;
     this.low.setScalar(Infinity);
     this.high.setScalar(-Infinity);
   }
 
   put(name: string, m: THREE.Matrix4, level: number, look?: Look): void {
     const ids = this.ids.get(name);
+    if (this.tape && ids) {
+      this.tape.push({ g: this.kit.parts.get(name)![level], m: m.clone() });
+      return;
+    }
     if (!ids) {
       if (import.meta.env.DEV && !this.missing.has(name)) console.warn(`gear: no part ${name}`);
       this.missing.add(name);
       return;
     }
+    this.place(ids[level], m, look);
+  }
+
+  /**
+   * Put a thing that stands still, `of` (its object, for as long as it looks the same), in one piece at `m`. `parts` puts
+   * its parts, in the world: into the piece the first time, or drawn as they are while there is no place for it.
+   */
+  whole(of: object, m: THREE.Matrix4, level: number, look: Look | undefined, parts: () => void): void {
+    let at = this.wholes.find((s) => s.of === of);
+    if (at?.level !== level) {
+      if (this.makes >= MAKES) {
+        this.more = true;
+        return parts();
+      }
+      at ??= this.wholes.reduce<Whole | undefined>((best, s) => (s.used < this.pictures && (!best || s.used < best.used) ? s : best), undefined);
+      if (!at) return parts();
+      this.makes++;
+      at.of = of;
+      at.level = this.make(at.id, m, parts) ? level : -1;
+      if (at.level < 0) return parts();
+    }
+    at.used = this.pictures;
+    this.place(at.id, m, look);
+  }
+
+  /** `parts` as one piece in the frame of `m`, in place `id`; false when it is too large for it. */
+  private make(id: number, m: THREE.Matrix4, parts: () => void): boolean {
+    const tape: { g: THREE.BufferGeometry; m: THREE.Matrix4 }[] = (this.tape = []);
+    parts();
+    this.tape = null;
+    let [corners, index] = [0, 0];
+    for (const t of tape) {
+      corners += t.g.getAttribute('position').count;
+      index += t.g.index!.count;
+    }
+    const room = this.mesh.getGeometryRangeAt(id)!;
+    if (!corners || corners > room.reservedVertexCount || index > room.reservedIndexCount) return false;
+    const [at, normal, uv, list] = [new Float32Array(corners * 3), new Float32Array(corners * 3), new Float32Array(corners * 2), new Uint32Array(index)];
+    const back = m.clone().invert();
+    const turn = new THREE.Matrix3();
+    let [c, i] = [0, 0];
+    for (const t of tape) {
+      t.m.premultiply(back);
+      turn.getNormalMatrix(t.m);
+      const [p, n] = [t.g.getAttribute('position'), t.g.getAttribute('normal')];
+      for (let j = 0; j < p.count; j++) {
+        tone3.fromBufferAttribute(p, j).applyMatrix4(t.m).toArray(at, (c + j) * 3);
+        tone3.fromBufferAttribute(n, j).applyMatrix3(turn).normalize().toArray(normal, (c + j) * 3);
+      }
+      uv.set(t.g.getAttribute('uv').array, c * 2);
+      const from = t.g.index!.array;
+      for (let j = 0; j < from.length; j++) list[i++] = from[j] + c;
+      c += p.count;
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(at, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    g.setIndex(new THREE.BufferAttribute(list, 1));
+    this.mesh.setGeometryAt(id, g);
+    return true;
+  }
+
+  private place(geometry: number, m: THREE.Matrix4, look?: Look): void {
     if (this.n >= this.room) {
       const from = this.room;
       this.room = Math.ceil(this.room * 1.5);
@@ -230,7 +323,7 @@ export class GearBatch {
     }
     const i = this.n++;
     this.mesh.setMatrixAt(i, m);
-    if (this.mesh.getGeometryIdAt(i) !== ids[level]) this.mesh.setGeometryIdAt(i, ids[level]);
+    if (this.mesh.getGeometryIdAt(i) !== geometry) this.mesh.setGeometryIdAt(i, geometry);
     this.mesh.setColorAt(i, tone.set(look?.paint ?? 0, look?.glow ?? 0, look?.hue ?? 0, look?.open ?? 1));
     const e = m.elements;
     this.low.set(Math.min(this.low.x, e[12]), Math.min(this.low.y, e[13]), Math.min(this.low.z, e[14]));

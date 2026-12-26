@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { LootKind } from '../../../shared/loot.mjs';
+import { LOOT, type LootKind } from '../../../shared/loot.mjs';
 import { gunModel, gunsReady } from '../../weapon';
 import { Bits } from './bits';
 import { Coins } from './coins';
@@ -7,8 +7,8 @@ import { DropsView } from './drops';
 import { GlowSheet } from './glow';
 import { GearBatch, gearWeather, loadKit, type GearHost } from './kit';
 import { StallDress } from './stallDress';
-import { StakesView } from './stakesView';
-import { TurretView } from './turretView';
+import { ROW, StakesView } from './stakesView';
+import { STAND, TurretView } from './turretView';
 
 export type { GearHost } from './kit';
 
@@ -120,7 +120,7 @@ function shadowOf(b: GearBatch): THREE.BatchedMesh {
 export async function gearView(renderer: THREE.WebGLRenderer, host: GearHost, compile: (root: THREE.Object3D, shadow: boolean) => Promise<unknown>, eye: THREE.Vector3, colors: Record<LootKind, string>): Promise<GearView | null> {
   const [gear, wood] = await Promise.all([loadKit('gear', renderer), loadKit('wood', renderer)]);
   if (!gear || !wood) return null;
-  const view = new GearView(new GearBatch(gear, 256), new GearBatch(wood, 256), host, colors);
+  const view = new GearView(new GearBatch(gear, 256, LOOT.turretsAll, STAND), new GearBatch(wood, 256, LOOT.stakesAll, ROW), host, colors);
   void gunsReady.then((ok) => ok && view.drops.rearm());
   view.show(true, eye);
   const nade = view.nade(); // drawn by itself: another shader than the batch's

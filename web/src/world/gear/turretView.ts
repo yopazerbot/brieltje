@@ -94,8 +94,10 @@ const turnBy = (from: number, to: number): number => Math.atan2(Math.sin(to - fr
 /** How a machine stands: what its parts are drawn from. */
 interface Pose { hub: number; spread: number; pitch: number; yaw: number; look: number; nose: number; back: number; box: number; feet: readonly Foot[] | null; rounds: number; shift: number }
 
-/** Every part of a machine whose frame is `root` (its foot at the origin, `SIZE` in it), into the batch. */
-function assemble(batch: GearBatch, root: THREE.Matrix4, s: Pose, level: number, l: Look, lamp: Look, barrel: Look): void {
+/** The parts of a machine that stay where they are while it works, for the room they take as one piece. */
+export const STAND = ['base', 'collar', ...Array(3).fill(['leg', 'shin', 'foot', 'brace']).flat()] as string[];
+/** Its stand: the part of it that stands still while it works. `root`: its foot at the origin, `SIZE` in it. */
+function standOf(batch: GearBatch, root: THREE.Matrix4, s: Pose, level: number, l: Look): void {
   const hub = joint(M[1], root, 0, s.hub, 0);
   const a = s.spread;
   const [py, pz] = [LEG_R + BRACE_ON * Math.sin(a), -BRACE_ON * Math.cos(a)];
@@ -117,6 +119,13 @@ function assemble(batch: GearBatch, root: THREE.Matrix4, s: Pose, level: number,
     batch.put('foot', M[7], level, l);
     if (level < 2) batch.put('brace', joint(M[5], t, 0, low, -COLLAR_R, -Math.atan2(dy, pz - low)), level, l);
   });
+}
+
+/** Every part of a machine whose frame is `root`, into the batch; `still`: what stands as it stood, so that its stand is one piece. */
+function assemble(batch: GearBatch, root: THREE.Matrix4, s: Pose, level: number, l: Look, lamp: Look, barrel: Look, still?: object): void {
+  if (still && level) batch.whole(still, root, level, l, () => standOf(batch, root, s, level, l));
+  else standOf(batch, root, s, level, l);
+  const hub = joint(M[1], root, 0, s.hub, 0);
   const yoke = joint(M[8], hub, 0, HUB_UP, 0, 0, s.yaw);
   batch.put('yoke', yoke, level, l);
   batch.put('box', joint(M[2], yoke, 0.128, 0.022 + 0.02 * (1 - s.box), 0, 0, 0, -0.10 * (1 - s.box)), level, l);
@@ -481,7 +490,7 @@ export class TurretView {
     barrel.open = look.open;
     barrel.glow = t.paint ? 0 : step(0.38, 1, t.heat) * 0.75;
     barrel.hue = GLOW.heat;
-    assemble(this.batch, root, s, this.batch.level(t.at.x, t.at.y, t.at.z), look, lamp, barrel);
+    assemble(this.batch, root, s, this.batch.level(t.at.x, t.at.y, t.at.z), look, lamp, barrel, t.gone < 0 && t.age > 1.3 ? t : undefined);
     if (lamp.glow > 0.06) {
       v.set(0, 0.074, 0).applyMatrix4(M[3]);
       const from = 0.05 + 0.011 * v.distanceTo(eye); // as large on the screen from afar: whose it is and how it is

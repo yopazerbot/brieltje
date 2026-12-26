@@ -79,6 +79,9 @@ const UP = new THREE.Vector3(0, 1, 0);
 const look: Look = {};
 const near: THREE.Vector3[] = [];
 
+/** The parts of one row, for the room it takes as one piece. */
+export const ROW = [...Array(5).fill(['pole2', 'mound0', 'lash1_2']).flat(), 'rail0', 'rail1', 'prop', 'prop'] as string[];
+
 export class StakesView {
   private readonly rows = new Map<number, Row>();
   /** Whether what is drawn has to be made anew */
@@ -280,7 +283,16 @@ export class StakesView {
   }
 
   draw(): void {
-    for (const row of this.rows.values()) if (row.level < 3) this.row(row);
+    for (const row of this.rows.values()) {
+      if (row.level > 2) continue;
+      // One that is whole and stands still, further off, is drawn as one piece.
+      if (row.level > 0 && row.up === row.poles.length && row.age > LAST && !row.pushed) {
+        look.open = row.open;
+        look.paint = look.glow = look.hue = 0;
+        this.batch.whole(row, joint(M[5], ID, row.at.x, row.at.y, row.at.z, 0, row.yaw), row.level, look, () => this.row(row));
+      } else this.row(row);
+    }
+    if (this.batch.more) this.dirty = true;
   }
 
   private row(row: Row): void {
@@ -337,7 +349,7 @@ export class StakesView {
       const rope = ropeAt(i);
       if (rope > 0 && level < 2 && !lies) {
         joint(M[2], pole, 0, p.tie, 0, 0, Math.PI + (i % 2 ? 0.1 : -0.12), 0, 1.45 - 0.45 * rope);
-        batch.put(i % 2 ? 'lash1' : 'lash0', M[2], level, look);
+        batch.put(i % 2 ? 'lash1' : 'lash0', M[2], level ? 2 : 0, look);
       }
     });
     const down = land(0.66, 0.80, age, 0.08);
