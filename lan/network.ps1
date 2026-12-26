@@ -184,6 +184,26 @@ function Get-NightDate {
   return $null
 }
 
+# Runs a few lines with administrator rights, after Windows' own question. Such a run must not write to, delete or run
+# anything that a program of this account could have put in its way (elevation of privilege):
+#   - Windows PowerShell by its full path as Windows gives it, not looked up in the path or in a variable;
+#   - no profile, and modules from Windows' own folder only (the account's own module folder comes first otherwise);
+#   - the lines themselves travel on the command line, fixed before the question. A value in them is quoted by
+#     ConvertTo-Quoted, so a name can never be read as a command.
+function Start-Elevated([string]$lines) {
+  $exe = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
+  return Start-Process $exe -Verb RunAs -PassThru -WindowStyle Hidden -ArgumentList @('-NoProfile', '-NonInteractive', '-EncodedCommand', (ConvertTo-Command $lines))
+}
+function ConvertTo-Command([string]$lines) {
+  # The module folder first, and without a cmdlet: a cmdlet would already load a module from the old list.
+  $first = '$env:PSModulePath = [Environment]::SystemDirectory + ''\WindowsPowerShell\v1.0\Modules''; $ErrorActionPreference = ''Stop'''
+  return [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes("$first`n$lines"))
+}
+# A value as letters and digits only (base64): no apostrophe of any kind in it can end the string it stands in.
+function ConvertTo-Quoted([string]$value) {
+  return "([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('$([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($value)))')))"
+}
+
 # What in Windows would keep players out: a firewall rule that blocks Caddy on the kind of network this computer is on
 # (Windows makes one when its question about a new program goes unanswered), or no rule that lets it in there. Offers to
 # fix it with one Windows permission prompt. The rule is narrow: this Caddy only, only these ports over TCP, and only
@@ -208,13 +228,13 @@ function Get-WindowsFixes($net, [string]$caddy, [int[]]$ports) {
   $fix = @()
   if ($blocking) {
     $todo += 'A firewall rule blocks Caddy (left by an unanswered Windows question).'
-    $fix += ($blocking | ForEach-Object { "Remove-NetFirewallRule -Name '$($_.Name -replace "'", "''")'" })
+    $fix += ($blocking | ForEach-Object { "Remove-NetFirewallRule -Name $(ConvertTo-Quoted $_.Name)" })
   }
   if ($closed) {
     $todo += "No firewall rule lets players reach Caddy on this network yet (Windows calls it $kind)."
-    $quoted = $ruleName -replace "'", "''"
-    $fix += "Remove-NetFirewallRule -DisplayName '$quoted' -ErrorAction SilentlyContinue"
-    $fix += "New-NetFirewallRule -DisplayName '$quoted' -Direction Inbound -Action Allow -Profile Any -Program '$($program -replace "'", "''")' -Protocol TCP -LocalPort $($ports -join ',') -RemoteAddress LocalSubnet,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 | Out-Null"
+    $quoted = ConvertTo-Quoted $ruleName
+    $fix += "Remove-NetFirewallRule -DisplayName $quoted -ErrorAction SilentlyContinue"
+    $fix += "New-NetFirewallRule -DisplayName $quoted -Direction Inbound -Action Allow -Profile Any -Program $(ConvertTo-Quoted $program) -Protocol TCP -LocalPort $($ports -join ',') -RemoteAddress LocalSubnet,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 | Out-Null"
   }
   [pscustomobject]@{ Todo = $todo; Fix = $fix }
 }
@@ -228,9 +248,10 @@ function Repair-Windows($net, [string]$caddy, [int[]]$ports, [bool]$ask) {
   $yes = Read-Host '  Fix the firewall for Caddy? [Y/n]'
   if ($yes -and $yes -notmatch '^(y|j)') { Write-Host '  Left as it is. Players may not get in.'; return }
   Write-Host '  Windows asks for permission once.'
-  $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes("`$ErrorActionPreference = 'Stop'; $(@($f.Fix) -join '; ')"))
   try {
-    $p = Start-Process powershell -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList @('-NoProfile', '-EncodedCommand', $encoded)
+    $p = Start-Elevated (@($f.Fix) -join "`n")
+    $null = $p.Handle # Windows PowerShell gives no exit code afterwards without this
+    $p.WaitForExit()
     if ($p.ExitCode -eq 0) { Write-Host '  Fixed.' } else { Write-Host "  That didn't work (code $($p.ExitCode)). Players may not get in." }
   } catch {
     Write-Host '  Not fixed (no permission). Players may not get in.'
@@ -246,17 +267,18 @@ function Get-ServiceOf([int]$id) {
   return $s[0].Name
 }
 
-# What the helper does, with Windows' permission: stops the service, waits until $mark is gone (start.ps1 takes it away
-# when it stops) or the process $id has ended (a crash, a closed window), then starts the service again.
+# What the helper does, with administrator rights: stops the service, waits until $mark is gone (start.ps1 made it and
+# takes it away) or this window's process $id has ended (a crash, a closed window), and starts the service again. It only
+# looks whether the mark is there. It never writes, deletes or opens it: that folder belongs to the account, and a link
+# put in the mark's place would turn such an act against another file (link following).
 function Get-PauseScript([string]$service, [string]$mark, [int]$id) {
-  $n = $service -replace "'", "''"
-  $m = $mark -replace "'", "''"
   return @"
-`$ErrorActionPreference = 'Stop'
-Stop-Service -Name '$n' -Force
-Set-Content -Path '$m' -Value '$n' -Encoding ASCII
-while ((Test-Path '$m') -and (Get-Process -Id $id -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 500 }
-foreach (`$try in 1..15) { try { Start-Service -Name '$n'; Remove-Item -Force '$m' -ErrorAction SilentlyContinue; exit 0 } catch { Start-Sleep -Seconds 2 } }
+`$service = [Management.Automation.WildcardPattern]::Escape($(ConvertTo-Quoted $service))
+`$mark = $(ConvertTo-Quoted $mark)
+`$game = Get-Process -Id $id
+try { Stop-Service -Name `$service -Force } catch { try { Start-Service -Name `$service } catch {}; exit 1 }
+while ((Test-Path -LiteralPath `$mark) -and -not `$game.WaitForExit(500)) { Start-Sleep -Milliseconds 100 }
+foreach (`$try in 1..15) { try { Start-Service -Name `$service; exit 0 } catch { Start-Sleep -Seconds 2 } }
 exit 1
 "@
 }
@@ -264,16 +286,27 @@ exit 1
 # True once the service has stepped aside. One Windows permission prompt; nothing about the service itself is changed,
 # so it also comes back by itself when this computer restarts.
 function Suspend-PortService([string]$service, [string]$mark) {
-  Remove-Item -Force $mark -ErrorAction SilentlyContinue
-  $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes((Get-PauseScript $service $mark $PID)))
-  try { $p = Start-Process powershell -Verb RunAs -PassThru -WindowStyle Hidden -ArgumentList @('-NoProfile', '-EncodedCommand', $encoded) } catch { return $false }
+  Set-Content -LiteralPath $mark -Value $service -Encoding UTF8
+  try { $p = Start-Elevated (Get-PauseScript $service $mark $PID) } catch { Remove-Item -Force -LiteralPath $mark -ErrorAction SilentlyContinue; return $false }
   $until = (Get-Date).AddSeconds(40)
   while ((Get-Date) -lt $until) {
-    if (Test-Path $mark) { return $true }
-    if ($p.HasExited) { return $false }
+    if ((Get-Service -Name ([WildcardPattern]::Escape($service)) -ErrorAction SilentlyContinue).Status -eq 'Stopped') { return $true }
+    if ($p.HasExited) { break }
     Start-Sleep -Milliseconds 300
   }
+  Remove-Item -Force -LiteralPath $mark -ErrorAction SilentlyContinue # the helper starts it again, if it had stopped it
   return $false
+}
+
+# At a start: the mark of an earlier evening. The service runs again: the mark goes. It still stands still (the helper was
+# ended by hand): its name, to say so.
+function Get-StillPaused([string]$mark) {
+  if (-not (Test-Path -LiteralPath $mark)) { return $null }
+  $service = "$(Get-Content -LiteralPath $mark -TotalCount 1 -ErrorAction SilentlyContinue)".Trim()
+  $now = Get-Service -Name ([WildcardPattern]::Escape($service)) -ErrorAction SilentlyContinue
+  if ($now -and $now.Status -eq 'Stopped') { return $service }
+  Remove-Item -Force -LiteralPath $mark -ErrorAction SilentlyContinue
+  return $null
 }
 
 # Whether another device on the network has a connection to Caddy's port: the proof that the firewall and the network let

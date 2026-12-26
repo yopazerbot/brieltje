@@ -55,35 +55,59 @@ try {
   Check 'a Public network with a rule for Public: nothing to change' (@((Get-WindowsFixes $public $exe @(80, 443)).Todo).Count -eq 0)
   $f = Get-WindowsFixes $private $exe @(80, 443)
   Check 'the same rule does not count on a Private network' (@($f.Todo).Count -eq 1)
-  $made = "$($f.Fix)"
-  Check 'the new rule is narrow: this program, these ports over TCP, private addresses' ($made -match '-Protocol TCP -LocalPort 80,443 -RemoteAddress LocalSubnet,10\.0\.0\.0/8,172\.16\.0\.0/12,192\.168\.0\.0/16' -and $made -match "-Program '" -and $made -notmatch 'NetConnectionProfile')
+  # Values in those lines are base64 (ConvertTo-Quoted): back to plain text for the checks here.
+  $plain = { param($text) [regex]::Replace("$text", "\(\[Text\.Encoding\]::Unicode\.GetString\(\[Convert\]::FromBase64String\('([A-Za-z0-9+/=]*)'\)\)\)", { param($m) '<' + [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($m.Groups[1].Value)) + '>' }) }
+  $made = & $plain $f.Fix
+  Check 'the new rule is narrow: this program, these ports over TCP, private addresses' ($made -match '-Protocol TCP -LocalPort 80,443 -RemoteAddress LocalSubnet,10\.0\.0\.0/8,172\.16\.0\.0/12,192\.168\.0\.0/16' -and $made -match "-Program <$([regex]::Escape((Resolve-Path $exe).Path))>" -and $made -notmatch 'NetConnectionProfile')
   $script:rules = @((& $rule 'Allow' 'Any' 'TCP' @('80', '443')))
   Check 'that rule counts on every kind of network' (@((Get-WindowsFixes $private $exe @(80, 443)).Todo).Count -eq 0 -and @((Get-WindowsFixes $public $exe @(80, 443)).Todo).Count -eq 0)
   Check 'but not for another port' (@((Get-WindowsFixes $public $exe @(8090)).Todo).Count -eq 1)
   $script:rules = @((& $rule 'Allow' 'Public' 'TCP' 'Any'), (& $rule 'Block' 'Public' 'TCP' 'Any'))
   $f = Get-WindowsFixes $public $exe @(80, 443)
-  Check 'a blocking rule goes' ("$($f.Fix)" -match "Remove-NetFirewallRule -Name 'rule-Block'")
+  Check 'a blocking rule goes' ((& $plain $f.Fix) -match 'Remove-NetFirewallRule -Name <rule-Block>')
+
+  # ------------------------------------------------------------------ what runs with administrator rights
+  $odd = "a'b$([char]0x2019); Stop-Process -Id 0; `$(1) `"x`" ``n"
+  Check 'a name in those lines stays a name, whatever is in it' ((& ([scriptblock]::Create((ConvertTo-Quoted $odd)))) -ceq $odd)
+  $first = ([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String((ConvertTo-Command 'x'))) -split ';')[0]
+  Check 'modules come from Windows only, before anything else runs' ($first -match '^\$env:PSModulePath = \[Environment\]::SystemDirectory \+ ' -and (& ([scriptblock]::Create("$first; `$env:PSModulePath"))) -eq (Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\Modules')) $first
+  Check 'the helper that pauses a service writes, deletes and runs nothing' (((& $plain (Get-PauseScript 'Some Service' 'C:\x\paused.txt' 1)) -replace '<[^<>]*>', '') -notmatch '(?i)\b(Set|Add|Clear|Remove|New|Copy|Move|Rename|Out|Export|Invoke|Import)-|Start-Process|\[IO\.|[>&]|\.ps1')
 
   # ------------------------------------------------------------------ a service that steps aside
+  # The mark is a second name of a file elsewhere here (a hard link, which any program can make): that file must come out
+  # of it as it was.
   $mark = Join-Path $tmp 'paused.txt'
+  $other = Join-Path $tmp 'elsewhere.txt'
   $said = Join-Path $tmp 'service.txt'
   $stand = "function Stop-Service { param(`$Name, [switch]`$Force) Add-Content '$said' `"stop `$Name`" }`nfunction Start-Service { param(`$Name) Add-Content '$said' `"start `$Name`" }`n"
   foreach ($how in 'the game stops', 'its window is closed') {
-    Remove-Item $said, $mark -Force -ErrorAction SilentlyContinue
+    Remove-Item $said, $mark, $other -Force -ErrorAction SilentlyContinue
+    Set-Content $other 'not yours'
+    New-Item -ItemType HardLink -Path $mark -Value $other | Out-Null
     $game = Start-Process powershell -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 60' -PassThru -WindowStyle Hidden
     $script = Join-Path $tmp 'pause.ps1'
     Set-Content $script ($stand + (Get-PauseScript 'Some Service' $mark $game.Id))
     $helper = Start-Process powershell -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$script`"" -PassThru -WindowStyle Hidden
     $null = $helper.Handle
     $until = (Get-Date).AddSeconds(40)
-    while (-not (Test-Path $mark) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 100 }
+    while (-not (Test-Path $said) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 100 }
     Start-Sleep -Milliseconds 700
     $during = "$(Get-Content $said -ErrorAction SilentlyContinue)"
     if ($how -eq 'the game stops') { Remove-Item $mark } else { Stop-Process -Id $game.Id -Force }
     $null = $helper.WaitForExit(40000)
-    Check "a paused service starts again when $how" ($during -eq 'stop Some Service' -and "$(Get-Content $said)" -eq 'stop Some Service start Some Service' -and -not (Test-Path $mark)) "during: $during, after: $(Get-Content $said)"
+    Check "a paused service starts again when $how" ($during -eq 'stop Some Service' -and "$(Get-Content $said)" -eq 'stop Some Service start Some Service') "during: $during, after: $(Get-Content $said)"
+    Check '  and what the mark points at is untouched' ("$(Get-Content $other)" -eq 'not yours' -and (Test-Path $mark) -eq ($how -ne 'the game stops'))
     Stop-Process -Id $game.Id -Force -ErrorAction SilentlyContinue
   }
+  function Get-Service { param($Name, $ErrorAction) [pscustomobject]@{ Name = $Name; Status = $script:status } }
+  Remove-Item $mark -Force -ErrorAction SilentlyContinue
+  Check 'no mark of an earlier evening: nothing to say' ($null -eq (Get-StillPaused $mark))
+  Set-Content $mark 'Some Service' -Encoding UTF8
+  $script:status = 'Stopped'
+  Check 'the service still stands still: it says which one' ((Get-StillPaused $mark) -ceq 'Some Service' -and (Test-Path $mark))
+  $script:status = 'Running'
+  Check 'it runs again: the mark goes' ($null -eq (Get-StillPaused $mark) -and -not (Test-Path $mark))
+  Remove-Item Function:Get-Service
 
   # ------------------------------------------------------------------ the kept password, the certificate, the night
   $passwordFile = Join-Path $tmp 'admin-password.dpapi'

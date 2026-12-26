@@ -326,9 +326,8 @@ if (-not $Http) {
 $ports = @($Port)
 if (-not $Http) { $ports = @(80, 443) }
 Repair-Windows $net $caddy $ports $interactive
-if ((Test-Path $pausedFile) -and (Get-Service -Name "$(Get-Content $pausedFile -TotalCount 1)" -ErrorAction SilentlyContinue).Status -eq 'Stopped') {
-  Write-Host "The Windows service '$(Get-Content $pausedFile -TotalCount 1)' is still paused from an earlier evening. To start it: Start > Services, or restart this computer." -ForegroundColor Yellow
-}
+$still = Get-StillPaused $pausedFile
+if ($still) { Write-Host "The Windows service '$still' is still paused from an earlier evening. To start it: Start > Services, or restart this computer." -ForegroundColor Yellow }
 $asked = @{}
 foreach ($u in @(Get-PortUsers $ports $caddy)) {
   if ($u.Ours) {
@@ -529,7 +528,7 @@ try {
   }
 } finally {
   Stop-Caddy $caddyProc
-  if ($script:paused) { Remove-Item -Force $pausedFile -ErrorAction SilentlyContinue; Write-Host 'The paused Windows service starts again.' }
+  if ($script:paused) { Remove-Item -Force -LiteralPath $pausedFile -ErrorAction SilentlyContinue; Write-Host 'The paused Windows service starts again.' }
   if ($monitorProc -and -not $monitorProc.HasExited) { Stop-Process -Id $monitorProc.Id -Force -ErrorAction SilentlyContinue }
   $null = Set-Awake $false
   $script:token = $null
