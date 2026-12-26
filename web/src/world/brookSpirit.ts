@@ -1106,7 +1106,7 @@ export class BrookSpirit {
     const front = this.tmp.set(0, 0, 1).transformDirection(this.group.matrixWorld);
     this.uniforms.uMistFront.value.set(front.x, front.y, front.z, s.open);
     this.uniforms.uMistTint.value.copy(MIST_CORE);
-    camera.updateMatrixWorld();
+    camera.updateWorldMatrix(true, false);
     this.uniforms.uHeartView.value.copy(this.heartWorld(this.tmp)).applyMatrix4(camera.matrixWorldInverse);
     this.uniforms.uHeartK.value = this.heart.scale.x * this.body.scale.x;
     this.shared.uHeart.value.set(0, 0, HEART_Z + HEART_OUT).applyMatrix4(this.body.matrix);

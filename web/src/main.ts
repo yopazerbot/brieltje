@@ -181,6 +181,7 @@ import { groundPiece, groundPieceCoarse, groundPieces, groundSkirt, pieceOf, PIE
 import { houseIndex } from './world/houseIndex';
 import { behind } from './world/behindWalls';
 import { Hidden, hideBehindHouses } from './world/hidden';
+import { lessWalk } from './world/lessWalk';
 import { CAST_LAYER, SHADOW_LAYER, splitTiles, Tiles } from './world/tiles';
 import { Furnishing, buildFixtures, footprint, type Piece } from './world/furnishing';
 import { AloneFurniture } from './world/furnitureStore';
@@ -330,6 +331,7 @@ canvas.addEventListener('webglcontextlost', () => {
 });
 
 const scene = new THREE.Scene();
+const walk = lessWalk(scene); // the places of what is hidden or stands still aren't worked out anew for every picture (world/lessWalk.ts)
 const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.05, 2000);
 // three draws a render's shadow maps with the light counts of the scene's render before it (WebGLRenderer.render: the
 // shadow maps come before the render's own lights are counted), and those counts are part of a shader's key. After a
@@ -337,7 +339,7 @@ const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerH
 // shade) the next frame so looked for every shadow shader under another key, and built what it did not find inside
 // the frame: the page stopped 1 to 3 s at the first figure drawn in such a frame (measured, 20 Dec 2026). Before each
 // render of the scene its lights are counted for that render's own camera (a compile of nothing: no shader is built,
-// nothing is drawn; 0.06 ms measured), so the shadow shaders have one key. Not for a render inside another: the
+// nothing is drawn), so the shadow shaders have one key. Not for a render inside another: the
 // count would empty the outer render's lists.
 const NOTHING = new THREE.Object3D();
 let sceneRenders = 0;
@@ -354,7 +356,7 @@ const pickCopies = (through: THREE.Camera): void => {
 /** The cameras the scene is being drawn through, one inside the other. */
 const drawing: THREE.Camera[] = [];
 scene.onBeforeRender = (_renderer, _scene, through) => {
-  if (sceneRenders++ === 0) renderer.compile(NOTHING, through, scene);
+  if (sceneRenders++ === 0) walk.lights(() => renderer.compile(NOTHING, through, scene));
   drawing.push(through);
   hidden?.look(through);
   pickCopies(through);
@@ -824,6 +826,7 @@ const homeBakeReady: Promise<void> = homeStreet.ready
 const horizon = buildHorizon(center, house.ground);
 weather.horizon = horizon as THREE.Mesh; // fades into the weather's haze
 scene.add(tiles.group, horizon);
+walk.still(tiles.group);
 // Shadows and soft corners on the ground of the whole neighbourhood, worked out once the sun's
 // direction is known (the real-time sun shadow only covers the house).
 const groundShade = new GroundShade(center, sunShadow.uniforms);

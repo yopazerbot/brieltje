@@ -163,7 +163,7 @@ export class Countryside {
   update(dt: number, camera: THREE.Camera): void {
     this.camera = camera;
     const eye = camera.position;
-    camera.updateMatrixWorld();
+    camera.updateWorldMatrix(true, false); // without what hangs off it: some 380 parts of the guns
     this.frustum.setFromProjectionMatrix(this.viewProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     this.checkIn -= dt;
     if (this.checkIn <= 0) {

@@ -685,7 +685,7 @@ export class LooseProps {
       p.idle = resting ? p.idle + dt : 0;
       if (p.idle < RETURN) continue;
       if (!looked) {
-        camera.updateMatrixWorld();
+        camera.updateWorldMatrix(true, false);
         this.frustum.setFromProjectionMatrix(this.m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
         looked = true;
       }

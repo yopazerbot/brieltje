@@ -399,7 +399,7 @@ export class WetMirror extends Pass {
   render(renderer: THREE.WebGLRenderer): void {
     wet.time.value = (performance.now() / 1000) % WRAP;
     const cam = this.camera;
-    cam.updateMatrixWorld();
+    cam.updateWorldMatrix(true, false);
     const eye = this.v.setFromMatrixPosition(cam.matrixWorld);
     const streets = wet.amount.value >= 0.03; // wet: the mirror lies on the ground, for the puddles
     if (streets || !this.on || wetState.indoors) waterMirror.value.y = 0;

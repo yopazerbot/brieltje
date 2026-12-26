@@ -479,7 +479,7 @@ export class ChurchRooms {
     d.group.renderOrder = this.inside ? -1 : 2; // from outside after the walls that hide it, from inside before all else
     this.doorGroup.renderOrder = d.group.renderOrder;
     for (const l of d.leaves) if (l.outer) l.mesh.material = look.rooms.material(this.inside ? 'things' : 'outdoors');
-    camera.updateMatrixWorld();
+    camera.updateWorldMatrix(true, false);
     this.clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(d.plan);
     const ajar = (id: string) => this.deps.doors.isOpen(id) || this.moving(id);
     sight.look(this.clip.elements, here, u, y, n, (id) => ajar(id) || (this.inside && this.away(id, eye) < GAPS));

@@ -146,7 +146,7 @@ export class RoomMirror extends Pass {
   render(renderer: THREE.WebGLRenderer): void {
     const { camera, scene, hide, outdoorsAside, you, paused, fineness } = this.deps;
     if (!this.homes.size) return;
-    camera.updateMatrixWorld();
+    camera.updateWorldMatrix(true, false);
     const eye = this.look.setFromMatrixPosition(camera.matrixWorld).clone();
     const got = this.best(eye);
     if (!got) return this.off();

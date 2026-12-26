@@ -643,7 +643,7 @@ export class HeliPilot {
   /** Whether the machine `m` is in the view (within its drawing distance). */
   private seen(m: Heli, camera: THREE.Camera): boolean {
     if (!m.group.visible) return false;
-    camera.updateMatrixWorld();
+    camera.updateWorldMatrix(true, false);
     this.viewProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.frustum.setFromProjectionMatrix(this.viewProj);
     this.sphere.center.set(m.s.x, m.s.y + 2, m.s.z);

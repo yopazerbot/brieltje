@@ -348,7 +348,7 @@ export class Doors {
    * through every triangle in view before: 15 to 20 ms a frame at the house, far more at Molenhoek.
    */
   lookedAt(camera: THREE.Camera): DoorInSight | null {
-    camera.updateMatrixWorld();
+    camera.updateWorldMatrix(true, false);
     const eye = camera.getWorldPosition(this.eye);
     const leaves: THREE.Object3D[] = [];
     for (const d of this.doors) {

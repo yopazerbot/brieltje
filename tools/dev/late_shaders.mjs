@@ -7,7 +7,8 @@
 // shader inside that first draw, some 100 ms in which nothing at all is drawn. Drawn once ahead (src/world/drawAhead.ts) or
 // given as floats, it costs nothing in play.
 //
-//   node tools/dev/late_shaders.mjs [--url http://localhost:5200/] [--port 9447] [--preset high] [--parts home,ride,guns,hits,places,hearts,toys,church,market,sky,zombies]
+//   node tools/dev/late_shaders.mjs [--url http://localhost:5200/] [--port 9447] [--preset high] [--parts home,ride,guns,hits,places,hearts,toys,church,market,sky,zombies] [--places]
+//   --places: also whether all that is drawn on this tour stands where three.js has it (places.mjs); slower
 //
 // Needs a page with window.briel (the dev server, or a build made with NODE_ENV=development), about 5 minutes for all of it.
 // Exits 1 when anything was built or made in play, 2 when the start's time ran out before all was ready (a very busy PC:
@@ -18,8 +19,9 @@ import { CHALETS, TABLES } from '../../web/shared/christmasMarket.mjs';
 import { atStall, BEFORE } from '../../web/shared/marketPeople.mjs';
 import { BOARDS, DRUMS, KEYBOARDS, KICKERS, POOLS, SWITCHES, throwSpot } from '../../web/shared/toyPlaces.mjs';
 import { launch, options, startGame } from './cdp.mjs';
+import { SAID, told, WATCH } from './places.mjs';
 
-const o = options({ url: 'http://localhost:5200/', port: '9447', preset: 'high', parts: 'home,ride,guns,hits,places,hearts,toys,church,market,sky,zombies' });
+const o = options({ url: 'http://localhost:5200/', port: '9447', preset: 'high', parts: 'home,ride,guns,hits,places,hearts,toys,church,market,sky,zombies', places: false });
 const parts = o.parts.split(',');
 
 /** In the page, as soon as the renderer is there: __late, what was drawn with a program linked in that very draw. */
@@ -69,13 +71,15 @@ const HOOK = `{ const wait = setInterval(() => {
 const b = await launch({ port: Number(o.port), width: 960, height: 540, extra: ['--autoplay-policy=no-user-gesture-required'] });
 console.log('browser PID:', b.pid);
 const js = (s) => b.evaluate(`(() => { ${s} })()`);
-let seen = 0, count = 0, versions = 0, total = 0, cut = false;
+let seen = 0, count = 0, versions = 0, total = 0, cut = false, placed = true;
+const elsewhere = new Set();
 /** One step of the walk, then `ms` to look; what it built. */
 const step = async (name, code, ms = 1500) => {
   await js(code).catch((e) => console.log(`     (${name}: ${String(e.message).split('\n')[0].slice(0, 110)})`));
   await b.sleep(ms);
   const l = await js(`return __late.slice(${seen})`);
   seen += l.length;
+  if (o.places) for (const k of Object.keys(JSON.parse((await b.evaluate(SAID)) ?? '{"off":{}}').off)) if (!elsewhere.has(k)) console.log(`ELSEWHERE ${name}: ${elsewhere.add(k) && k}`);
   for (const e of l) {
     if (e.whole) {
       versions++;
@@ -106,6 +110,7 @@ try {
   const most = Number(readFileSync(new URL('../../web/src/main.ts', import.meta.url), 'utf8').match(/START_WAIT = (\d+)/)[1]);
   cut = took >= most - 100;
   console.log(`getting ready took ${(took / 1000).toFixed(1)} s of at most ${most / 1000}`);
+  if (o.places) await b.evaluate(WATCH);
   await b.waitFor('briel.player.chute === null', 40000);
   await step('landing', 'briel.three.holdQuality?.(true);', 5000);
   await step('looking round', round, 4500);
@@ -247,9 +252,10 @@ try {
     await b.evaluate('clearInterval(window.__well), 0');
     await step('beaten', 'briel.combat.hurt(200);', 3500);
   }
+  if (o.places) placed = told(await b.evaluate(SAID));
   if (cut) console.log("??   the start's time ran out before all was ready: run this again when the PC is less busy");
   else console.log(`${count || versions ? 'FAIL' : 'ok  '} ${count} built in play on ${o.preset}, ${total} ms of waiting; ${versions} versions made inside a draw`);
 } finally {
   b.close();
 }
-process.exit(cut ? 2 : count || versions ? 1 : 0);
+process.exit(cut ? 2 : count || versions || !placed ? 1 : 0);
