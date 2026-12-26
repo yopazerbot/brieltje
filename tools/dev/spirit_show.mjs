@@ -45,6 +45,8 @@ const PAGE = `(() => {
     S.eye(p[0] + r, p[2], p);
     return false;
   };
+  /** The wave comes from the brook alone: there it stands, as soon as it does nothing else. */
+  S.toBrook = () => { const s = F.sim; if (s.act !== 'idle') return false; Object.assign(s, { node: -1, path: [], x: D.rest.x, y: D.rest.y + D.up, z: D.rest.z, last: '' }); return true; };
   /** In this phase, and this is all it does. */
   S.only = (kind, phase) => {
     const d = structuredClone(D), s = F.sim;
@@ -104,6 +106,7 @@ export async function show(b, { shot, log = console.log, moods = ['sunny'], what
     for (const [kind, phase, far] of ATTACKS) {
       if (!has(kind)) continue;
       await ev(`__show.only('${kind}', ${phase})`);
+      if (kind === 'wave') await until('__show.toBrook()');
       await ev(`__show.look(${far}, ${kind === 'charge'})`);
       if (!(await until(`${F}.sim.act === '${kind}'`))) continue;
       await ev('__show.turn()');

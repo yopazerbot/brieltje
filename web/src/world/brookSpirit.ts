@@ -170,6 +170,9 @@ export class BrookSpirit {
   private lightColor = new THREE.Color();
   private lent = new THREE.Color();
   private splat = 0;
+  /** How far its light reaches up to the arm it lifts, 0 to 1, and which arm that is (the hand's, else the club's) */
+  private reach = 0;
+  private reaching = false;
   private dries: number[] = new Array<number>(SPLATS).fill(0);
   /** Its light's colour now (linear) */
   get tint(): THREE.Color {
@@ -503,8 +506,14 @@ export class BrookSpirit {
     this.heart.scale.setScalar((0.9 + 0.14 * m.open + 0.1 * hurt) * (0.94 + 0.06 * beat));
     if (this.light) {
       this.light.color.copy(this.lightColor);
-      this.light.intensity = (0.35 + 2.4 * night + 10 * m.open + 4 * hurt + 5 * m.roar) * beat * gutter * dim * (this.group.parent && fade < 1 && this.under < 0.7 ? 1 : 0);
-      this.body.localToWorld(this.onBone('spine', this.light.position.copy(this.model.heartAt).add(this.tmp.set(0.1, -1.2, 2.9))));
+      // What it lifts for a blow or a throw is black against a night sky: its light reaches up to it.
+      const lifts = this.striking && (this.strike.kind === 'slam' || this.strike.kind === 'throw');
+      this.reach = ease(this.reach, lifts ? 1 : 0, 5, dt);
+      if (lifts) this.reaching = this.strike.kind === 'throw';
+      this.light.intensity = (0.35 + 2.4 * night + 10 * m.open + 4 * hurt + 5 * m.roar + 8 * night * this.reach) * beat * gutter * dim * (this.group.parent && fade < 1 && this.under < 0.7 ? 1 : 0);
+      this.onBone('spine', this.light.position.copy(this.model.heartAt).add(this.tmp.set(0.1, -1.2, 2.9)));
+      if (this.reach > 0.01) this.light.position.lerp(this.pose.hand(this.reaching, this.tmp).add(this.tmp2.set(0, -0.2, 1.7)), 0.8 * this.reach);
+      this.body.localToWorld(this.light.position);
       if (this.light !== lamp) this.body.worldToLocal(this.light.position);
     }
     // Snow stays on its back while it sleeps, and shakes off as it moves.
