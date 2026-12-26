@@ -500,7 +500,8 @@ export class BrookSpirit {
     this.glow.value = (0.9 + 1.7 * m.open + 2 * hurt + 1.0 * m.roar) * (1 + 0.8 * (1 - night)) * beat * gutter * dim;
     this.u.uInner.value = (0.35 + 1.0 * m.open + 1.2 * hurt + 0.6 * m.roar) * (1 + 1.4 * (1 - night)) * beat * gutter * dim;
     this.u.uCrack.value = (0.10 + 0.5 * wound + 0.35 * m.anger + 0.9 * hurt) * beat * dim * (0.6 + 0.4 * (1 - night));
-    this.u.uEdge.value = (0.05 + 0.05 * m.anger + 0.12 * m.open + 0.2 * hurt) * beat * dim * (1 + 0.8 * (1 - night));
+    // (A third less at night on the bark round it: the opening itself has to stand out.)
+    this.u.uEdge.value = (0.05 + 0.05 * m.anger + 0.12 * m.open + 0.2 * hurt) * beat * dim * (1.8 - 1.13 * night);
     this.heart.position.copy(this.onBone('spine', this.tmp.copy(this.model.heartAt)));
     this.heart.quaternion.copy(this.pose.turn[this.bone.spine]);
     this.heart.scale.setScalar((0.9 + 0.14 * m.open + 0.1 * hurt) * (0.94 + 0.06 * beat));
@@ -510,7 +511,7 @@ export class BrookSpirit {
       const lifts = this.striking && (this.strike.kind === 'slam' || this.strike.kind === 'throw');
       this.reach = ease(this.reach, lifts ? 1 : 0, 5, dt);
       if (lifts) this.reaching = this.strike.kind === 'throw';
-      this.light.intensity = (0.35 + 2.4 * night + 10 * m.open + 4 * hurt + 5 * m.roar + 8 * night * this.reach) * beat * gutter * dim * (this.group.parent && fade < 1 && this.under < 0.7 ? 1 : 0);
+      this.light.intensity = (0.35 + 2.4 * night + (10 - 4 * night) * m.open + 4 * hurt + 5 * m.roar + 8 * night * this.reach) * beat * gutter * dim * (this.group.parent && fade < 1 && this.under < 0.7 ? 1 : 0);
       this.onBone('spine', this.light.position.copy(this.model.heartAt).add(this.tmp.set(0.1, -1.2, 2.9)));
       if (this.reach > 0.01) this.light.position.lerp(this.pose.hand(this.reaching, this.tmp).add(this.tmp2.set(0, -0.2, 1.7)), 0.8 * this.reach);
       this.body.localToWorld(this.light.position);
