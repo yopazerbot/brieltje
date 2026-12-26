@@ -5447,6 +5447,7 @@ renderer.setAnimationLoop((now: number) => {
       player.facing = footCam.facing; // seen from behind: a climb standing still goes the way your figure faces
       player.ownWay = footCam.facing !== null; // from behind, not aiming: the figure runs every way at full pace
       lan?.keys(dt, frame, toys?.rest); // at a computer of the LAN party: its little game's keys (world/lanGame.ts)
+      if (lan?.seated && !footCam.third) player.pitch = lan.look(player.pitch, camera.fov, dt); // at a computer of the LAN party: no further down than your hands
       player.update(dt, dead || games.blindfolded ? still : frame, camera, took - dt);
       // From behind you or your own eyes (world/footCam.ts). R3 stays the found scope's while you aim with that gun.
       const ownScope = frame.viewPressed && weapon.scopeOwned && frame.aimHeld;
@@ -5801,7 +5802,7 @@ renderer.setAnimationLoop((now: number) => {
     }
     if (!prompt && weapon.laserHint > 0 && weapon.current === 'laser') prompt = t(`laser.hint.${mode}`, { shoot: key('shoot', mode), reload: key('reload', mode) }); // its keys, a few seconds
     // When it says nothing else: a timed route's race on offer (world/goals.ts); not over your first steps, whose start is in a gate.
-    hud.setPrompt(jacks.mine(car) ? '' : goals.settled ? goals.prompt(prompt, mode) : prompt);
+    hud.setPrompt(jacks.mine(car) ? '' : goals.settled && !lan?.inside ? goals.prompt(prompt, mode) : prompt);
     // The first steps' line (ui/firstSteps.ts), at a quiet moment: never over a game (Zombies alone too), a host's
     // announcement, countdown or freeze, while wanted, in a drop, or with a card or another prompt showing.
     const freeFeet = !dead && !inCar && !onHorse && !onBike && !helis.aboard && !player.flying && player.chute === null;
@@ -6098,7 +6099,7 @@ renderer.setAnimationLoop((now: number) => {
   jumping.enabled = !games.active && !solo && !watching;
   jumping.update(dt, camera.position, combat.alive ? horses.body(horses.mounted) : null, horses.riders());
   if (frame.speedStep > 0) goals.press(); // the controller's race button: the D-pad's right, free while playing (K and a tap: world/goals.ts)
-  goals.update(dt, camera, { x: player.x, z: player.z, feet: player.feet, yaw: player.yaw, by: driving ? (car.spec.quad ? 'quad' : 'car') : bikes.ridden ? (bikes.ridden.kind === 'mtb' ? 'mtb' : 'bike') : onFoot ? 'foot' : null, on: goals.group.visible && !menu.open && !trip && combat.alive && !player.flying && player.chute === null && !toys?.play.busy });
+  goals.update(dt, camera, { x: player.x, z: player.z, feet: player.feet, yaw: player.yaw, by: driving ? (car.spec.quad ? 'quad' : 'car') : bikes.ridden ? (bikes.ridden.kind === 'mtb' ? 'mtb' : 'bike') : onFoot ? 'foot' : null, on: goals.group.visible && !menu.open && !trip && combat.alive && !player.flying && player.chute === null && !toys?.play.busy && !lan?.inside });
   football.update(dt, camera.position, onFoot ? { x: player.x, z: player.z, feet: player.feet, name: me?.username ?? '' } : null, net.connected);
   // The others, after the horses and bikes: a rider sits in the saddle where it is drawn this frame.
   avatars.zoom = Math.tan(THREE.MathUtils.degToRad(camera.getEffectiveFOV()) / 2) / Math.tan(THREE.MathUtils.degToRad(weapon.baseFov) / 2); // a scope: the figures as near as they look

@@ -855,15 +855,19 @@ for (v0, w0), (v1, w1) in (((rv0, rw0), (rv1, rw0)), ((rv1, rw0), (rv1, rw1)), (
     a, b = P2(v0, w0), P2(v1, w1)
     ai, bi = P2(v0 + inv + dv / n * 0.6, w0 + inw + dw / n * 0.6), P2(v1 + inv - dv / n * 0.6, w1 + inw - dw / n * 0.6)
     solid("school_fittings", [q + (base2 + y,) for q in (a, b, ai, bi) for y in (RIM0, RIM1)], PALE)
-solid("school_fittings", [P2(v, w) + (base2 + y,) for v in (rv0 + 0.55, rv1 - 0.55) for w in (rw0 + 0.55, 0.25) for y in (RIM0 + 0.03, ROOF2)], "#d9d4c8")       # over the walk along the playground
+# Over the walk along the playground: with the walls' own baked light, as the piers (as fittings they stood out pale at night); in lengths
+# of six boards, so the light's page stays 1024 px.
+cuts = [rv0 + 0.55, *np.arange(rv0 + 1.2 + 7.2, rv1 - 3.0, 7.2), rv1 - 0.55]
+for v0, v1 in zip(cuts, cuts[1:]):
+    solid("school_siding", [P2(v, w) + (base2 + y,) for v in (v0 + 0.004, v1 - 0.004) for w in (rw0 + 0.55, 0.25) for y in (RIM0 + 0.03, ROOF2)])   # (a joint covers the gap)
 for v in np.arange(rv0 + 1.2, rv1 - 0.6, 1.2):           # the joints between its boards
     solid("school_fittings", [P2(v + dv, w) + (base2 + y,) for dv in (-0.012, 0.012) for w in (rw0 + 0.6, -0.005) for y in (RIM0 + 0.018, RIM0 + 0.04)], "#a29d92")
 pu, (hu, hd) = hall.PIERS["u"], hall.PIERS["half"]
 for v in hall.PIERS["d"]:                                # the piers, a beam from each to the wall
     g = terrain(*P2(v, pu)) - 0.25
-    solid("school_fittings", [P2(v + a, pu + b) + (y,) for a in (-hd, hd) for b in (-hu, hu) for y in (g, base2 + RIM0)], "#dcd7ca")
-    solid("school_fittings", [P2(v + a, pu + b) + (y,) for a in (-hd - 0.02, hd + 0.02) for b in (-hu - 0.02, hu + 0.02) for y in (g, g + 0.37)], "#8f8c85")
-    solid("school_fittings", [P2(v + a, w) + (base2 + y,) for a in (-0.07, 0.07) for w in (pu, 0.0) for y in (RIM0 - 0.17, RIM0 + 0.02)], "#dcd7ca")
+    solid("school_siding", [P2(v + a, pu + b) + (y,) for a in (-hd, hd) for b in (-hu, hu) for y in (g, base2 + RIM0)])
+    solid("school_dark", [P2(v + a, pu + b) + (y,) for a in (-hd - 0.02, hd + 0.02) for b in (-hu - 0.02, hu + 0.02) for y in (g, g + 0.37)])
+    solid("school_siding", [P2(v + a, w) + (base2 + y,) for a in (-0.07, 0.07) for w in (pu, 0.0) for y in (RIM0 - 0.17, RIM0 + 0.02)])
 solid("school_fittings", [P2(v, w) + (base2 + y,) for v in (0.2, L2 - 0.2) for w in (0.2, D2 - 0.2) for y in (WALL2 - 0.1, ROOF2)], "#4a4b4d")
 # The chimney near the street end, a third from the right: square, with two dark flues.
 c2 = hall.CHIMNEY

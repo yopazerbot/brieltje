@@ -12,6 +12,8 @@ import type { LanDeps, LanParty } from './lanParty';
 const PAGE = '/inschrijven/';
 /** m: how near a poster is read, and how near a chair is that chair */
 const READS = 1.5, SEAT = 0.45;
+/** Radians: how low the picture's lower edge goes while you sit at a computer (lower down is the inside of your own collar), and how fast it comes up */
+const LOWEST = -0.92, LIFTS = 12;
 
 export class LanNear {
   party: LanParty | null = null;
@@ -56,6 +58,17 @@ export class LanNear {
   /** The keys at a computer (LanParty.keys): `rest` your seat, if you are on one. */
   keys(dt: number, f: FrameInput, rest: { settled: number; place: { x: number; z: number } | null } | undefined): void {
     this.party?.keys(dt, f, rest && rest.settled > 0 ? rest.place : null);
+  }
+
+  /** In one of the hall's rooms: there the village's own lines wait (its gnomes, its timed routes). */
+  get inside(): boolean {
+    return this.d.rooms.inside;
+  }
+
+  /** How far down you look (`pitch`), at a computer no further than your hands: `fov` the picture's height in degrees. */
+  look(pitch: number, fov: number, dt: number): number {
+    const least = this.seated ? Math.min(-0.25, LOWEST + (fov * Math.PI) / 360) : -Infinity;
+    return pitch < least ? pitch + (least - pitch) * Math.min(1, dt * LIFTS) : pitch;
   }
 
   /** At one of its computers */
