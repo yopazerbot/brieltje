@@ -359,7 +359,9 @@ export class HorseGait {
     const g = h.grazing * h.grazing * (3 - 2 * h.grazing), up = 1 - g;
     b.Back.rotation.x = 0.04 * g;
     b.Hips.rotation.x -= 0.04 * g;
-    b.Chest.rotation.x += 0.12 * g;
+    b.Chest.rotation.x += 0.18 * g;
+    // (it slides out of the chest, down and ahead, or it folds deep behind the shoulder's point)
+    b.Neck1.position.copy(this.rest.Neck1).sub(this.rest.Chest).add(_v.set(0, -0.05 * g, 0.12 * g));
     const look = this.gaze;
     const bend = clamp(look.yaw, -0.9, 0.9) * up + clamp(h.turn, -1, 1) * 0.16 * moving * up;
     const nod = h.nod * up;
@@ -732,7 +734,7 @@ export class HorseGait {
 const _e2 = new THREE.Vector3();
 
 /** Neck and head to reach the grass with its lips (rad): three pieces of the neck, the head. */
-const GRASS = [1.37, 0.36, -0.04, -1.4] as const;
+const GRASS = [1.15, 0.302, 0, -1.222] as const;
 
 /** A hind leg with stifle and hock bent by `flex` more than standing: how far gaskin and cannon are turned from the thigh, and where its fetlock is. */
 function chain(J: P2[], flex: number): { gaskin: number; cannon: number; fet: P2 } {
