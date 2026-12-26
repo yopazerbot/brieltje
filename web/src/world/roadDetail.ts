@@ -4,6 +4,7 @@ import data from '../data/roadDetail.json';
 import type { Bed } from './roadFeel';
 import type { Verged } from './roadVerges';
 import type { Paved } from './seamStrips';
+import { streetHeights } from './streetHeight';
 import { pathSides } from './edgeStrips';
 import type { Prism, Surroundings } from './houseData';
 import type { GroundCutter } from './groundCutter';
@@ -1393,6 +1394,14 @@ export const pavedEdges = (): Paved[] =>
       });
     });
   });
+
+let heights: ((x: number, z: number) => number) | null = null;
+/** How high a street's paving lies over the lawn at (x, z), 0 beside it (world/streetHeight.ts). */
+export const streetHeight = (x: number, z: number): number =>
+  OFF ? 0 : (heights ??= streetHeights(streetRuns().map((r) => {
+    const { kerb } = PROFILES[r.pf] ?? PROFILES.asphalt;
+    return { p: r.p, w: r.w, q: r.q, road: ROAD_LIFT, kerb: (k, side) => (kerb && r.k[k] & (1 << side) ? (r.k[k] & (4 << side) ? 0.025 : kerb.h) : 0) };
+  })))(x, z);
 
 /** The surroundings without the road blocks (and footpaths' gravel) drawn here instead; they stay for walking on. */
 export function withRoadDetail<T extends Surroundings>(s: T): T {

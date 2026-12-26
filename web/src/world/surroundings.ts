@@ -9,6 +9,7 @@ import { fieldRows } from './fields';
 import { sway } from './wind';
 import { paneGeometry, paneLook, paneMaterial, porchPoolMaterial, COVER, sashes, transomDown } from './windows';
 import { windowLight, windowLightMaterial } from './windowLight';
+import { streetHeight } from './roadDetail';
 import { brickLook, byteAttribute, frameColour, glazeable, Houses, isBrick, renderable, roofLook, stable } from './facadeLook';
 import { brickSurface } from './brickSurface';
 import { toneClayRoof } from './roofTone';
@@ -589,7 +590,7 @@ function buildOpenings(list: Opening[], ground: number, houses: Houses, pitched:
       const look = { ...paneLook(mid.x, mid.z, n.x, n.z, upper, i, h >= 1.9), home, frame, bars: (w > 1.3 ? 1 : 0) + (transom ? 2 : 0), ...(o.shed && { cell: COVER.none, home: 0 }) };
       glass.push(paneGeometry(out(0.053), d, n, w, h, look, mid.x + mid.y + mid.z * 1.7));
       if (!upper && !o.shed && cardsBuilt()) {
-        const light = windowLight(out(0.06), d, n, w, y0, y1, trim.groundAt, look.seed, home, look.cell === COVER.venetian || look.cell === COVER.shutter);
+        const light = windowLight(out(0.06), d, n, w, y0, y1, trim.groundAt, streetHeight, look.seed, home, look.cell === COVER.venetian || look.cell === COVER.shutter);
         if (light) spills.push(light);
       }
       if (w > 1.3) near.push(boxSides(slab(out(0.056), d, n, 0.06, h, 0.02, frame), [0, 1, 4]));

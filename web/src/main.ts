@@ -247,7 +247,7 @@ import { gardenProps } from './world/gardenProps';
 import { TOY_PLACES } from './toys/places';
 import { tidyPaving } from './world/pavingTidy';
 import { Streets } from './world/plots';
-import { streetBeds, streetRuns, pavedEdges, vergedRuns } from './world/roadDetail';
+import { streetBeds, streetHeight, streetRuns, pavedEdges, vergedRuns } from './world/roadDetail';
 import { laid, Roads } from './world/roadFeel';
 import { RoadLife } from './world/roadLife';
 import { looseProps, type Mover } from './world/looseProps';
@@ -6545,6 +6545,12 @@ async function buildVillage(): Promise<void> {
   for (const m of grassOver) {
     scene.add(m);
     tiles.track(m, undefined, m.userData.reach ?? edgeMod!.REACH);
+  }
+  // What the lit rooms of our hand-made houses throw on the ground (world/modelLight.ts), on what you walk on there.
+  const modelLight = phone ? null : await import('./world/modelLight').catch(() => null);
+  for (const m of (await modelLight?.modelWindowLight(models, (x, z) => Math.max(world.groundAt(x, z, lawnAt(x, z), 0.35).y, lawnAt(x, z) + streetHeight(x, z)), between)) ?? []) {
+    scene.add(m);
+    tiles.track(m, undefined, m.userData.reach);
   }
   layRuts(ruts, [...ruts, ...ringRuts]);
   for (const m of models) {
