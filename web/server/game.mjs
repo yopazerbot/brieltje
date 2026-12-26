@@ -61,6 +61,7 @@ import { loftsAt } from '../shared/lofts.mjs';
 import { roofwayPrisms } from '../shared/roofways.mjs';
 import { cafePrisms, makeCafe } from '../shared/sparrenhof.mjs';
 import { cornerPrisms, makeCornerCafe } from '../shared/cornerCafe.mjs';
+import { hallShutIn, hallShutPrisms, makeLanHall } from '../shared/lanHall.mjs';
 import { DROP, dropFrom, dropSize, HOME_DROP } from '../shared/parachute.mjs';
 import { BikeHits } from './bikeHits.mjs';
 import { BrookSpirit } from './brookSpirit.mjs';
@@ -205,6 +206,15 @@ const CORNER_DATA = shared('corner_cafe.json');
 const CORNER = makeCornerCafe(CORNER_DATA, HOUSE.ground + TERRAIN.height(...CORNER_DATA.origin));
 /** The cafés everyone walks into: their doors and panes are no home's, nobody needs a right for them. */
 const CAFES = [KEET, CAFE, CORNER];
+/**
+ * The hall beside the school (shared/lanHall.mjs): everyone walks in, but in Zombies and the games of two teams its outer doors stay
+ * shut (hallTick), so for a game's grid, for what is put down and for what stops a shot it is the plain block it was, with its piers.
+ */
+const HALL_DATA = shared('lan_hall.json');
+const HALL = makeLanHall(HALL_DATA, HOUSE.ground + TERRAIN.height(...HALL_DATA.origin));
+VILLAGE.prisms = hallShutPrisms(VILLAGE.prisms ?? [], HALL);
+/** ms: an outer door opened from inside during such a game (somebody still in there) falls shut again after this. */
+const HALL_LET_OUT = 6000;
 /** A Zombies place's village ground (its blocks, hedges, trunks and areas): the same every game, made once per place. */
 const villageGrounds = new Map();
 const villageGroundOf = (arena, edge) => {
@@ -353,10 +363,10 @@ const DOOR_OPEN = Object.assign(Object.create(null), Object.fromEntries([...HOUS
  * walked-into houses' shells and their insides when the private data holds them. The village has no doors. A `door` message
  * for any other id is ignored, so nobody can fill the door table with made-up ids (it is never larger than this list).
  */
-const ALL_DOORS = [...HOUSE.doors, ...WALK_IN_HOMES.flatMap(({ shell, pack }) => [...shell.doors, ...(pack?.doors ?? [])]), ...CAFES.flatMap((c) => c.doors), ...CHURCH.doors]; // and the cafés' and the church's (shared/keet.mjs, shared/sparrenhof.mjs, shared/cornerCafe.mjs, shared/church.mjs)
+const ALL_DOORS = [...HOUSE.doors, ...HALL.doors, ...WALK_IN_HOMES.flatMap(({ shell, pack }) => [...shell.doors, ...(pack?.doors ?? [])]), ...CAFES.flatMap((c) => c.doors), ...CHURCH.doors]; // and the cafés' and the church's (shared/keet.mjs, shared/sparrenhof.mjs, shared/cornerCafe.mjs, shared/church.mjs)
 const KNOWN_DOORS = new Set(ALL_DOORS.map((d) => d.id));
 /** Where each of them is (server/doorReach.mjs): a page swings one from beside it only. The walked-into houses' are given in their own frame. */
-const DOOR_SPOTS = doorSpots([...HOUSE.doors, ...CAFES.flatMap((c) => c.doors), ...CHURCH.doors]);
+const DOOR_SPOTS = doorSpots([...HOUSE.doors, ...HALL.doors, ...CAFES.flatMap((c) => c.doors), ...CHURCH.doors]);
 for (const { shell, pack } of WALK_IN_HOMES) doorSpots([...shell.doors, ...(pack?.doors ?? [])], shell.frame, DOOR_SPOTS);
 /** A door's first leaf { x, z, r, y0, y1 }, or null (for the tests: someone standing there may swing it). */
 export const doorPlace = (id) => DOOR_SPOTS.get(id)?.[0] ?? null;
@@ -1476,6 +1486,10 @@ export class Game {
       const near = player.alive && !!by && doorWithin(DOOR_SPOTS, m.id, by.x, by.y, by.z);
       if (!near || now < (player.nextDoor || 0)) return this.send(player.ws, { t: 'door', id: m.id, open: this.doorNow(m.id), dir: this.doorDir[m.id] ?? 1, by: '' });
       player.nextDoor = now + 200;
+      if (m.open && HALL.outer.includes(m.id) && hallShutIn(this.modes.state.kind)) { // the hall is shut in this game: from inside only, to get out
+        if (!HALL.contains(by.x, by.z)) return this.send(player.ws, { t: 'door', id: m.id, open: this.doorNow(m.id), dir: this.doorDir[m.id] ?? 1, by: '' });
+        this.hallUntil = now + HALL_LET_OUT;
+      }
       this.doors[m.id] = !!m.open;
       if (m.dir === 1 || m.dir === -1) this.doorDir[m.id] = m.dir;
       this.broadcastHome({ t: 'door', id: m.id, open: !!m.open, dir: this.doorDir[m.id] ?? 1, by: name }, homeOfDoor(m.id), name); // an inside door's state goes only to those with the right
@@ -2675,6 +2689,16 @@ export class Game {
     return this.doors[id] ?? DOOR_START[id] ?? false;
   }
 
+  /** The hall's outer doors fall shut as a game begins that it is shut in (shared/lanHall.mjs hallShutIn), and again behind whoever still came out. */
+  hallTick(now) {
+    if (!hallShutIn(this.modes.state.kind) || now < (this.hallUntil ?? 0)) return;
+    for (const id of HALL.outer) {
+      if (!this.doorNow(id)) continue;
+      this.doors[id] = false;
+      this.broadcastHome({ t: 'door', id, open: false, dir: this.doorDir[id] ?? 1, by: '' }, null);
+    }
+  }
+
   /** The broken panes a player may be told: none of a home they have no right to. */
   brokenFor(player) {
     return [...this.broken].filter((i) => this.gate.glass(player, i));
@@ -3605,6 +3629,7 @@ export class Game {
     safely('tick.brutes', () => this.stepBrutes(now));
     safely('tick.football', () => this.football.tick(this.players, now, (n) => this.onFoot(n), (p, msg) => this.send(p.ws, msg)));
     safely('tick.toys', () => this.toyTables.tick(now));
+    safely('tick.hall', () => this.hallTick(now)); // the hall beside the school shut in Zombies and the games of two teams
     safely('tick.treats', () => this.treats.tick(now));
     safely('tick.jumping', () => this.jumping?.tick());
     safely('tick.snapshot', () => this.snapshot(now), () => wedged('tick.snapshot'), now, this); // a page's own part fails on its own (snapshot); this is the part every page shares
