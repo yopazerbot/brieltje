@@ -141,7 +141,7 @@ float hHoof(vec3 p) { return (p.z > 0.0 ? 0.0455 + 0.448 * (p.z - 0.501) : 0.046
 `;
 
 const COLOUR = /* glsl */ `
-float hRough = 0.6;
+float hRough = 0.6, hDull = 0.0;
 {
   float hOwn = uSeed * 0.37;
   if (vPart < 0.5) {
@@ -240,10 +240,11 @@ float hRough = 0.6;
     hSoak = uWet * smoothstep(-0.5, 0.5, vRestN.y + 0.5 * (hLock - 0.45)) * (1.0 - 0.6 * hBare);
     hOut *= mix(vec3(1.0), 0.32 + 0.5 * sqrt(hOut), hSoak);
     hRough = mix(hRough, 0.36, hSoak);
-    // Under the dock the skin is black and dull, and no sky gets there.
+    // The root of the tail and the skin under it swing out with the tail at a gallop: dark as the tail, and nothing shines in it.
     float hDock = smoothstep(-0.70, -0.76, vRest.z) * smoothstep(1.53, 1.49, vRest.y) * smoothstep(1.20, 1.30, vRest.y) * smoothstep(0.065, 0.040, abs(vRest.x));
-    hOut *= 1.0 - 0.80 * hDock * hBare;
-    hRough = mix(hRough, 0.8, hDock * hBare);
+    hDull = hDock * max(hBare, smoothstep(-0.83, -0.855, vRest.z));
+    hOut = mix(hOut, uPoints * 0.5, 0.95 * hDull);
+    hRough = mix(hRough, 0.9, hDull);
     // In the ears and the nostrils it is dark.
     hOut *= 0.35 + 0.65 * smoothstep(0.02, 0.30, vMask.w);
     diffuseColor.rgb = hOut;
@@ -322,6 +323,8 @@ const SKY = /* glsl */ `
   // Hair mirrors the sky across the way it lies: spread out thin, in its own colour as well.
   reflectedLight.indirectSpecular *= hOpen * mix(1.0, 0.55 * uGloss * mix(1.0, 1.8, hSoak), hOn);
   reflectedLight.indirectSpecular += hOn * hOpen * hAround * (hEdge * hEdge * hEdge * (0.05 + 0.40 * material.diffuseContribution) + uGloss * 0.10 * material.diffuseContribution * hEdge);
+  reflectedLight.indirectSpecular *= 1.0 - 0.95 * hDull;
+  reflectedLight.directSpecular *= 1.0 - 0.95 * hDull;
 }
 `;
 
