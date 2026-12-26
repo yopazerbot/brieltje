@@ -57,6 +57,8 @@ export class LanParty {
   private readonly doors: { id: string; at: THREE.Vector3 }[];
   private readonly stage: THREE.Vector3;
   private readonly before: THREE.Vector3;
+  /** The posters, out of doors and in: a corner of each, and which way it looks */
+  private readonly sheets: { at: THREE.Vector3; off: THREE.Vector3 }[];
   private clock = 0;
   private words = 0;
   private date = GAME_NIGHT;
@@ -80,6 +82,10 @@ export class LanParty {
     const [a, , c] = PLACES.flats.big.map(spot);
     this.stage = a.add(c).multiplyScalar(0.5);
     this.before = this.stage.clone().addScaledVector(_v.set(PLACES.into[0], 0, PLACES.into[1]), -1.6);
+    this.sheets = [PLACES.flats.poster, PLACES.flats.poster_in].map((sheet) => {
+      const [p, q, r] = sheet.map(spot);
+      return { at: p, off: q.clone().sub(p).cross(r.clone().sub(q)) };
+    });
     this.own = new THREE.Mesh(squares([PLACES.flats.poster]), plain(this.game.texture, 0.95));
     this.own.visible = false;
     this.own.userData.ignoreRay = true;
@@ -150,7 +156,8 @@ export class LanParty {
     }
     this.screens.group.visible = shown;
     const near = shown && (inside || this.gap(eye) < LOOKS_IN);
-    if (shown) this.screens.update(dt, this.clock, near);
+    const hallSeen = rooms.sight('hall');
+    if (shown) this.screens.update(dt, this.clock, near, { tables: hallSeen !== 'none', far: hallSeen === 'street', wall: rooms.sight('stage') !== 'none', in: rooms.sight('entrance') !== 'none' && this.reads(1, eye), out: this.reads(0, eye) });
     if (fine && near && !this.crowd) {
       this.crowd = LanCrowd.of(this.d.villagers, this.d.origin);
       if (this.crowd) {
@@ -159,7 +166,7 @@ export class LanParty {
       }
     }
     const there = near && fine && !shut && powerLeft.value > 0.4;
-    this.crowd?.step(dt, there, me, eye);
+    this.crowd?.step(dt, there, me, eye, hallSeen);
     if (this.crowd) this.crowd.group.visible = there;
     const along = Math.max(0, Math.min(1, _v.subVectors(this.stage, eye).setY(0).length() / 24));
     this.sounds.update(inside && eye.y < floor + 3.6, off, open, !shut, along);
@@ -225,6 +232,11 @@ export class LanParty {
     const middle = a.clone().add(c).multiplyScalar(0.5), out = b.clone().sub(a).cross(c.clone().sub(b)).normalize(), high = b.distanceTo(c);
     this.film.p.copy(middle).addScaledVector(out, high / (0.66 * 2 * Math.tan(THREE.MathUtils.degToRad(this.film.fov / 2)))).add(_v.set(0, 0.03, 0));
     this.film.q.setFromRotationMatrix(new THREE.Matrix4().lookAt(this.film.p, middle.setY(middle.y - 0.01), new THREE.Vector3(0, 1, 0)));
+  }
+
+  /** Whether poster `i` has its front to `eye`. */
+  private reads(i: number, eye: THREE.Vector3): boolean {
+    return _v.subVectors(eye, this.sheets[i].at).dot(this.sheets[i].off) > 0;
   }
 
   /** After the villagers. */

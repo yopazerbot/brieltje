@@ -114,6 +114,7 @@ export class LanScreens {
     for (const s of this.screens) if (s.played) this.place(o++, OVER, 0, 0, 1);
     const screens = new THREE.Mesh(glass, plain(atlas, SCREEN));
     screens.name = 'lan screens';
+    this.tables = screens;
 
     const { big, poster, poster_in } = PLACES.flats;
     const flat = (material: THREE.MeshBasicMaterial, order: number) => {
@@ -148,12 +149,16 @@ export class LanScreens {
     const out = squares([poster]);
     out.computeVertexNormals();
     this.posters.push(new THREE.Mesh(out, new THREE.MeshStandardMaterial({ map: paper, roughness: 0.85 })), new THREE.Mesh(squares([poster_in]), plain(paper, 0.5)));
-    this.group.add(screens, ...this.big, this.text, this.lamps, ...this.posters);
+    this.wall.add(...this.big, this.text);
+    this.group.add(screens, this.wall, this.lamps, ...this.posters);
     this.group.traverse((m) => (m.userData.ignoreRay = true));
     this.group.name = 'lan party';
   }
   private readonly picture: ImageBitmap;
   private readonly none: THREE.Texture;
+  /** The big screen: its two pictures and its words */
+  private readonly wall = new THREE.Group();
+  private readonly tables: THREE.Mesh;
 
   static async make(low: boolean): Promise<LanScreens> {
     const [atlas, poster] = await Promise.all([
@@ -179,10 +184,16 @@ export class LanScreens {
     this.uv.setXY(k * 4 + 3, u + e, v + h - e);
   }
 
-  /** Each frame while the hall is drawn: `t` a clock (s), `near`: the eye is in it or at its door. */
-  update(dt: number, t: number, near: boolean): void {
+  /**
+   * Each frame while the hall is drawn: `t` a clock (s), `near`: the eye is in it or at its door; and what of it is in sight: the
+   * `tables` (from `far`, the street, without the switches' lamps), the `wall` with the big screen, the poster `out` of doors and the one `in` the entrance.
+   */
+  update(dt: number, t: number, near: boolean, { tables, far, wall, out, in: indoors }: { tables: boolean; far: boolean; wall: boolean; out: boolean; in: boolean }): void {
     this.time = t;
-    this.lamps.visible = near;
+    this.tables.visible = tables;
+    this.wall.visible = wall;
+    [this.posters[0].visible, this.posters[1].visible] = [out, indoors];
+    this.lamps.visible = near && tables && !far;
     this.step += dt;
     if (near && this.step > (this.low ? 0.1 : 0.03)) {
       this.screens.forEach((s, k) => {

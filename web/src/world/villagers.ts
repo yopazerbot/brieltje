@@ -102,6 +102,8 @@ export interface Extra {
   blend?: number;
   /** Its whole turn, when it isn't just upright facing `yaw` (a driver pulled out of their car, world/carJack.ts) */
   quat?: THREE.Quaternion;
+  /** Looked at from afar, through a window: drawn as those far off are, all of a kind in one go */
+  far?: boolean;
   /** The row of the bones' picture that somebody else has written for it (`forDances`), over its clip's; -1: none. `real`: drawn as a photoreal figure now (world/crowd.ts). And how glad its face is (0 to 1). */
   own?: (e: Extra, rA: number, rB: number, mix: number, real: boolean) => number;
   glad?: number;
@@ -2088,16 +2090,16 @@ export class Villagers {
     const used = this.used;
     for (const k of used.keys()) used.set(k, 0);
     // The near figure or, further off, the one with far fewer triangles; and its place in that mesh.
-    const pickLod = (kind: number, x: number, z: number, pal: number): [Kind, number] => {
+    const pickLod = (kind: number, x: number, z: number, pal: number, far = false): [Kind, number] => {
       const d = Math.hypot(x - eye.x, z - eye.z);
       const kit = this.inKit[pal] === 1;
       if (kit && !cheap && d < KIT_M) this.kitJob ??= this.bringCrowd(true);
       const looks = kit ? (cheap ? null : this.kits?.[kind]) : crowd?.[kind];
       let k = this.kinds[kind];
-      if (looks?.length && d < CROWD_M) {
+      if (looks?.length && d < CROWD_M && !far) {
         const look = looks[this.lookOf[pal] % looks.length];
         k = d < CROWD_NEAR_M ? look.near : look.mid;
-      } else if (d > farFrom) k = this.fars[kind] ?? k;
+      } else if (d > farFrom || far) k = this.fars[kind] ?? k;
       const i = used.get(k) ?? 0;
       used.set(k, i + 1);
       return [k, i];
@@ -2180,7 +2182,7 @@ export class Villagers {
     for (const e of this.extras.flatMap((fn) => fn())) {
       if (!this.kinds[e.kind] || counts[e.kind] >= ALL[e.kind]) continue;
       counts[e.kind]++;
-      const [k, i] = pickLod(e.kind, e.x, e.z, e.pal);
+      const [k, i] = pickLod(e.kind, e.x, e.z, e.pal, e.far);
       _m.compose(_v.set(e.x, e.y, e.z), e.quat ?? _q.setFromAxisAngle(UP, e.yaw), _s.setScalar(e.scale));
       k.mesh.setMatrixAt(i, _m);
       let [rA, rB, mix] = this.rows(k.clips.get(e.clip), e.time);

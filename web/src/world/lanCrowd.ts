@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import PLACES from '../data/lan_hall_places.json';
 import { CrowdHands, handPose, handRig, LIGHT_HAND, REAL_HAND, type HandGoal, type HandPose, type HandRig } from './crowdHands';
+import { treatMaterial } from './treatModels';
 import { TreatPool } from './treatPool';
 import type { Extra, Villagers } from './villagers';
 
@@ -60,7 +61,10 @@ interface Person {
   /** Who sits beside them */
   mate: Person | null;
   row: number;
-  headset: THREE.Mesh | null;
+  /** Which of the headsets is theirs (-1: none), where it is on their head (world), and whether it is drawn now */
+  headset: number;
+  wears: THREE.Matrix4;
+  worn: boolean;
   now: HandPose;
   fresh: boolean;
   act: Act;
@@ -107,6 +111,29 @@ function headset(color: string): THREE.BufferGeometry {
   return mergeGeometries(parts)!;
 }
 
+/** The headsets in one mesh and one draw, each on a bone of its own, as the mugs are (world/treatPool.ts), and of their material. */
+function headsets(colours: readonly string[]): THREE.SkinnedMesh {
+  const all = colours.map((c, i) => {
+    const g = headset(c), n = g.getAttribute('position').count;
+    g.setAttribute('rough', new THREE.BufferAttribute(new Float32Array(n).fill(0.5), 1));
+    g.setAttribute('skinIndex', new THREE.BufferAttribute(new Float32Array(n * 4).map((_, k) => (k % 4 ? 0 : i)), 4));
+    g.setAttribute('skinWeight', new THREE.BufferAttribute(new Uint8Array(n * 4).map((_, k) => (k % 4 ? 0 : 255)), 4, true));
+    return g;
+  });
+  const bones = colours.map(() => new THREE.Bone());
+  for (const b of bones) b.matrixAutoUpdate = b.matrixWorldAutoUpdate = false;
+  const mesh = new THREE.SkinnedMesh(mergeGeometries(all)!, treatMaterial());
+  mesh.bindMode = 'detached';
+  mesh.bind(new THREE.Skeleton(bones, bones.map(() => new THREE.Matrix4())), new THREE.Matrix4());
+  mesh.frustumCulled = false; // they are where their bones are
+  mesh.raycast = () => {};
+  mesh.visible = false;
+  mesh.userData.ignoreRay = mesh.userData.noAO = true;
+  mesh.name = 'lan headsets';
+  return mesh;
+}
+const GONE = new THREE.Matrix4().makeScale(0, 0, 0);
+
 /** Those who are drawn now: the villagers ask for them once a frame. */
 let here: readonly Extra[] = [];
 let known: Villagers | null = null;
@@ -120,6 +147,7 @@ export class LanCrowd {
   private readonly hands: CrowdHands;
   private readonly rigs: (HandRig | null)[];
   private readonly pool = new TreatPool({ mug: 3 });
+  private readonly headsets: THREE.SkinnedMesh;
   private readonly way: V3[];
   private to = 1;
   private stands = 0;
@@ -140,12 +168,12 @@ export class LanCrowd {
     this.rigs = got.skins.map((s, k) => (k > 4 ? null : handRig(s as THREE.SkinnedMesh, `${got.names[k]}_`, got.tall[k])));
     const spot = (p: readonly number[]) => new THREE.Vector3(o.x + p[0], o.y + p[1], o.z + p[2]);
     const [dx, dz] = PLACES.into, along = Math.atan2(dx, dz);
-    const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.1 });
+    const colours: string[] = [];
     const add = (who: Who, role: Person['role'], at: V3, yaw: number, clip: string): Person => {
       const [name] = who;
       const id = this.people.length;
       const e: Extra = { kind: KIND[name], x: at.x, y: at.y, z: at.z, yaw, scale: SIZE[name] * (0.97 + 0.05 * lot(id, 1)), clip, time: 6 * lot(id, 2), pal: -1, fade: 0, flags: 0 };
-      const p: Person = { id, who, kind: name, e, role, keys: null, mouse: null, screen: null, mate: null, row: -1, headset: null, now: handPose(), fresh: true, act: 'play', until: 2 + 8 * lot(id, 3), cheer: -9, glance: -1, rest: 0, drawn: -1, head: new THREE.Vector3() };
+      const p: Person = { id, who, kind: name, e, role, keys: null, mouse: null, screen: null, mate: null, row: -1, headset: -1, wears: new THREE.Matrix4(), worn: false, now: handPose(), fresh: true, act: 'play', until: 2 + 8 * lot(id, 3), cheer: -9, glance: -1, rest: 0, drawn: -1, head: new THREE.Vector3() };
       e.own = (_, a, b, mix, real) => this.pose(p, a, b, mix, real);
       this.people.push(p);
       return p;
@@ -160,13 +188,7 @@ export class LanCrowd {
       p.mouse = spot(s.mouse!);
       p.screen = spot(s.screen[0]).add(spot(s.screen[2])).multiplyScalar(0.5);
       p.row = Math.floor(i / 8);
-      if (s.head === 'on') {
-        p.headset = new THREE.Mesh(headset(['#2b2d33', '#b23a34', '#e8e6e0', '#2f6f9a'][i % 4]), material);
-        p.headset.matrixAutoUpdate = false;
-        p.headset.userData.ignoreRay = true;
-        p.headset.visible = false;
-        this.group.add(p.headset);
-      }
+      if (s.head === 'on') p.headset = colours.push(['#2b2d33', '#b23a34', '#e8e6e0', '#2f6f9a'][i % 4]) - 1;
     });
     for (const p of this.people) p.mate = this.people.filter((q) => q !== p && q.row === p.row).sort((a, b) => gap(p, a) - gap(p, b))[0] ?? null;
     // At the bar they sit with their faces to it (−u), who is behind it stands with theirs to them.
@@ -183,7 +205,9 @@ export class LanCrowd {
     this.big = a.add(c).multiplyScalar(0.5);
     const mug = this.pool.mesh;
     this.pool.moveTo(this.way[1].x, o.y, this.way[1].z);
-    this.group.add(mug);
+    this.headsets = headsets(colours);
+    this.headsets.position.copy(mug.position);
+    this.group.add(mug, this.headsets);
     if (known !== villagers) villagers.addExtras(() => here);
     known = villagers;
   }
@@ -194,8 +218,11 @@ export class LanCrowd {
     return got && new LanCrowd(villagers, got, o);
   }
 
-  /** Each frame: whether they are there now, your eyes when you are on foot, and where the picture is seen from. */
-  step(dt: number, there: boolean, me: V3 | null, eye: V3): void {
+  /**
+   * Each frame: whether they are there now, your eyes when you are on foot, where the picture is seen from, and how their room is seen
+   * from there (world/cafeRooms.ts sight). From the street they are drawn as people far off are, without what they hold.
+   */
+  step(dt: number, there: boolean, me: V3 | null, eye: V3, sight: 'none' | 'street' | 'whole'): void {
     this.dt = dt;
     this.clock += dt;
     this.frame++;
@@ -207,18 +234,17 @@ export class LanCrowd {
     here = this.drawn;
     if (this.fade <= 0) {
       this.undress();
-      for (const p of this.people) if (p.headset) p.headset.visible = false;
-      this.pool.end();
       return;
     }
-    if (!this.dress()) return this.pool.end();
+    if (!this.dress() || sight === 'none') return;
     this.cheers();
     for (const p of this.people) {
       p.e.fade = this.fade;
       p.e.glad = p.cheer > this.clock - 3 ? 0.9 : p.act === 'talk' ? 0.4 : 0.12;
       if (p.role === 'walk') this.walk(p);
       else p.e.time += dt;
-      if (p.headset) p.headset.visible = this.fade > 0.5 && p.head.distanceToSquared(eye) < 400;
+      p.e.far = sight === 'street';
+      p.worn = this.fade > 0.5 && p.head.distanceToSquared(eye) < 400;
       this.drawn.push(p.e);
     }
   }
@@ -242,6 +268,15 @@ export class LanCrowd {
   end(): void {
     this.hands.done();
     this.pool.end();
+    const { visible } = this.group, o = this.headsets.position;
+    let any = false;
+    for (const p of this.people) {
+      if (p.headset < 0) continue;
+      const on = visible && p.worn && this.drawn.length > 0, at = this.headsets.skeleton.bones[p.headset].matrixWorld.copy(on ? p.wears : GONE);
+      if (on) (at.elements[12] -= o.x), (at.elements[13] -= o.y), (at.elements[14] -= o.z);
+      any ||= on;
+    }
+    this.headsets.visible = any;
   }
 
   /** The big screen shows another picture: some look up. */
@@ -312,11 +347,10 @@ export class LanCrowd {
     this.ease(p, w, far > NEAR ? 3 : 1);
     p.drawn = this.hands.pose(rig, slot, a, b, mix, p.now, real ? REAL_HAND : LIGHT_HAND);
     _inst.compose(_v.set(e.x, e.y, e.z), _q.setFromAxisAngle(UP, e.yaw), _s.setScalar(e.scale));
-    for (const side of [0, 1] as const) if (mugs & (1 << side)) this.pool.put('mug', _m.multiplyMatrices(_inst, this.hands.held[side]), 0.8);
-    if (p.headset) {
+    for (const side of [0, 1] as const) if (!e.far && mugs & (1 << side)) this.pool.put('mug', _m.multiplyMatrices(_inst, this.hands.held[side]), 0.8);
+    if (p.headset >= 0) {
       const [x, y, z] = [0, 1, 2].map((k) => rig.rest[rig.head * 3 + k]), big = p.kind === 'child' ? 0.9 : 0.93;
-      p.headset.matrix.multiplyMatrices(_inst, this.hands.headAt(rig, _head)).multiply(_m.makeScale(big, big, big).setPosition(x, y + (p.kind === 'child' ? 0.075 : 0.085), z + 0.012));
-      p.headset.matrixWorldNeedsUpdate = true;
+      p.wears.multiplyMatrices(_inst, this.hands.headAt(rig, _head)).multiply(_m.makeScale(big, big, big).setPosition(x, y + (p.kind === 'child' ? 0.075 : 0.085), z + 0.012));
     }
     return p.drawn;
   }

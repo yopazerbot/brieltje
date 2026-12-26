@@ -10,13 +10,14 @@ import { prismGeometry, surfaceMaterial } from './houseMeshes';
 import { CafeSounds, prepareCafeSounds } from './cafeSounds';
 import type { CafeRoomsLook, LookExtra } from './cafeRoomsLook';
 import type { Bunch, CafeFiles, Unpacked } from './cafeRoomsPack';
-import { roomsSeen } from './cafeRoomsSight';
+import { faces, type Opening, roomsSeen } from './cafeRoomsSight';
 import type { IndoorLight } from './indoorLight';
 import { addDoorways } from './keet';
 import { powerLeft } from './power';
 import { dayNow, seasonOn } from './season';
 import { idle } from '../startWarm';
 import type { GroundCuts } from './terrain';
+import { CAST_LAYER } from './tiles';
 import { type Cells, drawInView, drawRest } from './viewCells';
 import SPARRENHOF_GROUND from '../data/sparrenhof_ground.json';
 import type { Cafe } from '../../shared/sparrenhof.mjs';
@@ -152,6 +153,10 @@ interface Leaf {
   /** It stands by the door and doesn't swing (cafeRoomsPack.ts STILL) */
   still: boolean;
   room: number;
+  door: string;
+  /** The openings it hangs in, and its panes */
+  ways: Opening[];
+  glass: THREE.Object3D[];
 }
 
 /** One version of the rooms, as drawn: the full one, or Low's. */
@@ -165,6 +170,9 @@ interface Drawn {
   leaves: Leaf[];
   head: Unpacked['head'];
 }
+
+/** The doors' panes are drawn as they were: they aren't this version's (a walk-in's own). */
+const panesBack = (d: Drawn): void => d.leaves.forEach((l) => l.glass.forEach((g) => (g.layers.mask = 1)));
 
 /** A picture of the rooms' light, its bytes as they were written. */
 export async function picture(url: string): Promise<THREE.Texture> {
@@ -251,8 +259,11 @@ export class CafeRooms {
   private playing = false;
   private near = false;
   private last = -1;
+  /** Its rooms in sight, by their numbers, the nearest first */
+  private seen: number[] = [];
   private glow = 1;
   private readonly at = new THREE.Vector3();
+  private readonly sunWay = new THREE.Vector3();
   private readonly sounds = new CafeSounds();
 
   /** `model`: the café's outside, or only its place. Its blocks are in the world already; `lumps`: those that fill its rooms until they are in. */
@@ -281,6 +292,12 @@ export class CafeRooms {
   /** Whether its rooms are in and near enough to be drawn. */
   get shown(): boolean {
     return this.near;
+  }
+
+  /** How one of its rooms (its name in the file) is seen now: not at all, from the street with Low's things in it, or whole. */
+  sight(room: string): 'none' | 'street' | 'whole' {
+    const i = this.near && this.drawn ? this.drawn.head.rooms.indexOf(room) : -1;
+    return i < 0 || !this.seen.includes(i) ? 'none' : this.drawn!.rooms[i].street ? 'street' : 'whole';
   }
 
   /** Its own blocks (not the tree huts' and what else is the place's), for the minimap's floor. */
@@ -451,6 +468,7 @@ export class CafeRooms {
     });
     // The walls and ceilings of every room keep the sun out of the others, drawn or not: once more, for the shadow alone.
     // With them the solid blocks one walks into, as thick as real walls: without those the sun came in along every edge.
+    // The café's own shadow on the ground is theirs too.
     const unlit: THREE.Mesh[] = [];
     if (fine) {
       const bare = (g: THREE.BufferGeometry) => new THREE.BufferGeometry().setAttribute('position', g.attributes.position).setIndex(g.index);
@@ -459,6 +477,7 @@ export class CafeRooms {
       for (const part of [shells.map(bare), thick]) {
         const walls = new THREE.Mesh(mergeGeometries(part), unseen);
         walls.castShadow = true;
+        walls.layers.set(CAST_LAYER);
         walls.userData.ignoreRay = true;
         walls.name = `${id} walls for the sun`;
         group.add(walls);
@@ -472,7 +491,7 @@ export class CafeRooms {
         m.raycast = () => {}; // the leaf's own block is found (world/doors.ts)
         return m;
       };
-      return { mesh: leaf(l.bunch, true), light: l.street && leaf(l.street, outer), outer, still: l.panel < 0, room: l.room, key: `${l.door}/${l.panel}` };
+      return { mesh: leaf(l.bunch, true), light: l.street && leaf(l.street, outer), outer, still: l.panel < 0, room: l.room, door: l.door, key: `${l.door}/${l.panel}`, ways: head.through.filter((o) => o[8] === l.door), glass: [] as THREE.Object3D[] };
     });
     group.updateMatrixWorld(true);
     glassware.updateMatrixWorld(true);
@@ -497,7 +516,11 @@ export class CafeRooms {
     await house?.ready;
     if (!this.installed) house ? this.moveIn(house) : this.open();
     const old = this.drawn;
-    for (const l of leaves) (l.still ? group : this.panels.get(l.key))?.add(l.mesh, ...(l.light ? [l.light] : []));
+    for (const l of leaves) {
+      const panel = this.panels.get(l.key);
+      panel?.traverse((o) => void (((o as THREE.Mesh).material as THREE.Material | undefined)?.transparent && l.glass.push(o)));
+      (l.still ? group : panel)?.add(l.mesh, ...(l.light ? [l.light] : []));
+    }
     this.drawn = { fine, look, group, glassware, rooms, leaves, head };
     const { clock, stove, tables, balls, talk } = this.spec.sounds;
     const spot = ([u, h, d]: Spot) => new THREE.Vector3(cx + u * head.u[0] + d * head.d[0], this.cafe.floor + h, cz + u * head.u[1] + d * head.d[1]);
@@ -510,6 +533,7 @@ export class CafeRooms {
   }
 
   private drop(d: Drawn): void {
+    panesBack(d);
     d.group.removeFromParent();
     d.glassware.removeFromParent();
     for (const o of [d.group, d.glassware]) o.traverse((m) => (m as THREE.Mesh).geometry?.dispose());
@@ -559,6 +583,7 @@ export class CafeRooms {
       this.doorGroup.visible = this.windows.visible = near;
       for (const m of this.shut) m.visible = !near;
       if (d) d.group.visible = d.glassware.visible = near;
+      if (d && !near) panesBack(d);
     }
     this.room = near ? this.roomAt(eye.x, eye.y, eye.z) : '';
     this.inside = near && (this.room !== '' || (this.cafe.contains(eye.x, eye.z) && eye.y > this.cafe.floor - 0.3 && eye.y < this.cafe.floor + 2.6));
@@ -573,7 +598,9 @@ export class CafeRooms {
     const p = this.inPlan(eye, head, this.at);
     const here = this.room ? head.rooms.indexOf(this.room) : this.inside ? this.last : -1;
     this.last = here;
-    const seen = roomsSeen(head.through, head.seen.map((s) => [s[0], s[2]]), here, p.x, p.z, (id) => this.deps.doors.isOpen(id) || this.moving(id) || (this.inside && this.away(id, eye) < GAPS));
+    const middles = head.seen.map((s) => [s[0], s[2]]);
+    const seen = roomsSeen(head.through, middles, here, p.x, p.z, (id) => this.deps.doors.isOpen(id) || this.moving(id) || (this.inside && this.away(id, eye) < GAPS));
+    this.seen = seen;
     let sending = false;
     d.rooms.forEach((r, i) => {
       const order = seen.indexOf(i);
@@ -605,17 +632,28 @@ export class CafeRooms {
     });
     d.group.renderOrder = this.inside ? -1 : 2; // from outside after the walls that hide it, from inside before all else
     this.doorGroup.renderOrder = d.group.renderOrder;
+    const { sun } = this.deps;
+    const way = this.sunWay.copy(sun.position).sub(sun.target.position).normalize();
+    const share = Math.min(1, sun.intensity / WINTER_SUN) * (1 - night) * Math.max(0, way.dot(SUN)) ** 3;
+    const sunny = this.inside ? 1 : 1 - THREE.MathUtils.smoothstep(far, SUN_NEAR, SUN_FAR);
+    const patches = seen.length > 0 && share * sunny > 0; // the sun is on a floor in sight
+    const [su, sd] = [way.x * head.u[0] + way.z * head.u[1], way.x * head.d[0] + way.z * head.d[1]].map((v) => v * 1e3);
     for (const l of d.leaves) {
       const street = !!l.light && d.rooms[l.room].street;
-      l.mesh.visible = !street;
-      if (l.light) l.light.visible = street;
+      // Shut between rooms you don't look into, or in a wall turned away from you: nothing of it shows.
+      const ajar = this.deps.doors.isOpen(l.door) || this.moving(l.door);
+      const before = this.inside || l.ways.some((o) => o[1] < 0 && faces(o, middles[o[0]], p.x, p.z));
+      const on = !l.ways.length || ajar || (l.outer && before) || l.ways.some((o) => seen.includes(o[0]) || seen.includes(o[1]));
+      l.mesh.visible = on && !street;
+      if (l.light) l.light.visible = on && street;
+      // On the far side its shadow falls in there: only where the sun would come in by it and its floor is seen.
+      if (l.light) l.light.castShadow = l.outer && (ajar || before || (patches && l.ways.some((o) => seen.includes(o[0]) && faces(o, middles[o[0]], p.x + su, p.z + sd))));
+      // The panes of a door in there, or of one on the far side, aren't made out through a window (not `visible`: a broken pane's is its own).
+      for (const g of l.glass) g.layers.mask = on && (!street || (l.outer && before)) ? 1 : 0;
       if (l.outer) for (const m of [l.mesh, l.light]) if (m) m.material = d.look.material(this.inside && !l.still ? 'things' : 'outdoors');
     }
-    const { sun } = this.deps;
-    const way = this.at.copy(sun.position).sub(sun.target.position).normalize();
-    const share = Math.min(1, sun.intensity / WINTER_SUN) * (1 - night) * Math.max(0, way.dot(SUN)) ** 3;
     this.glow += ((this.inside ? 1 : 1 + ((this.spec.glow ?? 1) - 1) * night) - this.glow) * (1 - Math.exp(-dt * EYE));
-    d.look.day(night, share, this.inside ? 1 : 1 - THREE.MathUtils.smoothstep(far, SUN_NEAR, SUN_FAR), this.glow);
+    d.look.day(night, share, sunny, this.glow);
     d.look.tick(now);
   }
 
