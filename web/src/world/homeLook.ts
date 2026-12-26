@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { LookExtra } from './cafeRoomsLook';
+import { clockFigures } from './homeClock';
 import { COUNTRY, COUNTRY_BOTH, COUNTRY_FACES, COUNTRY_PARS } from './homeLookCountry';
 import { sharedTexture } from './houseMeshes';
 import type { MirrorUniforms } from './roomMirror';
@@ -24,7 +25,7 @@ export interface HomeSurfaces {
 }
 
 /** The kinds this module draws: one that a home's file doesn't name yet is never met in it */
-const KINDS = ['OAK', 'MATT', 'QUARTZ', 'CONCRETE', 'LINEN', 'SHEER', 'BOUCLE', 'RUG', 'KNIT', 'PAGES', 'LIMEWASH', 'TILE_BIG', 'TILE_STONE', 'TILE_STICK', 'PLANKS', 'PLANKS_D', 'TILE_SLAB', 'TERRAZZO', 'OAK_UP', 'VENEER', 'EDGE'];
+const KINDS = ['OAK', 'MATT', 'QUARTZ', 'CONCRETE', 'LINEN', 'SHEER', 'BOUCLE', 'RUG', 'KNIT', 'PAGES', 'LIMEWASH', 'TILE_BIG', 'TILE_STONE', 'TILE_STICK', 'PLANKS', 'PLANKS_D', 'TILE_SLAB', 'TERRAZZO', 'OAK_UP', 'VENEER', 'EDGE', 'CLOCK'];
 
 const PARS = /* glsl */ `
 ${KINDS.map((k) => `#ifndef K_${k}\n#define K_${k} -1\n#endif`).join('\n')}
@@ -60,6 +61,25 @@ vec3 hmVeneer( vec3 c, vec2 g, inout float rough, inout vec2 lean ) {
   return mix( c, c * vec3( 1.05, 1.0, 0.96 ), fine );
 }
 float hmLine( float off, float half_, float px ) { return ( 1.0 - smoothstep( half_, half_ + px * 1.4, off ) ) * min( 1.0, 2.0 * half_ / px + 0.06 ); }
+#ifdef HM_CLOCK
+uniform vec4 hmTime; // the time's four figures, 10 for none (world/homeClock.ts)
+vec3 hmShown = vec3( 0.0 );
+const int HM_STROKES[ 11 ] = int[ 11 ]( 63, 6, 91, 79, 102, 109, 125, 7, 127, 111, 0 ); // which of the seven each figure has, from the top clockwise, the middle one last
+float hmStroke( vec2 p, vec2 a, vec2 b ) { vec2 v = b - a; return length( p - a - v * clamp( dot( p - a, v ) / dot( v, v ), 0.0, 1.0 ) ); }
+// How far \`p\` lies from figure \`n\`, one high and half as wide, drawn about its middle.
+float hmFigure( vec2 p, float n ) {
+  int on = HM_STROKES[ int( n + 0.5 ) ];
+  float d = 9.0;
+  if ( ( on & 1 ) != 0 ) d = min( d, hmStroke( p, vec2( - 0.15, 0.45 ), vec2( 0.15, 0.45 ) ) );
+  if ( ( on & 2 ) != 0 ) d = min( d, hmStroke( p, vec2( 0.23, 0.37 ), vec2( 0.23, 0.08 ) ) );
+  if ( ( on & 4 ) != 0 ) d = min( d, hmStroke( p, vec2( 0.23, - 0.08 ), vec2( 0.23, - 0.37 ) ) );
+  if ( ( on & 8 ) != 0 ) d = min( d, hmStroke( p, vec2( 0.15, - 0.45 ), vec2( - 0.15, - 0.45 ) ) );
+  if ( ( on & 16 ) != 0 ) d = min( d, hmStroke( p, vec2( - 0.23, - 0.37 ), vec2( - 0.23, - 0.08 ) ) );
+  if ( ( on & 32 ) != 0 ) d = min( d, hmStroke( p, vec2( - 0.23, 0.08 ), vec2( - 0.23, 0.37 ) ) );
+  if ( ( on & 64 ) != 0 ) d = min( d, hmStroke( p, vec2( - 0.15, 0.0 ), vec2( 0.15, 0.0 ) ) );
+  return d;
+}
+#endif
 `;
 
 /** Kinds that things and faces have both. */
@@ -77,7 +97,18 @@ const BOTH = /* glsl */ `
     float line = hmLine( abs( g.y - 4.0 ), 0.0016, max( fwidth( g.y ), 1e-5 ) );
     c *= ( 0.98 + 0.03 * spN( g * 0.7 ) ) * ( 1.0 - 0.8 * line );
     spRough = mix( spRough + 0.04 * ( spN( g * 1.9 ) - 0.5 ), 0.9, line );
-  } else if ( spKind == K_QUARTZ ) {
+  }
+#ifdef HM_CLOCK
+  else if ( spKind == K_CLOCK ) {
+    // Dark glass with the time behind it, small and dim: the grain is in heights of a figure, the middle of the four at (4, 4).
+    vec2 p = g - 4.0;
+    float d = min( min( hmFigure( p - vec2( - 1.23, 0.0 ), hmTime.x ), hmFigure( p - vec2( - 0.55, 0.0 ), hmTime.y ) ), min( hmFigure( p - vec2( 0.55, 0.0 ), hmTime.z ), hmFigure( p - vec2( 1.23, 0.0 ), hmTime.w ) ) );
+    d = min( d, length( vec2( p.x, abs( p.y ) - 0.17 ) ) - 0.012 );
+    hmShown = vec3( 0.86, 0.94, 1.0 ) * hmLine( d, 0.045, px ) * spGain.x * 0.2; // less by night, as the lamps
+    spRough *= 0.75 + 0.6 * spN( g * 0.018 );
+  }
+#endif
+  else if ( spKind == K_QUARTZ ) {
     float soft_ = spN( g * 1.1 ), near = 1.0 - smoothstep( 0.0008, 0.004, px ), bent = spN( g * 1.7 );
     float v = abs( spN( g * 0.5 + bent * 0.24 ) - 0.5 ), w = abs( spN( g * 1.3 - bent * 0.3 + 0.37 ) - 0.5 );
     c *= 0.965 + 0.04 * soft_ + 0.07 * ( spN( g * 41.0 ) - 0.5 ) * near;
@@ -236,6 +267,9 @@ if ( spKind == K_MIRROR && tmOn > 0.0 && abs( dot( vRoom, tmPlane.xyz ) - tmPlan
 #endif
 `;
 
+/** A clock's figures shine by themselves, whether the lamps burn or not; dark without the village's power (world/power.ts). */
+const TIME = 'totalEmissiveRadiance += hmShown * spPower * RECIPROCAL_PI;\n';
+
 let made: Promise<HomeSurfaces> | null = null;
 
 /** The two pictures, fetched once. */
@@ -284,5 +318,8 @@ export function homeLook(id: string, s: HomeSurfaces, kinds: string[], renderer:
   const uniforms: LookExtra['uniforms'] = { hmOak: { value: s.oak }, hmRelief: { value: s.relief } };
   if (own) Object.assign(uniforms, { hmChips: { value: sharedTexture('terrazzo', 'color', renderer, 1) } });
   if (mirror) Object.assign(uniforms, mirror);
-  return { name: `home ${id}`, pars: `#define SUN_INDOORS\n${own ? '#define HM_OWN\n' : ''}${pars}${mirror ? GLASS_PARS : ''}`, things: both, shell: `${both}${faces}`, light: `${JOINTS}${mirror ? GLASS : ''}`, uniforms };
+  const clock = kinds.includes('clock');
+  if (clock) uniforms.hmTime = clockFigures;
+  const defines = `#define SUN_INDOORS\n${own ? '#define HM_OWN\n' : ''}${clock ? '#define HM_CLOCK\n' : ''}`;
+  return { name: `home ${id}`, pars: `${defines}${pars}${mirror ? GLASS_PARS : ''}`, things: both, shell: `${both}${faces}`, light: `${JOINTS}${mirror ? GLASS : ''}${clock ? TIME : ''}`, uniforms };
 }

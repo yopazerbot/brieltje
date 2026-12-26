@@ -226,6 +226,7 @@ import { key } from './shortcuts';
 import { atHand } from './useKey';
 import { typing } from './keys';
 import { route, streetAt } from './ui/route';
+import { setHomeClock } from './world/homeClock';
 import { HomeLife } from './world/homeLife';
 import { Football } from './world/football';
 import { Smoke } from './world/smoke';
@@ -3973,6 +3974,7 @@ net.onMessage = (m: ServerMsg) => {
           clowns.setClock(w.time);
           horses.setClock(w.time);
           life.setClock(w.time);
+          setHomeClock(w.time);
           santa.setClock(w.time);
           clockOffset = w.time / 1000 - performance.now() / 1000;
           roadLife.setClock(w.time);

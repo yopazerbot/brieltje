@@ -45,7 +45,8 @@ KINDS = ["plain", "wood", "paint", "metal_paint", "metal", "gloss", "leather", "
          "planks_d", "knit", "tile_slab", "terrazzo", "oak_up", "veneer",
          "travertine", "tile_cloudy", "tile_plank", "washed", "suede", "marble_warm"]                      # tools/home_country.py's (web/src/world/homeLookCountry.ts)
 GLOWS = {"glow", "glow_soft", "fire", "flame", "shade"}      # what shines itself: no light falls on it, and it stops none
-KINDS += ["edge"]      # a frame's paint with the joint beside its leaf drawn in it
+KINDS += ["edge",      # a frame's paint with the joint beside its leaf drawn in it
+          "clock"]     # dark glass with the time behind it
 
 # name: (colour, kind, roughness, metalness): more than the café's.
 MATS = {
@@ -60,6 +61,7 @@ MATS = {
     "graphite": ("#2c2e30", "matt", 0.5, 0), "slate": ("#43474a", "matt", 0.46, 0), "matt_white": ("#e6e4de", "matt", 0.42, 0), "matt_sand": ("#c9bfae", "matt", 0.5, 0), "matt_sage": ("#8b9484", "matt", 0.5, 0), "gap": ("#0d0e0f", "matt", 0.9, 0), "seal": ("#b4b1aa", "matt", 0.7, 0),
     "door_white": ("#e9e7e1", "matt", 0.4, 0), "quartz": ("#dedbd4", "quartz", 0.22, 0), "quartz_grey": ("#8f8d88", "quartz", 0.3, 0), "concrete": ("#8d8b86", "concrete", 0.7, 0),
     "black_glass": ("#0b0c0e", "gloss", 0.05, 0), "anthracite": ("#26282b", "metal_paint", 0.45, 0), "gunmetal": ("#3a3c3f", "metal", 0.34, 1), "door_edge": ("#e9e7e1", "edge", 0.4, 0),
+    "clock_glass": ("#0b0c0e", "clock", 0.05, 0),
     # cloth
     "linen_natural": ("#cfc6b4", "linen", 0.95, 0), "linen_white2": ("#e4e0d6", "linen", 0.95, 0), "linen_grey": ("#8f9094", "linen", 0.95, 0), "linen_sage": ("#8d9583", "linen", 0.95, 0), "linen_rust": ("#a05a3c", "linen", 0.95, 0),
     "linen_navy": ("#36424f", "linen", 0.95, 0), "linen_ochre": ("#b98a45", "linen", 0.95, 0), "sheer": ("#ece8df", "sheer", 0.95, 0),

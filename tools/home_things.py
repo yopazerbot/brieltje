@@ -590,6 +590,14 @@ def paper_lamp(k, drop=0.7, r=0.26, w=1.5):
     k.lamp("globe", 0, -drop, 0, w=w, size=r * 0.7)
 
 
+def clock_face(k, x=0.0, y=0.0, z=0.0, high=0.014):
+    """The time on dark glass, its figures `high` metres high about (x, y) in the plane z, read from -z. The game draws them, with
+    the time it is (web/src/world/homeLook.ts K_CLOCK): their places are told in heights of a figure, the middle at (4, 4)."""
+    w, h = 1.55, 0.7
+    at_ = [(-w, -h), (w, -h), (w, h), (-w, h)]
+    k.add([(x + a * high, y + b * high, z) for a, b in at_], [(0, 0, -1)] * 4, [(a + 4, b + 4) for a, b in at_], [(0, 1, 2), (0, 2, 3)], "clock_glass", raw=True)
+
+
 def light_line(k, long, way=(0, -1, 0), w=1.0, seen=True):
     """A line of light, let into a shelf or behind a board (along x)."""
     if seen:

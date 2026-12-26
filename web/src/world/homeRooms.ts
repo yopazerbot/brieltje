@@ -10,6 +10,7 @@ import { mirrorsIn } from './flatMirrors';
 import { glass } from './glassLook';
 import { hitBoxMaterial } from './hitBox';
 import { HomeAir } from './homeAir';
+import { tellTime } from './homeClock';
 import { homeLook, homeSurfaces } from './homeLook';
 import { paneMirrors, type PaneMirrors } from './homePanes';
 import { powerLeft } from './power';
@@ -629,6 +630,7 @@ export class HomeRooms {
     this.then = now;
     d.look.day(night, share, inside ? 1 : 1 - THREE.MathUtils.smoothstep(far, SUN_NEAR, SUN_FAR), lit, head.open, 1 + (FROM_OUTSIDE - 1) * evening * this.out);
     d.look.tick(now);
+    tellTime();
     d.panes.evening(evening * powerLeft.value);
     if (inside) {
       const at = (x: number, y: number, z: number) => {
