@@ -11,6 +11,11 @@ import { slatLeaf } from './slats';
 const SPEED = 1.3;  // open/close per second (full travel)
 const SHOVED = 3.4; // the same, thrown open by a zombie: against the wall in 0.3 s (world/doorSound.ts)
 const REACH = 2.6;  // m, how far away you can open a door
+/**
+ * m before a locked home's door that may be solid: until its inside comes a lump the size of the house stands in for it
+ * (world/walkIn.ts), and a door set back in its wall lies that deep in the lump (lockedDoors.test.mjs measures them).
+ */
+const RECESS = 0.3;
 const CENTRE = new THREE.Vector2(0, 0);
 /** Whether an object and everything it hangs in are shown (the end house's doors only near it). */
 const shown = (o: THREE.Object3D | null): boolean => !o || (o.visible && shown(o.parent));
@@ -363,14 +368,17 @@ export class Doors {
     const first = this.raycaster.intersectObjects(leaves, true).find((h) => h.object.visible && !h.object.userData.ignoreRay);
     const door = first?.object.userData.door as Door | undefined;
     if (!first || !door) return null;
-    // Up to just before the leaf (its own outline is solid too).
-    if (this.world.blocked(eye, this.raycaster.ray.at(Math.max(0, first.distance - 0.04), this.front), 0.02)) return null;
+    // Up to just before the leaf (its own outline is solid too); a locked home's only asks for the code, and is asked for it
+    // through the lump behind its doorstep too.
+    const home = this.lockedHome(door.spec.id), n = door.panels[0].normal, d = this.raycaster.ray.direction;
+    const short = home ? RECESS / Math.max(0.3, Math.abs(d.x * n.x + d.z * n.y)) : 0.04;
+    if (this.world.blocked(eye, this.raycaster.ray.at(Math.max(0, first.distance - short), this.front), 0.02)) return null;
     return {
       id: door.spec.id,
       name: door.spec.name,
       open: door.target === 1,
-      locked: !!this.lockedHome(door.spec.id),
-      home: this.lockedHome(door.spec.id),
+      locked: !!home,
+      home,
       kind: door.kind,
       toggle: () => this.swing(door.spec.id, camera.position),
     };
