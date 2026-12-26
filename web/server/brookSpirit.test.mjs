@@ -245,7 +245,7 @@ test('sphit: every refusal one by one; nothing counts, nothing throws', () => {
   for (const m of [
     null, 5, 'x', [], {}, { w: 'rifle' }, { h: [[0, 1]] }, { w: 5, h: [[0, 1]] }, { w: 'nope', h: [[0, 1]] }, { w: 'toString', h: [[0, 1]] },
     { w: 'rifle', h: 'x' }, { w: 'rifle', h: [] }, { w: 'rifle', h: [[0]] }, { w: 'rifle', h: [[0, 1, 2]] }, { w: 'rifle', h: [0, 1] },
-    { w: 'rifle', h: [[0, '1']] }, { w: 'rifle', h: [['0', 1]] }, { w: 'rifle', h: [[0.5, 1]] }, { w: 'rifle', h: [[-1, 1]] }, { w: 'rifle', h: [[9, 1]] },
+    { w: 'rifle', h: [[0, '1']] }, { w: 'rifle', h: [['0', 1]] }, { w: 'rifle', h: [[0.5, 1]] }, { w: 'rifle', h: [[-1, 1]] }, { w: 'rifle', h: [[11, 1]] },
     { w: 'rifle', h: [[0, 0]] }, { w: 'rifle', h: [[0, -1]] }, { w: 'rifle', h: [[0, 1.5]] }, { w: 'rifle', h: [[0, Infinity]] }, { w: 'rifle', h: [[0, 1e9]] },
   ]) refused('bad', m);
   refused('bad', { w: 'shotgun', h: [[0, 1], [1, 1], [2, 1], [3, 1]] }, 'ann'); // too many parts
@@ -489,7 +489,7 @@ test('`sp` goes to the pages near and the watch views, 5 a second while awake; n
   const w = t.sent.get('watch').find((m) => m.t === 'welcome');
   assert.deepEqual(w.spirit.s.slice(0, 2), [0, 1], 'the watch view\'s welcome carries it, asleep');
   const wel = t.game.welcome(t.game.players.get('ann'), 'ann', '#fff', t.now());
-  assert.equal(wel.spirit.s.length, 11, 'so does a page\'s');
+  assert.equal(wel.spirit.s.length, 15, 'so does a page\'s');
   t.put('near', G.x + 250, G.z);
   t.put('far', G.x + 320, G.z);
   t.tick(2000);
@@ -506,9 +506,46 @@ test('`sp` goes to the pages near and the watch views, 5 a second while awake; n
   assert.equal(n('watch'), n('ann'), 'a watch view: the same');
   assert.equal(n('far'), 0, 'a page farther away: none');
   const last = t.sent.get('ann').filter((m) => m.t === 'sp').at(-1);
-  assert.equal(last.s.length, 11);
+  assert.equal(last.s.length, 15);
   assert.ok(last.s.every((v) => typeof v === 'number' && Number.isFinite(v)));
   assert.equal(t.sent.get('far').filter((m) => m.t === 'spe').length, 0, 'nor its one-shot effects');
+});
+
+test('its arms: hit, they go limp and cost it no health; refused asleep, from far, while limp, over the gun, too fast', () => {
+  const t = fighting(['ann'], { others: ['far'] });
+  const sp = t.game.spirit;
+  const [club, hand] = [DATA.lights.length + 1, DATA.lights.length + 2];
+  const shoot = (part, n = 1, w = 'rifle', name = 'ann') => {
+    sp.clocks.clear();
+    return hit(t, name, { w, h: [[part, n]] });
+  };
+  const h0 = t.s().hp;
+  const full = t.s().arms[0].hp;
+  assert.equal(shoot(club), 'ok');
+  assert.equal(t.s().arms[0].hp, full - WEAPONS.rifle.body, 'the gun\'s own damage, the server\'s number');
+  assert.equal(t.s().arms[1].hp, full, 'the other arm: nothing');
+  assert.equal(shoot(club, 2), 'bad', 'more hits than the gun has pellets');
+  t.put('far', G.x + G.leash + 2, G.z);
+  assert.equal(shoot(club, 1, 'rifle', 'far'), 'who', 'past the leash');
+  sp.clocks.clear();
+  assert.equal(hit(t, 'ann', { w: 'rifle', h: [[club, 1]] }), 'ok');
+  assert.equal(hit(t, 'ann', { w: 'rifle', h: [[club, 1]] }), 'fast', 'faster than the gun');
+  let shots = 0;
+  while (shots++ < 99 && !(t.s().arms[0].limp > t.now())) shoot(club);
+  assert.ok(shots < 99, 'it gives way');
+  assert.ok(t.sent.get('ann').some((m) => m.t === 'spe' && m.e === 'limp' && m.i === 0) || t.out.some((m) => m.t === 'spe' && m.e === 'limp'), 'told to the pages near');
+  const left = t.s().arms[0].hp;
+  assert.equal(shoot(club), 'shut', 'limp it takes no more');
+  assert.equal(t.s().arms[0].hp, left);
+  assert.equal(t.s().hp, h0, 'its health never moved');
+  assert.equal(shoot(hand), 'ok', 'the other still does');
+  // Asleep there is nothing to hit.
+  const u = setup();
+  u.join('bob');
+  u.at(5000);
+  u.put('bob', DATA.rest.x + 40, DATA.rest.z, 'rifle');
+  const why = hit(u, 'bob', { w: 'rifle', h: [[club, 1]] });
+  assert.ok(why === 'mode' || why === 'who', `asleep: ${why}`);
 });
 
 test('everyone gone mid-fight: it mends and falls asleep, and the watch views see it (no frozen fight on the hall screen)', () => {

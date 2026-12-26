@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SLEEP } from '../world/spiritPose';
 import { BrookSpirit, loadBrookSpirit, prepareSpiritLight, spiritLightFits, type SpiritLook, type StrikeKind } from '../world/brookSpirit';
 
 /**
@@ -34,6 +35,8 @@ export interface SpiritInWorld {
   plates?: number;
   /** An attack at a point in the world ([x, z]), wound up and landed by itself in 1.8 s (or the fourth number). */
   strike?: [StrikeKind, number, number, number?];
+  /** Other numbers for how it stands asleep (world/spiritPose.ts SLEEP), to try them */
+  sleep?: Partial<typeof SLEEP>;
   asleep?: boolean;
   down?: number;
   roar?: boolean;
@@ -61,6 +64,7 @@ let hook: THREE.Mesh | null = null;
 let way: [number, number, number] | null = null;
 
 export async function standSpirit(ctx: Context, o: SpiritInWorld = {}): Promise<{ x: number; y: number; z: number } | null> {
+  if (o.sleep) Object.assign(SLEEP, o.sleep);
   if (o.remove) {
     hook?.removeFromParent();
     spirit?.dispose();

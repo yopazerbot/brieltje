@@ -1,7 +1,7 @@
 {
   "grove": { "x": -68, "z": 488, "y": -8.84, "r": 20, "leash": 30, "wakeR": 17 },
   "up": 2.46,
-  "rest": { "x": -80.2, "z": 488, "y": -8.8, "links": [3, 4] },
+  "rest": { "x": -79.4, "z": 498, "y": -8.92, "links": [0, 3, 4] },
   "hover": [
     [-68, 486, -8.83],
     [-55, 488, -8.79],
@@ -26,30 +26,41 @@
   "wake": { "x": -42.2, "z": 462, "y": -8.34 },
   "sign": { "x": -46.5, "z": 479, "y": -8.67, "yaw": 1.5708 },
   "trunks": { "r": 0.35, "clear": 1.2, "reach": 40 },
-  "health": { "base": 4400, "per": 4400, "most": 8 },
+  "health": { "base": 3800, "per": 4400, "most": 8 },
   "phases": {
     "marks": [0.66, 0.33],
     "attacks": [1, 2, 2],
-    "window": [5.5, 5.0, 4.5],
-    "pause": [2.5, 2.0, 1.5],
-    "sinkEvery": [0, 2, 1]
+    "likes": [
+      { "throw": 1 },
+      { "throw": 1, "roots": 3, "rain": 0.5 },
+      { "throw": 1, "roots": 2, "charge": 3, "rain": 0.4 }
+    ],
+    "window": [6.4, 6.0, 5.6],
+    "pause": [2.2, 1.8, 1.4],
+    "sinkEvery": [0, 2, 2]
   },
   "gap": 0.4,
-  "drift": 2.5,
-  "cap": { "window": 400, "per": 280, "stun": 1.5, "grace": 0.15 },
+  "rouse": 3.8,
+  "drift": 2.3,
+  "hunt": [0.85, 0.5, 0.5],
+  "cap": { "window": 335, "per": 280, "stun": 1.5, "grace": 0.15 },
   "shell": { "lights": [3, 5], "lightHp": [330, 80], "lightPer": [400, 200], "stun": 6.0, "fade": 0.4 },
   "sink": { "down": 1.0, "gone": 1.2, "rise": 1.3, "clear": 8, "wait": 3 },
   "mend": { "noFighter": 8, "noDamage": 35, "rate": 0.03, "reset": 45, "open": 0.4 },
   "attacks": {
-    "sweep": { "range": 11, "length": 11, "half": 1.0, "high": 3, "tell": [1.8, 1.7, 1.6], "damage": [30, 32, 35] },
-    "bolt": { "min": 10, "max": 30, "tell": [2.0, 1.9, 1.85], "speed": 14, "extra": 0.4, "radius": 3, "high": 3, "damage": 28, "volley": [1, 2, 3] },
-    "pools": { "phase": 2, "chance": 0.3, "tell": 2.6, "radius": 2.5, "last": 6, "most": 6, "damage": 8, "every": 0.5 }
+    "slam": { "range": 8, "length": 8.5, "half": 1.0, "high": 3, "tell": [1.8, 1.7, 1.6], "damage": [32, 36, 40] },
+    "throw": { "min": 8, "max": 30, "tell": [2.1, 2.0, 1.9], "speed": 14, "extra": 0.4, "from": 2.3, "radius": 2.7, "high": 3, "damage": 34, "volley": [1, 1, 2] },
+    "roots": { "phase": 2, "min": 3, "max": 20, "length": 20, "half": 0.8, "high": 2.5, "tell": [1.7, 1.7, 2.8], "speed": 14, "damage": 34, "fan": [1, 1, 3], "spread": 0.45 },
+    "wave": { "phase": 2, "chance": 0.45, "min": 8, "max": 24, "length": 24, "half": 3.5, "grow": 0.27, "high": 2, "tell": 2.6, "speed": 8, "damage": 32 },
+    "charge": { "phase": 3, "min": 6, "max": 20, "length": 20, "room": 5, "body": 0.9, "half": 1.5, "front": 1.4, "high": 3, "tell": 1.8, "speed": 8.5, "damage": 45, "stun": 4.5, "share": 0.7, "after": 1.4 },
+    "pools": { "phase": 2, "tell": 2.6, "radius": 2.5, "last": 6, "most": 6, "damage": 8, "every": 0.5 }
   },
+  "arms": { "r": 0.45, "hp": 420, "per": 300, "harder": 1.5, "limp": 12, "pause": 1.6, "fall": 4, "share": 0.5 },
   "down": { "back": 3, "memory": 30 },
-  "beaten": { "apart": 3, "back": 600, "names": 8 },
+  "beaten": { "apart": 5, "foot": 2.6, "back": 600, "names": 8 },
   "heart": { "r": 0.55, "range": 60, "most": 500, "blast": 8 },
   "light": { "r": 0.5 },
-  "look": { "open": 0.3, "anger": [0.3, 0.6, 0.9], "tell": 0.1, "hurt": 0.2 },
+  "look": { "whom": 4, "open": 0.3, "anger": [0.3, 0.6, 0.9], "tell": 0.1, "hurt": 0.2 },
   "wire": { "near": 300, "hz": 5 },
   "launcher": { "lie": 180, "first": 20, "rounds": 6, "dropLie": 60, "lost": 15, "across": 1.6, "high": 2.2 }
 }

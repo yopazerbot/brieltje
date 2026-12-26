@@ -5,18 +5,20 @@ import { sound } from '../sound';
  * muffled through the walls when you are inside, world/acoustics.ts). Every one is told apart by ear, never a scream:
  * - Its presence within about 35 m: a slow breath of filtered noise and a soft hum on two notes (196 and 294 Hz),
  *   louder and a little sharper awake; built when you come within 60 m, torn down when you leave.
- * - The tells: the sweep a rising whoosh; each bolt three climbing chimes; a pool low bubbling; a rise a shimmer.
- * - The heart opening one clear held bell note; a counted hit a glassy tick; the window's share reached two falling
- *   notes as it folds. The shell closing: rushing water and leaves. A light lit: a small chime from it; lit lights
- *   ping softly every 3 s (findable by ear); shot out: a bright crack falling away. The shell bursting: a noise crack
- *   with falling bell partials. Mending: a trickle and a slow rising note. A bolt landing: a soft thud.
- * - Beaten: a long major chord of bell partials over 4 s with sparkles.
- * Its weight: a soft thud where a foot plants, a deep thump where its arms come down, a low groan as it wakes or gets up.
+ * - The tells: the club wood that creaks as it goes up; the throw roots tearing out of the bank; the roots a creak, then
+ *   cracks running off along their line; the wave the brook drawn back, then its crash; the charge three pawings over a
+ *   growl; the rain its low call and bubbling; coming up elsewhere a rumble in the ground.
+ * - Its split opening one hollow held note; a counted hit a glassy tick, one in the bark a dull knock; the window's share
+ *   reached two falling notes as it shuts. Its bark shutting: rushing water and leaves. A light lit: a small chime from
+ *   it; lit lights ping softly every 3 s (findable by ear); shot out: a bright crack falling away. The last one out: a
+ *   crack with falling bell partials. An arm giving way: a branch that breaks. Mending: a trickle and a slow rising note.
+ * - Beaten: a long low chord as over hollow wood, with sparkles.
+ * Its weight: a soft thud where a foot plants, a deep thump where a blow comes down, a low groan as it wakes or gets up.
  * At most 18 live nodes in all (a cue that would go over waits out, except the end); nothing is built far away.
  * `render(kind)` plays any of them into an OfflineAudioContext, for checks without ears (tools/dev/spirit_shots.mjs).
  */
 
-export type SpiritCue = 'sweep' | 'bolt' | 'pool' | 'rise' | 'open' | 'hit' | 'cap' | 'shell' | 'chime' | 'ping' | 'out' | 'burst' | 'mend' | 'land' | 'end' | 'step' | 'slam' | 'roar';
+export type SpiritCue = 'creak' | 'tear' | 'pool' | 'call' | 'crack' | 'draw' | 'wave' | 'paw' | 'crash' | 'snap' | 'knock' | 'rise' | 'open' | 'hit' | 'cap' | 'shell' | 'chime' | 'ping' | 'out' | 'burst' | 'mend' | 'land' | 'end' | 'step' | 'slam' | 'roar';
 
 /** The most nodes alive at once (the presence's five, the panners, the cues). */
 export const MAX_NODES = 18;
@@ -68,38 +70,185 @@ function strike(g: AudioParam, t0: number, peak: number, a: number, tau: number)
 }
 
 const VOICES: Record<SpiritCue, Voice> = {
-  /** A rising whoosh over the tell (`arg` s), swishing as it strikes. */
-  sweep(c, out, t0, tell) {
-    const secs = tell + 0.4;
-    const n = noiseSource(c, t0, secs);
+  /** Wood under strain over the club's way up (`arg` s): it sticks and slips, faster and higher, then lets go. */
+  creak(c, out, t0, tell) {
+    const secs = tell + 0.2;
+    const o = osc(c, 'sawtooth', 46, t0, secs);
     const f = c.createBiquadFilter();
     f.type = 'bandpass';
-    f.Q.value = 1.4;
-    f.frequency.setValueAtTime(260, t0);
-    f.frequency.exponentialRampToValueAtTime(2600, t0 + tell);
-    f.frequency.exponentialRampToValueAtTime(700, t0 + secs);
+    f.Q.value = 5;
+    f.frequency.setValueAtTime(330, t0);
+    f.frequency.linearRampToValueAtTime(760, t0 + tell);
     const g = c.createGain();
     g.gain.setValueAtTime(0, t0);
-    g.gain.linearRampToValueAtTime(0.28, t0 + tell * 0.9);
-    g.gain.linearRampToValueAtTime(0.6, t0 + tell + 0.03);
-    g.gain.setTargetAtTime(0, t0 + tell + 0.05, 0.09);
-    n.connect(f).connect(g).connect(out);
+    let t = 0.03;
+    while (t < tell) {
+      const k = t / tell;
+      o.frequency.setValueAtTime(40 + 44 * k + Math.random() * 16, t0 + t);
+      g.gain.setValueAtTime(0.02, t0 + t);
+      g.gain.linearRampToValueAtTime(0.25 + 0.5 * k, t0 + t + 0.012);
+      g.gain.setTargetAtTime(0.02, t0 + t + 0.02, 0.03 + 0.03 * Math.random());
+      t += 0.2 - 0.13 * k + Math.random() * 0.07;
+    }
+    g.gain.setTargetAtTime(0, t0 + tell, 0.03);
+    o.connect(f).connect(g).connect(out);
     return { nodes: 3, secs };
   },
-  /** Three climbing chimes, one bolt's tell. */
-  bolt(c, out, t0) {
-    const o = osc(c, 'triangle', 659, t0, 1.3);
+  /** Roots and stones tearing out of the bank, over the throw's wind-up. */
+  tear(c, out, t0) {
+    const n = noiseSource(c, t0, 1.2);
+    const f = c.createBiquadFilter();
+    f.type = 'bandpass';
+    f.Q.value = 1.6;
     const g = c.createGain();
     g.gain.setValueAtTime(0, t0);
-    [659, 831, 988].forEach((f, i) => {
-      const t = t0 + i * 0.2;
-      o.frequency.setValueAtTime(f, t);
-      g.gain.setValueAtTime(0, t);
-      g.gain.linearRampToValueAtTime(0.22 + i * 0.04, t + 0.006);
-      g.gain.setTargetAtTime(0, t + 0.01, 0.12);
-    });
+    for (let t = 0.05; t < 1.0; t += 0.035 + Math.random() * 0.07) {
+      f.frequency.setValueAtTime(350 + Math.random() * 1500, t0 + t);
+      g.gain.setValueAtTime(0.1 + 0.55 * Math.random() * (t < 0.7 ? 1 : 0.4), t0 + t);
+      g.gain.setTargetAtTime(0.03, t0 + t + 0.004, 0.014);
+    }
+    g.gain.setTargetAtTime(0, t0 + 1.0, 0.05);
+    n.connect(f).connect(g).connect(out);
+    return { nodes: 3, secs: 1.2 };
+  },
+  /** Its low call, breath over a hollow trunk: it calls its lights back, and it wakes. */
+  call(c, out, t0) {
+    const o = osc(c, 'triangle', 98, t0, 2.1);
+    o.frequency.setValueAtTime(98, t0 + 0.7);
+    o.frequency.linearRampToValueAtTime(131, t0 + 0.95);
+    o.frequency.linearRampToValueAtTime(87, t0 + 2.0);
+    const n = noiseSource(c, t0, 2.1);
+    const f = c.createBiquadFilter();
+    f.type = 'bandpass';
+    f.Q.value = 7;
+    f.frequency.value = 196;
+    const g = c.createGain();
+    g.gain.setValueAtTime(0, t0);
+    g.gain.linearRampToValueAtTime(0.5, t0 + 0.35);
+    g.gain.linearRampToValueAtTime(0.36, t0 + 1.2);
+    g.gain.setTargetAtTime(0, t0 + 1.4, 0.2);
+    o.connect(g);
+    n.connect(f).connect(g);
+    g.connect(out);
+    return { nodes: 4, secs: 2.1 };
+  },
+  /** Roots breaking out one after another, running off along their line for `arg` s. */
+  crack(c, out, t0, secs) {
+    const n = noiseSource(c, t0, secs + 0.3);
+    const f = c.createBiquadFilter();
+    f.type = 'bandpass';
+    f.Q.value = 0.8;
+    const g = c.createGain();
+    g.gain.setValueAtTime(0, t0);
+    for (let t = 0; t < secs; t += 0.045 + Math.random() * 0.03) {
+      f.frequency.setValueAtTime(500 + 900 * Math.random(), t0 + t);
+      g.gain.setValueAtTime(0.75 * (1 - 0.6 * (t / secs)), t0 + t);
+      g.gain.setTargetAtTime(0.05, t0 + t + 0.003, 0.016);
+    }
+    g.gain.setTargetAtTime(0, t0 + secs, 0.05);
+    n.connect(f).connect(g).connect(out);
+    return { nodes: 3, secs: secs + 0.3 };
+  },
+  /** The brook drawn back before the wave (`arg` s): a long breath in of water. */
+  draw(c, out, t0, tell) {
+    const n = noiseSource(c, t0, tell + 0.2);
+    const f = c.createBiquadFilter();
+    f.type = 'bandpass';
+    f.Q.value = 1.1;
+    f.frequency.setValueAtTime(1900, t0);
+    f.frequency.exponentialRampToValueAtTime(320, t0 + tell);
+    const g = c.createGain();
+    g.gain.setValueAtTime(0, t0);
+    g.gain.linearRampToValueAtTime(0.5, t0 + tell * 0.85);
+    g.gain.setTargetAtTime(0, t0 + tell, 0.04);
+    n.connect(f).connect(g).connect(out);
+    return { nodes: 3, secs: tell + 0.2 };
+  },
+  /** The wave: a crash of water, then its rush over the ground. */
+  wave(c, out, t0) {
+    const n = noiseSource(c, t0, 3.4);
+    const f = c.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(5200, t0);
+    f.frequency.exponentialRampToValueAtTime(900, t0 + 0.6);
+    f.frequency.linearRampToValueAtTime(1500, t0 + 1.6);
+    f.frequency.exponentialRampToValueAtTime(260, t0 + 3.3);
+    const g = c.createGain();
+    g.gain.setValueAtTime(0, t0);
+    g.gain.linearRampToValueAtTime(0.85, t0 + 0.03);
+    g.gain.setTargetAtTime(0.42, t0 + 0.06, 0.2);
+    g.gain.setTargetAtTime(0, t0 + 2.1, 0.4);
+    n.connect(f).connect(g).connect(out);
+    return { nodes: 3, secs: 3.4 };
+  },
+  /** Before a charge (`arg` s): it paws the ground three times over a rising growl of wood. */
+  paw(c, out, t0, tell) {
+    const o = osc(c, 'sawtooth', 38, t0, tell + 0.2);
+    o.frequency.linearRampToValueAtTime(70, t0 + tell);
+    const f = c.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(160, t0);
+    f.frequency.linearRampToValueAtTime(420, t0 + tell);
+    const g = c.createGain();
+    g.gain.setValueAtTime(0, t0);
+    for (let i = 0; i < 3; i++) {
+      const t = t0 + (tell * (i + 0.45)) / 3;
+      g.gain.setValueAtTime(0.12 + 0.1 * i, t);
+      g.gain.linearRampToValueAtTime(0.7, t + 0.02);
+      g.gain.setTargetAtTime(0.15 + 0.12 * i, t + 0.04, 0.07);
+    }
+    g.gain.setTargetAtTime(0, t0 + tell, 0.05);
+    o.connect(f).connect(g).connect(out);
+    return { nodes: 3, secs: tell + 0.2 };
+  },
+  /** It runs into a trunk: the blow, the wood's crack, twigs and leaves coming down after. */
+  crash(c, out, t0) {
+    const o = osc(c, 'sine', 120, t0, 0.8);
+    o.frequency.exponentialRampToValueAtTime(38, t0 + 0.35);
+    const og = c.createGain();
+    strike(og.gain, t0, 0.8, 0.003, 0.15);
+    const n = noiseSource(c, t0, 2.4);
+    const f = c.createBiquadFilter();
+    f.type = 'bandpass';
+    f.Q.value = 0.7;
+    f.frequency.setValueAtTime(900, t0);
+    f.frequency.setValueAtTime(3800, t0 + 0.35);
+    const g = c.createGain();
+    strike(g.gain, t0, 0.8, 0.002, 0.05);
+    for (let t = 0.4; t < 2.1; t += 0.05 + Math.random() * 0.1) {
+      g.gain.setValueAtTime(0.13 * (1 - t / 2.3) * Math.random(), t0 + t);
+      g.gain.setTargetAtTime(0.01, t0 + t + 0.004, 0.03);
+    }
+    o.connect(og).connect(out);
+    n.connect(f).connect(g).connect(out);
+    return { nodes: 5, secs: 2.4 };
+  },
+  /** An arm gives way: a green branch breaking, twice, and the weight of it dropping. */
+  snap(c, out, t0) {
+    const n = noiseSource(c, t0, 0.7);
+    const f = c.createBiquadFilter();
+    f.type = 'bandpass';
+    f.Q.value = 1.2;
+    f.frequency.setValueAtTime(1700, t0);
+    f.frequency.setValueAtTime(1100, t0 + 0.13);
+    f.frequency.setValueAtTime(260, t0 + 0.38);
+    const g = c.createGain();
+    strike(g.gain, t0, 0.8, 0.002, 0.03);
+    g.gain.setValueAtTime(0.9, t0 + 0.13);
+    g.gain.setTargetAtTime(0, t0 + 0.135, 0.045);
+    g.gain.setValueAtTime(0.7, t0 + 0.38);
+    g.gain.setTargetAtTime(0, t0 + 0.385, 0.08);
+    n.connect(f).connect(g).connect(out);
+    return { nodes: 3, secs: 0.7 };
+  },
+  /** A shot into its bark: a dull knock on wood. */
+  knock(c, out, t0) {
+    const o = osc(c, 'triangle', 260 + Math.random() * 90, t0, 0.14);
+    o.frequency.exponentialRampToValueAtTime(130, t0 + 0.08);
+    const g = c.createGain();
+    strike(g.gain, t0, 0.3, 0.001, 0.022);
     o.connect(g).connect(out);
-    return { nodes: 2, secs: 1.3 };
+    return { nodes: 2, secs: 0.14 };
   },
   /** Low bubbling over the pool's tell (`arg` s). */
   pool(c, out, t0, tell) {
@@ -118,30 +267,29 @@ const VOICES: Record<SpiritCue, Voice> = {
     o.connect(g).connect(out);
     return { nodes: 2, secs };
   },
-  /** A shimmer where it will rise (`arg` s). */
+  /** The ground working where it will come up (`arg` s): a rumble that comes nearer, stones in it. */
   rise(c, out, t0, secs) {
-    const a = osc(c, 'triangle', 1568, t0, secs + 0.3);
-    const b = osc(c, 'triangle', 1577, t0, secs + 0.3);
-    a.frequency.linearRampToValueAtTime(1760, t0 + secs);
-    b.frequency.linearRampToValueAtTime(1771, t0 + secs);
+    const n = noiseSource(c, t0, secs + 0.4);
+    const f = c.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(110, t0);
+    f.frequency.exponentialRampToValueAtTime(620, t0 + secs);
     const g = c.createGain();
     g.gain.setValueAtTime(0, t0);
-    for (let t = 0; t < secs; t += 0.07) g.gain.linearRampToValueAtTime((t / secs) * (0.05 + ((t * 14) % 2 < 1 ? 0.05 : 0)), t0 + t);
-    g.gain.setTargetAtTime(0, t0 + secs, 0.08);
-    a.connect(g);
-    b.connect(g);
-    g.connect(out);
-    return { nodes: 3, secs: secs + 0.3 };
+    for (let t = 0; t < secs; t += 0.06) g.gain.linearRampToValueAtTime((0.25 + 0.75 * (t / secs)) * (0.55 + 0.45 * Math.random()), t0 + t);
+    g.gain.setTargetAtTime(0, t0 + secs, 0.09);
+    n.connect(f).connect(g).connect(out);
+    return { nodes: 3, secs: secs + 0.4 };
   },
-  /** One clear bell note, held while the heart is open (`arg` s). */
+  /** Its split opens: a hollow note, like breath over a deep jar, held while the light can be hit (`arg` s). */
   open(c, out, t0, secs) {
-    const a = osc(c, 'sine', 880, t0, secs + 0.6);
-    const b = osc(c, 'sine', 880 * 2.76, t0, secs + 0.6);
+    const a = osc(c, 'sine', 330, t0, secs + 0.6);
+    const b = osc(c, 'sine', 330 * 3.01, t0, secs + 0.6);
     const g = c.createGain();
     const h = c.createGain();
     g.gain.setValueAtTime(0, t0);
     g.gain.linearRampToValueAtTime(0.3, t0 + 0.005);
-    g.gain.setTargetAtTime(0.11, t0 + 0.01, 0.25);
+    g.gain.setTargetAtTime(0.16, t0 + 0.01, 0.25);
     g.gain.setTargetAtTime(0, t0 + secs, 0.12);
     strike(h.gain, t0, 0.12, 0.004, 0.15);
     a.connect(g).connect(out);
@@ -325,14 +473,14 @@ const VOICES: Record<SpiritCue, Voice> = {
     g.connect(out);
     return { nodes: 4, secs: 0.4 };
   },
-  /** Beaten: a long major chord of bell partials over 4 s, with sparkles. */
+  /** Beaten: it settles, a long low chord as over hollow wood for 4 s, its lights going up as sparkles. */
   end(c, out, t0) {
     const g = c.createGain();
     g.gain.setValueAtTime(0, t0);
-    g.gain.linearRampToValueAtTime(0.1, t0 + 0.02);
-    g.gain.linearRampToValueAtTime(0.13, t0 + 1.0);
+    g.gain.linearRampToValueAtTime(0.14, t0 + 0.3);
+    g.gain.linearRampToValueAtTime(0.2, t0 + 1.4);
     g.gain.setTargetAtTime(0, t0 + 1.6, 0.9);
-    [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => osc(c, 'sine', f, t0 + i * 0.22, 5.2 - i * 0.22).connect(g));
+    [130.81, 196.0, 261.63, 329.63].forEach((f, i) => osc(c, 'sine', f, t0 + i * 0.22, 5.2 - i * 0.22).connect(g));
     const s = osc(c, 'triangle', 3000, t0, 4.2);
     const sg = c.createGain();
     sg.gain.setValueAtTime(0, t0);
@@ -349,7 +497,7 @@ const VOICES: Record<SpiritCue, Voice> = {
 };
 
 /** How long each cue lasts with the usual numbers (`arg`), for render(). */
-const ARG: Partial<Record<SpiritCue, number>> = { sweep: 1.7, pool: 2.6, rise: 1.3, open: 5 };
+const ARG: Partial<Record<SpiritCue, number>> = { creak: 1.7, draw: 2.6, paw: 1.8, crack: 1.4, pool: 2.6, rise: 1.3, open: 5 };
 
 /** The presence: breath and hum into one gain, five nodes with the panner (out). */
 class Presence {
@@ -465,7 +613,7 @@ export class SpiritSound {
 }
 
 /** Nodes each cue needs (its voice's own count). */
-const NEED: Record<SpiritCue, number> = { sweep: 3, bolt: 2, pool: 2, rise: 3, open: 4, hit: 2, cap: 2, shell: 3, chime: 2, ping: 2, out: 4, burst: 5, mend: 4, land: 4, end: 7, step: 3, slam: 5, roar: 6 };
+const NEED: Record<SpiritCue, number> = { creak: 3, tear: 3, call: 4, crack: 3, draw: 3, wave: 3, paw: 3, crash: 5, snap: 3, knock: 2, pool: 2, rise: 3, open: 4, hit: 2, cap: 2, shell: 3, chime: 2, ping: 2, out: 4, burst: 5, mend: 4, land: 4, end: 7, step: 3, slam: 5, roar: 6 };
 
 /**
  * Render `kind` (a cue, or 'presence' awake for 8 s) into an OfflineAudioContext, for checks without ears: its

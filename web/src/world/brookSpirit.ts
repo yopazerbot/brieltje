@@ -5,7 +5,7 @@ import { snowCover } from './snowCover';
 import { noonSunHeight, dayNow } from './season';
 import type { Foot } from './spiritLimbs';
 import { loadSpiritModel, type SpiritLevel, type SpiritModel } from './spiritModel';
-import { SpiritPose, smooth, type Footing, type Mood, type Strike, type StrikeKind } from './spiritPose';
+import { SLEEP, SpiritPose, smooth, type Footing, type Mood, type Strike, type StrikeKind } from './spiritPose';
 import { eyeMaterial, hairMaterial, heartMaterial, patchMaterial, spiritUniforms, woodMaterial } from './spiritSkin';
 
 /**
@@ -79,6 +79,8 @@ export type SpiritThud = 'step' | 'slam' | 'dig' | 'fall';
 
 const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
 const ease = (a: number, b: number, rate: number, dt: number): number => a + (b - a) * (1 - Math.exp(-rate * dt));
+/** s it takes to get up. */
+const WAKES = 3;
 /** s its rearing up takes. */
 const ROAR = 2.2;
 /** s after a strike landed that the body is still in it. */
@@ -165,6 +167,10 @@ export class BrookSpirit {
   private tmp2 = new THREE.Vector3();
   private q = new THREE.Quaternion();
   private lightColor = new THREE.Color();
+  /** Its light's colour now (linear) */
+  get tint(): THREE.Color {
+    return this.lightColor;
+  }
   private one = new THREE.Vector3(1, 1, 1);
   private bone: Record<string, number> = {};
   private footing: Footing;
@@ -374,8 +380,8 @@ export class BrookSpirit {
     m.open = ease(m.open, clamp01(this.open) * (1 - clamp01(this.shield)), this.open > m.open ? 6 : 9, dt);
     m.anger = ease(m.anger, clamp01(this.anger), 1.5, dt);
     const sleep = this.asleep || this.rooted > 0 ? 1 : 0;
-    m.asleep = this.placed ? ease(m.asleep, sleep, sleep ? 1.1 : 1.7, dt) : sleep;
-    if (Math.abs(m.asleep - sleep) < 0.004) m.asleep = sleep;
+    // It gets up over WAKES s, in stages (world/spiritPose.ts SLEEP), and settles over half as long again.
+    m.asleep = this.placed ? clamp01(m.asleep + (sleep ? dt / (1.5 * WAKES) : -dt / WAKES)) : sleep;
     m.down = ease(m.down, clamp01(this.down), this.down > m.down ? 5 : 2, dt);
     m.charge = ease(m.charge, clamp01(this.charge), 6, dt);
     m.limpL = ease(m.limpL, clamp01(this.limpL), 5, dt);
@@ -421,7 +427,7 @@ export class BrookSpirit {
       this.stem.geometry = p.stem;
       this.limb.geometry = p.limb;
     }
-    this.u.uThick.value = THREE.MathUtils.clamp(dist * 0.0012, 0, 0.045); // never under a pixel wide
+    this.u.uThick.value = THREE.MathUtils.clamp(dist * 0.0013, 0, 0.09); // never under a pixel wide
     if (this.patch.visible) {
       this.patch.position.y = -this.model.heartAt.y + 0.04;
       this.patchDark.value = 0.5 * (1 - fade) * (1 - smooth(this.under, 0, 0.5)) * (0.5 + 0.5 * daylight());
@@ -449,18 +455,19 @@ export class BrookSpirit {
     const beatT = (t * (0.62 + 0.5 * m.anger)) % 1;
     const beat = 1 + 0.30 * Math.exp(-(((beatT - 0.05) / 0.05) ** 2)) + 0.18 * Math.exp(-(((beatT - 0.24) / 0.06) ** 2));
     const gutter = 1 + 0.10 * Math.sin(t * 7.3) * Math.sin(t * 3.1) + 0.06 * Math.sin(t * 17.7) * Math.sin(t * 5.3);
-    const dim = (1 - 0.88 * m.asleep) * gone;
+    const dim = (1 - 0.92 * smooth(m.asleep, 0.3, 0.8)) * gone;
     const wound = 1 - clamp01(this.health);
     // By day the light has to stand against the sun; at night the same strength would only be white.
     this.glow.value = (0.9 + 1.7 * m.open + 2 * hurt + 1.0 * m.roar) * (1 + 0.8 * (1 - night)) * beat * gutter * dim;
     this.u.uInner.value = (0.35 + 1.0 * m.open + 1.2 * hurt + 0.6 * m.roar) * (1 + 1.4 * (1 - night)) * beat * gutter * dim;
     this.u.uCrack.value = (0.10 + 0.5 * wound + 0.35 * m.anger + 0.9 * hurt) * beat * dim * (0.6 + 0.4 * (1 - night));
+    this.u.uEdge.value = (0.05 + 0.05 * m.anger + 0.12 * m.open + 0.2 * hurt) * beat * dim * (1 + 0.8 * (1 - night));
     this.heart.position.copy(this.onBone('spine', this.tmp.copy(this.model.heartAt)));
     this.heart.quaternion.copy(this.pose.turn[this.bone.spine]);
     this.heart.scale.setScalar((0.9 + 0.14 * m.open + 0.1 * hurt) * (0.94 + 0.06 * beat));
     if (this.light) {
       this.light.color.copy(this.lightColor);
-      this.light.intensity = (0.35 + 10 * m.open + 4 * hurt + 5 * m.roar) * beat * gutter * dim * (this.group.parent && fade < 1 && this.under < 0.7 ? 1 : 0);
+      this.light.intensity = (0.35 + 2.4 * night + 10 * m.open + 4 * hurt + 5 * m.roar) * beat * gutter * dim * (this.group.parent && fade < 1 && this.under < 0.7 ? 1 : 0);
       this.body.localToWorld(this.onBone('spine', this.light.position.copy(this.model.heartAt).add(this.tmp.set(0.1, -1.2, 2.9))));
       if (this.light !== lamp) this.body.worldToLocal(this.light.position);
     }
@@ -468,7 +475,8 @@ export class BrookSpirit {
     const still = m.asleep > 0.6 ? 1 : 0.42 * (1 - m.roar);
     this.shook = ease(this.shook, still, still > this.shook ? 0.02 : 0.5, dt);
     this.u.uLoad.value = snowCover.value > 0 ? this.shook : 1;
-    this.u.uSoak.value.set(this.soak, m.asleep > 0.5 ? 0.7 : 1);
+    this.u.uSoak.value.set(this.soak, 1 - 0.5 * m.asleep);
+    this.u.uSleep.value = smooth(m.asleep, 0.3, 0.9);
   }
 
   /** The rods on its head are its mood; what is limp hangs behind its own movement. */
@@ -491,9 +499,11 @@ export class BrookSpirit {
     const lift = 0.35 + 0.55 * m.anger + 0.5 * m.roar + 0.8 * this.rooted;
     const mood = this.u.uMood.value;
     mood.x = 0.08 * Math.sin(t * 0.7);
-    mood.y = lift * (1 - m.asleep) + (this.rooted ? 0.5 * this.rooted : -1.9) * m.asleep - 1.2 * m.down;
+    // (Asleep straight up, as a pollard's crown is; they shiver without a wind before anything else moves.)
+    mood.y = THREE.MathUtils.lerp(lift, 0.9, smooth(m.asleep, 0.2, 0.7)) - 1.2 * m.down;
     mood.z = -2.3 * m.charge + 0.9 * m.down - 0.25 * m.anger;
-    mood.w = 0.10 * m.anger + 0.55 * m.roar + 0.25 * m.charge;
+    const stirs = this.asleep || this.rooted ? 0 : smooth(m.asleep, 0.35, 0.6) * (1 - smooth(m.asleep, 0.97, 1));
+    mood.w = 0.10 * m.anger + 0.55 * m.roar + 0.25 * m.charge + 0.7 * stirs;
     // Leaves: a few last yellow ones in winter, most of them in summer.
     const summer = clamp01((noonSunHeight(dayNow()) - 0.45) / 0.45); // the noon sun: 0.27 at midwinter, 1.09 at midsummer
     this.leaves = ease(this.leaves, Math.max(0.07 + 0.75 * summer, 0.95 * this.rooted), this.placed ? 0.6 : 1000, dt);
@@ -506,7 +516,7 @@ export class BrookSpirit {
     if (this.blink < -0.16) this.blink = 2.5 + Math.random() * 5;
     const shut = this.blink < 0 ? 1 : 0;
     const e = this.eyeU;
-    e.uOpen.value = ease(e.uOpen.value, (1 - m.asleep) * (1 - 0.6 * m.down) * (1 - shut) * (1 - this.fade), 22, dt);
+    e.uOpen.value = ease(e.uOpen.value, (1 - smooth(m.asleep, SLEEP.eyes[0], SLEEP.eyes[1])) * (1 - 0.6 * m.down) * (1 - shut) * (1 - this.fade), 22, dt);
     e.uGlow.value = (1.3 + 0.9 * m.anger + 1.5 * hurt + 1.5 * m.roar) * (1 + 0.7 * daylight());
     if (this.pose.watch) {
       const p = this.tmp.copy(this.pose.watch).sub(this.pose.at[this.bone.head]).applyQuaternion(this.q.copy(this.pose.turn[this.bone.head]).invert()).normalize();

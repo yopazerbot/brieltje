@@ -11,7 +11,7 @@
 // - A page's `sphit` (hit) only says which parts its ray met with which gun; every check is the server's, cheapest
 //   first: the shape, the sender a fighter, the gun carried and held (no rocket, no launcher), one clock per player at
 //   70 % of the gun's delay (a refused message spends it too), the parts within reach of the server's positions, the
-//   parts open or lit now (the simulation's own grace only). The damage is the gun's from shared/weapons.json, the name
+//   parts open, lit or not limp now (the simulation's own grace only; an arm's hits never cost it health). The damage is the gun's from shared/weapons.json, the name
 //   the session's. Blasts are the server's own (blast, from Game.blast).
 // - It sends `sp` to the pages within `wire.near` m of the grove and to the watch views (a change of mode to everyone),
 //   `spe` for one-shot effects, and `system` lines with a `code`. Names go out as data, for textContent.
@@ -59,23 +59,25 @@ function tuned(data, t) {
     d.health.per = k(d.health.per);
     d.shell.lightHp = d.shell.lightHp.map(k);
     d.shell.lightPer = d.shell.lightPer.map(k);
+    d.arms.hp = k(d.arms.hp);
+    d.arms.per = k(d.arms.per);
   }
   if (t.back) d.beaten.back = t.back;
   return d;
 }
 
 /**
- * A `sphit`'s `h`: 1 to MAX_PARTS pairs [part, hits], parts distinct whole numbers from 0 (the heart) to `lights`, hits
+ * A `sphit`'s `h`: 1 to MAX_PARTS pairs [part, hits], parts distinct whole numbers from 0 (the heart) to `most`, hits
  * whole numbers from 1, all hits together at most `pellets`. The pairs, or null.
  */
-export function readParts(h, lights, pellets) {
+export function readParts(h, most, pellets) {
   if (!Array.isArray(h) || h.length < 1 || h.length > MAX_PARTS) return null;
   const seen = new Set();
   let sum = 0;
   for (const pair of h) {
     if (!Array.isArray(pair) || pair.length !== 2) return null;
     const [part, n] = pair;
-    if (!Number.isInteger(part) || part < 0 || part > lights || seen.has(part)) return null;
+    if (!Number.isInteger(part) || part < 0 || part > most || seen.has(part)) return null;
     if (!Number.isInteger(n) || n < 1) return null;
     seen.add(part);
     sum += n;
@@ -98,7 +100,7 @@ export class BrookSpirit {
     this.rand = rand;
     this.s = newSpirit(this.d);
     this.at = 0; // the last step's time (ms)
-    this.shown = this.key(); // what the last `sp` showed: mode, act, lit lights, phase
+    this.shown = this.key(); // what the last `sp` showed: mode, act, lit lights, limp arms, phase
     this.shownMode = this.s.mode;
     this.sentAt = 0;
     this.clocks = new Map(); // session key -> when its next `sphit` may count (a reconnect keeps it)
@@ -115,7 +117,8 @@ export class BrookSpirit {
 
   key() {
     const s = this.s;
-    return `${s.mode}|${s.act}|${spiritWire(s).s[10]}|${s.phase}`;
+    const w = spiritWire(s).s;
+    return `${s.mode}|${s.act}|${s.since}|${w[10]}|${w[11]}|${s.phase}`;
   }
 
   /**
@@ -157,7 +160,7 @@ export class BrookSpirit {
     this.sync(now);
   }
 
-  /** `sp` on every change of mode, act or lit lights, and `wire.hz` times a second while awake. */
+  /** `sp` on every change of mode, act, lit lights or limp arms, and `wire.hz` times a second while awake. */
   sync(now) {
     const s = this.s;
     const key = this.key();
@@ -188,8 +191,11 @@ export class BrookSpirit {
   apply(events, now) {
     for (const e of events) {
       if (e.type === 'hit') this.strike(e, now);
-      else if (e.type === 'bolt') this.near({ t: 'spe', e: 'bolt', from: e.from, to: e.to, ms: e.ms });
-      else if (e.type === 'sweep') this.near({ t: 'spe', e: 'sweep', from: e.from, to: e.to });
+      else if (e.type === 'throw') this.near({ t: 'spe', e: 'throw', from: e.from, to: e.to, ms: e.ms });
+      else if (e.type === 'slam') this.near({ t: 'spe', e: 'slam', from: e.from, to: e.to });
+      else if (e.type === 'roots' || e.type === 'wave') this.near({ t: 'spe', e: e.type, from: e.from, to: e.to });
+      else if (e.type === 'crash') this.near({ t: 'spe', e: 'crash', x: e.x, z: e.z });
+      else if (e.type === 'limp') this.near({ t: 'spe', e: 'limp', i: e.arm });
       else if (e.type === 'light') this.near({ t: 'spe', e: 'light', i: e.i });
       else if (e.type === 'cap' || e.type === 'burst' || e.type === 'back') this.near({ t: 'spe', e: e.type });
       else if (e.type === 'beaten') this.beat(e, now);
@@ -209,7 +215,7 @@ export class BrookSpirit {
     const names = e.names.slice(0, this.d.beaten.names);
     this.beaten = { by: [...e.by], drop: { ...e.drop }, at: now };
     this.near({ t: 'spe', e: 'beaten', names });
-    if (names.length) this.game.broadcast({ t: 'system', text: `${names.join(', ')} sent the Brook Spirit back into the mist!`, code: 'spBeaten', args: { names } });
+    if (names.length) this.game.broadcast({ t: 'system', text: `${names.join(', ')} put the Brook Spirit back to sleep!`, code: 'spBeaten', args: { names } });
     this.onBeaten?.(this.beaten);
   }
 
@@ -221,12 +227,12 @@ export class BrookSpirit {
     const code = st.flying ? 'spFly' : Math.hypot(st.x - G.x, st.z - G.z) > G.leash ? 'spFar' : null;
     if (!code || now - (this.told.get(p) ?? -Infinity) < TOLD_MS) return;
     this.told.set(p, now);
-    const text = code === 'spFly' ? 'The mist swallows shots from the air. Fight it on foot.' : 'Too far away: your shots fade in the mist. Come closer, among the trees.';
+    const text = code === 'spFly' ? 'Shots from the air glance off the Brook Spirit. Fight it on foot.' : 'Too far away: your shots glance off its bark. Come closer, among the trees.';
     this.game.send(p.ws, { t: 'system', text, code });
   }
 
   /**
-   * A page says one shot of gun `m.w` hit the spirit's parts `m.h` ([part, hits], part 0 the heart, 1 to 8 a light).
+   * A page says one shot of gun `m.w` hit the spirit's parts `m.h` ([part, hits], part 0 the heart, 1 to 8 a light, 9 and 10 its arms).
    * Refused in silence unless it could be true (see the top of this file); the reason, for the tests: 'bad', 'who',
    * 'weapon', 'fast', 'far', 'shut', or what the simulation answered ('ok' when it counted). Never throws on any input.
    */
@@ -234,7 +240,7 @@ export class BrookSpirit {
     const g = this.game;
     if (!p || typeof name !== 'string' || !fin(now)) return 'bad';
     const spec = m && typeof m === 'object' ? g.weaponSpec(m.w) : null;
-    const parts = spec ? readParts(m.h, this.s.lights.length, spec.pellets) : null;
+    const parts = spec ? readParts(m.h, this.s.lights.length + this.s.arms.length, spec.pellets) : null;
     // One clock per player, at the pace of the gun the server has them hold (never the one a message names): whatever
     // follows, a message spends its tick.
     const key = typeof p.key === 'string' ? p.key : `n:${name}`;
@@ -251,7 +257,7 @@ export class BrookSpirit {
     const s = this.s;
     const st = p.state;
     for (const [part] of parts) {
-      const at = part === 0 ? s : s.lights[part - 1];
+      const at = s.lights[part - 1] ?? s; // the heart and the arms: where it stands
       if (Math.hypot(at.x - st.x, at.y - st.y, at.z - st.z) > this.d.heart.range) return 'far';
     }
     for (const [part] of parts) if (!spiritPart(s, part, now)) return 'shut';

@@ -31,6 +31,7 @@ export interface Strike {
 
 /** What it does, each 0..1 and eased by whoever sets it. */
 export interface Mood {
+  /** 1 one more old pollard on the bank: upright, one arm a root at its foot, the other a low bough. It gets up in stages (SLEEP) */
   asleep: number;
   /** Its bark plates open */
   open: number;
@@ -73,6 +74,7 @@ interface Limb {
 }
 
 const X = new THREE.Vector3(1, 0, 0);
+const Y = new THREE.Vector3(0, 1, 0);
 /** The plates' hinges run along the leaning front of the stem. */
 const HINGE = new THREE.Vector3(0, 2.1, 0.75).normalize();
 const clamp = THREE.MathUtils.clamp;
@@ -114,6 +116,20 @@ function turn(d0: THREE.Vector3, p0: THREE.Vector3, d1: THREE.Vector3, p1: THREE
   basis(m2, d1, p1);
   return out.setFromRotationMatrix(m2.multiply(m1.transpose()));
 }
+
+/**
+ * How it stands asleep, and which share of getting up each part takes (from 1 asleep to 0 up): first the bough comes
+ * loose and turns out to be an arm, then the stem leans out of the ground, then the club and the feet tear free.
+ */
+export const SLEEP = {
+  bough: [0.42, 0.86], stem: [0.12, 0.66], club: [0.04, 0.46], eyes: [0.5, 0.72],
+  pitch: -0.40, down: 0.78, back: 0.18, head: 0.42,
+  /** From its shoulder: the bough's end, and which way its crook points; the buried club */
+  hand: [1.55, 2.55, -0.45], crook: [0.7, -0.9, 0.15], root: [-0.10, -3.18, 0.10],
+  /** Its feet as roots: how far out and down */
+  feet: [1.28, 0.02],
+};
+const part = (asleep: number, k: number[]): number => smooth(asleep, k[0], k[1]);
 
 export class SpiritPose {
   /** Each bone's place and turn now, in the body's own space. */
@@ -192,7 +208,9 @@ export class SpiritPose {
     const t = this.time;
     const m = mood;
     const id = this.id;
-    const live = 1 - Math.max(m.asleep, 0.8 * m.down);
+    this.sleeps = m.asleep;
+    const up = part(m.asleep, SLEEP.stem); // 1: the stem still stands as a tree
+    const live = 1 - Math.max(up, 0.8 * m.down);
     const walks = m.asleep < 0.5 && this.sunk < 0.6;
 
     // ---- Its feet and hands on the ground.
@@ -229,9 +247,9 @@ export class SpiritPose {
     const sw = this.sway;
     const off = this.at[id.hips].copy(this.pivot[id.hips]);
     off.x += sw.x.step(clamp(wx, -0.6, 0.6) + body.x + 0.05 * Math.sin(t * 0.43) * live, dt);
-    off.y += sw.y.step(clamp(wy, -0.5, 0.5) + body.y + 0.03 * breath + 0.12 * m.roar - 0.62 * m.down - 0.55 * m.asleep - 0.22 * m.charge, dt) - this.sunk;
-    off.z += sw.z.step(clamp(wz, -0.6, 0.6) + body.z - 0.25 * m.roar + 0.1 * m.down, dt);
-    const pitch = sw.pitch.step(body.pitch - 0.5 * tall + 0.40 * m.down - 0.20 * m.asleep + 0.26 * m.charge + 0.02 * breath, dt);
+    off.y += sw.y.step(clamp(wy, -0.5, 0.5) + body.y + 0.03 * breath + 0.12 * m.roar - 0.62 * m.down - SLEEP.down * up - 0.22 * m.charge, dt) - this.sunk;
+    off.z += sw.z.step(clamp(wz, -0.6, 0.6) + body.z - 0.25 * m.roar + 0.1 * m.down + SLEEP.back * up, dt);
+    const pitch = sw.pitch.step(body.pitch - 0.5 * tall + 0.40 * m.down + SLEEP.pitch * up + 0.26 * m.charge + 0.02 * breath, dt);
     const roll = sw.roll.step(body.roll - clamp(wx, -0.5, 0.5) * 0.35 + 0.02 * Math.sin(t * 0.61) * live + 0.12 * m.down, dt);
     const shake = m.roar * Math.sin(t * 34) * 0.018;
     this.turn[id.hips].copy(this.euler(pitch * 0.35, body.yaw * 0.25, roll * 0.5));
@@ -247,7 +265,7 @@ export class SpiritPose {
       lp = clamp(-Math.atan2(p.y, Math.hypot(p.x, p.z)) - 0.30, -0.35, 0.5);
     }
     const hy = this.headYaw.step(ly * live, dt);
-    const hp = this.headPitch.step(lp * live + body.head - 0.30 * m.roar + 0.35 * m.asleep + 0.45 * m.down + 0.30 * m.charge, dt);
+    const hp = this.headPitch.step(lp * live + body.head - 0.30 * m.roar + SLEEP.head * up + 0.45 * m.down + 0.30 * m.charge, dt);
     const hr = this.headRoll.step((0.16 * Math.sin(t * 0.29) * (1 - m.anger) - 0.10 * hy) * live + 0.2 * m.down, dt);
     this.hang(id.head, id.chest, this.euler(hp, hy * 0.85 + shake * 2, hr));
 
@@ -300,7 +318,7 @@ export class SpiritPose {
         break;
       }
       case 'roots':
-        b.y = 0.42 * up - 0.75 * hit;
+        b.y = 0.10 * up - 0.75 * hit; // (tall by leaning back: its feet stay down)
         b.z = -0.5 * up + 0.45 * hit;
         b.pitch = -0.36 * up + 0.42 * hit;
         b.head = 0.2 * hit;
@@ -398,11 +416,17 @@ export class SpiritPose {
     let follow = 0; // how much the hand goes with the forearm
 
     if (arm) {
-      // Asleep: folded down against the stem, as two more roots of it.
-      if (m.asleep > 0) {
-        this.aim.set(side * 0.98, 0.02 - this.sunk, side < 0 ? 0.42 : 0.55); // (its club and its fingers in the ground)
-        wrist.lerp(this.aim, m.asleep);
-        this.pole.lerp(this.tmp2.set(side * 0.45, 0, -1), m.asleep).normalize();
+      // Asleep: the club straight down along the stem, its root ball in the ground; the hand up and out, a low bough.
+      const sleeps = part(m.asleep, side < 0 ? SLEEP.club : SLEEP.bough);
+      if (sleeps > 0) {
+        const o = side < 0 ? SLEEP.root : SLEEP.hand;
+        this.aim.set(root.x + o[0], root.y + o[1], root.z + o[2]);
+        wrist.lerp(this.aim, sleeps);
+        if (side < 0) this.pole.lerp(this.tmp2.set(-0.5, 0, 1), sleeps).normalize();
+        else {
+          this.pole.lerp(this.tmp2.set(SLEEP.crook[0], SLEEP.crook[1], SLEEP.crook[2]), sleeps).normalize();
+          follow = sleeps;
+        }
       }
       // Brought down: it lies on its forearms.
       if (m.down > 0) {
@@ -431,7 +455,10 @@ export class SpiritPose {
         wrist.lerp(this.aim, limp);
         follow = Math.max(follow, limp);
       }
-    } else if (m.asleep > 0) wrist.lerp(this.aim.copy(l.end).setY(l.end.y - this.sunk - 0.25), m.asleep);
+    } else {
+      const roots = part(m.asleep, SLEEP.club);
+      if (roots > 0) wrist.lerp(this.aim.set(side * SLEEP.feet[0], SLEEP.feet[1] - this.sunk, l.end.z), roots);
+    }
 
     // Two stiff pieces between the shoulder and the wrist.
     const d = this.tmp.copy(wrist).sub(root);
@@ -453,11 +480,12 @@ export class SpiritPose {
     this.at[bh].copy(wrist);
     this.handQ.copy(this.standQ);
     if (follow > 0) this.handQ.slerp(this.turn[bl], follow);
-    if (m.asleep > 0) this.handQ.slerp(q2.setFromAxisAngle(X, 0.35), m.asleep);
+    if (!arm && m.asleep > 0) this.handQ.slerp(q2.setFromAxisAngle(Y, side * 0.9), part(m.asleep, SLEEP.club));
     this.turn[bh].copy(this.handQ);
     if (bg >= 0) this.hang(bg, bh, this.grip(w));
   }
 
+  private sleeps = 0;
   private d = new THREE.Vector3();
   private sub(a: THREE.Vector3, b: THREE.Vector3): THREE.Vector3 {
     return this.d.copy(a).sub(b);
@@ -468,7 +496,9 @@ export class SpiritPose {
     const s = this.strike;
     let k = 0;
     if (s?.kind === 'throw') k = smooth(w, 0.16, 0.36) * (1 - smooth(w, 0.97, 1.02));
+    if (s?.kind === 'rain') k = -0.35 * smooth(w, 0.3, 0.8) * (1 - smooth(w, 1.2, 1.8));
     if (s?.kind === 'roots') k = -0.5 * smooth(w, 0.9, 1) * (1 - smooth(w, 1.8, 2.4));
+    k += 0.7 * part(this.sleeps, SLEEP.bough) * (1 - Math.min(1, Math.abs(k))); // (asleep: a knot at a branch's end, no hand)
     return q1.setFromAxisAngle(X, 0.95 * k);
   }
 }

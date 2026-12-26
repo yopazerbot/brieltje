@@ -23,6 +23,10 @@ export function spiritUniforms() {
     uInner: { value: 1 },
     /** 0..1: light in the furrows */
     uCrack: { value: 0 },
+    /** Its light on the edges of the bark round the cracks */
+    uEdge: { value: 0 },
+    /** 1 asleep: old weathered bark like any tree's, without the wet dark and pale of the woken one */
+    uSleep: { value: 0 },
     /** Seconds */
     uTime: { value: 0 },
     /** Its own wet: up to which height (m, as modelled), and how wet */
@@ -69,7 +73,7 @@ export function woodMaterial(maps: SpiritMaps, u: SpiritUniforms, fine: boolean)
   m.envMapIntensity = fine ? 0.8 : 0.4;
   m.color.setRGB(0.52, 0.49, 0.45); // as dark as the trunks round it: it has stood in the wet for years
   m.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { uLight: u.uLight, uInner: u.uInner, uCrack: u.uCrack, uTime: u.uTime, uSoak: u.uSoak, uRain: u.uRain });
+    Object.assign(shader.uniforms, { uLight: u.uLight, uInner: u.uInner, uCrack: u.uCrack, uEdge: u.uEdge, uSleep: u.uSleep, uTime: u.uTime, uSoak: u.uSoak, uRain: u.uRain });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>${PLACE}`)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMade = (bindMatrix * vec4(position, 1.0)).xyz;');
@@ -78,6 +82,8 @@ export function woodMaterial(maps: SpiritMaps, u: SpiritUniforms, fine: boolean)
         uniform vec3 uLight;
         uniform float uInner;
         uniform float uCrack;
+        uniform float uEdge;
+        uniform float uSleep;
         uniform float uTime;
         uniform vec2 uSoak;
         uniform float uRain;
@@ -85,7 +91,13 @@ export function woodMaterial(maps: SpiritMaps, u: SpiritUniforms, fine: boolean)
         ${NOISE}`)
       .replace('#include <map_fragment>', `#include <map_fragment>
         spiritLit = max(sampledDiffuseColor.a * 2.0 - 1.03, 0.0); // (compressed: a little over nothing is nothing)
-        diffuseColor.a = opacity;`)
+        diffuseColor.a = opacity;
+        {
+          // Wet dark hollows against pale split wood: what is dark goes darker, what is pale paler.
+          float l = dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15));
+          diffuseColor.rgb *= mix(mix(0.55, 0.95, uSleep), mix(1.5, 0.9, uSleep), smoothstep(0.02, 0.16, l));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(l) * vec3(0.98, 0.93, 0.82), 0.45 * uSleep);
+        }`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         {
           // Wet: from the brook, up to where it stood in it, and from the rain; what drains stays wettest.
@@ -107,6 +119,9 @@ export function woodMaterial(maps: SpiritMaps, u: SpiritUniforms, fine: boolean)
           float deep = length((vMade - vec3(0.02, 2.46, 0.02)) * vec3(0.9, 0.62, 0.9));
           float furrow = smoothstep(0.50, 0.24, texture2D(aoMap, vAoMapUv).r) * smoothstep(0.40, 0.78, live) * smoothstep(1.35, 0.7, deep);
           totalEmissiveRadiance += uLight * furrow * uCrack * 0.5;
+          // What gets out through the cracks catches the edges of the bark near them.
+          float edge = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 3.0);
+          totalEmissiveRadiance += uLight * edge * (0.25 + live) * smoothstep(2.3, 0.7, deep) * uEdge;
         }`);
   };
   m.customProgramCacheKey = () => `spirit-wood-${fine ? 1 : 0}`;
@@ -155,7 +170,7 @@ export function hairMaterial(u: SpiritUniforms): THREE.MeshStandardMaterial {
           for (int k = 0; k < 4; k++) p += normalize(d0 + pull * t * (float(k) + 0.5) * 0.25 * 2.0);
           at = root + p * len * 0.25;
         } else at = root + (len > 0.0 ? off * (len / max(length(off), 1e-5)) : vec3(0.0));
-        if (len > 0.0) at += normal * uThick * (1.0 - 0.5 * t);
+        if (len > 0.0) at += normal * uThick * (rod ? 1.0 - 0.1 * t : 0.7);
         vec4 skinVertex = vec4(at, 1.0);
         vec4 skinned = boneMatX * skinVertex * skinWeight.x + boneMatY * skinVertex * skinWeight.y;
         transformed = (bindMatrixInverse * skinned).xyz;`);

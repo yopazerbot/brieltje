@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import DATA from '../../shared/brookSpirit.json';
 import {
   actLength,
-  blastSpirit, hurtSpirit, lightsOf, newSpirit, readSpirit, spiritLook, spiritPart, spiritView, stepSpirit,
-  type SpiritData, type SpiritEvent, type SpiritState, type SpiritTrunk, type SpiritView,
+  blastSpirit, CLUB, HAND, hurtSpirit, lightsOf, newSpirit, readSpirit, spiritLook, spiritPart, spiritView, stepSpirit,
+  type SpiritData, type SpiritEvent, type SpiritKind, type SpiritState, type SpiritTrunk, type SpiritView,
 } from '../../shared/brookSpirit.mjs';
 import { trunkRadius, type TreeSpot } from '../../shared/trees.mjs';
 import type { Target } from '../controls/aimAssist';
@@ -12,21 +12,25 @@ import { paintball } from '../paintball';
 import { key, type Control } from '../shortcuts';
 import { SpiritLine, type SpiritTone } from '../ui/spiritLine';
 import { gunModel, gunsReady, SPECS, type WeaponId } from '../weapon';
-import { BrookSpirit, loadBrookSpirit, prepareSpiritLight, spiritLightFits, type SpiritTell, type SpiritThud, type StrikeKind } from './brookSpirit';
+import { BrookSpirit, loadBrookSpirit, prepareSpiritLight, spiritLightFits, type SpiritTell, type SpiritThud } from './brookSpirit';
 import { daylight } from './daylight';
 import { hitBoxMaterial } from './hitBox';
 import type { Prism } from './houseData';
-import { SpiritFx } from './spiritFx';
+import { snowCover } from './snowCover';
+import type { SnowPrints } from './snowPrints';
+import { SpiritFx, type FxPose } from './spiritFx';
 import { SpiritSign } from './spiritSign';
 import { SpiritSound, type SpiritCue } from './spiritSound';
+import type { Splashes } from './splashes';
+import { waterLevel } from './water';
 
 /**
  * The Brook Spirit's fight on the page: the creature in the wood by the brook (world/brookSpirit.ts draws it), its
  * hit boxes, its lights among the trees, its tells and pools (world/spiritFx.ts), the sign on the lane, its sound
  * (world/spiritSound.ts) and its one line (ui/spiritLine.ts). Two runners, one picture:
  * - Alone, the page runs the fight (shared/brookSpirit.mjs) with you as its only fighter while you are armed, on
- *   foot and near: its hits hurt you here (main.ts soloHurt), your shots and blasts hurt it here. Beaten, it leaves
- *   the grenade launcher lying where it came apart; walk into it to take it.
+ *   foot and near: its hits hurt you here (main.ts soloHurt), your shots and blasts hurt it here. Beaten, it takes root
+ *   as a willow with the grenade launcher at its foot; walk into it to take it.
  * - Together the server runs it: the page only draws what `sp` and `spe` say (smoothed between the five `sp` a
  *   second), and tells the server which parts each of your shots hit (`sphit`). It never decides a hit's effect.
  *   Its launcher too is the server's (server/spiritLauncher.mjs): drawn lying where `sgl` and `welcome.spirit.gl` say,
@@ -48,8 +52,17 @@ const LINE_NEAR = 60;
 const MAKE = 400;
 const SHOW = 260;
 const HIDE = 290;
-/** m: its shell's hit box while the shell is shut (world/brookSpirit.ts SHELL): shots stop on it and make it flare */
-const SHELL_R = 3.3;
+/**
+ * Its hit boxes (m), as it is drawn: the stem stops shots (part -1: bark flies, nothing counts), its open light sticks
+ * out of the stem's front by FORWARD so it is hit from the front and the sides, never through its back.
+ */
+const STEM = { r: 0.72, high: 3.5 };
+const HEAD_R = 0.8;
+const FORWARD = 0.42;
+/** rad/s its body turns at most */
+const TURNS = 2.4;
+/** Which way it faces asleep: over the brook, to the path */
+const REST_YAW = 1.75;
 /** s a launcher's line stays */
 const SAY = 4.5;
 
@@ -70,6 +83,9 @@ export interface SpiritHost {
   hurt: (damage: number, x: number, z: number) => void;
   /** It came down hard near you: the view shakes a little (0..1) */
   shake: (strength: number) => void;
+  /** Rings and spray where it steps in the brook, prints where it steps in the snow */
+  splashes: Splashes;
+  prints: SnowPrints;
   /** Alone: a hit of yours counted (the hit marker) */
   marker: () => void;
   /** The grenade launcher into your hands with `n` grenades (0: out of them) */
@@ -98,8 +114,10 @@ export interface SpiritMe {
 
 const HEART_PARTS = new Set(['open', 'stun']);
 const UNDER = new Set(['sink', 'under', 'rise']);
-/** How its body does each attack of the fight (world/spiritPose.ts) */
-const STRIKES: Record<string, StrikeKind> = { sweep: 'slam', bolt: 'throw', pool: 'roots' };
+/** Its arms' parts in a hit (shared/brookSpirit.mjs): after the heart and the lights */
+const ARM = SPIRIT.lights.length + 1;
+const UP = new THREE.Vector3(0, 1, 0);
+const KINDS = new Set<string>(['slam', 'throw', 'roots', 'wave', 'charge', 'rain']);
 
 /** Whether the heart takes hits in view `v` (the server's rule, shared/brookSpirit.mjs heartOpen, without the grace). */
 function heartOpenIn(v: SpiritView): boolean {
@@ -109,12 +127,27 @@ function heartOpenIn(v: SpiritView): boolean {
   return false;
 }
 
+const smooth = (x: number): number => {
+  const k = Math.min(1, Math.max(0, x));
+  return k * k * (3 - 2 * k);
+};
 const bits = (m: number) => {
   let n = 0;
   for (let i = 0; i < 8; i++) n += (m >> i) & 1;
   return n;
 };
 const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+/** A place [x, z] on the ground from a message, or null. */
+const place = (o: unknown): { x: number; z: number } | null => {
+  const p = o as { x?: unknown; z?: unknown } | null;
+  return p && typeof p === 'object' && fin(p.x) && fin(p.z) && Math.abs(p.x) < 1e5 && Math.abs(p.z) < 1e5 ? { x: p.x, z: p.z } : null;
+};
+/** The ends of its roots' or its wave's lines from a message: one to three, each within its own reach of `from`. */
+const ends = (o: unknown, from: { x: number; z: number }): [number, number][] | null => {
+  if (!Array.isArray(o) || o.length < 1 || o.length > 3) return null;
+  const out = o.map((q) => (Array.isArray(q) && q.length === 2 && fin(q[0]) && fin(q[1]) && Math.hypot(q[0] - from.x, q[1] - from.z) < 40 ? ([q[0], q[1]] as [number, number]) : null));
+  return out.every((q) => q !== null) ? (out as [number, number][]) : null;
+};
 const spot = (o: unknown): { x: number; y: number; z: number } | null => {
   const p = o as { x?: unknown; y?: unknown; z?: unknown } | null;
   return p && typeof p === 'object' && fin(p.x) && fin(p.y) && fin(p.z) && [p.x, p.y, p.z].every((v) => Math.abs(v) < 1e5) ? { x: p.x, y: p.y, z: p.z } : null;
@@ -146,11 +179,11 @@ export class SpiritFight {
   private readonly trunks: SpiritTrunk[];
   private readonly lightSpots = lightsOf(SPIRIT);
   readonly heartBox: THREE.Mesh;
-  /**
-   * While its shell is shut: shots stop on it (part -1) and it flares where they land; one with a lit light behind it
-   * on its line goes on to that light (lightBehind)
-   */
-  readonly shellBox: THREE.Mesh;
+  /** Its stem and its head: shots stop on them (part -1) */
+  readonly stemBox: THREE.Mesh;
+  readonly headBox: THREE.Mesh;
+  /** Its arms, two pieces each (parts ARM + CLUB and ARM + HAND while they can be hit, else -1) */
+  readonly armBoxes: THREE.Mesh[];
   /** Its light, in the scene from the start on a graphics card (null on a chip it does not suit) */
   private readonly lamp: THREE.PointLight | null;
   private readonly lit: boolean;
@@ -158,12 +191,22 @@ export class SpiritFight {
   quiet = false;
   readonly lightBoxes: THREE.Mesh[];
   private heart = new THREE.Vector3();
+  private readonly fxPose: FxPose = { heart: this.heart, fx: 0, fz: 1, hold: new THREE.Vector3(), held: 0, tint: new THREE.Color(0.45, 1, 0.62) };
+  /** Which way it is drawn facing; NaN: not drawn yet */
+  private yaw = NaN;
+  /** When it fell asleep, was beaten, woke (s on the fight's clock) */
+  private since = 0;
+  private later: { at: number; run: () => void }[] = [];
+  private knocked = 0;
+  private watched = new THREE.Vector3();
+  private a = new THREE.Vector3();
+  private b = new THREE.Vector3();
   private readonly tell: SpiritTell = { kind: 'slam', at: new THREE.Vector3(), left: 0, len: 1 };
-  private prev: { mode: string; act: string; lights: number; hp: number; pools: number; hurtAt: number } | null = null;
+  private prev: { mode: string; act: string; phase: number; lights: number; limp: number; hurtAt: number } | null = null;
   private lastShot: THREE.Vector3 | null = null;
   private pending = new Map<WeaponId, Map<number, number>>();
   private flushing = false;
-  /** The launcher lying where it came apart (together: where the server says) */
+  /** The launcher lying at its foot (together: where the server says) */
   drop: { x: number; y: number; z: number; until: number; group: THREE.Group } | null = null;
   private says: { text: string; until: number }[] = [];
   /** Together: the grenades of the launcher the server says you hold, or null */
@@ -183,10 +226,14 @@ export class SpiritFight {
     const g = SPIRIT.grove;
     const reach = g.leash + 10;
     this.trunks = host.trees.filter((tr) => Math.hypot(tr.x - g.x, tr.z - g.z) <= reach).map((tr) => ({ x: tr.x, z: tr.z, r: trunkRadius(tr.h) }));
-    this.fx = new SpiritFx(SPIRIT, this.lightSpots, host.ground);
+    this.fx = new SpiritFx(SPIRIT, this.lightSpots, host.ground, this.trunks);
+    this.fx.onLand = (at) => {
+      this.sound.cue('land', at);
+      this.quake(at, 16, 0.35);
+    };
     this.fx.group.visible = false;
     host.scene.add(this.fx.group);
-    // The hit boxes: the open heart and each lit light (the look's own meshes take no rays).
+    // The hit boxes: the open heart, each lit light, its stem, head and arms (the look's own meshes take no rays).
     const ball = new THREE.SphereGeometry(1, 12, 8);
     this.heartBox = new THREE.Mesh(ball, hitBoxMaterial);
     this.heartBox.scale.setScalar(SPIRIT.heart.r);
@@ -199,11 +246,18 @@ export class SpiritFight {
       m.visible = false;
       return m;
     });
-    this.shellBox = new THREE.Mesh(ball, hitBoxMaterial);
-    this.shellBox.scale.setScalar(SHELL_R);
-    this.shellBox.userData.spirit = -1;
-    this.shellBox.visible = false;
-    host.scene.add(this.heartBox, this.shellBox, ...this.lightBoxes);
+    const box = (g: THREE.BufferGeometry, part: number): THREE.Mesh => {
+      const m = new THREE.Mesh(g, hitBoxMaterial);
+      m.userData.spirit = part;
+      m.visible = false;
+      return m;
+    };
+    this.stemBox = box(new THREE.CylinderGeometry(STEM.r, STEM.r * 0.85, STEM.high, 10), -1);
+    this.headBox = box(ball, -1);
+    this.headBox.scale.setScalar(HEAD_R);
+    const piece = new THREE.CylinderGeometry(SPIRIT.arms.r, SPIRIT.arms.r, 1, 8);
+    this.armBoxes = [0, 1, 2, 3].map(() => box(piece, -1));
+    host.scene.add(this.heartBox, this.stemBox, this.headBox, ...this.armBoxes, ...this.lightBoxes);
     this.lit = spiritLightFits(host.renderer);
     this.lamp = this.lit ? prepareSpiritLight(host.scene) : null;
     const s = SPIRIT.sign;
@@ -317,6 +371,8 @@ export class SpiritFight {
       const dt = Math.max(0.05, (now - old.at) / 1000);
       this.wireVel.set(v.x - old.x, 0, v.z - old.z).divideScalar(dt);
       if (v.act !== 'drift' || this.wireVel.length() > 4) this.wireVel.set(0, 0, 0);
+      // It runs in a straight line and gets there when its time is up.
+      if (v.act === 'run' && v.ms > 30) this.wireVel.set(v.tx - v.x, 0, v.tz - v.z).divideScalar(v.ms / 1000).clampLength(0, 12);
     } else this.wireVel.set(0, 0, 0);
     v.hurtAt = this.hurtAt;
     this.wire = v;
@@ -327,21 +383,90 @@ export class SpiritFight {
   private effect(m: Record<string, unknown>): void {
     const time = this.now / 1000;
     switch (m.e) {
-      case 'bolt': {
+      case 'throw': {
         const from = spot(m.from);
         const to = spot(m.to);
         if (!from || !to || !fin(m.ms) || m.ms < 0 || m.ms > 10000) return;
-        this.fx.flight(this.look ? this.heart : new THREE.Vector3(from.x, from.y, from.z), to, m.ms, time);
-        this.sound.cue('land', to, 1);
+        this.thrown(from, to, m.ms, time);
         return;
       }
+      case 'slam': {
+        const from = place(m.from);
+        const to = place(m.to);
+        if (from && to && Math.hypot(to.x - from.x, to.z - from.z) < 40) this.fx.slam(from, to, time);
+        return;
+      }
+      case 'roots':
+      case 'wave': {
+        const from = place(m.from);
+        const to = from && ends(m.to, from);
+        if (from && to) this.ran(m.e, from, to, time);
+        return;
+      }
+      case 'crash': {
+        const at = place(m);
+        if (at) this.crashed(at, time);
+        return;
+      }
+      case 'limp':
+        if (m.i === CLUB || m.i === HAND) this.gaveWay(m.i, time);
+        return;
       case 'cap':
         this.capped();
         return;
       default:
-        // 'sweep', 'light', 'burst', 'beaten', 'back': drawn from the state (`sp`) as it changes.
+        // 'light', 'burst', 'beaten', 'back': drawn from the state (`sp`) as it changes.
         return;
     }
+  }
+
+  // ---- What the fight made happen, drawn and heard (alone and together alike).
+
+  private thrown(from: { x: number; y: number; z: number }, to: { x: number; y: number; z: number }, ms: number, time: number): void {
+    const hand = this.look ? this.look.handWorld(true, this.a) : this.a.set(from.x, from.y, from.z);
+    this.fx.thrown(hand, to, ms, time);
+  }
+
+  private ran(kind: 'roots' | 'wave', from: { x: number; z: number }, to: [number, number][], time: number): void {
+    const at = { x: from.x, y: this.host.ground(from.x, from.z) + 0.5, z: from.z };
+    if (kind === 'roots') {
+      this.fx.roots(from, to, time);
+      const far = Math.max(...to.map(([x, z]) => Math.hypot(x - from.x, z - from.z)));
+      this.sound.cue('crack', at, far / SPIRIT.attacks.roots.speed);
+    } else {
+      this.fx.wave(from, { x: to[0][0], z: to[0][1] }, time);
+      this.sound.cue('wave', at);
+      const w = waterLevel(from.x, from.z);
+      for (let i = 0; i < 5; i++) this.host.splashes.plunge(from.x + (Math.random() - 0.5) * 3, from.z + (Math.random() - 0.5) * 3, w ?? at.y - 0.4, 8);
+    }
+  }
+
+  private crashed(at: { x: number; z: number }, time: number): void {
+    const p = this.look?.group.position ?? this.heart;
+    const d = Math.hypot(at.x - p.x, at.z - p.z) || 1;
+    this.fx.crash(at.x, at.z, (at.x - p.x) / d, (at.z - p.z) / d, snowCover.value, time);
+    this.a.set(at.x, this.host.ground(at.x, at.z) + 2, at.z);
+    this.sound.cue('crash', this.a);
+    this.look?.hurt(1.5, this.a);
+    this.quake(this.a, 26, 0.5);
+  }
+
+  /** An arm gives way: it hangs. */
+  private gaveWay(arm: number, time: number): void {
+    if (!this.look) return;
+    const at = this.look.pointWorld(arm === CLUB ? 'foreL' : 'foreR', this.elbow(arm, this.a));
+    for (let i = 0; i < 3; i++) this.fx.chips(at, Math.random() - 0.5, Math.random() - 0.5, 4, time);
+    this.sound.cue('snap', at);
+    this.look.hurt(1, at);
+  }
+  private elbow(arm: number, out: THREE.Vector3): THREE.Vector3 {
+    return arm === CLUB ? out.set(-2.36, 2.08, 0.5) : out.set(2.52, 2.22, 0.32);
+  }
+
+  /** The ground shakes under you: `most` close by, nothing past `far` m. */
+  private quake(at: { x: number; z: number }, far: number, most: number): void {
+    const near = 1 - Math.hypot(at.x - this.meAt.x, at.z - this.meAt.z) / far;
+    if (near > 0) this.host.shake(near * most);
   }
 
   private capped(): void {
@@ -351,19 +476,21 @@ export class SpiritFight {
 
   /** One pellet or bullet of yours hit part `part` (weapon.ts onSpiritHit). */
   shot(part: number, point: THREE.Vector3, w: WeaponId): void {
-    this.fx.burst(point, 'glint', this.now / 1000);
     this.lastShot = point.clone();
-    if (part === -1) {
-      this.look?.hurt(0.35, point); // on the shut shell: it flares there, nothing counts
-      // A lit light behind it on the shot's line: the shot goes on through the storm to it (a shell that stopped
-      // shots at the lights behind it only sent players walking round it).
-      const i = this.lightBehind(point);
-      if (i < 0) return;
-      part = i + 1;
-      point = this.lightBoxes[i].position.clone();
-      this.fx.burst(point, 'glint', this.now / 1000);
+    const time = this.now / 1000;
+    if (part === 0 || (part > 0 && part < ARM)) this.fx.burst(point, 'glint', time);
+    else {
+      // Its bark: chips fly off back the way the shot came (paint sticks instead), a knock. On its stem nothing counts.
+      const d = Math.hypot(this.eye.x - point.x, this.eye.z - point.z) || 1;
+      if (!paintball.on) this.fx.chips(point, (this.eye.x - point.x) / d, (this.eye.z - point.z) / d, part > 0 ? 1.5 : 1, time);
+      if (time > this.knocked + 0.07 || time < this.knocked) {
+        this.knocked = time;
+        this.sound.cue('knock', point);
+      }
+      this.look?.hurt(part > 0 ? 0.14 : 0.05, point);
+      if (part === -1) return;
     }
-    if (!Number.isInteger(part) || part < 0 || part > this.lightSpots.length || this.last.absent) return;
+    if (!Number.isInteger(part) || part < 0 || part > ARM + HAND || this.last.absent) return;
     const spec = SPECS[w];
     if (!spec || spec.rocket || spec.lob || spec.body <= 0) return;
     if (!this.together) {
@@ -382,50 +509,8 @@ export class SpiritFight {
     }
   }
 
-  /**
-   * The lit light (its index) that a shot stopped on the shell at `at` would have gone on to: the nearest whose hit box
-   * the line from your eye through `at` passes through beyond the shell, within the heart's range, with no trunk of the
-   * grove in between; -1 for none.
-   */
-  private lightBehind(at: THREE.Vector3): number {
-    const dir = this.dir.copy(at).sub(this.eye);
-    const from = dir.length();
-    if (from < 1e-3) return -1;
-    dir.divideScalar(from);
-    let best = -1;
-    let bestT = Infinity;
-    this.lightBoxes.forEach((b, i) => {
-      if (!b.visible) return;
-      const c = b.position;
-      const t = (c.x - this.eye.x) * dir.x + (c.y - this.eye.y) * dir.y + (c.z - this.eye.z) * dir.z;
-      if (t <= from || t > SPIRIT.heart.range || t >= bestT) return;
-      const px = this.eye.x + dir.x * t - c.x;
-      const py = this.eye.y + dir.y * t - c.y;
-      const pz = this.eye.z + dir.z * t - c.z;
-      if (px * px + py * py + pz * pz > SPIRIT.light.r * SPIRIT.light.r) return;
-      // A trunk between the shell and the light stops it (seen from above: the line past the trunk's circle), not the
-      // light's own tree, which it hangs in front of.
-      const ax = at.x;
-      const az = at.z;
-      const ex = this.eye.x + dir.x * t - ax;
-      const ez = this.eye.z + dir.z * t - az;
-      const l2 = ex * ex + ez * ez || 1;
-      const own = SPIRIT.lights[i].tree;
-      const blocked = this.trunks.some((tr) => {
-        if (Math.hypot(tr.x - own[0], tr.z - own[1]) < 0.2) return false;
-        const u = Math.max(0, Math.min(1, ((tr.x - ax) * ex + (tr.z - az) * ez) / l2));
-        return Math.hypot(ax + ex * u - tr.x, az + ez * u - tr.z) < tr.r;
-      });
-      if (blocked) return;
-      best = i;
-      bestT = t;
-    });
-    return best;
-  }
-
-  /** Where your eye was at the last frame (for a shot's line through the shell) */
+  /** Where your eye was at the last frame: which way chips fly */
   private eye = new THREE.Vector3();
-  private dir = new THREE.Vector3();
 
   private flush(): void {
     this.flushing = false;
@@ -456,16 +541,18 @@ export class SpiritFight {
     for (const e of ev) {
       if (e.type === 'hit') {
         if (e.name === ME) this.host.hurt(e.damage, e.x, e.z);
-      } else if (e.type === 'bolt') {
-        this.fx.flight(this.look ? this.heart : new THREE.Vector3(e.from.x, e.from.y, e.from.z), e.to, e.ms, time);
-        this.sound.cue('land', e.to, 1);
-      } else if (e.type === 'cap') this.capped();
+      } else if (e.type === 'throw') this.thrown(e.from, e.to, e.ms, time);
+      else if (e.type === 'slam') this.fx.slam(e.from, e.to, time);
+      else if (e.type === 'roots' || e.type === 'wave') this.ran(e.type, e.from, e.to, time);
+      else if (e.type === 'crash') this.crashed(e, time);
+      else if (e.type === 'limp') this.gaveWay(e.arm, time);
+      else if (e.type === 'cap') this.capped();
       else if (e.type === 'beaten') this.leave(e.drop);
     }
   }
 
   /**
-   * Beaten, it leaves the grenade launcher lying where it came apart, on a low glowing ring, for `ms` (together where
+   * Beaten, it leaves the grenade launcher lying at its foot, on a low glowing ring, for `ms` (together where
    * the server says: on the ground there, or on the floor it fell on when that is higher).
    */
   private leave(at: { x: number; y: number; z: number }, ms = SPIRIT.launcher.lie * 1000): void {
@@ -618,29 +705,34 @@ export class SpiritFight {
       const L = spiritLook(v, now, SPIRIT);
       if (look) {
         look.group.position.set(L.x, this.host.ground(L.x, L.z) + SPIRIT.up, L.z);
-        look.group.rotation.y = L.facing;
+        this.face(look, v, L.facing, dt);
         look.open = L.open;
         look.shield = L.shield;
         look.anger = L.anger;
-        look.fade = L.fade;
-        this.pose(look, v, now);
+        this.pose(look, v, now, L.fade, dt);
         look.ground = this.host.ground(L.x, L.z);
         look.update(dt, camera);
         look.heartWorld(this.heart);
-        look.group.visible = L.fade < 0.999;
       } else this.heart.set(L.x, L.y, L.z);
       this.transitions(v, now);
-    } else this.prev = null;
-    this.fx.update(dt, show ? v : null, now, time, this.heart, show && dist < 140, day);
+      const due = this.later.filter((q) => time >= q.at);
+      if (due.length) this.later = this.later.filter((q) => time < q.at);
+      for (const q of due) q.run();
+    } else {
+      this.prev = null;
+      this.yaw = NaN;
+      this.later.length = 0;
+    }
+    const q = this.fxPose;
+    q.fx = Math.sin(look?.group.rotation.y ?? 0);
+    q.fz = Math.cos(look?.group.rotation.y ?? 0);
+    this.fx.update(dt, show ? v : null, now, time, q, show && dist < 140, day, this.eye);
 
     // The hit boxes: the heart while it can be hit (alone the fight's own rule, with its grace), each lit light.
     const heartOn = !!v && show && (together ? heartOpenIn(v) : spiritPart(this.sim, 0, this.clock) !== null);
     this.heartBox.visible = heartOn;
-    if (heartOn) this.heartBox.position.copy(this.heart);
-    // Its shut shell: shots stop on it (as on the drawn storm round it), never on a lit light's line behind it alone.
-    const shellOn = !!v && show && v.lights !== 0 && !!look && look.group.visible;
-    this.shellBox.visible = shellOn;
-    if (shellOn) this.shellBox.position.copy(look!.group.position);
+    if (heartOn) this.heartBox.position.copy(this.heart).add(this.a.set(q.fx * FORWARD, 0, q.fz * FORWARD));
+    this.boxes(show && look?.group.visible ? look : null, v);
     this.lightBoxes.forEach((b, i) => {
       const lit = !!v && show && ((v.lights >> i) & 1) === 1;
       b.visible = lit;
@@ -650,7 +742,7 @@ export class SpiritFight {
     // Its sound, from where it is drawn.
     const awake = !!v && (v.mode === 'fight' || v.mode === 'mend');
     const camDist = v ? camera.position.distanceTo(this.heart) : Infinity;
-    this.sound.update(camDist, this.heart.x, this.heart.y, this.heart.z, awake, v ? spiritLook(v, now, SPIRIT).anger : 0, show && !!v && v.mode !== 'gone' && v.mode !== 'apart');
+    this.sound.update(camDist, this.heart.x, this.heart.y, this.heart.z, awake, v ? spiritLook(v, now, SPIRIT).anger : 0, show && !!v && v.mode !== 'gone');
     if (v && show) this.pingLights(v, time);
 
     this.stepDrop(me, dt);
@@ -661,6 +753,52 @@ export class SpiritFight {
     }
     this.drawLine(v, me, dist, absent);
   }
+
+  /** Its body turns as fast as two tons of wood does; it comes up, wakes and appears facing where it should. */
+  private face(look: BrookSpirit, v: SpiritView, to: number, dt: number): void {
+    const still = v.mode === 'asleep' || v.mode === 'gone' || v.mode === 'apart';
+    if (v.mode === 'asleep') this.yaw = REST_YAW;
+    else if (Number.isNaN(this.yaw) || v.act === 'under') this.yaw = to;
+    else if (!still) {
+      const d = Math.atan2(Math.sin(to - this.yaw), Math.cos(to - this.yaw));
+      const most = TURNS * dt * Math.min(1, 0.35 + Math.abs(d) * 1.4);
+      this.yaw += Math.max(-most, Math.min(most, d));
+    }
+    look.group.rotation.y = this.yaw;
+  }
+
+  /** Its stem, head and arms where they are drawn. An arm that can be hit is its part; everything else only stops shots. */
+  private boxes(look: BrookSpirit | null, v: SpiritView | null): void {
+    const on = !!look && !!v && look.under < 0.6;
+    this.stemBox.visible = this.headBox.visible = on;
+    for (const m of this.armBoxes) m.visible = on;
+    if (!on || !look || !v) return;
+    const low = look.pointWorld('hips', this.a.set(0, 0.7, -0.75));
+    const high = look.pointWorld('chest', this.b.set(0.02, 4.0, 0.25));
+    this.between(this.stemBox, low, high, STEM.high);
+    this.headBox.position.copy(look.headWorld(this.a));
+    const hits = v.mode === 'fight' && !UNDER.has(v.act);
+    for (const arm of [CLUB, HAND]) {
+      const limp = ((v.limp >> arm) & 1) === 1;
+      const part = hits && !limp ? ARM + arm : -1;
+      const side = arm === CLUB ? 'L' : 'R';
+      const root = look.pointWorld(`upper${side}`, arm === CLUB ? this.a.set(-1.18, 3.38, 0.15) : this.a.set(1.12, 3.34, 0.12));
+      const joint = look.pointWorld(`fore${side}`, this.elbow(arm, this.b));
+      const upper = this.armBoxes[arm * 2];
+      const lower = this.armBoxes[arm * 2 + 1];
+      this.between(upper, root, joint, 1);
+      this.between(lower, joint, look.handWorld(arm === HAND, this.a), 1);
+      upper.userData.spirit = lower.userData.spirit = part;
+    }
+  }
+  /** A box `long` m high stood between two points. */
+  private between(m: THREE.Mesh, p: THREE.Vector3, q: THREE.Vector3, long: number): void {
+    m.position.addVectors(p, q).multiplyScalar(0.5);
+    const l = p.distanceTo(q);
+    m.scale.set(1, l / long, 1);
+    m.quaternion.setFromUnitVectors(UP, this.dir.subVectors(q, p).divideScalar(l || 1));
+  }
+  private dir = new THREE.Vector3();
 
   /** Together: between two `sp` (5 a second) it glides, never jumps; a rise elsewhere or a reset is a jump. */
   private smooth(v: SpiritView, dt: number): SpiritView {
@@ -684,7 +822,8 @@ export class SpiritFight {
    */
   private async make(low: boolean): Promise<void> {
     this.making = true;
-    const model = await loadBrookSpirit(low ? 'low' : 'high', this.host.renderer);
+    const [model, { Fray }] = await Promise.all([loadBrookSpirit(low ? 'low' : 'high', this.host.renderer), import('./spiritFray')]);
+    this.fx.prepare(Fray, low);
     if (!model) return; // no model: the fight still runs, its lights and tells show
     const look = new BrookSpirit(model, low ? 'low' : 'high', this.lit);
     this.lookLow = low;
@@ -705,7 +844,7 @@ export class SpiritFight {
     look.group.visible = false;
     look.group.position.set(SPIRIT.rest.x, SPIRIT.rest.y + SPIRIT.up, SPIRIT.rest.z);
     this.host.scene.add(look.group);
-    // Every part shown for the compile (its near and far models, its shell, the fight's own tells and lights), then put
+    // Every part shown for the compile (its near and far models, the fight's own tells and lights), then put
     // back as it was: three compiles only what is visible.
     const hidden: THREE.Object3D[] = [];
     for (const g of [look.group, this.fx.group]) {
@@ -751,26 +890,60 @@ export class SpiritFight {
   }
 
   /** What it does, for its limbs (the look times the whole blow on it): winding up, asleep, brought down, gone under. */
-  private pose(look: BrookSpirit, v: SpiritView, now: number): void {
+  private pose(look: BrookSpirit, v: SpiritView, now: number, fade: number, dt: number): void {
     const awake = v.mode === 'fight' || v.mode === 'mend';
-    if (awake && (v.act === 'sweep' || v.act === 'bolt' || v.act === 'pool')) {
-      const len = actLength(SPIRIT, v) || 1;
-      const left = Math.min(len, Math.max(0, (v.ms - (now - v.at)) / 1000));
+    const len = actLength(SPIRIT, v) || 1;
+    const left = Math.min(len, Math.max(0, (v.ms - (now - v.at)) / 1000));
+    const t = len - left;
+    if (awake && KINDS.has(v.act)) {
       this.tell.at.set(v.tx, this.host.ground(v.tx, v.tz), v.tz);
-      look.tell = Object.assign(this.tell, { kind: STRIKES[v.act], len, left });
+      look.tell = Object.assign(this.tell, { kind: v.act as SpiritKind, len, left });
     } else look.tell = null;
     look.asleep = v.mode === 'asleep';
-    look.down = v.mode === 'apart' || (v.mode === 'fight' && v.act === 'stun') ? 1 : 0;
-    look.under = awake && UNDER.has(v.act) ? spiritLook(v, now, SPIRIT).fade : 0;
+    look.health = awake ? v.hp : 1;
+    look.limpL = awake && v.limp & 1 ? 1 : 0;
+    look.limpR = awake && v.limp & 2 ? 1 : 0;
+    look.charge = awake && v.act === 'run' ? 1 : 0;
+    // Beaten: down on its knees, then it straightens up and takes root as a willow in leaf. Before it is back on the bank
+    // it goes into the ground there, and comes up as a tree on the bank.
+    const beaten = v.mode === 'apart' || v.mode === 'gone';
+    look.down = (v.mode === 'apart' && t < 1.5) || (v.mode === 'fight' && v.act === 'stun') ? 1 : 0;
+    look.rooted = v.mode === 'gone' ? 1 : beaten ? smooth((t - 1.3) / 3) : 0;
+    const woke = now / 1000 - this.since;
+    look.under = awake && UNDER.has(v.act) ? fade : v.mode === 'gone' ? 1 - Math.min(1, left / 3.5) : v.mode === 'asleep' && woke < 4 ? 1 - Math.max(0, woke) / 4 : 0;
+    look.fade = 0;
+    // Its bark breaks as it goes on: a low plate gone in the second part of the fight, two in the third.
+    look.plates = !awake || v.phase < 2 ? 63 : v.phase === 2 ? 63 - 16 : 63 - 48;
+    // It looks at who hurt it last or stands nearest (the fight's own choice), at a head's height.
+    look.watch = awake ? this.watched.set(v.wx, this.host.ground(v.wx, v.wz) + 1.6, v.wz) : null;
+    // Wet up to where it stood in the brook, drying slowly above it.
+    const water = waterLevel(v.x, v.z);
+    const deep = water === null ? 0.35 : 0.6 + Math.max(0, water - this.host.ground(v.x, v.z));
+    look.soak += (deep - look.soak) * (1 - Math.exp(-dt * (deep > look.soak ? 3 : 0.03)));
+    // What it tears out of the ground and throws.
+    const w = t / len;
+    this.fxPose.tint.copy(look.tint);
+    this.fxPose.held = v.act === 'throw' && awake ? smooth((w - 0.2) / 0.22) : 0;
+    if (this.fxPose.held > 0) look.handWorld(true, this.fxPose.hold);
   }
 
-  /** Its weight coming down: dust, a thud from there, and the ground felt under you when it is close. */
+  /** Its weight coming down: dust and leaves, a trodden spot, a print in the snow, a splash in the brook, a thud. */
   private thud(kind: SpiritThud, at: THREE.Vector3): void {
     const step = kind === 'step';
-    this.fx.dust(at, step ? 0.45 : kind === 'dig' ? 0.7 : 1, this.now / 1000);
+    const time = this.now / 1000;
+    const water = waterLevel(at.x, at.z);
+    const f = this.fx.fray;
+    if (water !== null && water > at.y - 0.1) {
+      this.host.splashes.plunge(at.x, at.z, water, step ? 3.5 : 9);
+    } else {
+      this.fx.dust(at, step ? 0.45 : kind === 'dig' ? 0.7 : 1, time);
+      f?.bits.fling('leaf', this.fx.low ? 1 : step ? 6 : 14, at.x, at.y + 0.08, at.z, 0.45, step ? 2.2 : 4, 0, 0.7, 0, 0.8);
+      f?.bits.fling('earth', this.fx.low ? 1 : step ? 3 : 12, at.x, at.y + 0.08, at.z, 0.35, step ? 1.8 : 4.5, 0, 1, 0, 0.6);
+      f?.treads?.put(at.x, at.z, this.yaw, step ? 0.62 : 0.95, time);
+      if (step) this.host.prints.print('players', 'hoof', at.x, at.y, at.z, this.yaw + Math.PI, 3.6);
+    }
     if (kind !== 'dig') this.sound.cue(step ? 'step' : 'slam', at);
-    const near = 1 - Math.hypot(at.x - this.meAt.x, at.z - this.meAt.z) / (step ? 9 : 22);
-    if (near > 0 && kind !== 'dig') this.host.shake(near * (step ? 0.05 : 0.3));
+    if (kind !== 'dig') this.quake(at, step ? 9 : 22, step ? 0.05 : 0.3);
   }
 
   /** The sounds and flashes of what changed since the last frame (alone and together alike). */
@@ -782,24 +955,36 @@ export class SpiritFight {
     if (p) {
       if (v.mode !== p.mode) {
         if (v.mode === 'mend') this.sound.cue('mend');
+        this.since = time;
         if (v.mode === 'apart') {
           this.sound.cue('end');
           this.fx.burst(this.heart, 'apart', time);
+          this.look?.hurt(1.5);
         }
         if (v.mode === 'fight' && p.mode === 'asleep') {
-          this.sound.cue('roar');
-          this.look?.roar();
+          // It wakes: the wood creaks as its bough comes loose, its club tears out of the bank, it rears up and calls.
+          this.sound.cue('creak', null, 1.7);
+          this.later.push(
+            { at: time + 1.5, run: () => this.sound.cue('tear') },
+            { at: time + 2.3, run: () => this.tornOut() },
+          );
         }
       }
+      if (awake && v.phase !== p.phase && v.phase > p.phase) this.plateOff(time);
       if (awake && v.act !== p.act) {
         if (p.act === 'stun') {
           this.sound.cue('roar'); // back on its legs, angrier
           this.look?.roar();
         }
-        if (v.act === 'sweep') this.sound.cue('sweep', null, left);
-        else if (v.act === 'bolt') this.sound.cue('bolt');
-        else if (v.act === 'pool') this.sound.cue('pool', { x: v.tx, y: this.host.ground(v.tx, v.tz) + 0.5, z: v.tz }, left);
-        else if (v.act === 'rise') this.sound.cue('rise', null, left);
+        const at = { x: v.tx, y: this.host.ground(v.tx, v.tz) + 0.5, z: v.tz };
+        if (v.act === 'slam' || v.act === 'roots') this.sound.cue('creak', null, left);
+        else if (v.act === 'throw') this.sound.cue('tear');
+        else if (v.act === 'wave') this.sound.cue('draw', null, left);
+        else if (v.act === 'charge') this.sound.cue('paw', null, left);
+        else if (v.act === 'rain') {
+          this.sound.cue('call');
+          this.sound.cue('pool', at, left);
+        } else if (v.act === 'rise') this.sound.cue('rise', null, left);
         else if ((v.act === 'open' || v.act === 'stun') && v.lights === 0) this.sound.cue('open', null, left);
       }
       if (awake && v.lights !== p.lights) {
@@ -826,7 +1011,33 @@ export class SpiritFight {
         this.look?.hurt(0.6, this.lastShot ?? undefined);
       }
     }
-    this.prev = { mode: v.mode, act: v.act, lights: v.lights, hp: v.hp, pools: v.pools.length, hurtAt: v.hurtAt };
+    this.prev = { mode: v.mode, act: v.act, phase: v.phase, lights: v.lights, limp: v.limp, hurtAt: v.hurtAt };
+  }
+
+  /** Waking: its club and its feet come out of the bank, and it rears up. */
+  private tornOut(): void {
+    const look = this.look;
+    if (!look) return;
+    const time = this.now / 1000;
+    for (const right of [false, true]) {
+      const p = look.handWorld(right, this.a);
+      const y = this.host.ground(p.x, p.z);
+      if (!right) this.fx.fray?.bits.fling('earth', this.fx.low ? 10 : 40, p.x, y + 0.2, p.z, 0.8, 6, 0, 1, 0, 0.5, 1.4);
+      this.fx.dust({ x: p.x, y, z: p.z }, 1.2, time);
+    }
+    this.fx.fray?.bits.fling('leaf', this.fx.low ? 8 : 30, this.heart.x, this.heart.y + 1.5, this.heart.z, 1.4, 2.5, 0, 0.5, 0, 0.9);
+    this.sound.cue('roar');
+    look.roar();
+    this.quake(this.heart, 30, 0.35);
+  }
+
+  /** A plate of its bark breaks off as the fight goes into its next part. */
+  private plateOff(time: number): void {
+    const h = this.heart;
+    const q = this.fxPose;
+    this.a.set(h.x + q.fx * 0.8, h.y - 0.6, h.z + q.fz * 0.8);
+    for (let i = 0; i < 4; i++) this.fx.chips(this.a, q.fx + Math.random() - 0.5, q.fz + Math.random() - 0.5, 5, time);
+    this.sound.cue('snap', this.a);
   }
 
   /** Lit lights ping softly every 3 s, each at its own moment: findable by ear. */

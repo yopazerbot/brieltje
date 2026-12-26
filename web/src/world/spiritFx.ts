@@ -1,28 +1,26 @@
 import * as THREE from 'three';
-import type { SpiritData, SpiritView } from '../../shared/brookSpirit.mjs';
-import { actLength } from '../../shared/brookSpirit.mjs';
+import type { SpiritData, SpiritTrunk, SpiritView } from '../../shared/brookSpirit.mjs';
+import { actLength, rootLines, runTo } from '../../shared/brookSpirit.mjs';
+import type { Fray } from './spiritFray';
 import { PARTICLE, particleSheet } from './sprites';
+import { waterLevel } from './water';
 
 /**
- * The Brook Spirit's fight drawn in the world (world/spiritFight.ts drives it): its tells, its pools, the lights
- * among the trees, the mist round the grove while it is awake, and the bursts. No rules here: what to draw comes
- * from the spirit's view (shared/brookSpirit.mjs spiritView alone, readSpirit together) and a few one-shot calls.
+ * The Brook Spirit's fight drawn in the world (world/spiritFight.ts drives it): its tells, its pools, the lights among
+ * the trees, what flies off and what falls down, thin mist over the brook. No rules here: what to draw comes from the
+ * spirit's view (shared/brookSpirit.mjs spiritView alone, readSpirit together) and from what the fight says happened.
  *
- * Each attack has a shape and a motion of its own, so it reads without its colour (colour-blind players) and above
- * the ferns: every tell stands upright, 0.3 to 1.2 m over the ground.
- * - The sweep: a lane between two low walls of pale mist, running out from the creature along the strip it will
- *   strike, brightening to the strike and flashing as it lands. Step out of the lane.
- * - The bolt: a ring of rising motes round where it will land (its whole reach), with a second ring closing in on
- *   the middle as the bolt comes; the bolt itself flies from the heart as a bright ball. Walk out of the ring.
- * - A pool: motes spiral in to where it will spread, then slow green fire-mist fills its whole circle while it lasts.
- * - Rising elsewhere: a column of motes spiralling up where it will come out of the ground.
- * - The open heart: a ring of sparks circling it upright, facing you (the weak point, plain to see).
- * - A lit light: a beam of light up through the crowns, a slow pulse running up it (findable from across the grove).
+ * Each attack has a shape and a motion of its own on the ground (world/spiritFray.ts), so it reads without its colour:
+ * - The club: a narrow lane of cracking earth out from it. Step aside.
+ * - The clod: a round patch, a shadow in it that draws together as the clod comes. Walk out of it.
+ * - The roots: lanes that crack open, then roots breaking out along them. Step between them, or behind a trunk.
+ * - The wave: the brook's water drawn out over a widening strip, then the wave. Out of it, or behind a trunk.
+ * - The charge: a wide lane that ends at the trunk that will stop it.
+ * - The rain: its lights come down out of the trees onto a round patch of cold fire.
+ * - Coming up elsewhere: the ground heaving where it will be.
  *
- * Cheap on purpose (the graphics chip is the limit): one instanced draw of soft additive motes for all of it, one
- * draw for the sweep's two walls, one for the mist round the grove (a low band, only while awake and near), and
- * four small instanced draws and a line for the lights. No new render target, no full-screen pass, every colour far
- * under the half floats' 65504.
+ * Cheap on purpose: one instanced draw each for the small lights, the dust and mist, the bits, the roots and the clods;
+ * the marks on the ground only while they show. What only the fight needs (the fray) loads with its model.
  */
 
 const MOTE_VERT = /* glsl */ `
@@ -197,296 +195,6 @@ class Puffs {
 function quiet(o: THREE.Object3D): void {
   o.userData.ignoreRay = true;
   o.raycast = () => {};
-}
-
-const LANE_VERT = /* glsl */ `
-varying vec2 vUv;
-varying float vNear;
-void main() {
-  vUv = uv;
-  vec4 mv = modelViewMatrix * vec4(position, 1.0);
-  vNear = smoothstep(0.6, 3.0, -mv.z);
-  gl_Position = projectionMatrix * mv;
-}`;
-const LANE_FRAG = /* glsl */ `
-uniform sampler2D uNoise;
-uniform float uP;
-uniform float uFlash;
-uniform float uTime;
-uniform float uLen;
-uniform float uI;
-uniform float uAlpha;
-varying vec2 vUv;
-varying float vNear;
-void main() {
-  float u = vUv.x;
-  float v = vUv.y;
-  float m = u * uLen;
-  // Mist flowing out from the creature along the strip, in soft drifting patches.
-  float n1 = texture2D(uNoise, vec2(m * 0.16 - uTime * 0.55, v * 0.55 + uTime * 0.05)).r;
-  float n2 = texture2D(uNoise, vec2(m * 0.37 - uTime * 0.9, v * 1.1 - uTime * 0.12)).r;
-  float n = smoothstep(0.3, 0.85, n1 * 0.65 + n2 * 0.35);
-  float front = clamp(uP * 1.7, 0.0, 1.0);
-  float fill = smoothstep(front + 0.02, front - 0.12, u);
-  // Densest at the ground, thinning upward, no edge at its top or its ends.
-  float body = smoothstep(0.075, 0.3, v) * exp(-v * 3.2) * smoothstep(1.0, 0.6, v);
-  float ends = smoothstep(0.0, 0.08, u) * smoothstep(1.0, 0.88, u);
-  float strike = smoothstep(0.65, 1.0, uP);
-  float a = body * ends * (fill * (0.3 + 0.6 * uP + 0.4 * strike) * (0.12 + 0.88 * n * n) * 1.5 + uFlash * 0.9);
-  vec3 c = vec3(0.78, 0.88, 1.0) * uI * (0.75 + 0.5 * n + 0.8 * strike + 1.2 * uFlash);
-  gl_FragColor = vec4(c, clamp(a * uAlpha * vNear, 0.0, 1.0));
-}`;
-
-/** The sweep's lane: two low walls of mist along the strip's edges, one draw. */
-class Lane {
-  readonly mesh: THREE.Mesh;
-  private readonly u = { uNoise: { value: null as THREE.Texture | null }, uP: { value: 0 }, uFlash: { value: 0 }, uTime: { value: 0 }, uLen: { value: 11 }, uI: { value: 1 }, uAlpha: { value: 1 } };
-  private readonly positions: Float32Array;
-  private readonly geo = new THREE.BufferGeometry();
-  private key = '';
-
-  constructor(noise: THREE.Texture, private readonly n = 20) {
-    this.u.uNoise.value = noise;
-    const verts = 2 * (n + 1) * 2;
-    this.positions = new Float32Array(verts * 3);
-    const uv = new Float32Array(verts * 2);
-    const index: number[] = [];
-    for (let s = 0; s < 2; s++) {
-      for (let i = 0; i <= n; i++) {
-        const k = (s * (n + 1) + i) * 2;
-        uv.set([i / n, 0, i / n, 1], k * 2);
-        if (i < n) index.push(k, k + 2, k + 1, k + 1, k + 2, k + 3);
-      }
-    }
-    this.geo.setAttribute('position', new THREE.BufferAttribute(this.positions, 3).setUsage(THREE.DynamicDrawUsage));
-    this.geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    this.geo.setIndex(index);
-    const mat = new THREE.ShaderMaterial({ vertexShader: LANE_VERT, fragmentShader: LANE_FRAG, uniforms: this.u, transparent: true, depthWrite: false, side: THREE.DoubleSide });
-    this.mesh = new THREE.Mesh(this.geo, mat);
-    this.mesh.frustumCulled = false;
-    this.mesh.visible = false;
-    this.mesh.renderOrder = 5;
-    quiet(this.mesh);
-  }
-
-  /** The lane from (fx, fz) to (tx, tz), `half` m either side, standing on the ground. */
-  place(fx: number, fz: number, tx: number, tz: number, half: number, ground: (x: number, z: number) => number): void {
-    const key = `${fx.toFixed(2)},${fz.toFixed(2)},${tx.toFixed(2)},${tz.toFixed(2)}`;
-    if (key === this.key) return;
-    this.key = key;
-    const len = Math.hypot(tx - fx, tz - fz) || 1;
-    this.u.uLen.value = len;
-    const sx = (-(tz - fz) / len) * half;
-    const sz = ((tx - fx) / len) * half;
-    const n = this.n;
-    for (let s = 0; s < 2; s++) {
-      const side = s === 0 ? -1 : 1;
-      for (let i = 0; i <= n; i++) {
-        const f = i / n;
-        const x = fx + (tx - fx) * f + sx * side;
-        const z = fz + (tz - fz) * f + sz * side;
-        const g = ground(x, z);
-        const k = (s * (n + 1) + i) * 2 * 3;
-        this.positions.set([x, g - 0.15, z, x, g + 1.8, z], k);
-      }
-    }
-    const a = this.geo.getAttribute('position') as THREE.BufferAttribute;
-    a.needsUpdate = true;
-  }
-
-  show(p: number, flash: number, time: number, intensity: number, alpha = 1): void {
-    this.u.uAlpha.value = alpha;
-    this.u.uP.value = p;
-    this.u.uFlash.value = flash;
-    this.u.uTime.value = time;
-    this.u.uI.value = intensity;
-    this.mesh.visible = p > 0 || flash > 0.01;
-  }
-
-  hide(): void {
-    this.mesh.visible = false;
-  }
-
-  dispose(): void {
-    this.geo.dispose();
-    (this.mesh.material as THREE.Material).dispose();
-  }
-}
-
-const BAND_VERT = /* glsl */ `
-attribute vec4 iBand;
-attribute vec4 iTint;
-attribute float iSpeed;
-varying vec2 vUv;
-varying vec4 vTint;
-varying float vSpeed;
-varying float vArc;
-varying float vFacing;
-varying float vNear;
-void main() {
-  vUv = uv;
-  vTint = iTint;
-  vSpeed = iSpeed;
-  vArc = uv.x * 6.2832 * iBand.z;
-  vec3 p = vec3(iBand.x + position.x * iBand.z, iBand.w - 0.15 + position.y * 1.8, iBand.y + position.z * iBand.z);
-  // Seen edge-on the wall would show a hard outline: it thins away there, as mist does.
-  vFacing = abs(dot(normalize(vec3(position.x, 0.0, position.z)), normalize(cameraPosition - p)));
-  vNear = smoothstep(0.6, 3.0, distance(cameraPosition, p));
-  gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
-}`;
-const BAND_FRAG = /* glsl */ `
-uniform sampler2D uNoise;
-uniform float uTime;
-varying vec2 vUv;
-varying vec4 vTint;
-varying float vSpeed;
-varying float vArc;
-varying float vFacing;
-varying float vNear;
-void main() {
-  float v = vUv.y;
-  // Soft patches of mist drifting round and rising through the wall at its own pace: wisps with gaps between them.
-  float n1 = texture2D(uNoise, vec2(vArc * 0.15 + uTime * 0.04, v * 0.5 - uTime * vSpeed * 0.3)).r;
-  float n2 = texture2D(uNoise, vec2(vArc * 0.38 - uTime * 0.07, v * 1.2 - uTime * vSpeed * 0.55)).r;
-  float n = smoothstep(0.3, 0.85, n1 * 0.6 + n2 * 0.4);
-  // Densest just above the ground (it starts under it: no seam there), thinning fast upward, no edge at its top.
-  float body = smoothstep(0.08, 0.3, v) * exp(-v * 3.6) * smoothstep(1.0, 0.55, v);
-  float a = body * (0.08 + 0.92 * n * n) * smoothstep(0.05, 0.6, vFacing) * vNear * vTint.a;
-  gl_FragColor = vec4(vTint.rgb * (0.6 + 0.7 * n), clamp(a * 1.6, 0.0, 1.0));
-}`;
-
-/**
- * Upright rings of mist standing on the ground (a bolt's reach and the ring closing in, a pool's edge, where it rises):
- * a low curved wall of soft drifting patches, densest at the ground and thinning upward, all in one instanced draw.
- */
-class Bands {
-  readonly mesh: THREE.Mesh;
-  private readonly geo = new THREE.InstancedBufferGeometry();
-  private readonly band: THREE.InstancedBufferAttribute;
-  private readonly tint: THREE.InstancedBufferAttribute;
-  private readonly speed: THREE.InstancedBufferAttribute;
-  private readonly u = { uNoise: { value: null as THREE.Texture | null }, uTime: { value: 0 } };
-  private n = 0;
-
-  constructor(noise: THREE.Texture, private readonly capacity = 16) {
-    this.u.uNoise.value = noise;
-    const cyl = new THREE.CylinderGeometry(1, 1, 1, 64, 4, true).translate(0, 0.5, 0);
-    this.geo.index = cyl.index;
-    this.geo.setAttribute('position', cyl.getAttribute('position'));
-    this.geo.setAttribute('uv', cyl.getAttribute('uv'));
-    this.band = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(THREE.DynamicDrawUsage);
-    this.tint = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(THREE.DynamicDrawUsage);
-    this.speed = new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1).setUsage(THREE.DynamicDrawUsage);
-    this.geo.setAttribute('iBand', this.band);
-    this.geo.setAttribute('iTint', this.tint);
-    this.geo.setAttribute('iSpeed', this.speed);
-    this.geo.instanceCount = 0;
-    const mat = new THREE.ShaderMaterial({ vertexShader: BAND_VERT, fragmentShader: BAND_FRAG, uniforms: this.u, transparent: true, depthWrite: false, side: THREE.DoubleSide });
-    this.mesh = new THREE.Mesh(this.geo, mat);
-    this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = 5;
-    quiet(this.mesh);
-  }
-
-  begin(time: number): void {
-    this.n = 0;
-    this.u.uTime.value = time;
-  }
-
-  /** A ring of `r` m round (x, z) standing on `y`; colour `c` (brighter than 1 glows), opacity `a`; its mist rises at `speed`. */
-  put(x: number, z: number, r: number, y: number, c: [number, number, number], a: number, speed: number, glow = 1): void {
-    if (this.n >= this.capacity || a <= 0.003 || r <= 0.05) return;
-    const i = this.n++;
-    (this.band.array as Float32Array).set([x, z, r, y], i * 4);
-    (this.tint.array as Float32Array).set([c[0] * glow, c[1] * glow, c[2] * glow, Math.min(a, 1)], i * 4);
-    (this.speed.array as Float32Array)[i] = speed;
-  }
-
-  end(): void {
-    this.geo.instanceCount = this.n;
-    for (const a of [this.band, this.tint, this.speed]) a.needsUpdate = true;
-    this.mesh.visible = this.n > 0;
-  }
-
-  dispose(): void {
-    this.geo.dispose();
-    (this.mesh.material as THREE.Material).dispose();
-  }
-}
-
-const RING_VERT = /* glsl */ `
-varying vec2 vUv;
-varying vec3 vWorld;
-void main() {
-  vUv = uv;
-  vec4 w = modelMatrix * vec4(position, 1.0);
-  vWorld = w.xyz;
-  gl_Position = projectionMatrix * viewMatrix * w;
-}`;
-const RING_FRAG = /* glsl */ `
-uniform sampler2D uNoise;
-uniform float uOn;
-uniform float uTime;
-uniform vec3 uColor;
-varying vec2 vUv;
-varying vec3 vWorld;
-void main() {
-  float n1 = texture2D(uNoise, vec2(vUv.x * 9.0 + uTime * 0.012, vUv.y * 0.9 - uTime * 0.02)).r;
-  float n2 = texture2D(uNoise, vec2(vUv.x * 23.0 - uTime * 0.02, vUv.y * 1.7 + uTime * 0.01)).r;
-  float band = smoothstep(0.0, 0.18, vUv.y) * smoothstep(1.0, 0.35, vUv.y);
-  float a = uOn * band * (0.2 + 0.55 * n1 * n2 + 0.25 * n1);
-  gl_FragColor = vec4(uColor, a * 0.62);
-}`;
-
-/** The wood closing round the grove while it is awake: a low band of slow mist at its edge, one draw. */
-class MistRing {
-  readonly mesh: THREE.Mesh;
-  private readonly u = { uNoise: { value: null as THREE.Texture | null }, uOn: { value: 0 }, uTime: { value: 0 }, uColor: { value: new THREE.Color() } };
-  on = 0;
-
-  constructor(cx: number, cz: number, r: number, ground: (x: number, z: number) => number, noise: THREE.Texture) {
-    const seg = 72;
-    const pos: number[] = [];
-    const uv: number[] = [];
-    const index: number[] = [];
-    for (let i = 0; i <= seg; i++) {
-      const a = (i / seg) * Math.PI * 2;
-      const x = cx + Math.sin(a) * r;
-      const z = cz + Math.cos(a) * r;
-      const g = ground(x, z);
-      pos.push(x, g - 0.3, z, x, g + 3.2, z);
-      uv.push(i / seg, 0, i / seg, 1);
-      if (i < seg) index.push(i * 2, i * 2 + 2, i * 2 + 1, i * 2 + 1, i * 2 + 2, i * 2 + 3);
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    geo.setIndex(index);
-    geo.computeBoundingSphere();
-    this.u.uNoise.value = noise;
-    const mat = new THREE.ShaderMaterial({ vertexShader: RING_VERT, fragmentShader: RING_FRAG, uniforms: this.u, transparent: true, depthWrite: false, side: THREE.DoubleSide });
-    this.mesh = new THREE.Mesh(geo, mat);
-    this.mesh.visible = false;
-    this.mesh.renderOrder = 4;
-    quiet(this.mesh);
-  }
-
-  /** `want` 1 awake, 0 asleep; eases over a few seconds. `day` 0 night to 1 sun. */
-  update(dt: number, want: number, time: number, day: number, near: boolean): void {
-    this.on += (want - this.on) * (1 - Math.exp(-dt * (want > this.on ? 0.9 : 0.6)));
-    if (this.on < 0.005 && want === 0) this.on = 0;
-    this.u.uOn.value = this.on;
-    this.u.uTime.value = time;
-    // Dark blue-grey at night, a pale grey mist by day: the wood round you dims either way.
-    this.u.uColor.value.setRGB(0.03 + 0.2 * day, 0.04 + 0.22 * day, 0.06 + 0.24 * day);
-    this.mesh.visible = near && this.on > 0.01;
-  }
-
-  dispose(): void {
-    this.mesh.geometry.dispose();
-    (this.mesh.material as THREE.Material).dispose();
-    this.u.uNoise.value?.dispose(); // the noise is shared: the mist goes last (SpiritFx.dispose)
-  }
 }
 
 /** A small tiling noise of soft blobs (value noise, two octaves; 8-bit, linear filtered: fine on every chip). */
@@ -726,79 +434,215 @@ interface Burst {
   seed: number;
 }
 
-/** A bolt on its way: from the heart to where it lands. */
-interface Flight {
-  from: THREE.Vector3;
-  to: THREE.Vector3;
+/** A mark that stays a moment once what it warned of has landed. */
+interface After {
+  kind: 'lane' | 'water' | 'disc';
+  x: number;
+  z: number;
+  ux: number;
+  uz: number;
+  len: number;
+  half: (u: number) => number;
   t0: number;
-  t1: number;
+  dur: number;
 }
 
-/** A bolt's ring on the ground: from its tell's start until it lands. */
-interface Ring {
+/** Where a clod will land: from its tell's start until it does. */
+interface Fall {
   x: number;
   z: number;
   t0: number;
   t1: number;
 }
 
+/** What it does now and where (world/spiritFight.ts fills it in). */
+export interface FxPose {
+  /** Where its light hangs, and which way it faces */
+  heart: THREE.Vector3;
+  fx: number;
+  fz: number;
+  /** What it holds while it throws: where, and how much of it is torn loose (0: nothing) */
+  hold: THREE.Vector3;
+  held: number;
+  /** Its light's colour now (linear): cold, and amber as it gets angry */
+  tint: THREE.Color;
+}
+
+type XZ = { x: number; z: number };
+
 /** Dust off the wood's floor (linear), and s it hangs. */
 const EARTH: [number, number, number] = [0.2, 0.15, 0.105];
-const DUST_S = 1.5;
-const PALE: [number, number, number] = [0.75, 0.88, 1.0];
-const AMBER: [number, number, number] = [1.0, 0.82, 0.5];
-const GREEN: [number, number, number] = [0.35, 1.0, 0.45];
+const SNOW: [number, number, number] = [0.8, 0.84, 0.9];
+const SPRAY: [number, number, number] = [0.34, 0.36, 0.36];
+const MIST: [number, number, number] = [0.62, 0.68, 0.7];
+const DUST_S = 1.6;
+const GREEN: [number, number, number] = [0.45, 1.0, 0.62];
 const COLD: [number, number, number] = [LIT.r, LIT.g, LIT.b];
+/** The same, now: what flies out of it has its light's colour of the moment. */
+const HUE: [number, number, number] = [LIT.r, LIT.g, LIT.b];
+const flat = (half: number) => () => half;
 
 /** Everything above, for one spirit. Times in s on the caller's clock. */
 export class SpiritFx {
   readonly group = new THREE.Group();
   readonly lanterns: Lanterns;
+  /** The ground marks, bits, roots, clods and the wave: made with its model (prepare) */
+  fray: Fray | null = null;
   private readonly motes: Motes;
   private readonly puffs: Puffs;
-  private readonly lane: Lane;
-  private readonly bands: Bands;
-  private readonly mist: MistRing;
+  private readonly noise = noiseTexture();
   private bursts: Burst[] = [];
-  private flights: Flight[] = [];
-  private rings: Ring[] = [];
-  private dusts: { x: number; y: number; z: number; t0: number; k: number; seed: number }[] = [];
-  private laneFlash = 0;
-  private lastAct = '';
+  private falls: Fall[] = [];
+  private afters: After[] = [];
+  private dusts: { x: number; y: number; z: number; t0: number; k: number; c: [number, number, number]; seed: number }[] = [];
+  private brook: { x: number; y: number; z: number }[] = [];
   private seed = 1;
+  private lastHeave = 0;
   low = false;
-  /** The launcher lying where it came apart (alone): motes rising from its ring */
+  /** The launcher lying at its foot (alone and together): motes rising from its ring */
   drop: { x: number; y: number; z: number } | null = null;
+  /** A clod came down, roots broke out, the wave runs by: its sound and its shake (world/spiritFight.ts) */
+  onLand: (at: THREE.Vector3) => void = () => {};
 
-  constructor(private readonly d: SpiritData, lights: { x: number; y: number; z: number }[], private readonly ground: (x: number, z: number) => number) {
-    const noise = noiseTexture();
-    this.motes = new Motes(900);
-    this.puffs = new Puffs(260);
-    this.lane = new Lane(noise);
-    this.bands = new Bands(noise);
-    this.mist = new MistRing(d.grove.x, d.grove.z, d.grove.r + 2, ground, noise);
+  constructor(private readonly d: SpiritData, lights: { x: number; y: number; z: number }[], private readonly ground: (x: number, z: number) => number, private readonly trunks: SpiritTrunk[]) {
+    this.motes = new Motes(700);
+    this.puffs = new Puffs(220);
     this.lanterns = new Lanterns(lights, d.lights.map((l) => l.tree));
-    this.group.add(this.mist.mesh, this.lane.mesh, this.bands.mesh, this.puffs.mesh, this.lanterns.group, this.motes.mesh);
+    this.group.add(this.puffs.mesh, this.lanterns.group, this.motes.mesh);
   }
 
-  /** A bolt flies from `from` to `to` in `ms` (from now, `time` s). Its ring stays until it lands. */
-  flight(from: THREE.Vector3, to: { x: number; y: number; z: number }, ms: number, time: number): void {
+  /** What only the fight needs, made once its model is there (and again when Low goes on or off). */
+  prepare(make: typeof Fray, low: boolean): void {
+    if (this.fray) {
+      this.group.remove(this.fray.group);
+      this.fray.dispose();
+    }
+    const f = (this.fray = new make(this.noise, this.ground, low, this.d.attacks.roots.speed, this.d.attacks.wave.speed));
+    this.group.add(f.group);
+    f.clods.onLand = (at) => this.landed(at);
+    f.clods.onTrail = (at) => Math.random() < 0.35 && f.bits.fling('earth', 1, at.x, at.y, at.z, 0.35, 1, 0, -1, 0, 0.7, 0.7);
+    f.roots.onOut = (x, y, z, big) => {
+      f.bits.fling('earth', low ? 2 : 5, x, y + 0.1, z, 0.25, 3.6 * big, 0, 1, 0, 0.45);
+      if (Math.random() < 0.5) f.bits.fling('leaf', low ? 1 : 3, x, y + 0.1, z, 0.4, 2.6, 0, 1, 0, 0.6);
+      if (Math.random() < 0.4) this.dust({ x, y, z }, 0.35, this.now);
+    };
+    f.wave.onFront = (x, y, z, high) => {
+      // Spray off its lip, drops more than mist, and what it carries along.
+      f.bits.fling('drop', low ? 1 : 4, x, y + high * 0.9, z, 0.3, 3.4, 0, 1, 0, 0.75, 0.6 + 0.7 * Math.random());
+      if (Math.random() < 0.12) f.bits.fling('leaf', 1, x, y + high * 0.8, z, 0.3, 2.5, 0, 1, 0, 0.7);
+      if (Math.random() < 0.3) {
+        this.dusts.push({ x, y: y + high * 0.5, z, t0: this.now, k: 0.16 + 0.12 * high, c: SPRAY, seed: this.seed++ });
+        if (this.dusts.length > 26) this.dusts.shift();
+      }
+    };
+    // Where the brook runs through its grove: thin mist hangs there and nowhere else.
+    this.brook = [];
+    const g = this.d.grove;
+    for (let i = 0; i < 400 && this.brook.length < 14; i++) {
+      const a = i * 2.399963;
+      const r = Math.sqrt((i + 0.5) / 400) * (g.r + 4);
+      const [x, z] = [g.x + Math.cos(a) * r, g.z + Math.sin(a) * r];
+      const y = waterLevel(x, z);
+      if (y !== null && this.brook.every((b) => Math.hypot(b.x - x, b.z - z) > 3)) this.brook.push({ x, y, z });
+    }
+  }
+  private now = 0;
+
+  // ---- What happened.
+
+  private stay(kind: After['kind'], x: number, z: number, ux: number, uz: number, len: number, half: (u: number) => number, dur: number, time: number): void {
+    this.afters.push({ kind, x, z, ux, uz, len, half, t0: time, dur });
+    if (this.afters.length > 6) this.afters.shift();
+  }
+
+  /** The club came down along the lane from `from` to `to`. */
+  slam(from: XZ, to: XZ, time: number): void {
+    const [ux, uz, len] = line(from, to);
+    this.stay('lane', from.x, from.z, ux, uz, len, flat(this.d.attacks.slam.half), 2.4, time);
+    const f = this.fray;
+    for (let u = 2.2; u < len; u += 1.5) {
+      const [x, z] = [from.x + ux * u, from.z + uz * u];
+      const y = this.ground(x, z);
+      f?.bits.fling('earth', this.low ? 2 : 7, x, y + 0.1, z, 0.6, 5.2 * (1 - 0.06 * u), ux * 0.5, 1, uz * 0.5, 0.35, 1.2);
+      f?.bits.fling('leaf', this.low ? 1 : 4, x, y + 0.1, z, 0.8, 3.6, 0, 1, 0, 0.6);
+      this.dust({ x, y, z }, 0.9 - 0.05 * u, time);
+    }
+  }
+
+  /** A clod left its hand at `from` and comes down at `to` after `ms`. */
+  thrown(from: THREE.Vector3, to: { x: number; y: number; z: number }, ms: number, time: number): void {
     const t1 = time + Math.max(0.1, ms / 1000);
-    this.flights.push({ from: from.clone(), to: new THREE.Vector3(to.x, to.y, to.z), t0: time, t1 });
-    const ring = this.rings.find((r) => Math.hypot(r.x - to.x, r.z - to.z) < 0.3 && r.t1 > time - 0.2);
-    if (ring) ring.t1 = t1;
-    else this.rings.push({ x: to.x, z: to.z, t0: time, t1 });
-    if (this.flights.length > 8) this.flights.shift();
+    this.fray?.clods.fly(from, to, time, t1);
+    const fall = this.falls.find((r) => Math.hypot(r.x - to.x, r.z - to.z) < 0.3 && r.t1 > time - 0.2);
+    if (fall) fall.t1 = t1;
+    else this.falls.push({ x: to.x, z: to.z, t0: time, t1 });
   }
 
-  burst(at: { x: number; y: number; z: number }, kind: 'light' | 'shell' | 'glint' | 'land' | 'cap' | 'apart', time: number): void {
+  private landed(at: THREE.Vector3): void {
+    const y = this.ground(at.x, at.z);
+    const R = this.d.attacks.throw.radius;
+    const f = this.fray!;
+    this.stay('disc', at.x, at.z, 1, 0, R, flat(R), 2.6, this.now);
+    f.bits.fling('earth', this.low ? 12 : 46, at.x, y + 0.2, at.z, 0.7, 7, 0, 1, 0, 0.55, 1.5);
+    f.bits.fling('leaf', this.low ? 4 : 16, at.x, y + 0.2, at.z, 1.3, 4.5, 0, 1, 0, 0.7);
+    f.bits.fling('twig', this.low ? 2 : 7, at.x, y + 0.3, at.z, 0.6, 5.5, 0, 1, 0, 0.6);
+    for (let i = 0; i < 3; i++) this.dust({ x: at.x + (Math.random() - 0.5) * 1.8, y, z: at.z + (Math.random() - 0.5) * 1.8 }, 1.15, this.now);
+    this.onLand(at);
+  }
+
+  /** Roots break out along each line from `from`. */
+  roots(from: XZ, to: [number, number][], time: number): void {
+    for (const [x, z] of to) {
+      const [ux, uz, len] = line(from, { x, z });
+      this.fray?.roots.run(from.x, from.z, ux, uz, len, time);
+      this.stay('lane', from.x, from.z, ux, uz, len, flat(this.d.attacks.roots.half), 2.6, time);
+    }
+  }
+
+  /** The wave runs out of the brook. */
+  wave(from: XZ, to: XZ, time: number): void {
+    const [ux, uz, len] = line(from, to);
+    this.fray?.wave.start(from.x, from.z, ux, uz, len, this.wide, time);
+    this.stay('water', from.x, from.z, ux, uz, len, this.wide, 7, time);
+  }
+  private wide = (u: number): number => {
+    const a = this.d.attacks.wave;
+    return Math.min(a.half, a.half * 0.4 + a.grow * u);
+  };
+
+  /** It ran into the trunk at (x, z), coming along (ux, uz): bark off it, twigs and leaves (snow) down out of its crown. */
+  crash(x: number, z: number, ux: number, uz: number, snow: number, time: number): void {
+    const y = this.ground(x, z);
+    const b = this.fray?.bits;
+    const few = this.low ? 0.3 : 1;
+    b?.fling('bark', 26 * few, x - ux * 0.5, y + 2.2, z - uz * 0.5, 0.7, 5, -ux, 0.5, -uz, 0.6, 1.5);
+    b?.fling('pale', 16 * few, x - ux * 0.5, y + 2.2, z - uz * 0.5, 0.5, 6, -ux, 0.6, -uz, 0.6, 1.5);
+    b?.fling('leaf', 30 * few, x, y + 7.5, z, 3.2, 1.2, 0, -0.4, 0, 0.8, 1.3);
+    b?.fling('twig', 20 * few, x, y + 7, z, 2.6, 1.6, 0, -0.6, 0, 0.6, 1.6);
+    for (let i = 0; i < (snow > 0.05 ? 8 : 3); i++) {
+      const [px, pz] = [x + (Math.random() - 0.5) * 3.4, z + (Math.random() - 0.5) * 3.4];
+      if (snow > 0.05) this.dusts.push({ x: px, y: y + 1 + Math.random() * 4.5, z: pz, t0: time + Math.random() * 0.8, k: 1.2, c: SNOW, seed: this.seed++ });
+      else this.dust({ x: px, y, z: pz }, 1.1, time);
+    }
+  }
+
+  /** A shot into its bark at `at`, from (dx, dz): chips back the way it came (`k` 1; an arm that gives way much more). */
+  chips(at: THREE.Vector3, dx: number, dz: number, k: number, time: number): void {
+    const b = this.fray?.bits;
+    const few = this.low ? 0.5 : 1;
+    b?.fling('bark', Math.max(1, 3 * k * few), at.x, at.y, at.z, 0.1 * k, 3.4, dx, 0.5, dz, 0.5, 0.75 + 0.12 * k);
+    b?.fling('pale', Math.max(1, 2 * k * few), at.x, at.y, at.z, 0.08 * k, 4.2, dx, 0.6, dz, 0.5, 0.65 + 0.12 * k);
+    this.dusts.push({ x: at.x, y: at.y - 0.15, z: at.z, t0: time, k: 0.16 + 0.07 * k, c: EARTH, seed: this.seed++ });
+    if (this.dusts.length > 26) this.dusts.shift();
+  }
+
+  burst(at: { x: number; y: number; z: number }, kind: 'light' | 'shell' | 'glint' | 'cap' | 'apart', time: number): void {
     const B: Record<typeof kind, Omit<Burst, 'x' | 'y' | 'z' | 't0' | 'seed'>> = {
-      light: { dur: 0.9, n: 36, speed: 3.2, size: 0.28, color: COLD, shape: 1 },
-      shell: { dur: 1.4, n: 90, speed: 6, size: 0.4, color: [1.0, 0.95, 0.8], shape: 1 },
-      glint: { dur: 0.3, n: 7, speed: 2.5, size: 0.14, color: COLD, shape: 1 },
-      land: { dur: 0.6, n: 34, speed: 4.5, size: 0.35, color: AMBER, shape: 0 },
-      cap: { dur: 0.8, n: 26, speed: 3, size: 0.25, color: [0.6, 0.7, 0.8], shape: 0 },
-      apart: { dur: 3.2, n: 110, speed: 1.6, size: 0.45, color: COLD, shape: -1 },
+      light: { dur: 0.9, n: 30, speed: 3.2, size: 0.2, color: HUE, shape: 1 },
+      shell: { dur: 1.4, n: 60, speed: 5, size: 0.22, color: HUE, shape: 1 },
+      glint: { dur: 0.3, n: 7, speed: 2.5, size: 0.12, color: HUE, shape: 1 },
+      cap: { dur: 0.8, n: 16, speed: 2, size: 0.16, color: HUE, shape: 0 },
+      apart: { dur: 4.6, n: 120, speed: 1.5, size: 0.24, color: HUE, shape: -1 },
     };
     const b = B[kind];
     this.bursts.push({ ...b, n: this.low ? Math.ceil(b.n * 0.55) : b.n, x: at.x, y: at.y, z: at.z, t0: time, seed: this.seed++ });
@@ -807,55 +651,34 @@ export class SpiritFx {
 
   /** Earth and leaf dust thrown up where its weight comes down (`k` 0..1). */
   dust(at: { x: number; y: number; z: number }, k: number, time: number): void {
-    this.dusts.push({ x: at.x, y: at.y, z: at.z, t0: time, k, seed: this.seed++ });
-    if (this.dusts.length > 10) this.dusts.shift();
-  }
-
-  private drawDust(time: number, day: number): void {
-    this.dusts = this.dusts.filter((d) => time - d.t0 < DUST_S && time >= d.t0);
-    const lit = 0.12 + 0.88 * day;
-    for (const d of this.dusts) {
-      const f = (time - d.t0) / DUST_S;
-      const n = Math.ceil((this.low ? 4 : 9) * (0.4 + 0.6 * d.k));
-      const out = 1 - (1 - f) ** 3; // out fast, then hanging
-      for (let i = 0; i < n; i++) {
-        const a = hash(d.seed * 3.7 + i * 2.1) * Math.PI * 2;
-        const r = (0.3 + 1.5 * hash(i * 5.3 + d.seed)) * d.k * out;
-        const y = d.y + 0.15 + (0.25 + 0.9 * hash(i * 7.9 + d.seed)) * d.k * out;
-        this.puffs.put(d.x + Math.cos(a) * r, y, d.z + Math.sin(a) * r, (0.5 + 1.3 * out) * (0.4 + 0.7 * d.k), a + f, PARTICLE.puff, EARTH, lit, 0.5 * (1 - f) ** 1.5 * (0.5 + 0.5 * d.k));
-      }
-    }
+    this.dusts.push({ x: at.x, y: at.y, z: at.z, t0: time, k, c: EARTH, seed: this.seed++ });
+    if (this.dusts.length > 26) this.dusts.shift();
   }
 
   /** Nothing in flight or bursting (a reset, a new runner). */
   clear(): void {
     this.bursts = [];
-    this.flights = [];
+    this.falls = [];
     this.dusts = [];
-    this.rings = [];
-    this.laneFlash = 0;
-    this.lane.hide();
+    this.afters = [];
+    this.fray?.clear();
   }
 
+  // ---- Each frame.
+
   /**
-   * Each frame. `v`: the spirit's view (null: none to draw), `now` its clock in ms, `time` the same in s; `heart` where
-   * its heart is drawn; `near`: you are close enough to see the grove; `day` 0 night to 1 sun.
+   * `v`: the spirit's view (null: none to draw), `now` its clock in ms, `time` the same in s; `near`: you are close
+   * enough to see the grove; `day` 0 night to 1 sun.
    */
-  update(dt: number, v: SpiritView | null, now: number, time: number, heart: THREE.Vector3, near: boolean, day: number): void {
+  update(dt: number, v: SpiritView | null, now: number, time: number, pose: FxPose, near: boolean, day: number, eye: THREE.Vector3): void {
+    this.now = time;
     const m = this.motes;
     m.begin();
     this.puffs.begin();
-    this.bands.begin(time);
     const k = 0.8 + 0.9 * day; // additive light washes out in the sun: brighter by day
-    // The tells are mist: pale and fairly thick by day, thinner and glowing (bloom) at night.
-    const gl = 1 + 1.6 * (1 - day);
-    const ma = 0.55 + 0.3 * day;
-    this.gl = gl;
-    this.ma = ma;
-    const few = this.low ? 0.55 : 1;
+    const few = this.low ? 0.5 : 1;
     const d = this.d;
     const awake = !!v && (v.mode === 'fight' || v.mode === 'mend');
-    this.mist.update(dt, awake ? 1 : 0, time, day, near);
     this.lanterns.update(dt, v ? v.lights : 0, time, day, this.low);
     const drop = this.drop;
     if (drop && near) {
@@ -867,115 +690,56 @@ export class SpiritFx {
       }
       m.put(drop.x, drop.y + 0.15, drop.z, 1.4, COLD[0], COLD[1], COLD[2], 0.3 * k);
     }
+    HUE.splice(0, 3, pose.tint.r, pose.tint.g, pose.tint.b);
+    const f = this.fray;
+    f?.bits.update(dt, eye);
     if (!v || !near) {
-      this.lane.hide();
+      f?.hide();
       m.end();
       this.puffs.end();
-      this.bands.end();
       return;
     }
     const left = Math.max(0, (v.ms - (now - v.at)) / 1000);
     const len = actLength(d, v) || 1;
     const p = Math.min(1, Math.max(0, (len - left) / len));
-    const gx = v.x;
-    const gz = v.z;
-    const gy = this.ground(gx, gz);
-
-    // The sweep: the lane, filling then striking; a flash as it lands.
-    if (awake && v.act === 'sweep') {
-      this.lane.place(v.x, v.z, v.tx, v.tz, d.attacks.sweep.half, this.ground);
-      this.lane.show(p, 0, time, gl, ma);
-      this.streamLane(v, p, time, few);
-    } else {
-      if (this.lastAct === 'sweep') this.laneFlash = 1;
-      this.laneFlash = Math.max(0, this.laneFlash - dt * 3);
-      if (this.laneFlash > 0) this.lane.show(0, this.laneFlash, time, gl, ma);
-      else this.lane.hide();
+    const act = awake ? v.act : '';
+    if (f) {
+      f.marks.begin(time, 0.1 + 0.9 * day, 0.7 + 1.1 * day);
+      f.marks.tint.splice(0, 3, HUE[0], HUE[1], HUE[2]);
+      this.tells(v, act, p, len, left, time, k, few);
+      if (act === 'throw') {
+        f.clods.held.copy(pose.hold);
+        f.clods.holding = pose.held;
+      } else f.clods.holding = 0;
+      f.update(time, 0.1 + 0.9 * day);
+      f.marks.end();
     }
+    this.mist(time, awake ? 1 : 0.4, day, few);
 
-    // The bolt's tell: its ring where it will land, the heart gathering light.
-    if (awake && v.act === 'bolt') {
-      const t0 = time - (len - left);
-      const ring = this.rings.find((r) => Math.hypot(r.x - v.tx, r.z - v.tz) < 0.3 && r.t1 > time - 0.2);
-      const guess = time + left + Math.hypot(v.tx - gx, v.tz - gz) / d.attacks.bolt.speed + d.attacks.bolt.extra;
-      if (!ring) this.rings.push({ x: v.tx, z: v.tz, t0, t1: guess });
-      for (let i = 0; i < 12 * few; i++) {
-        const a = hash(i * 3.1) * Math.PI * 2 + time * 2;
-        const f = (time * 1.4 + hash(i * 5.7)) % 1;
-        const r = 1.6 * (1 - f);
-        m.put(heart.x + Math.cos(a) * r, heart.y + Math.sin(a * 1.3) * r * 0.6, heart.z + Math.sin(a) * r, 0.18 + 0.2 * f, AMBER[0], AMBER[1], AMBER[2], (0.6 + 1.2 * p) * f * k);
+    // Its light where it can be hit: small lights drift out of the split and up. They show the way in without a ring.
+    const mending = v.mode === 'mend' && act !== 'sink' && act !== 'under' && act !== 'rise';
+    const open = v.lights === 0 && ((v.mode === 'fight' && (act === 'open' || act === 'stun')) || mending);
+    if (open) {
+      const h = pose.heart;
+      for (let i = 0; i < (mending ? 7 : 15) * few; i++) {
+        const q = (time * (0.22 + 0.14 * hash(i * 4.7)) + hash(i * 3.1)) % 1;
+        const side = (hash(i * 6.7) - 0.5) * (0.35 + 1.3 * q) + 0.14 * Math.sin(time * 2.3 + i * 2);
+        const out = 0.35 + 1.7 * q * (0.5 + 0.5 * hash(i * 9.1));
+        const up = (hash(i * 2.3) - 0.45) * 0.9 + 1.5 * q * q + 0.1 * Math.sin(time * 3.1 + i);
+        const blink = 0.6 + 0.4 * Math.sin(time * 5 + i * 1.7);
+        m.put(h.x + pose.fx * out + pose.fz * side, h.y + up, h.z + pose.fz * out - pose.fx * side, 0.09 + 0.05 * day, HUE[0], HUE[1], HUE[2], 1.7 * Math.sin(q * Math.PI) * blink * k);
       }
-    }
-    this.drawRings(time, k, few);
-    this.drawFlights(time, k);
-
-    // A pool's tell: motes spiralling in to where it spreads.
-    if (awake && v.act === 'pool') {
-      const r0 = d.attacks.pools.radius;
-      const py = this.ground(v.tx, v.tz);
-      // Mist drawn in, spiralling, to where it will spread; its edge already faintly there.
-      for (let i = 0; i < 12 * few; i++) {
-        const f = (time * 0.45 + hash(i * 2.3)) % 1;
-        const a = hash(i * 9.1) * Math.PI * 2 + f * 2.5;
-        const r = r0 * (1.15 - f * 0.9);
-        this.puffs.put(v.tx + Math.cos(a) * r, py + 0.35 + 0.3 * hash(i * 4.4), v.tz + Math.sin(a) * r, 1.0 + 0.4 * f, a, PARTICLE.wisp, GREEN, gl, (0.15 + 0.45 * p) * Math.sin(f * Math.PI) * ma);
-      }
-      for (let i = 0; i < 10 * few; i++) {
-        const f = (time * 0.7 + hash(i * 6.1)) % 1;
-        const a = hash(i * 3.3) * Math.PI * 2 + f * 3;
-        const r = r0 * (1 - f * 0.85);
-        m.put(v.tx + Math.cos(a) * r, py + 0.25 + 0.8 * hash(i * 4.4), v.tz + Math.sin(a) * r, 0.11, GREEN[0], GREEN[1], GREEN[2], (0.3 + 0.7 * p) * k);
-      }
-      this.bands.put(v.tx, v.tz, r0, py, GREEN, 0.35 * p * ma, 0.3, gl);
-    }
-    for (const pool of v.pools) this.drawPool(pool.x, pool.z, pool.ms - (now - v.at), time, k, few);
-
-    // Rising elsewhere: a column of motes spiralling up; sinking: drawn down.
-    if (awake && (v.act === 'rise' || v.act === 'sink')) {
-      const up = v.act === 'rise';
-      for (let i = 0; i < 26 * few; i++) {
-        const f = (time * (up ? 0.8 : -0.8) + hash(i * 1.7) + 10) % 1;
-        const a = hash(i * 6.3) * Math.PI * 2 + f * 5;
-        const r = 0.6 + 0.6 * (1 - f);
-        m.put(gx + Math.cos(a) * r, gy + 0.2 + f * 3.4, gz + Math.sin(a) * r, 0.13, COLD[0], COLD[1], COLD[2], (up ? 0.4 + 1.2 * p : 1.2 * (1 - p)) * (1 - f * 0.6) * k);
-      }
-      // Mist welling up from the ground where it comes out, thickest at the foot.
-      for (let i = 0; i < 9 * few; i++) {
-        const f = (time * 0.5 + hash(i * 8.7)) % 1;
-        const a = hash(i * 5.9) * Math.PI * 2 + time * 0.4;
-        const w = up ? 0.3 + 0.7 * p : 1 - p;
-        this.puffs.put(gx + Math.cos(a) * (0.5 + f * 0.6), gy + 0.3 + f * 1.8, gz + Math.sin(a) * (0.5 + f * 0.6), 1.1 + f * 0.9, a + f, PARTICLE.puff, COLD, gl, 0.5 * (1 - f) * w * ma);
-      }
-      if (up) this.bands.put(gx, gz, 1.4, gy, COLD, (0.25 + 0.5 * p) * ma, 1.4, gl);
-    }
-
-    // The open heart: sparks circling it, the weak point plain to see.
-    const heartOpen = v.lights === 0 && ((v.mode === 'fight' && (v.act === 'open' || v.act === 'stun')) || (v.mode === 'mend' && v.act !== 'sink' && v.act !== 'under' && v.act !== 'rise'));
-    if (heartOpen) {
-      // A ring of sparks circling it upright, facing its front (where it opened): seen from the front a ring round the
-      // gap, a target's ring, by its motion as much as by its light (colour-blind players). Bigger by day.
-      const n = v.mode === 'mend' ? 5 : 9;
-      const fl = Math.hypot(v.tx - v.x, v.tz - v.z);
-      const sx = fl > 0.01 ? (v.tz - v.z) / fl : 1;
-      const sz = fl > 0.01 ? -(v.tx - v.x) / fl : 0;
-      const R = 1.2 + 0.08 * Math.sin(time * 2.6);
-      for (let i = 0; i < n; i++) {
-        const a = time * 2.2 + (i / n) * Math.PI * 2;
-        const c = Math.cos(a) * R;
-        m.put(heart.x + sx * c, heart.y + Math.sin(a) * R, heart.z + sz * c, 0.2 + 0.16 * day, COLD[0], COLD[1], COLD[2], 1.6 * k);
-        // A short tail behind each.
-        const b = a - 0.16;
-        m.put(heart.x + sx * Math.cos(b) * R, heart.y + Math.sin(b) * R, heart.z + sz * Math.cos(b) * R, 0.13 + 0.1 * day, COLD[0], COLD[1], COLD[2], 0.8 * k);
-      }
-      m.put(heart.x, heart.y, heart.z, 2.2, COLD[0], COLD[1], COLD[2], 0.3 * k);
+      m.put(h.x + pose.fx * 0.5, h.y, h.z + pose.fz * 0.5, 1.7, HUE[0], HUE[1], HUE[2], 0.22 * k);
     }
     // Mending: drops of the brook drawn up into it.
-    if (v.mode === 'mend' && v.act !== 'sink' && v.act !== 'under' && v.act !== 'rise') {
+    if (mending) {
+      const h = pose.heart;
+      const gy = this.ground(v.x, v.z);
       for (let i = 0; i < 14 * few; i++) {
-        const f = (time * 0.5 + hash(i * 7.7)) % 1;
-        const a = hash(i * 2.9) * Math.PI * 2;
-        const r = 1.2 * (1 - f);
-        m.put(gx + Math.cos(a) * r, gy + f * (heart.y - gy), gz + Math.sin(a) * r, 0.16, 0.5, 0.75, 1.0, 0.9 * Math.sin(f * Math.PI) * k);
+        const q = (time * 0.5 + hash(i * 7.7)) % 1;
+        const a = hash(i * 2.9) * Math.PI * 2 + q;
+        const r = 1.5 * (1 - q) + 0.2;
+        m.put(v.x + Math.cos(a) * r, gy + q * (h.y - gy), v.z + Math.sin(a) * r, 0.1, 0.5, 0.75, 1.0, 0.9 * Math.sin(q * Math.PI) * k);
       }
     }
     // The lights' halos: findable from across the grove.
@@ -983,111 +747,131 @@ export class SpiritFx {
       const g = this.lanterns.glowOf(i);
       if (g < 0.01) return;
       const pulse = 1 + 0.12 * Math.sin(time * 2.4 + i);
-      m.put(at.x, at.y, at.z, (1.3 + 0.5 * day) * pulse, COLD[0], COLD[1], COLD[2], g * (0.55 + 0.4 * (1 - day)) * k);
+      m.put(at.x, at.y, at.z, (1.3 + 0.5 * day) * pulse, HUE[0], HUE[1], HUE[2], g * (0.55 + 0.4 * (1 - day)) * k);
       for (let j = 0; j < 3; j++) {
         const a = time * 1.1 + j * 2.1 + i;
-        m.put(at.x + Math.cos(a) * 0.4, at.y + Math.sin(a * 1.7) * 0.3, at.z + Math.sin(a) * 0.4, 0.12, COLD[0], COLD[1], COLD[2], g * 1.3 * k);
+        m.put(at.x + Math.cos(a) * 0.4, at.y + Math.sin(a * 1.7) * 0.3, at.z + Math.sin(a) * 0.4, 0.12, HUE[0], HUE[1], HUE[2], g * 1.3 * k);
       }
     });
     this.drawBursts(time, k);
     this.drawDust(time, day);
-    this.lastAct = awake ? v.act : '';
     m.end();
     this.puffs.end();
-    this.bands.end();
   }
 
-  /** Mist's glow and opacity this frame (by daylight). */
-  private gl = 1;
-  private ma = 0.7;
-
-  /** The sweep's lane: low mist streaming out along it between its walls, faster as it comes. */
-  private streamLane(v: SpiritView, p: number, time: number, few: number): void {
-    const half = this.d.attacks.sweep.half;
-    const len = Math.hypot(v.tx - v.x, v.tz - v.z) || 1;
-    const ux = (v.tx - v.x) / len;
-    const uz = (v.tz - v.z) / len;
-    for (let i = 0; i < 14 * few; i++) {
-      const f = (time * (0.35 + 0.6 * p) + hash(i * 4.1)) % 1;
-      if (f > Math.min(1, p * 1.7)) continue;
-      const s = (hash(i * 8.3) * 2 - 1) * half * 0.6;
-      const x = v.x + ux * f * len - uz * s;
-      const z = v.z + uz * f * len + ux * s;
-      const h = hash(i * 3.3);
-      this.puffs.put(x, this.ground(x, z) + 0.25 + 0.5 * h, z, 1.2 + 0.5 * h, i + time * 0.3, PARTICLE.wisp, PALE, this.gl, (0.2 + 0.4 * p) * (1 - h * 0.6) * Math.sin(f * Math.PI) * this.ma);
-    }
-  }
-
-  private drawRings(time: number, k: number, few: number): void {
-    const R = this.d.attacks.bolt.radius;
-    this.rings = this.rings.filter((r) => time < r.t1 + 0.05);
-    for (const r of this.rings) {
-      const p = Math.min(1, Math.max(0, (time - r.t0) / Math.max(0.1, r.t1 - r.t0)));
-      const y = this.ground(r.x, r.z);
-      // The outer ring: its whole reach, a low wall of warm mist with puffs and sparks rising off it, thickest at the
-      // ground; it glows more as the bolt comes.
-      const gl = this.gl;
-      const ma = this.ma;
-      this.bands.put(r.x, r.z, R, y, AMBER, (0.45 + 0.35 * p) * ma, 1.0, gl * (1.25 + 0.6 * p));
-      const n = Math.round(14 * few);
-      for (let i = 0; i < n; i++) {
-        const a = ((i + hash(i * 1.7) * 0.6) / n) * Math.PI * 2 + time * 0.08;
-        const f = (time * 0.4 + hash(i * 2.7)) % 1;
-        this.puffs.put(r.x + Math.cos(a) * R, y + 0.25 + f * 1.3, r.z + Math.sin(a) * R, 0.9 + 0.6 * f, a + f * 2, i % 2 ? PARTICLE.wisp : PARTICLE.puff, AMBER, gl, 0.55 * (1 - f) ** 1.5 * (0.6 + 0.4 * p) * ma);
-      }
-      for (let i = 0; i < Math.round(10 * few); i++) {
-        const a = hash(i * 7.7) * Math.PI * 2;
-        const f = (time * 0.8 + hash(i * 2.9)) % 1;
-        m2(this.motes, r.x + Math.cos(a) * R, y + 0.2 + 1.2 * f, r.z + Math.sin(a) * R, 0.1, AMBER, (0.6 + 0.8 * p) * (1 - f) * k);
-      }
-      // The inner ring closing on the middle as it comes: where it lands is when it lands.
-      this.bands.put(r.x, r.z, R * (1 - p), y, AMBER, (0.4 + 0.4 * p) * ma, 2.2, gl * (1.4 + p));
-    }
-  }
-
-  private drawFlights(time: number, k: number): void {
-    const keep: Flight[] = [];
-    for (const f of this.flights) {
-      const p = (time - f.t0) / Math.max(0.05, f.t1 - f.t0);
-      if (p >= 1) {
-        this.burst({ x: f.to.x, y: this.ground(f.to.x, f.to.z) + 0.4, z: f.to.z }, 'land', time);
-        continue;
-      }
-      keep.push(f);
-      for (let j = 0; j < 6; j++) {
-        const q = Math.max(0, p - j * 0.025);
-        const x = f.from.x + (f.to.x - f.from.x) * q;
-        const z = f.from.z + (f.to.z - f.from.z) * q;
-        const y = f.from.y + (f.to.y + 0.4 - f.from.y) * q + Math.sin(q * Math.PI) * 2.2;
-        m2(this.motes, x, y, z, j === 0 ? 0.6 : 0.34 - j * 0.04, j === 0 ? [1, 0.92, 0.75] : AMBER, (j === 0 ? 3 : 1.2 - j * 0.18) * k);
+  /** What it winds up for, drawn where it will land; and what has landed, fading. */
+  private tells(v: SpiritView, act: string, p: number, len: number, left: number, time: number, k: number, few: number): void {
+    const a = this.d.attacks;
+    const marks = this.fray!.marks;
+    const [ux, uz] = line({ x: v.x, z: v.z }, { x: v.tx, z: v.tz });
+    if (act === 'slam') marks.lane('lane', v.x, v.z, ux, uz, a.slam.length, flat(a.slam.half), p);
+    else if (act === 'roots') {
+      for (const l of rootLines(this.d, v.phase, v.x, v.z, ux, uz, this.trunks)) marks.lane('lane', v.x, v.z, l.ux, l.uz, l.len, flat(a.roots.half), p);
+    } else if (act === 'charge') marks.lane('lane', v.x, v.z, ux, uz, runTo(v.x, v.z, ux, uz, a.charge.length, a.charge.body, this.trunks).len + 1, flat(a.charge.half), p);
+    else if (act === 'run') {
+      if (this.running === null) this.running = { x: v.x, z: v.z, to: Math.hypot(v.tx - v.x, v.tz - v.z) + 1 };
+      const r = this.running;
+      marks.lane('lane', r.x, r.z, ux, uz, r.to, flat(a.charge.half), 1);
+    } else if (act === 'wave') marks.lane('water', v.x, v.z, ux, uz, a.wave.length, this.wide, 0.75 * p, 0.85);
+    else if (act === 'throw') {
+      const fall = this.falls.find((r) => Math.hypot(r.x - v.tx, r.z - v.tz) < 0.3 && r.t1 > time - 0.2);
+      if (!fall) this.falls.push({ x: v.tx, z: v.tz, t0: time - (len - left), t1: time + left + Math.hypot(v.tx - v.x, v.tz - v.z) / a.throw.speed + a.throw.extra });
+    } else if (act === 'rain') {
+      marks.disc('fire', v.tx, v.tz, a.pools.radius, p, 0.25 + 0.5 * p, GREEN);
+      this.rain(v, p, time, k);
+    } else if (act === 'rise' || act === 'sink') {
+      marks.disc('disc', v.x, v.z, 1.9, act === 'rise' ? p : 1 - p);
+      if (time > this.lastHeave + 0.09 || time < this.lastHeave) {
+        this.lastHeave = time;
+        const [x, z] = [v.x + (Math.random() - 0.5) * 2.2, v.z + (Math.random() - 0.5) * 2.2];
+        const y = this.ground(x, z);
+        const w = act === 'rise' ? 0.3 + 0.7 * p : 1 - 0.7 * p;
+        this.fray!.bits.fling('earth', Math.ceil(5 * few * w), x, y + 0.1, z, 0.4, 4.2 * w, 0, 1, 0, 0.45, 1.1);
+        this.fray!.bits.fling('leaf', Math.ceil(2 * few * w), x, y + 0.1, z, 0.6, 3 * w, 0, 1, 0, 0.6);
+        this.dust({ x, y, z }, 0.7 * w, time);
       }
     }
-    this.flights = keep;
+    if (act !== 'run' && this.running) {
+      const r = this.running;
+      this.stay('lane', r.x, r.z, ...line({ x: r.x, z: r.z }, { x: v.x, z: v.z }).slice(0, 2) as [number, number], r.to, flat(a.charge.half), 1.6, time);
+      this.running = null;
+    }
+    this.falls = this.falls.filter((r) => time < r.t1 + 0.05);
+    for (const r of this.falls) marks.disc('disc', r.x, r.z, a.throw.radius, Math.min(1, Math.max(0, (time - r.t0) / Math.max(0.1, r.t1 - r.t0))));
+    for (const pool of v.pools) this.pool(pool.x, pool.z, pool.ms / 1000 - Math.max(0, time - v.at / 1000), time, k, few);
+    this.afters = this.afters.filter((q) => time - q.t0 < q.dur && time >= q.t0 - 0.1);
+    for (const q of this.afters) {
+      const alpha = (1 - (time - q.t0) / q.dur) ** 0.7;
+      if (q.kind === 'disc') marks.disc('disc', q.x, q.z, q.len, 0.6, alpha);
+      else marks.lane(q.kind, q.x, q.z, q.ux, q.uz, q.len, q.half, 1, alpha);
+    }
+  }
+  /** The lane it runs along now: from where, how far */
+  private running: { x: number; z: number; to: number } | null = null;
+
+  /** Its lights leave the trees and come down where the fire will lie. */
+  private rain(v: SpiritView, p: number, time: number, k: number): void {
+    const y = this.ground(v.tx, v.tz);
+    const R = this.d.attacks.pools.radius;
+    this.lanterns.at.forEach((at, i) => {
+      const q = Math.min(1, Math.max(0, (p - 0.12 - 0.05 * i) / (0.86 - 0.05 * i)));
+      if (q <= 0) return;
+      const a = i * 2.4;
+      const r = R * 0.7 * Math.sqrt(hash(i * 3.3));
+      const [tx, tz] = [v.tx + Math.cos(a) * r, v.tz + Math.sin(a) * r];
+      for (let j = 0; j < 5; j++) {
+        const s = Math.max(0, q - j * 0.022);
+        const e = s * s * (3 - 2 * s);
+        const swirl = 0.7 * Math.sin(s * Math.PI) * Math.sin(time * 3 + i);
+        m2(this.motes, at.x + (tx - at.x) * e + swirl, at.y + (y + 0.3 - at.y) * s + Math.sin(s * Math.PI) * 2.6, at.z + (tz - at.z) * e + swirl, j ? 0.2 - 0.03 * j : 0.42, j ? GREEN : COLD, (j ? 1.1 - 0.2 * j : 2.4) * k);
+      }
+    });
   }
 
-  private drawPool(x: number, z: number, msLeft: number, time: number, k: number, few: number): void {
-    if (msLeft <= 0) return;
-    const last = this.d.attacks.pools.last;
-    const age = last - msLeft / 1000;
-    const on = Math.min(1, age / 0.4) * Math.min(1, msLeft / 600);
-    const r0 = this.d.attacks.pools.radius;
+  /** Cold fire lying on the ground, small flames going up from it. */
+  private pool(x: number, z: number, left: number, time: number, k: number, few: number): void {
+    if (left <= 0) return;
+    const a = this.d.attacks.pools;
+    const on = Math.min(1, (a.last - left) / 0.4 + 0.3) * Math.min(1, left / 0.6);
     const y = this.ground(x, z);
-    // Slow green fire-mist over its whole circle, thickest at the ground, licking upward; its edge a low wall of it.
-    const gl = this.gl;
-    const ma = this.ma;
-    for (let i = 0; i < 16 * few; i++) {
-      const a = hash(i * 1.9 + x) * Math.PI * 2 + time * 0.05;
-      const r = Math.sqrt(hash(i * 3.7 + z)) * r0 * 0.85;
-      const f = (time * 0.22 + hash(i * 5.3)) % 1;
-      this.puffs.put(x + Math.cos(a) * r, y + 0.2 + f * 1.0, z + Math.sin(a) * r, 1.3 + 0.5 * f, a + time * 0.15, i % 3 ? PARTICLE.puff : PARTICLE.wisp, GREEN, gl, 0.5 * (1 - f) ** 1.4 * on * ma);
+    this.fray!.marks.disc('fire', x, z, a.radius, 1, on, GREEN);
+    for (let i = 0; i < 26 * few; i++) {
+      const b = hash(i * 4.9 + x) * Math.PI * 2;
+      const r = Math.sqrt(hash(i * 2.1 + z)) * a.radius * 0.95;
+      const f = (time * (0.5 + 0.4 * hash(i)) + hash(i * 8.3)) % 1;
+      const sway = 0.12 * Math.sin(time * 4 + i * 2);
+      m2(this.motes, x + Math.cos(b) * r + sway, y + 0.08 + f * 1.25, z + Math.sin(b) * r - sway, 0.26 * (1 - 0.7 * f), GREEN, 1.0 * (1 - f) * on * k);
     }
-    for (let i = 0; i < 12 * few; i++) {
-      const a = hash(i * 4.9 + x) * Math.PI * 2;
-      const r = Math.sqrt(hash(i * 2.1 + z)) * r0 * 0.9;
-      const f = (time * 0.45 + hash(i * 8.3)) % 1;
-      m2(this.motes, x + Math.cos(a) * r, y + 0.15 + f * 1.2, z + Math.sin(a) * r, 0.1, GREEN, 0.9 * (1 - f) * on * k);
+  }
+
+  /** Thin, torn mist over the brook: it leaves the water nowhere. */
+  private mist(time: number, k: number, day: number, few: number): void {
+    const lit = 0.14 + 0.75 * day;
+    this.brook.forEach((b, i) => {
+      if (few < 1 && i % 2) return;
+      const s = hash(i * 5.1);
+      const f = (time * (0.025 + 0.02 * s) + s) % 1;
+      const drift = (f - 0.5) * 3.4;
+      const a = s * 6.28;
+      this.puffs.put(b.x + Math.cos(a) * drift, b.y + 0.22 + 0.35 * f, b.z + Math.sin(a) * drift, 1.5 + 1.5 * f, a + time * 0.03, PARTICLE.wisp, MIST, lit, 0.20 * Math.sin(f * Math.PI) * k);
+    });
+  }
+
+  private drawDust(time: number, day: number): void {
+    this.dusts = this.dusts.filter((d) => time - d.t0 < DUST_S);
+    const lit = 0.12 + 0.88 * day;
+    for (const d of this.dusts) {
+      if (time < d.t0) continue;
+      const f = (time - d.t0) / DUST_S;
+      const n = Math.ceil((this.low ? 3 : 7) * (0.3 + 0.7 * d.k));
+      const out = 1 - (1 - f) ** 3; // out fast, then hanging
+      for (let i = 0; i < n; i++) {
+        const a = hash(d.seed * 3.7 + i * 2.1) * Math.PI * 2;
+        const r = (0.3 + 1.5 * hash(i * 5.3 + d.seed)) * d.k * out;
+        const y = d.y + 0.15 + (0.25 + 0.9 * hash(i * 7.9 + d.seed)) * d.k * out;
+        this.puffs.put(d.x + Math.cos(a) * r, y, d.z + Math.sin(a) * r, (0.5 + 1.3 * out) * (0.25 + 0.8 * d.k), a + f, PARTICLE.puff, d.c, lit, 0.42 * (1 - f) ** 1.5 * (0.5 + 0.5 * d.k));
+      }
     }
-    this.bands.put(x, z, r0, y, GREEN, 0.6 * on * ma, 0.35, gl);
   }
 
   private drawBursts(time: number, k: number): void {
@@ -1099,11 +883,16 @@ export class SpiritFx {
         const a = hash(b.seed * 13.1 + i * 1.3) * Math.PI * 2;
         const e = b.shape === 0 ? 0.15 * hash(i * 2.2 + b.seed) : b.shape < 0 ? 0.3 + 0.7 * hash(i * 2.2 + b.seed) : hash(i * 2.2 + b.seed) * 2 - 1;
         const sp = b.speed * (0.5 + 0.5 * hash(i * 4.9 + b.seed));
-        const r = sp * t * (1 - 0.35 * f);
+        // Going up they leave one by one, turning round the stem.
+        const late = b.shape < 0 ? hash(i * 6.1 + b.seed) * 1.8 : 0;
+        const age = t - late;
+        if (age < 0) continue;
+        const r = b.shape < 0 ? 0.5 + 0.25 * age : sp * t * (1 - 0.35 * f);
         const h = Math.sqrt(Math.max(0, 1 - e * e));
-        const x = b.x + Math.cos(a) * h * r;
-        const z = b.z + Math.sin(a) * h * r;
-        const y = b.y + e * r + (b.shape < 0 ? t * 0.8 : 0);
+        const turn = b.shape < 0 ? a + age * 1.6 : a;
+        const x = b.x + Math.cos(turn) * (b.shape < 0 ? r : h * r);
+        const z = b.z + Math.sin(turn) * (b.shape < 0 ? r : h * r);
+        const y = b.y + (b.shape < 0 ? sp * age * (1 + 0.5 * age) - 1.2 * hash(i * 8.8) : e * r);
         m2(this.motes, x, y, z, b.size * (1 - 0.4 * f), b.color, 1.6 * (1 - f) * k);
       }
       if (t < 0.15 && b.shape >= 0) m2(this.motes, b.x, b.y, b.z, b.size * 8, b.color, 2.5 * (1 - t / 0.15) * k);
@@ -1113,11 +902,16 @@ export class SpiritFx {
   dispose(): void {
     this.motes.dispose();
     this.puffs.dispose();
-    this.bands.dispose();
-    this.lane.dispose();
-    this.mist.dispose();
+    this.fray?.dispose();
     this.lanterns.dispose();
+    this.noise.dispose();
   }
+}
+
+/** The direction and the length from one spot to another. */
+function line(a: XZ, b: XZ): [number, number, number] {
+  const l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+  return [(b.x - a.x) / l, (b.z - a.z) / l, l];
 }
 
 function m2(m: Motes, x: number, y: number, z: number, size: number, c: [number, number, number], a: number): void {
