@@ -1427,6 +1427,7 @@ const sharedClock = () => performance.now() / 1000 + clockOffset; // and a home'
 let countryside: import('./world/countryside').Countryside | null = null;
 const horseFeel = new HorseFeel((at, n) => effects.hoofDust(at, n)); // dust, the wind and a whinny at a gallop (world/horseFeel.ts)
 horses.onDust = (at) => horseFeel.dust(at);
+horses.prepare = (o) => precompile(o);
 horses.onHoof = (x, y, z, yaw) => snowPrints.print('people', 'hoof', x, y, z, yaw);
 horses.onSaddle = (at, up, mine) => saddle('horse', at, up, mine);
 horses.onBalk = (at) => horseFeel.balk(at);
@@ -5939,7 +5940,7 @@ renderer.setAnimationLoop((now: number) => {
     ...roadLife.traffic.cars,
     ...cars.filter((c) => (driving && c === car) || !!c.driver).map((c) => ({ x: c.x, z: c.z, yaw: c.yaw, length: c.spec.length, width: c.spec.width })),
   ]);
-  horses.update(dt, camera.position);
+  horses.update(dt, camera.position, !phone && quality !== 'low' ? renderer : null); // on Medium and up the finer horses (world/horseFine.ts)
   // Your figure in the saddle while filmed from behind (world/horseCam.ts), where the horse is drawn this frame.
   horseCam.pose(dt, horses.mySeat(), { yaw: camera.rotation.y, pitch: horses.look.pitch, armed: weapon.enabled && !games.peaceful, aim: false, weapon: weapon.current, eye: camera.position },
     combat.alive && footCam.third ? stoodAt() : null);

@@ -7,6 +7,8 @@ import { sound } from '../sound';
 import type { World } from './collision';
 import { horseModel } from './horseModel';
 import { paintJoints } from './paint';
+import type { FineHorse } from './horseFine';
+import type { HorseWay } from './horseGait';
 import { LiveReins, type ReinHold } from './reins';
 
 /**
@@ -119,7 +121,20 @@ interface Horse {
   sat?: boolean; // whether someone sat on it as it was last drawn: getting on and off is heard
   reins?: LiveReins; // in its rider's hands, once it was ridden
   nod?: number; // the neck's, about how its gait carries it (rad, down)
+  plain?: THREE.Object3D; // horse.glb, painted
+  plainReins?: LiveReins;
+  fine?: FineHorse; // and the finer one (world/horseFine.ts), once it is in: Medium and up
+  fineReins?: LiveReins;
+  wants?: number; // s until its files are asked for again; Infinity: on their way
+  wore: number; // its yaw as it was last drawn
+  turn: number; // rad/s, evened out a little
 }
+
+/** m: from here on in a horse is fetched in its finer form, on Medium and up. */
+const FINE_M = 150;
+
+/** An angle the short way round (rad). */
+const around = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** Where a horse is at time t on its walk: walking between spots, or grazing at one (and how far into it). */
 export function horseOnLoop(i: number, t: number): { x: number; z: number; heading: number; grazing: number } {
@@ -198,7 +213,7 @@ export class Horses {
   private horses: Horse[] = HORSES.herd.map((_, i) => ({
     group: new THREE.Group(), joints: {}, state: { i, x: 0, z: 0, yaw: 0, speed: 0, rider: null, parked: false },
     x: 0, z: 0, y: 0, yaw: 0, speed: 0, gait: i, weights: [1, 0, 0], grazing: 0, lean: 0, bounce: 0, rock: 0, jump: 0, lastJump: 0,
-    footfall: [0, 0, 0, 0], fidget: 3 + i * 4, track: new Track<null>([false, false, true, false, false], 10, [0, 1]),
+    footfall: [0, 0, 0, 0], fidget: 3 + i * 4, wore: NaN, turn: 0, track: new Track<null>([false, false, true, false, false], 10, [0, 1]),
   }));
   private drawn = [0, 0, 0, 0, 0];
   private offset = 0; // shared clock minus local clock, in seconds
@@ -229,6 +244,10 @@ export class Horses {
   /** Whether this page may get on horse i (one called by someone else waits for them: world/horseCall.ts). */
   mayMount: (i: number) => boolean = () => true;
 
+  /** Compiles the shaders of something new before it is shown (main.ts). */
+  prepare: (o: THREE.Object3D) => unknown = () => {};
+  private fine: THREE.WebGLRenderer | null = null; // Medium and up: the renderer the finer horses' pictures are for
+
   constructor(private world: World) {
     for (const h of this.horses) this.group.add(h.group);
     void horseModel().then((scene) => {
@@ -238,7 +257,7 @@ export class Horses {
         // Its own coat (the grey without white markings: they are painted in its coat). One draw call a joint.
         paintJoints(model, JOINTS, { Coat: coat, ...(i === 2 ? { Marking: coat } : {}) });
         model.traverse((o) => (o.userData.ignoreRay = true));
-        h.group.add(model);
+        h.group.add((h.plain = model));
         h.joints = Object.fromEntries(JOINTS.map((n) => [n, model.getObjectByName(n)]));
       });
     }, () => {});
@@ -402,7 +421,7 @@ export class Horses {
     f.stirrups[0].set(STIRRUP.x, sy, sz).applyMatrix4(h.group.matrixWorld);
     f.stirrups[1].set(-STIRRUP.x, sy, sz).applyMatrix4(h.group.matrixWorld);
     Object.assign(f, { gait: h.gait, trot: h.weights[1], gallop: h.weights[2], speed: h.speed, bounce: h.bounce, pitch: h.group.rotation.x, roll: h.group.rotation.z, jump: h.jump, nod: h.nod });
-    if (!back && h.joints.Reins) h.reins ??= new LiveReins(h.joints.Reins, h.group);
+    if (!back && h.joints.Reins && !h.reins) h.reins = h.plainReins = new LiveReins(h.joints.Reins, h.group);
     f.reins = back ? undefined : h.reins?.hold;
     f.behind = back;
     return { x: p.x, y: p.y, z: p.z, yaw: h.yaw, horse: f };
@@ -479,9 +498,10 @@ export class Horses {
     return this.horses.map((h) => ({ x: h.x, y: h.y, z: h.z }));
   }
 
-  /** Every frame: where each horse is and how it moves; `eye`: where you listen from. */
-  update(dt: number, eye: THREE.Vector3): void {
+  /** Every frame: where each horse is and how it moves; `eye`: where you listen from; `fine`: on Medium and up the renderer, for the finer horses. */
+  update(dt: number, eye: THREE.Vector3, fine: THREE.WebGLRenderer | null = null): void {
     const now = this.now;
+    this.fine = fine;
     this.horses.forEach((h, i) => {
       const s = h.state;
       let grazing = 0;
@@ -512,7 +532,8 @@ export class Horses {
         h.y = this.world.groundAt(h.x, h.z, 0.5, 0).y;
       } else {
         const p = horseOnLoop(i, now);
-        if (!Number.isNaN(p.heading)) h.yaw = p.heading;
+        // The finer one steps round to where it goes; its hooves hold on to the ground.
+        if (!Number.isNaN(p.heading)) h.yaw = h.reins && h.reins === h.fineReins ? h.yaw + Math.max(-1.6 * dt, Math.min(1.6 * dt, around(p.heading - h.yaw))) : p.heading;
         h.speed = p.grazing === 0 ? HORSES.speed : 0;
         [h.x, h.z] = [p.x, p.z];
         grazing = p.grazing;
@@ -534,6 +555,62 @@ export class Horses {
     });
   }
 
+  /** Which of its two forms it has now; the finer one is fetched as you first come near it. */
+  private wear(h: Horse, eye: THREE.Vector3, dt: number): FineHorse | null {
+    const on = !!this.fine && !!h.fine;
+    if (this.fine && !h.fine && (h.wants = (h.wants ?? 0) - dt) <= 0 && h.plain && h.group.position.distanceTo(eye) < FINE_M) {
+      h.wants = Infinity;
+      void this.fetchFine(h, this.fine).catch(() => void (h.wants = 20));
+    }
+    if (h.plain && h.plain.visible === on) {
+      h.plain.visible = !on;
+      if (h.fine) h.fine.model.visible = on;
+      for (const r of [h.plainReins, h.fineReins]) if (r) r.mesh.visible = false;
+      h.reins = on ? h.fineReins : h.plainReins;
+    }
+    return on ? h.fine! : null;
+  }
+
+  private async fetchFine(h: Horse, renderer: THREE.WebGLRenderer): Promise<void> {
+    const { DRESSES, FineHorse, horseFiles } = await import('./horseFine');
+    const fine = new FineHorse(await horseFiles(renderer), DRESSES[h.state.i % DRESSES.length]);
+    fine.model.visible = false;
+    h.group.add(fine.model);
+    await this.prepare(fine.model);
+    h.fineReins = new LiveReins(fine.bit, h.group, fine.reins);
+    h.fine = fine;
+  }
+
+  /** The finer horse for this frame (world/horseGait.ts has its joints): the back and the neck as the rider and the view have them, hooves as they land. */
+  private poseFine(h: Horse, f: FineHorse, dt: number, eye: THREE.Vector3): void {
+    const v = Math.abs(h.speed), way = this.way;
+    if (dt > 0) h.turn += (Math.max(-3, Math.min(3, around(h.yaw - (Number.isNaN(h.wore) ? h.yaw : h.wore)) / dt)) - h.turn) * (1 - Math.exp(-dt * 12));
+    h.wore = h.yaw;
+    const c = f.carry(h.gait, dt, h.speed, h.turn, h.weights), air = h.jump > 0.05, rising = h.jump >= h.lastJump;
+    [h.gait, h.bounce, h.rock, h.nod, h.lastJump] = [c.gait, c.bounce, c.rock, c.nod - c.moving * h.weights[2] * 0.18, h.jump];
+    h.group.position.set(h.x, h.y + h.jump + c.bounce - c.moving * 0.03, h.z);
+    h.group.rotation.set(c.rock + (air ? (rising ? -0.12 : 0.1) : 0), h.yaw, h.lean + c.sway, 'YXZ');
+    const far = h.group.position.distanceTo(eye);
+    h.fidget -= dt;
+    if (h.fidget <= 0) {
+      h.fidget = 4 + Math.random() * 9;
+      if (v < 1 && Math.random() < 0.15 && far < 25) snort(h.group.position);
+    }
+    const ridden = !!h.state.rider;
+    Object.assign(way, { speed: h.speed, turn: h.turn, gait: h.gait, nod: c.nod, grazing: h.grazing, jump: h.jump, rising, ridden, shaking: v < 1 && h.fidget > 8.6, look: !ridden && far < 9 ? eye : null });
+    way.weights = h.weights;
+    for (const { leg, at } of f.step(dt, h.group, h.yaw, h.y, way, far)) {
+      if (far > 35 || v < 0.3) continue;
+      const hard = /pav|road|terrace|concrete|kerb/.test(this.world.groundAt(at.x, at.z, h.y + 0.5, 0.4).mat ?? '');
+      hoof(at, hard, Math.min(1.2, 0.4 + v * 0.1));
+      this.onHoof?.(at.x, h.y, at.z, h.yaw + Math.PI);
+      if (leg === 2 && h.weights[2] > 0.5 && !hard) this.onDust(at.clone().setY(h.y + 0.05)); // behind a hind hoof at a gallop
+    }
+    h.reins?.draw(dt, c.nod, 1 - 0.7 * h.weights[2] * c.moving, far < REINS_FAR);
+  }
+
+  private way: HorseWay = { speed: 0, turn: 0, gait: 0, weights: [1, 0, 0], nod: 0, grazing: 0, jump: 0, rising: false, ridden: false, shaking: false, look: null };
+
   /** Legs by gait (blended), lower legs folding as they swing forward, the body, neck, head, ears and tail. */
   private pose(h: Horse, dt: number, now: number, eye: THREE.Vector3): void {
     const v = Math.abs(h.speed);
@@ -542,6 +619,8 @@ export class Horses {
     const target = gaitWeights(v);
     for (let g = 0; g < 3; g++) h.weights[g] += (target[g] - h.weights[g]) * (1 - Math.exp(-dt * 6));
     const w = h.weights;
+    const fine = this.wear(h, eye, dt);
+    if (fine) return this.poseFine(h, fine, dt, eye);
     const stride = w[0] * GAITS[0].stride + w[1] * GAITS[1].stride + w[2] * GAITS[2].stride;
     h.gait += (v / stride) * Math.PI * 2 * dt * Math.sign(h.speed || 1);
     const moving = Math.min(1, v / 0.4);

@@ -264,6 +264,11 @@ export class HorseGait {
     this.next.rest = 3 + 9 * this.rand();
   }
 
+  /** Where a joint is in the standing pose, in the horse's frame. */
+  standing(name: string): THREE.Vector3 {
+    return this.rest[name];
+  }
+
   /** The feet under it as it stands, wherever it is (it was put somewhere). */
   private place(group: THREE.Object3D, ground: number): void {
     for (const l of this.legs) {
