@@ -253,6 +253,7 @@ export class SpiritPose {
     const roll = sw.roll.step(body.roll - clamp(wx, -0.5, 0.5) * 0.35 + 0.02 * Math.sin(t * 0.61) * live + 0.12 * m.down, dt);
     const shake = m.roar * Math.sin(t * 34) * 0.018;
     this.turn[id.hips].copy(this.euler(pitch * 0.35, body.yaw * 0.25, roll * 0.5));
+    if (walks) off.y -= this.lifts(id.hips, ground);
     this.hang(id.spine, id.hips, this.euler(pitch * 0.35 + 0.012 * breath, body.yaw * 0.35, roll * 0.3));
     this.hang(id.chest, id.spine, this.euler(pitch * 0.45 - 0.02 * breath, body.yaw * 0.4 + shake, roll * 0.3));
 
@@ -284,6 +285,21 @@ export class SpiritPose {
     for (const [n, d] of [['dragL', -1], ['dragR', 1]] as const) {
       this.hang(id[n], id.hips, this.euler(-pitch * 0.35 + 0.05 * Math.sin(t * 1.1 + d), 0.10 * Math.sin(t * 0.7 + d * 2) + clamp(ground.velocity.length() * 0.05, 0, 0.2) * d, -roll * 0.5));
     }
+  }
+
+  /** m its hips are too high for the legs it stands on: however tall it makes itself, its feet stay on the ground. */
+  private lifts(hips: number, ground: Footing): number {
+    let most = 0;
+    for (const f of this.gait.feet) {
+      const l = this.limbs[f.arm];
+      if (l.parent !== hips || f.t < 1) continue;
+      const root = this.elbow.copy(l.root).sub(this.pivot[hips]).applyQuaternion(this.turn[hips]).add(this.at[hips]);
+      const ankle = ground.toBody(this.tmp.copy(f.at)).add(this.tmp2.copy(l.end).sub(l.sole));
+      const long = (l.a + l.b) * 0.99;
+      const aside = Math.min(long * 0.9, Math.hypot(root.x - ankle.x, root.z - ankle.z));
+      most = Math.max(most, root.y - ankle.y - Math.sqrt(long * long - aside * aside));
+    }
+    return most;
   }
 
   private planted(f: Foot): void {

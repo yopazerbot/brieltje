@@ -16,17 +16,32 @@ const PAGE = `(() => {
   const hurt = F.host.hurt, awake = setInterval(() => { F.sim.lastDamage = F.clock; }, 100);
   F.host.hurt = () => {};
   S.done = () => { clearInterval(awake); F.host.hurt = hurt; B.spirit.reset(); };
-  S.eye = (x, z, at) => { const f = B.world.groundAt(x, z, -4, 0).y, dx = at[0] - x, dy = at[1] - f - 1.65, dz = at[2] - z; B.teleport(x, z, f, Math.atan2(-dx, -dz), Math.atan2(dy, Math.hypot(dx, dz))); };
+  S.eye = (x, z, at) => { const f = B.world.groundAt(x, z, -4, 0).y, dx = at[0] - x, dy = at[1] - f - 1.65, dz = at[2] - z; B.teleport(x, z, f, Math.atan2(-dx, -dz) - 0.16, Math.atan2(dy, Math.hypot(dx, dz))); };
+  /** m its feet hang over where they should stand (nothing floats). */
+  S.gap = () => {
+    const look = F.look, pose = look.pose;
+    let most = 0;
+    for (const f of pose.gait.feet) {
+      const l = pose.limbs[f.arm];
+      if (l.bones[3] >= 0 || f.arm % 2 === 0 || f.t < 1 || F.sim.mode !== 'fight') continue;
+      const q = look.body.localToWorld(pose.at[l.bones[2]].clone().sub(l.end).add(l.sole));
+      most = Math.max(most, q.y - f.at.y);
+    }
+    return +most.toFixed(2);
+  };
+  S.turn = () => { S.eye(B.player.x, B.player.z, S.at()); return true; };
   S.at = () => { const p = F.look.group.position; return [p.x, p.y, p.z]; };
-  /** From about r m off it, inside the grove, no trunk between. */
-  S.look = (r) => {
+  /** From about r m off it, inside the grove, no trunk between (and one behind you: tree, for what runs at you). */
+  S.look = (r, tree) => {
     const p = S.at(), home = Math.atan2(D.grove.x - p[0], D.grove.z - p[2]);
     for (const far of [r, r * 0.8, r * 1.2]) for (let k = 0; k < 40; k++) {
       const a = home + Math.ceil(k / 2) * 0.157 * (k % 2 ? 1 : -1), x = p[0] + Math.sin(a) * far, z = p[2] + Math.cos(a) * far;
       if (Math.hypot(x - D.grove.x, z - D.grove.z) > D.grove.leash - 2) continue;
       const free = F.trunks.every((t) => { const dx = p[0] - x, dz = p[2] - z, u = Math.max(0, Math.min(1, ((t.x - x) * dx + (t.z - z) * dz) / (dx * dx + dz * dz))); return Math.hypot(x + dx * u - t.x, z + dz * u - t.z) > t.r + 1.1; });
-      if (free) { S.eye(x, z, p); return true; }
+      const behind = !tree || F.trunks.some((t) => { const u = ((t.x - p[0]) * Math.sin(a) + (t.z - p[2]) * Math.cos(a)); return u > far + 1 && u < 17 && Math.hypot(p[0] + Math.sin(a) * u - t.x, p[2] + Math.cos(a) * u - t.z) < 0.5; });
+      if (free && behind) { S.eye(x, z, p); return true; }
     }
+    if (tree) return S.look(r);
     S.eye(p[0] + r, p[2], p);
     return false;
   };
@@ -55,6 +70,8 @@ export async function show(b, { shot, log = console.log, moods = ['sunny'], what
   /** The picture with the fight's own clock held. */
   const still = async (name) => {
     await ev('briel.spirit.hold(true)');
+    const gap = await ev('__show.gap()');
+    if (gap > 0.12) log(`  FLOATS ${name}: a foot hangs ${gap} m over the ground`);
     await shot(name);
     await ev('briel.spirit.hold(false)');
   };
@@ -87,9 +104,9 @@ export async function show(b, { shot, log = console.log, moods = ['sunny'], what
     for (const [kind, phase, far] of ATTACKS) {
       if (!has(kind)) continue;
       await ev(`__show.only('${kind}', ${phase})`);
-      await ev(`__show.look(${far})`);
+      await ev(`__show.look(${far}, ${kind === 'charge'})`);
       if (!(await until(`${F}.sim.act === '${kind}'`))) continue;
-      await ev(`__show.look(${far})`);
+      await ev('__show.turn()');
       await until(`${F}.sim.act !== '${kind}' || ${F}.sim.until - ${F}.clock < 1000`, 5000);
       await still(`${mood}-${kind}-tell`);
       await until(`${F}.sim.act !== '${kind}'`, 5000);

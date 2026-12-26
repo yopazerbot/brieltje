@@ -247,6 +247,10 @@ void main() {
 /** The lights' colour: the spirit's cold green-white (world/brookSpirit.ts COLD), as a light (linear). */
 const LIT = new THREE.Color('#c9ffe2');
 
+/** m: the rod a light hangs on (world/spiritFray.ts nest has it too) */
+const TOP = 1.3;
+const UP = new THREE.Vector3(0, 1, 0);
+
 /** m: how high a lit light's beam rises (over the grove's crowns) */
 const BEAM = 24;
 /**
@@ -289,22 +293,23 @@ void main() {
 }`;
 
 /**
- * The lights among the trees: small will-o'-the-wisp lanterns hanging on a thread, 1 m from their trunk. Out: dark
- * glass, barely there. Lit: glowing through the bloom, gently swinging, with a soft patch of light on their trunk
- * (a glow on a quad, not a real light). Three instanced draws and a line for all eight.
+ * The lights among the trees: balls of willow twigs hanging on a rod from a dead bough, 1 m from their trunk, a will-o'-the-wisp in each.
+ * Out: a dark ball of twigs, as any old nest. Lit: glowing through the gaps and the bloom, gently swinging, with a soft
+ * patch of light on their trunk (a glow on a quad, not a real light). Four instanced draws for all eight.
  */
 class Lanterns {
   readonly group = new THREE.Group();
   private readonly orbs: THREE.InstancedMesh;
-  private readonly caps: THREE.InstancedMesh;
+  /** The twigs and the rod they hang on (weave) */
+  private readonly nests: THREE.InstancedMesh;
   private readonly patches: THREE.InstancedMesh;
   /** Each lit light's beam up through the crowns: findable from anywhere in the grove, by day too */
   private readonly beams: THREE.InstancedMesh;
   private readonly beamU = { uTime: { value: 0 }, uHigh: { value: BEAM }, uWide: { value: 1 } };
-  private readonly threads: THREE.LineSegments;
-  private readonly threadPos: Float32Array;
   /** Where each hangs now (swinging), for the halo and the hit box */
   readonly at: THREE.Vector3[];
+  /** Which way its trunk is: the bough it hangs on comes from there */
+  private readonly toTree: THREE.Quaternion[];
   /** 0 out to 1 lit, eased */
   private glow: number[];
   private m = new THREE.Matrix4();
@@ -317,8 +322,9 @@ class Lanterns {
     const n = spots.length;
     this.at = spots.map((s) => new THREE.Vector3(s.x, s.y, s.z));
     this.glow = spots.map(() => 0);
-    this.orbs = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.15, 1), new THREE.MeshBasicMaterial(), n);
-    this.caps = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.05, 0.09, 0.07, 8), new THREE.MeshStandardMaterial({ color: '#2a2a26', roughness: 0.6, metalness: 0.5 }), n);
+    this.toTree = spots.map((s, i) => new THREE.Quaternion().setFromAxisAngle(UP, Math.atan2(trees[i][0] - s.x, trees[i][1] - s.z)));
+    this.orbs = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.115, 1), new THREE.MeshBasicMaterial(), n);
+    this.nests = new THREE.InstancedMesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ color: '#4a3a28', roughness: 0.82 }), n);
     this.patches = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.7, 1.7), new THREE.ShaderMaterial({ vertexShader: PATCH_VERT, fragmentShader: PATCH_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), n);
     this.beams = new THREE.InstancedMesh(
       new THREE.PlaneGeometry(1, 1, 1, 6).translate(0, 0.5, 0),
@@ -327,11 +333,7 @@ class Lanterns {
     );
     this.beams.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage);
     this.beams.renderOrder = 5;
-    this.threadPos = new Float32Array(n * 6);
-    const tg = new THREE.BufferGeometry();
-    tg.setAttribute('position', new THREE.BufferAttribute(this.threadPos, 3).setUsage(THREE.DynamicDrawUsage));
-    this.threads = new THREE.LineSegments(tg, new THREE.LineBasicMaterial({ color: '#3b3a33', transparent: true, opacity: 0.8 }));
-    for (const o of [this.orbs, this.caps, this.patches, this.beams, this.threads]) {
+    for (const o of [this.orbs, this.nests, this.patches, this.beams]) {
       o.frustumCulled = false;
       quiet(o);
     }
@@ -347,7 +349,13 @@ class Lanterns {
       this.m.compose(this.v.set(tx + (dx / d) * 0.37, s.y - 0.2, tz + (dz / d) * 0.37), this.q, new THREE.Vector3(1, 1, 1));
       this.patches.setMatrixAt(i, this.m);
     });
-    this.group.add(this.threads, this.caps, this.orbs, this.patches, this.beams);
+    this.group.add(this.nests, this.orbs, this.patches, this.beams);
+  }
+
+  /** The twigs, made with what only the fight needs (its middle at 0, the rod up to TOP). */
+  weave(nest: THREE.BufferGeometry): void {
+    this.nests.geometry.dispose();
+    this.nests.geometry = nest;
   }
 
   /** Each frame: `mask` bit i lit; `time` s; `low`: the Low preset or a phone (a thinner beam, no patch on the trunk). */
@@ -362,24 +370,24 @@ class Lanterns {
       const sw = 0.03 + 0.07 * g;
       const ax = Math.sin(time * 1.3 + i * 1.9) * sw;
       const az = Math.sin(time * 0.9 + i * 2.7) * sw;
-      const top = 1.3;
+      const top = TOP;
       const x = s.x + Math.sin(ax) * top;
       const z = s.z + Math.sin(az) * top;
       const y = s.y + top - Math.cos(ax) * Math.cos(az) * top;
       this.at[i].set(x, y, z);
+      this.q.setFromUnitVectors(UP, this.v.set(s.x - x, s.y + top - y, s.z - z).normalize()).multiply(this.toTree[i]);
+      this.m.compose(this.v.set(x, y, z), this.q, one);
+      this.nests.setMatrixAt(i, this.m);
       this.q.identity();
-      // Lit, the orb swells to half again its size (its hit box is larger still: shared/brookSpirit.json light.r).
-      this.m.compose(this.v.set(x, y, z), this.q, this.sc.setScalar(1 + 0.5 * g));
+      // Lit, the light swells till it fills its twigs (its hit box is larger still: shared/brookSpirit.json light.r).
+      this.m.compose(this.v.set(x, y, z), this.q, this.sc.setScalar(1 + 0.3 * g));
       this.orbs.setMatrixAt(i, this.m);
       this.m.compose(this.v.set(x, y + 0.1, z), this.q, one);
       this.beams.setMatrixAt(i, this.m);
-      this.m.compose(this.v.set(x, y + 0.15, z), this.q, one);
-      this.caps.setMatrixAt(i, this.m);
-      this.threadPos.set([x, y + 0.18, z, s.x, s.y + top, s.z], i * 6);
-      // Out: dark glass with a faint gleam. Lit: bright through the bloom, breathing a little.
+      // Out: nothing in it. Lit: bright through the bloom, breathing a little.
       const pulse = 1 + 0.15 * Math.sin(time * 2.4 + i);
       const b = g * (3.2 + 4.5 * day) * pulse;
-      this.c.setRGB(0.05 + LIT.r * b, 0.06 + LIT.g * b, 0.06 + LIT.b * b);
+      this.c.setRGB(0.002 + LIT.r * b, 0.002 + LIT.g * b, 0.002 + LIT.b * b);
       this.orbs.setColorAt(i, this.c);
       const p = g * (0.22 + 0.25 * (1 - day)) * pulse;
       this.c.setRGB(LIT.r * p, LIT.g * p, LIT.b * p);
@@ -393,10 +401,9 @@ class Lanterns {
     this.beams.instanceMatrix.needsUpdate = true;
     this.beams.instanceColor!.needsUpdate = true;
     this.orbs.instanceMatrix.needsUpdate = true;
-    this.caps.instanceMatrix.needsUpdate = true;
+    this.nests.instanceMatrix.needsUpdate = true;
     this.orbs.instanceColor!.needsUpdate = true;
     this.patches.instanceColor!.needsUpdate = true;
-    (this.threads.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
     this.beams.visible = this.glow.some((g) => g > 0.01);
     this.patches.visible = this.beams.visible && !low;
   }
@@ -406,13 +413,11 @@ class Lanterns {
   }
 
   dispose(): void {
-    for (const o of [this.orbs, this.caps, this.patches, this.beams]) {
+    for (const o of [this.orbs, this.nests, this.patches, this.beams]) {
       o.geometry.dispose();
       (o.material as THREE.Material).dispose();
       o.dispose();
     }
-    this.threads.geometry.dispose();
-    (this.threads.material as THREE.Material).dispose();
   }
 }
 
@@ -519,6 +524,7 @@ export class SpiritFx {
     }
     const f = (this.fray = new make(this.noise, this.ground, low, this.d.attacks.roots.speed, this.d.attacks.wave.speed));
     this.group.add(f.group);
+    this.lanterns.weave(make.nest(low));
     f.clods.onLand = (at) => this.landed(at);
     f.clods.onTrail = (at) => Math.random() < 0.35 && f.bits.fling('earth', 1, at.x, at.y, at.z, 0.35, 1, 0, -1, 0, 0.7, 0.7);
     f.roots.onOut = (x, y, z, big) => {

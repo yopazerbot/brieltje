@@ -19,6 +19,7 @@ const hash = (n: number) => {
   return s - Math.floor(s);
 };
 const clamp = THREE.MathUtils.clamp;
+const UP = new THREE.Vector3(0, 1, 0);
 const smooth = (x: number, a: number, b: number) => {
   const t = clamp((x - a) / (b - a), 0, 1);
   return t * t * (3 - 2 * t);
@@ -94,7 +95,7 @@ const MARK_BODY = /* glsl */ `{
   vec2 crumb = texture2D(uPlates, bent * 0.71 + 0.37).rg;
   bool earthy = uKind < 1.5;
   float end = disc ? 0.0 : max(0.0, 1.0 - (1.0 - vAt.x) * uLen / uHalf);
-  float ragged = max(edge, end) + (earthy ? (plate.g - 0.5) * 1.5 + (crumb.g - 0.5) * 0.5 : (b - 0.5) + (c - 0.5) * 0.8) * reach;
+  float ragged = max(edge, end) + (earthy ? (plate.g - 0.5) * 1.5 + (crumb.g - 0.5) * 0.5 : ((b - 0.5) + (c - 0.5) * 0.8) * (uKind == 3.0 ? 2.4 : 1.0)) * reach;
   float inside = smoothstep(1.02, 0.86, ragged);
   float come = disc ? 1.0 : smoothstep(uP * 1.6 + 0.02, uP * 1.6 - 0.1, vAt.x);
   inside *= smoothstep(1.0, 0.93, max(edge, end));
@@ -115,10 +116,11 @@ const MARK_BODY = /* glsl */ `{
     // Will-o'-the-wisp fire lying on the ground: tongues of it, brightest at the edge.
     float s = n(q * 0.23 + vec2(uTime * 0.09, -uTime * 0.05));
     float t = n(q * 0.6 - vec2(uTime * 0.13, uTime * 0.1));
-    float f = smoothstep(0.42, 0.75, s * 0.6 + t * 0.4);
-    col = earth * 0.4;
-    own = uTint * uGlow * (0.25 + 1.5 * f + 1.6 * rim);
-    al = (0.35 + 0.5 * f + 0.5 * rim);
+    float f = smoothstep(0.46, 0.74, s * 0.55 + t * 0.45);
+    float lick = rim * smoothstep(0.38, 0.62, t);
+    col = earth * 0.35;
+    own = uTint * uGlow * (0.04 + 1.1 * f * f * (0.35 + 0.65 * smoothstep(0.1, 0.9, edge)) + 0.85 * lick);
+    al = 0.45 + 0.35 * f + 0.4 * lick;
   } else {
     // Broken earth: the plates part, tip and show their pale sides; what lives in it shows deep in the cracks and runs
     // outward.
@@ -174,7 +176,8 @@ interface Mark {
 export class Marks {
   readonly group = new THREE.Group();
   private readonly marks: Mark[] = [];
-  private readonly plates = plates();
+  /** Broken ground (plates), and the lace of foam behind the wave */
+  readonly plates = plates();
   private readonly nu: number;
   private readonly nv: number;
   /** How bright what glows is */
@@ -311,7 +314,7 @@ const BITS: Record<BitKind, { size: [number, number, number]; color: [number, nu
   pale: { size: [0.19, 0.025, 0.04], color: [[0.32, 0.23, 0.125], [0.23, 0.16, 0.085]], drag: 0.6, life: 3.0, bounce: 0.3 },
   earth: { size: [0.075, 0.055, 0.068], color: [[0.032, 0.021, 0.0135], [0.045, 0.030, 0.019], [0.022, 0.0155, 0.011]], drag: 0.2, life: 2.6, bounce: 0.15 },
   leaf: { size: [0.10, 0.006, 0.05], color: [[0.20, 0.125, 0.026], [0.125, 0.062, 0.02], [0.062, 0.062, 0.018]], drag: 3.2, life: 6, bounce: 0 },
-  drop: { size: [0.035, 0.05, 0.035], color: [[0.20, 0.215, 0.205], [0.32, 0.33, 0.31]], drag: 0.25, life: 1.1, bounce: 0 },
+  drop: { size: [0.013, 0.05, 0.013], color: [[0.20, 0.215, 0.205], [0.32, 0.33, 0.31]], drag: 0.25, life: 1.1, bounce: 0 },
   twig: { size: [0.34, 0.018, 0.018], color: [[0.10, 0.08, 0.06], [0.17, 0.12, 0.05]], drag: 0.7, life: 4.5, bounce: 0.25 },
 };
 
@@ -411,7 +414,9 @@ export class Bits {
       this.v[j + 2] *= fall;
       for (let q = 0; q < 3; q++) this.p[j + q] += this.v[j + q] * step;
       const lies = this.p[j + 1] <= this.floor[i] + 0.03;
-      if (lies) {
+      const drop = this.kind[i] === 'drop';
+      if (lies && drop) this.left[i] = 0;
+      else if (lies) {
         this.floor[i] = this.ground(this.p[j], this.p[j + 2]);
         this.p[j + 1] = this.floor[i] + 0.03;
         const hard = -this.v[j + 1] > 1.5;
@@ -424,7 +429,13 @@ export class Bits {
       const close = Math.hypot(this.p[j] - eye.x, this.p[j + 1] - eye.y, this.p[j + 2] - eye.z);
       const s = this.size[i] * smooth(this.left[i], 0, 0.5) * smooth(close, 0.5, 1.8);
       if (this.left[i] <= 0) this.m.makeScale(0, 0, 0);
-      else {
+      else if (drop) {
+        // Water in the air: a streak along its way, longer as it is faster.
+        const fast = Math.hypot(this.v[j], this.v[j + 1], this.v[j + 2]);
+        this.q.setFromUnitVectors(UP, this.a.set(this.v[j], this.v[j + 1], this.v[j + 2]).divideScalar(fast || 1));
+        this.m.compose(this.a.fromArray(this.p, j), this.q, this.s.set(K.size[0] * s, (K.size[1] + 0.022 * fast) * s, K.size[2] * s));
+        live++;
+      } else {
         this.m.compose(
           this.a.fromArray(this.p, j),
           this.q.setFromEuler(this.e.set(this.spin[i * 6], this.spin[i * 6 + 1], this.spin[i * 6 + 2])),
@@ -828,6 +839,7 @@ function waveMaterial(u: Record<string, { value: unknown }>): THREE.MeshStandard
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform sampler2D uNoise;
+        uniform sampler2D uPlates;
         uniform float uTime;
         uniform float uFade;
         uniform vec2 uAcross;
@@ -847,8 +859,10 @@ function waveMaterial(u: Record<string, { value: unknown }>): THREE.MeshStandard
           float high = vAt.y;
           float front = smoothstep(0.50, 0.62, vAt.z);
           float tumble = smoothstep(0.34, 0.66, a * 0.4 + b * 0.35 + c * 0.25 + 0.08 * high);
-          float web = smoothstep(0.07, 0.0, abs(a * 0.5 + b * 0.5 - 0.5)) + 0.7 * smoothstep(0.05, 0.0, abs(b * 0.45 + c * 0.55 - 0.5));
-          float behind = web * 0.75 * smoothstep(0.05, 0.5, vAt.z);
+          // Behind it foam lies in a lace, its holes stretched along the way it runs.
+          vec2 lace = at * vec2(1.0, 0.8) + (vec2(b, c) - 0.5) * 0.12;
+          float web = smoothstep(0.34, 0.06, texture2D(uPlates, lace).r) * (0.35 + 0.9 * b) + 0.5 * smoothstep(0.3, 0.05, texture2D(uPlates, lace * 2.6 + 0.4).r) * c;
+          float behind = web * smoothstep(0.02, 0.45, vAt.z);
           spiritFoam = clamp(mix(behind, tumble, front), 0.0, 1.0);
           // Thin at the lip: the light comes through.
           float lip = smoothstep(0.6, 1.0, high);
@@ -875,15 +889,16 @@ const CREST: [number, number][] = (() => {
 /** The wave out of the brook: one curling front running over the ground, lower as it goes. */
 export class Wave {
   readonly mesh: THREE.Mesh;
-  private readonly u = { uNoise: { value: null as THREE.Texture | null }, uTime: { value: 0 }, uFade: { value: 1 }, uAcross: { value: new THREE.Vector2(1, 0) } };
+  private readonly u = { uNoise: { value: null as THREE.Texture | null }, uPlates: { value: null as THREE.Texture | null }, uTime: { value: 0 }, uFade: { value: 1 }, uAcross: { value: new THREE.Vector2(1, 0) } };
   private readonly across: number;
   private run: { x: number; z: number; ux: number; uz: number; len: number; t0: number; half: (u: number) => number } | null = null;
   /** Its front now: m out, and how high; for spray and sound */
   onFront: (x: number, y: number, z: number, high: number, half: number) => void = () => {};
 
-  constructor(noise: THREE.Texture, private readonly ground: Ground, low: boolean, readonly speed: number) {
+  constructor(noise: THREE.Texture, broken: THREE.Texture, private readonly ground: Ground, low: boolean, readonly speed: number) {
     this.across = low ? 12 : 56;
     this.u.uNoise.value = noise;
+    this.u.uPlates.value = broken;
     const n = (this.across + 1) * CREST.length;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage));
@@ -1068,8 +1083,36 @@ export class Treads {
   }
 }
 
+/** A ball of willow twigs about 40 cm across, woven round nothing, on the rod it hangs from and the bough 1.3 m up, whose trunk is 1 m off towards +z: one of its lights. */
+function nest(low: boolean): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const rod = (points: THREE.Vector3[], steps: number, r: number) => parts.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), steps, r, low ? 3 : 5));
+  const u = new THREE.Vector3(), v = new THREE.Vector3(), n = new THREE.Vector3();
+  for (let i = 0; i < (low ? 9 : 24); i++) {
+    const h = (k: number) => hash(i * 7.3 + k);
+    n.set(h(1) - 0.5, (h(2) - 0.5) * 1.3, h(3) - 0.5).normalize();
+    u.set(n.z, 0.3, -n.x).cross(n).normalize();
+    v.crossVectors(n, u);
+    const r = 0.15 + 0.06 * h(4), from = h(5) * 6.28, long = 3 + 1.8 * h(6);
+    rod(Array.from({ length: 7 }, (_, k) => {
+      const a = from + (long * k) / 6, out = r * (1 + 0.16 * (h(10 + k) - 0.5) + (k === 6 ? 0.55 * h(7) : 0));
+      return new THREE.Vector3().addScaledVector(u, Math.cos(a) * out).addScaledVector(v, Math.sin(a) * out).addScaledVector(n, 0.05 * (h(8) - 0.5));
+    }), low ? 5 : 12, (low ? 0.011 : 0.0065) + 0.006 * h(9));
+  }
+  rod([new THREE.Vector3(0, 0.1, 0), new THREE.Vector3(0.03, 0.45, 0.02), new THREE.Vector3(-0.02, 0.9, 0), new THREE.Vector3(0, 1.3, 0)], low ? 3 : 8, 0.012);
+  rod([new THREE.Vector3(-0.05, 1.2, -0.34), new THREE.Vector3(0, 1.31, 0), new THREE.Vector3(0.04, 1.36, 0.4), new THREE.Vector3(0, 1.22, 0.95)], low ? 3 : 9, 0.021);
+  for (let i = 0; i < (low ? 0 : 5); i++) {
+    const h = (k: number) => hash(i * 3.7 + k + 90), a = i * 1.26 + h(1), down = 0.24 + 0.3 * h(2);
+    rod([0, 0.5, 1].map((k) => new THREE.Vector3(Math.cos(a) * (0.1 + 0.05 * k), -0.12 - down * k, Math.sin(a) * (0.1 + 0.05 * k))), 4, 0.005);
+  }
+  const all = mergeGeometries(parts);
+  for (const p of parts) p.dispose();
+  return all;
+}
+
 /** All of it, for one spirit (world/spiritFx.ts drives it). */
 export class Fray {
+  static readonly nest = nest;
   readonly group = new THREE.Group();
   readonly marks: Marks;
   readonly bits: Bits;
@@ -1083,7 +1126,7 @@ export class Fray {
     this.bits = new Bits(low ? 60 : 260, ground);
     this.roots = new Roots(noise, low ? 36 : 84, low, ground, rootSpeed);
     this.clods = new Clods(noise, low);
-    this.wave = new Wave(noise, ground, low, waveSpeed);
+    this.wave = new Wave(noise, this.marks.plates, ground, low, waveSpeed);
     this.treads = low ? null : new Treads(noise, ground);
     this.group.add(this.marks.group, this.bits.mesh, this.roots.mesh, this.clods.mesh, this.wave.mesh);
     if (this.treads) this.group.add(this.treads.mesh);
