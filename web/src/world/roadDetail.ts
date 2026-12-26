@@ -7,6 +7,7 @@ import type { Paved } from './seamStrips';
 import { pathSides } from './edgeStrips';
 import type { Prism, Surroundings } from './houseData';
 import type { GroundCutter } from './groundCutter';
+import { gutterRows, gutterUv, leanGutters } from './gutter';
 import { GroundLayers, groundLayers, RANK, runNow, runSoon, weightsIn, type Cuts, type Pt } from './groundLayers';
 import { layTriangle, type Fit, type Laid } from './groundSheet';
 import { blockMaterial, claimPrism, prismGeometry } from './houseMeshes';
@@ -309,6 +310,7 @@ class Mesh {
     g.setIndex(this.idx);
     g.computeVertexNormals();
     solidNormals(g); // some of the strips' triangles have no area (world/normals.ts)
+    leanGutters(this.pos, this.uv, this.idx, (i, x, y, z) => g.attributes.normal.setXYZ(i, x, y, z));
     // The upright faces (a kerb's, a step's, their ends) lit as turned 60 degrees up. Such a face is a hand high over
     // the street, and most of its light is what the sunlit street throws back and the open sky over it; the hemisphere
     // light gives an upright face neither, and on the side turned from the sun it drew black (a kerb's face 5 % of the
@@ -497,10 +499,10 @@ class Builder {
   /**
    * A strip along stations k0..k1 between offsets o0(k) and o1(k) (o0 < o1), in columns at the fractions `cols`
    * across it, lifted lift(k, o) above the relief; its colour col(k, o) and texture u across, v along
-   * (scaled); asphalt's lies on the map's own axes (stripPiece).
+   * (scaled, or as `scale` says from the metres along and the fraction across); asphalt's lies on the map's own axes (stripPiece).
    */
   strip(f: Frame, k0: number, k1: number, o0: (k: number) => number, o1: (k: number) => number, surface: Surface | 'kerb',
-    lift: (k: number, o: number) => number, col: (k: number, o: number, out: THREE.Color) => THREE.Color, cols = [0, 1], scale = 1,
+    lift: (k: number, o: number) => number, col: (k: number, o: number, out: THREE.Color) => THREE.Color, cols = [0, 1], scale: number | ((s: number, t: number) => [number, number]) = 1,
     tag?: string, order = COVER_ORDER): void {
     // A group for each part of a street (its carriageway, its gutters, kerbs, pavements, verges): where two of one rank
     // overlap (a gutter and the carriageway where a kerb starts, two streets at a junction) the one made first keeps the
@@ -517,7 +519,7 @@ class Builder {
 
   /** A piece of a strip (strip): at most PIECE stations, in the tile where its middle lies. */
   stripPiece(f: Frame, k0: number, k1: number, o0: (k: number) => number, o1: (k: number) => number, surface: Surface | 'kerb',
-    lift: (k: number, o: number) => number, col: (k: number, o: number, out: THREE.Color) => THREE.Color, cols: number[], scale: number,
+    lift: (k: number, o: number) => number, col: (k: number, o: number, out: THREE.Color) => THREE.Color, cols: number[], scale: number | ((s: number, t: number) => [number, number]),
     tag: string | undefined, order: number): void {
     const mid = (k0 + k1) >> 1;
     const mine = this.parts.mine(f.x[mid], f.z[mid]);
@@ -538,7 +540,8 @@ class Builder {
         // including where a widening pinches out or a tight bend compresses the inside edge.
         const u = surface === 'asphalt' ? x : o;
         const v = surface === 'asphalt' ? -z : f.s[k];
-        vs.push([x, z, lift(k, o), u * scale, v * scale, c.r, c.g, c.b]);
+        const [tu, tv] = typeof scale === 'number' ? [u * scale, v * scale] : scale(f.s[k], t);
+        vs.push([x, z, lift(k, o), tu, tv, c.r, c.g, c.b]);
       }
     }
     const w = cols.length;
@@ -889,15 +892,20 @@ class Builder {
           const h = (k: number) => (low(k, side) ? 0.025 : pf.kerb!.h);
           const g0 = (k: number) => sign * (w(k) - gw);
           const g1 = (k: number) => sign * w(k);
-          // The gutter: setts, in two rows, the texture's pavers at half size; dark with what the rain leaves against the kerb.
+          // The gutter: rows of stones along the kerb, leaning to it; dark with what the rain leaves there, darkest in the
+          // joint at the kerb's foot, and a dark joint against the road.
           // Without one (dorp_pavers, asphalt_pavers) the kerb stands straight against the carriageway.
           if (pf.gutter) {
             const setts = new THREE.Color(pf.gutter.tint);
+            const rows = gutterRows(gw);
+            const across = [0, 0.045, 0.4, 0.75, 0.94, 1];
             this.strip(f, k0, k1, side === 0 ? g0 : g1, side === 0 ? g1 : g0, 'pavers', flatLift, (k, o, out) => {
               const atKerb = Math.min(1, Math.max(0, (Math.abs(o) - (w(k) - gw)) / (gw || 1)));
               const muck = atKerb * atKerb * (0.45 + 0.55 * wave(f.s[k], 5, seed + side * 13));
-              return out.copy(setts).multiplyScalar((0.94 + 0.12 * hash(k, side, seed)) * (1 - 0.42 * muck)).lerp(SILT, 0.45 * muck);
-            }, [0, 0.55, 1], 2, 'concrete');
+              const joint = atKerb > 0.97 ? 0.6 : atKerb < 0.02 ? 0.62 : 1;
+              return out.copy(setts).multiplyScalar((0.94 + 0.12 * hash(k, side, seed)) * (1 - 0.36 * muck) * joint).lerp(SILT, 0.42 * muck);
+            }, side === 0 ? across : across.map((t) => 1 - t).reverse(),
+            (s, t) => gutterUv(s, side === 0 ? t : 1 - t, rows), 'concrete');
           }
           // The kerb: its face to the road, darker at its foot, and its top, every stretch a shade of its own.
           const kerbTint = new THREE.Color(pf.kerb.tint);
@@ -955,7 +963,8 @@ class Builder {
             const g0 = (k: number) => sign * w(k);
             const g1 = (k: number) => sign * (w(k) + st);
             const setts = new THREE.Color(pf.gutter!.tint);
-            this.strip(f, k0, k1, side === 0 ? g0 : g1, side === 0 ? g1 : g0, 'pavers', flatLift, (k, _o, out) => out.copy(setts).multiplyScalar(0.94 + 0.12 * hash(k, side, seed)), [0, 1], 2, 'concrete');
+            this.strip(f, k0, k1, side === 0 ? g0 : g1, side === 0 ? g1 : g0, 'pavers', flatLift, (k, _o, out) => out.copy(setts).multiplyScalar(0.94 + 0.12 * hash(k, side, seed)), [0, 1],
+              (s, t) => gutterUv(s, t, gutterRows(st), true), 'concrete');
           }
           // No kerb: the paved apron the road surface has beyond the carriageway, then gravel or earth to the grass.
           // A rough verge out in the fields (VERGE_EARTH) is grass up to the slabs, as on Street View (3 Dec 2026): the

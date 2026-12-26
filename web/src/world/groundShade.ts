@@ -352,6 +352,12 @@ const toneCover = new THREE.ShaderMaterial({
  * spot sees. One read of the small noise tile (world/groundNoise.ts) and a few sums; no geometry.
  */
 const HARD = /* glsl */ `
+          // A gutter (world/gutter.ts: its texture coordinate lies 2000 pictures on, three rows of stones up to the kerb): the
+          // lowest line of the street, so the rain stands there first and longest, deepest against the kerb.
+          float gsGutter = 0.0;
+          #ifdef USE_MAP
+          if (vMapUv.y > 1500.0) gsGutter = 0.75 * smoothstep(1.1, 2.7, (vMapUv.y - 2000.0) * 12.0);
+          #endif
           float gsGrain = texture2D(groundGrain, vGroundXZ / 2.9).r;
           float gsCrumb = texture2D(groundGrain, vGroundXZ / 0.63 + 0.41).r; // tufts and crumbs of a hand's width
           float gsFleck = grassDetail > 1.5 ? texture2D(groundGrain, vGroundXZ.yx / 0.17 + 0.23).r : gsGrain; // and of a finger's (not on a phone)
@@ -734,7 +740,7 @@ export class GroundShade {
       // Wet in the rain (world/wetGround.ts), most in the hollows (the slow variation's light patches stand for them).
       // Lawns darken a little, shine a little and hold only the odd puddle.
       // Rain sinks into gravel: darker, hardly a puddle, no mirror.
-      wetOn(shader, { hollow: '(gs.b - 0.5) * 0.3', ...(grass ? { dark: 0.8, pools: 0.35, gloss: 0.12, mirror: 0.06 } : loose ? SOAKS : earth ? EARTH : {}) });
+      wetOn(shader, { hollow: `(gs.b - 0.5) * 0.3${hard ? ' + gsGutter' : ''}`, ...(grass ? { dark: 0.8, pools: 0.35, gloss: 0.12, mirror: 0.06 } : loose ? SOAKS : earth ? EARTH : {}) });
     };
     if (grass) material.customProgramCacheKey = () => 'groundShade|grass';
     else if (hard || loose || earth) material.customProgramCacheKey = () => `groundShade${hard ? '|hard' : ''}${loose ? '|loose' : ''}${earth ? '|earth' : ''}`;
