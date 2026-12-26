@@ -6,10 +6,13 @@ import { registerHooks, stripTypeScriptTypes } from 'node:module';
 import { test } from 'node:test';
 
 registerHooks({
+  resolve: (what, ctx, next) => next(/^\.\//.test(what) && !/\.\w+$/.test(what) ? `${what}.ts` : what, ctx),
   load: (url, ctx, next) => (url.endsWith('.ts') ? { format: 'module', shortCircuit: true, source: stripTypeScriptTypes(readFileSync(new URL(url), 'utf8'), { mode: 'transform' }) } : next(url, ctx)),
 });
 const THREE = await import('three');
 const { HorseGait, cadence, carriage, LEGS, paceOf, strideAt } = await import('./horseGait.ts');
+const { HorseLeap } = await import('./horseLeap.ts');
+const { riseAt, takeOff } = await import('../../shared/jumping.mjs');
 
 const b = readFileSync(new URL('../../public/models/horse_fine.glb', import.meta.url));
 const model = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString());
@@ -243,5 +246,72 @@ test('over ruts and on a rutted bank a hoof stays put too: where the ground fall
       });
     }
     assert.ok(slide < 0.045, `${name} at ${speed} m/s: ${(slide * 100).toFixed(1)} cm`);
+  }
+});
+
+/**
+ * Over a fence of `high` by `deep` m at `v` m/s, driven as world/horses.ts drives it: what each frame looks like, from a
+ * stride and a half before it takes off to a stride and a half after it has landed. `z`: from the front pole (m).
+ */
+function over(high, deep, v, known = true) {
+  const h = horse().go(4, { speed: v }), j = takeOff(high, deep, v), leap = new HorseLeap(), out = [];
+  h.ridden = true;
+  let z = -j.off - 1.4 * v, t = -1, y = 0;
+  const z0 = h.z - z;
+  for (let i = 0; i < 60 * 3.4; i++) {
+    h.z += v * dt;
+    z = h.z - z0;
+    if (t === -1 && z >= -j.off) t = 0;
+    else if (t >= 0) t += dt;
+    if (t >= j.time) t = -2;
+    y = t > 0 ? riseAt(j, t) : 0;
+    const gone = z > -j.off + 0.01, near = gone ? null : { s: (-j.off - z) / v, jump: j };
+    const own = cadence(v, 0, h.w), c = carriage(h.phase, h.w, 1);
+    h.phase = leap.step(dt, y, v, near, known && t >= 0 ? { t, jump: j } : null, false, h.phase + own * Math.PI * 2 * dt, own);
+    const k = leap.mode === 2 ? 0.25 : leap.mode ? 0.6 : 1;
+    h.group.position.set(h.x, y + k * c.bounce - 0.03 - leap.sink, h.z);
+    h.group.rotation.set(k * c.rock + leap.pitch, 0, 0, 'YXZ');
+    h.gait.step(dt, h.group, 0, () => 0, { speed: v, turn: 0, gait: h.phase, weights: h.w, nod: k * c.nod + leap.nod, grazing: 0, jump: y, rising: false, leap, ridden: true, shaking: false, look: null });
+    h.group.updateMatrixWorld(true);
+    out.push({ z, y, mode: leap.mode, off: leap.off, land: leap.land, f: leap.f, toes: LEGS.map((_, k) => h.toe(k)).map((p) => ({ y: p.y, z: p.z - z0 })), carries: h.gait.legs.map((l) => l.carries), landed: h.gait.landed.map((l) => LEGS[l.leg]), late: h.gait.short, rot: Object.values(h.bones).map((o) => o.rotation.x), pitch: h.group.rotation.x });
+  }
+  return { j, out };
+}
+
+for (const [high, deep] of [[0.65, 0], [0.8, 0.8], [1.15, 0], [1.3, 1.2]]) for (const known of [true, false]) {
+  test(`over ${high} m, ${deep} m deep${known ? '' : ', ridden by someone else'}: hind legs together, hooves over the poles, forelegs first and one after the other`, () => {
+    const { j, out } = over(high, deep, 6.5, known);
+    let under = 0, least = 9, slide = 0;
+    out.forEach((o, i) => {
+      const was = out[i - 1];
+      o.toes.forEach((p, k) => {
+        under = Math.min(under, p.y);
+        if (!was) return;
+        if (was.carries[k] && o.carries[k]) slide = Math.max(slide, Math.abs(p.z - was.toes[k].z));
+        for (const at of deep ? [0, deep] : [0]) if (was.toes[k].z < at && p.z >= at) least = Math.min(least, was.toes[k].y + ((p.y - was.toes[k].y) * (at - was.toes[k].z)) / (p.z - was.toes[k].z) - high);
+      });
+    });
+    assert.ok(under > -0.03, `a hoof ${under.toFixed(3)} m under the ground`);
+    assert.ok(least > 0, `a hoof ${least.toFixed(3)} m over a pole`);
+    assert.ok(slide < 0.05, `a standing hoof slid ${slide.toFixed(3)} m in a frame`);
+    const at = (leg, from) => out.find((o) => o.landed.includes(leg) && o.z > from)?.z;
+    const fore = [at('FL', deep), at('FR', deep)].sort((a, c) => a - c), hind = [at('HL', deep), at('HR', deep)].sort((a, c) => a - c);
+    assert.ok(fore[1] - fore[0] > 0.3 && fore[1] - fore[0] < 1.4, `the forelegs land one after the other: ${fore}`);
+    assert.ok(hind[0] > fore[0], 'and the hind legs after them');
+    const push = out.filter((o) => o.carries[2] && o.carries[3] && o.off > -0.1 && o.off < 0.08 && o.mode);
+    assert.ok(push.length >= 4, `both hind legs push: ${push.length} frames`);
+    assert.ok(out.filter((o) => o.mode === 2 && o.f > 0.25 && o.f < 0.85).every((o) => !o.carries.some(Boolean)), 'then none is on the ground');
+    assert.ok(j.time > 0.5);
+  });
+}
+
+test('over a jump nothing snaps', () => {
+  for (const [high, deep] of [[0.65, 0], [1.3, 1.2]]) {
+    const { out } = over(high, deep, 6.5);
+    let fast = 0;
+    out.forEach((o, i) => i && o.rot.forEach((r, k) => (fast = Math.max(fast, Math.abs(r - out[i - 1].rot[k]) / dt))));
+    assert.ok(fast < 45, `a joint turns ${fast.toFixed(0)} rad/s over ${high} m`);
+    const tip = out.map((o) => o.pitch);
+    assert.ok(Math.min(...tip) > -0.5 && Math.max(...tip) < 0.35, `it tips from ${Math.min(...tip).toFixed(2)} to ${Math.max(...tip).toFixed(2)} rad`);
   }
 });

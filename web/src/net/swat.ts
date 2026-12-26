@@ -1785,7 +1785,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   const seatOnHorse = (h: RiderFeel, w: number): number => {
     const rising = h.jump > jumpWas + 1e-4;
     jumpWas = h.jump;
-    seatAir = smooth(0.05, 0.35, h.jump) * (rising ? 1 : 0.6); // folded on the way up and over, opening to land
+    seatAir = h.fold ?? smooth(0.05, 0.35, h.jump) * (rising ? 1 : 0.6); // folded on the way up and over, opening to land
     seatGallop = h.gallop;
     const post = h.trot * (1 - h.gallop) * Math.max(0, Math.sin(h.gait)) ** 1.5; // a rising trot: up one beat a stride
     const up = RIDE.hipUp + RIDE.post * post + h.gallop * (0.035 - 0.5 * h.bounce) + 0.06 * seatAir;

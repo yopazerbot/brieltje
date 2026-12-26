@@ -9,6 +9,8 @@ import { horseModel } from './horseModel';
 import { paintJoints } from './paint';
 import type { FineHorse } from './horseFine';
 import type { HorseWay } from './horseGait';
+import { HorseLeap } from './horseLeap';
+import { ahead, type JumpRide } from './jumpRide';
 import { LiveReins, type ReinHold } from './reins';
 
 /**
@@ -65,6 +67,8 @@ export interface RiderFeel {
   pommel?: THREE.Vector3;
   /** The neck's nod about how its gait carries it (rad, down): the hands give with it; and where the hands have the reins, which their figure says (world/reins.ts) */
   nod?: number;
+  /** How far the rider folds over a jump, where the horse is in it says so (0..1, world/horseLeap.ts); left out: by its height */
+  fold?: number;
   reins?: ReinHold;
   /** Behind a rider: the hands at the rider's sides */
   behind?: boolean;
@@ -130,6 +134,7 @@ interface Horse {
   slope: number; // how far its body goes with the ground's slope (rad, nose down)
   wore: number; // its yaw as it was last drawn
   turn: number; // rad/s, evened out a little
+  leap: HorseLeap; // over a jump, before it and after it
 }
 
 /** m: from here on in a horse is fetched in its finer form, on Medium and up. */
@@ -215,7 +220,7 @@ export class Horses {
   private horses: Horse[] = HORSES.herd.map((_, i) => ({
     group: new THREE.Group(), joints: {}, state: { i, x: 0, z: 0, yaw: 0, speed: 0, rider: null, parked: false },
     x: 0, z: 0, y: 0, yaw: 0, speed: 0, gait: i, weights: [1, 0, 0], grazing: 0, lean: 0, bounce: 0, rock: 0, jump: 0, lastJump: 0,
-    footfall: [0, 0, 0, 0], fidget: 3 + i * 4, breath: i, slope: 0, wore: NaN, turn: 0, track: new Track<null>([false, false, true, false, false], 10, [0, 1]),
+    footfall: [0, 0, 0, 0], fidget: 3 + i * 4, breath: i, slope: 0, wore: NaN, turn: 0, leap: new HorseLeap(), track: new Track<null>([false, false, true, false, false], 10, [0, 1]),
   }));
   private drawn = [0, 0, 0, 0, 0];
   private offset = 0; // shared clock minus local clock, in seconds
@@ -225,6 +230,10 @@ export class Horses {
   stamina = 1;
   private blown = false;
   private jumpT = -1; // seconds into your jump, or -1
+  /** Riding in the jumping ring (world/jumpRide.ts), once it is there (world/jumping.ts) */
+  ring: JumpRide | null = null;
+  /** The horse you ride took off over one of its fences, landed, stopped before one, or heard the key too early. */
+  onRing: (event: 'off' | 'land' | 'refuse' | 'early', at: THREE.Vector3) => void = () => {};
   /** Where you look from the saddle (rad, from the horse's way): the view behind you shares it (world/horseCam.ts) */
   look = { yaw: 0, pitch: 0 };
   /** The horse you ride ran into the edge of the game this frame (main.ts says so) */
@@ -367,6 +376,7 @@ export class Horses {
     h.speed = 0;
     this.look = { yaw: 0, pitch: 0 };
     this.jumpT = -1;
+    this.ring?.clear();
     h.sat = true;
     this.onSaddle(h.group.position, true, true);
   }
@@ -424,7 +434,7 @@ export class Horses {
     const sz = back ? PILLION.z : STIRRUP.z, sy = back ? STIRRUP.y + 0.08 : STIRRUP.y;
     f.stirrups[0].set(STIRRUP.x, sy, sz).applyMatrix4(h.group.matrixWorld);
     f.stirrups[1].set(-STIRRUP.x, sy, sz).applyMatrix4(h.group.matrixWorld);
-    Object.assign(f, { gait: h.gait, trot: h.weights[1], gallop: h.weights[2], speed: h.speed, bounce: h.bounce, pitch: h.group.rotation.x, roll: h.group.rotation.z, jump: h.jump, nod: h.nod });
+    Object.assign(f, { gait: h.gait, trot: h.weights[1], gallop: h.weights[2], speed: h.speed, bounce: h.bounce, pitch: h.group.rotation.x, roll: h.group.rotation.z, jump: h.jump, nod: h.nod, fold: h.leap.mode || h.leap.fold ? h.leap.fold : undefined });
     if (!back && h.joints.Reins && !h.reins) h.reins = h.plainReins = new LiveReins(h.joints.Reins, h.group);
     f.reins = back ? undefined : h.reins?.hold;
     f.behind = back;
@@ -444,12 +454,14 @@ export class Horses {
   ride(dt: number, input: RideInput): void {
     const h = this.horses[this.mounted];
     if (!h) return;
+    if (this.jumpT < 0 && this.ring?.course.inRing(h.x, h.z, 0.4)) return this.rideRing(dt, h, this.ring, input);
+    this.ring?.clear();
     // A gallop takes breath; out of it, it only trots until it has some back.
     const galloping = input.gallop && !this.blown && input.throttle > 0.05;
     this.stamina = Math.min(1, Math.max(0, this.stamina + (galloping && h.speed > HORSES.trot ? -HORSES.stamina.drain : HORSES.stamina.regen) * dt));
     if (this.stamina <= 0) this.blown = true;
     else if (this.blown && this.stamina >= HORSES.stamina.resume) this.blown = false;
-    const top = galloping ? HORSES.gallop : HORSES.trot;
+    const top = galloping ? HORSES.gallop : this.jumpT >= 0 ? Math.max(HORSES.trot, h.speed) : HORSES.trot; // (off the ground it keeps its pace)
     const want = input.throttle > 0.05 ? top * Math.min(1, input.throttle * 1.2) : input.brake > 0.05 ? -0.8 : 0;
     const rate = want > h.speed ? (galloping ? 3.2 : 2.4) : 4.5;
     const was = h.speed;
@@ -484,6 +496,49 @@ export class Horses {
     else h.speed *= 0.3;
     h.y = this.world.groundAt(h.x, h.z, h.y + 0.5, 0.4).y;
     Object.assign(h.state, { x: h.x, z: h.z, yaw: h.yaw, speed: h.speed, jump: h.jump });
+  }
+
+  /** One frame in the jumping ring (world/jumpRide.ts has how it goes there): a canter, no breath spent, and near a fence it does the fine part itself. */
+  private rideRing(dt: number, h: Horse, ring: JumpRide, input: RideInput): void {
+    this.stamina = Math.min(1, this.stamina + HORSES.stamina.regen * dt);
+    if (this.blown && this.stamina >= HORSES.stamina.resume) this.blown = false;
+    const s = ring.step(dt, h.x, h.z, h.yaw, h.speed, input), flying = !!ring.air || s.event === 'land';
+    const was = h.speed;
+    h.speed += Math.sign(s.want - h.speed) * Math.min(Math.abs(s.want - h.speed), s.rate * dt);
+    if (was <= HORSES.trot && h.speed > HORSES.trot + 0.5) this.onSpur(h.group.position);
+    const turn = (flying ? 0 : input.steer * (1.9 - 0.11 * Math.abs(h.speed))) - s.turn;
+    h.yaw -= turn * dt;
+    h.lean += (Math.max(-0.14, Math.min(0.14, turn * h.speed * 0.02)) - h.lean) * (1 - Math.exp(-dt * 5));
+    h.jump = s.height;
+    if (s.event) {
+      if (s.event === 'off') hoof(h.group.position, false, 1); // it pushes off with both hind legs
+      else if (s.event === 'land') hoof(h.group.position, false, 1.4);
+      this.onRing(s.event, h.group.position);
+    } else if (input.jump && !ring.near && !flying && h.speed >= HORSES.jump.minSpeed) {
+      this.jumpT = 0; // no fence ahead: a jump for the fun of it, as anywhere
+      hoof(h.group.position, false, 1);
+    }
+    const x = h.x + Math.sin(h.yaw) * h.speed * dt;
+    const z = h.z + Math.cos(h.yaw) * h.speed * dt;
+    this.atEdge = false;
+    // The poles are no wall to a horse in the air over them (world/jumping.ts has which fall); the wings and the rail are.
+    const mine = `horse-${h.state.i}`;
+    if (this.world.boxFree(x, z, h.yaw, 1.1, 0.35, h.y + 0.4 + h.jump, h.y + 1.7 + h.jump, (key) => key === mine || (flying && key.startsWith('jump-pole')))) [h.x, h.z] = [x, z];
+    else h.speed *= 0.3;
+    h.y = this.world.groundAt(h.x, h.z, h.y + 0.5, 0.4).y;
+    Object.assign(h.state, { x: h.x, z: h.z, yaw: h.yaw, speed: h.speed, jump: h.jump });
+  }
+
+  /** How horse `h` goes over a jump, with what this page knows of it: yours from its riding, another's from the fence it comes to and its height. */
+  private leapOf(h: Horse, dt: number, gait: number, own: number): number {
+    const ring = this.ring, mine = h.state.i === this.mounted, leap = h.leap;
+    if (!h.state.rider) return leap.step(dt, 0, 0, null, null, false, gait, own);
+    if (mine && this.jumpT >= 0) return leap.step(dt, h.jump, h.speed, null, { t: this.jumpT, jump: { rise: HORSES.jump.height, time: HORSES.jump.time } }, false, gait, own);
+    if (!ring?.course.inRing(h.x, h.z, 1)) return leap.step(dt, h.jump, h.speed, null, null, false, gait, own);
+    leap.slack = mine && ring.air ? { clean: 0, touch: 0.12, fall: 0.2 }[ring.air.how] : 0;
+    if (mine) return leap.step(dt, h.jump, h.speed, ring.near && !ring.halt ? ring.near : null, ring.air, !!ring.halt, gait, own);
+    const near = h.jump > 0.004 ? null : ahead(ring.course, ring.size, ring.down, h.x, h.z, h.yaw, h.speed);
+    return leap.step(dt, h.jump, h.speed, near, null, false, gait, own);
   }
 
   /** The view from the saddle: it rises and falls and leans with the horse; `turn` and `tilt` (rad) look round. */
@@ -590,15 +645,18 @@ export class Horses {
     const v = Math.abs(h.speed), way = this.way;
     if (dt > 0) h.turn += (Math.max(-3, Math.min(3, around(h.yaw - (Number.isNaN(h.wore) ? h.yaw : h.wore)) / dt)) - h.turn) * (1 - Math.exp(-dt * 12));
     h.wore = h.yaw;
-    const c = f.carry(h.gait, dt, h.speed, h.turn, h.weights), air = h.jump > 0.05, rising = h.jump >= h.lastJump;
-    [h.gait, h.bounce, h.rock, h.nod, h.lastJump] = [c.gait, c.bounce, c.rock, c.nod - c.moving * h.weights[2] * 0.18, h.jump];
+    const c = f.carry(h.gait, dt, h.speed, h.turn, h.weights), air = h.jump > 0.05, rising = h.jump >= h.lastJump, leap = h.leap;
+    c.gait = this.leapOf(h, dt, c.gait, f.strides(h.speed, h.weights));
+    if (leap.mode) for (const k of ['bounce', 'rock', 'nod'] as const) c[k] *= leap.mode === 2 ? 0.25 : 0.6; // the jump has its own
+    c.nod += leap.nod;
+    [h.gait, h.bounce, h.rock, h.nod, h.lastJump] = [c.gait, c.bounce - leap.sink, c.rock, c.nod - c.moving * h.weights[2] * 0.18, h.jump];
     // On a bank each hoof stands as high as the ground is there, and the body goes with the slope between them.
     const near = Math.hypot(h.x - eye.x, h.z - eye.z) < 40, ground = near ? (x: number, z: number): number => this.world.groundAt(x, z, h.y + 0.5, 0.4).y : () => h.y;
     const fx = Math.sin(h.yaw) * 0.62, fz = Math.cos(h.yaw) * 0.62;
     const slope = near && !air ? Math.max(-0.3, Math.min(0.3, Math.atan2(ground(h.x - fx, h.z - fz) - ground(h.x + fx, h.z + fz), 1.24))) : 0;
     h.slope += (slope - h.slope) * (1 - Math.exp(-dt * 7));
-    h.group.position.set(h.x, h.y + h.jump + c.bounce - c.moving * 0.03, h.z);
-    h.group.rotation.set(c.rock + h.slope + (air ? (rising ? -0.12 : 0.1) : 0), h.yaw, h.lean + c.sway, 'YXZ');
+    h.group.position.set(h.x, h.y + h.jump + h.bounce - c.moving * 0.03, h.z);
+    h.group.rotation.set(c.rock + h.slope + leap.pitch, h.yaw, h.lean + c.sway, 'YXZ');
     const far = h.group.position.distanceTo(eye);
     h.fidget -= dt;
     if (h.fidget <= 0) {
@@ -606,7 +664,7 @@ export class Horses {
       if (v < 1 && Math.random() < 0.15 && far < 25) snort(h.group.position);
     }
     const ridden = !!h.state.rider;
-    Object.assign(way, { speed: h.speed, turn: h.turn, gait: h.gait, nod: c.nod, grazing: h.grazing, jump: h.jump, rising, ridden, shaking: v < 1 && h.fidget > 8.6, look: !ridden && far < 9 ? eye : null });
+    Object.assign(way, { speed: h.speed, turn: h.turn, gait: h.gait, nod: c.nod, grazing: h.grazing, jump: h.jump, rising, leap, ridden, shaking: v < 1 && h.fidget > 8.6, look: !ridden && far < 9 ? eye : null });
     way.weights = h.weights;
     for (const { leg, at } of f.step(dt, h.group, h.yaw, ground, way, far)) {
       if (far > 35 || v < 0.3) continue;

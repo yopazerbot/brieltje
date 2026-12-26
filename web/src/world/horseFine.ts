@@ -213,6 +213,11 @@ export class FineHorse {
     return { gait: to, moving, ...carriage(to, w, moving) };
   }
 
+  /** How many strides a second it takes at that speed, going straight. */
+  strides(speed: number, w: readonly [number, number, number]): number {
+    return cadence(speed, 0, w);
+  }
+
   /** Every joint for this frame; `group` stands where the herd has put it. Returns the hooves that came down. */
   step(dt: number, group: THREE.Object3D, yaw: number, ground: Ground, way: HorseWay, far: number): readonly Landed[] {
     this.gait.step(dt, group, yaw, ground, way);

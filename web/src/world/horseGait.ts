@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { legTurn, type Leap } from './horseLeap';
 
 /**
  * How a horse moves its body (world/horseFine.ts draws it; Medium and up). The herd says where it goes, how fast, and how
@@ -37,6 +38,8 @@ export interface HorseWay {
   /** How high it is over the ground in a jump (m), and whether it still rises */
   jump: number;
   rising: boolean;
+  /** The jump it is on its way to, in, or just out of (world/horseLeap.ts); none: only its height is known */
+  leap?: Leap | null;
   /** Someone sits on it */
   ridden: boolean;
   /** Shaking its head */
@@ -182,6 +185,7 @@ interface Leg {
   own: number; // s left of a step of its own, standing; 0: none
   late: number; // how far out of reach its spot was (m)
   air: number; // drawn up over a jump (0..1)
+  gone: boolean; // and not on its way down yet
 }
 
 /** How far a hind leg's hip is from its fetlock for how much stifle and hock are bent (rad), worked out once. */
@@ -261,7 +265,7 @@ export class HorseGait {
       return {
         fore, side: S === 'L' ? 1 : -1, bones, j, at: bones[names[0]].position.clone(), x: this.rest[names[0] + S].x, footX: this.rest[names[names.length - 1] + S].x,
         toe: { y: 0, z: hoof.z + (fore ? 0.089 : 0.0835) }, under: fore ? -0.105 : -0.03, behind: fore ? -0.09 : -0.05,
-        carries: true, p: 0, spot: new THREE.Vector3(), from: new THREE.Vector3(), yaw: 0, fromYaw: 0, tip: 0, bend: 0, arm: 0, own: 0, late: 0, air: 0,
+        carries: true, p: 0, spot: new THREE.Vector3(), from: new THREE.Vector3(), yaw: 0, fromYaw: 0, tip: 0, bend: 0, arm: 0, own: 0, late: 0, air: 0, gone: false,
       } as Leg;
     });
     this.reach = reachOf(this.legs[2].j);
@@ -278,7 +282,7 @@ export class HorseGait {
     for (const l of this.legs) {
       l.spot.set(l.footX, 0, l.toe.z).applyMatrix4(_m.makeRotationY(this.wasYaw)).add(_v.set(group.position.x, 0, group.position.z));
       l.spot.y = ground(l.spot.x, l.spot.z);
-      Object.assign(l, { carries: true, p: 0.3, yaw: this.wasYaw, tip: 0, bend: 0, own: 0, late: 0, air: 0 });
+      Object.assign(l, { carries: true, p: 0.3, yaw: this.wasYaw, tip: 0, bend: 0, own: 0, late: 0, air: 0, gone: false });
     }
   }
 
@@ -351,11 +355,11 @@ export class HorseGait {
     const [rl, rr] = this.restW; // a hip drops on the side of the leg that rests
     // The hip of the hind leg that swings drops; the loins bend as the hind legs come under it at a gallop, and stretch as they push.
     b.Hips.rotation.set(
-      run * (-0.05 - 0.135 * wave(0.56)) + this.air * (h.rising ? 0.1 : -0.12) - 0.02 * trot,
+      (h.leap?.mode ? 0.35 : 1) * run * (-0.05 - 0.135 * wave(0.56)) + (h.leap ? h.leap.hips : this.air * (h.rising ? 0.1 : -0.12)) - 0.02 * trot,
       walk * 0.05 * wave(0.94) + trot * 0.02 * wave(0.175),
       walk * 0.05 * wave(0.25) + trot * 0.025 * wave(0.36) + 0.075 * (rr - rl),
     );
-    b.Chest.rotation.set(run * 0.03 * wave(0.05), walk * -0.03 * wave(0.19) - trot * 0.015 * wave(0.675), walk * 0.025 * wave(0.5) - trot * 0.012 * wave(0.36));
+    b.Chest.rotation.set(run * 0.03 * wave(0.05) + (h.leap?.chest ?? 0), walk * -0.03 * wave(0.19) - trot * 0.015 * wave(0.675), walk * 0.025 * wave(0.5) - trot * 0.012 * wave(0.36));
     b.Back.position.x = this.rest.Back.x - this.rest.Root.x + 0.018 * (rl - rr);
     // The neck: down to the grass (the withers come down with it), or nodding with its stride; it looks where it goes, or at
     // what it looks at.
@@ -490,10 +494,53 @@ export class HorseGait {
       l.carries = false;
       l.p = 0;
     };
+    const turn = h.leap ? legTurn(h.leap, l.fore, l.side === this.lead) : null;
+    if (turn) {
+      // A jump: each leg by the seconds of it.
+      l.own = 0;
+      l.air += (turn.air - l.air) * (1 - Math.exp(-dt * 45));
+      if (l.carries) {
+        if (turn.hold) {
+          l.p = Math.min(0.97, l.p + dt / 0.24);
+          if (l.late < 0.03) return;
+        }
+        lift();
+        return;
+      }
+      if (turn.hold && l.p < 1 && l.air < 0.4 && !l.gone) turn.left = 0;
+      if (turn.left === null) {
+        // Up under it: where it would come down, if it came down now.
+        l.p += (0.5 - l.p) * (1 - Math.exp(-dt * 20));
+        l.gone = true;
+        const e = 1 - Math.exp(-dt * 18);
+        const dx = l.spot.x - at.x, dz = l.spot.z - at.z, px = c * dx - s * dz, pz = s * dx + c * dz;
+        const qx = mix(px, x, e), qz = mix(pz, !l.fore && h.leap!.f < 0.5 ? z - 0.6 : z + 0.4 * this.ahead[end], e); // (a hind leg is left behind first)
+        put(qx, qz, under(qx, qz));
+        l.from.set(qx, l.spot.y, qz);
+        l.fromYaw = 0;
+        l.yaw = yaw;
+        return;
+      }
+      if (l.gone) {
+        l.gone = false;
+        l.p = 0.5;
+      }
+      l.p = Math.min(1, l.p + (turn.left > dt ? ((1 - l.p) * dt) / turn.left : 1));
+      const p = l.p, e = p >= 1 ? 1 : 1 - (1 - (p - 0.0)) ** 2, tz = l.toe.z + turn.ahead;
+      put(mix(l.from.x, x, e), mix(l.from.z, tz, e), 0);
+      l.spot.y = ground(l.spot.x, l.spot.z);
+      l.yaw = yaw;
+      if (p < 1) return;
+      l.carries = true;
+      l.p = 0;
+      this.landed.push({ leg: i, at: l.spot.clone() });
+      return;
+    }
+    if (l.gone) [l.gone, l.p] = [false, 0.45]; // over it, and down in its own time
     // Over a jump each leg leaves the ground in its turn: the forelegs first, and they come down first.
-    const j = h.jump, up = l.fore ? (h.rising ? step(0.02, 0.35, j) : step(0.12, 0.75, j)) : h.rising ? step(0.12, 0.6, j) : step(0.04, 0.4, j);
+    const j = h.leap ? 0 : h.jump, up = l.fore ? (h.rising ? step(0.02, 0.35, j) : step(0.12, 0.75, j)) : h.rising ? step(0.12, 0.6, j) : step(0.04, 0.4, j);
     l.air += (up - l.air) * (1 - Math.exp(-dt * 40));
-    if (j > 0.05 || l.air > 0.05) {
+    if (j > 0.05 || (l.air > 0.05 && !h.leap)) {
       l.carries = false;
       l.own = 0;
       l.p = 0.97;
@@ -611,10 +658,25 @@ export class HorseGait {
     if (l.air > 0.001) {
       // Over a jump: the forelegs tucked up, the hind legs left behind, then drawn after.
       const up = h.rising ? 1 : 0.55;
-      const zz = l.fore ? root.z + 0.36 : root.z - 0.56 + 0.5 * (1 - up), yy = l.fore ? 0.62 + 0.12 * (1 - up) : 0.52 - 0.07 * up;
-      _w.lerp(_e2.set(l.footX * 0.8, yy, zz), l.air);
+      let zz = l.fore ? root.z + 0.36 : root.z - 0.56 + 0.5 * (1 - up), yy = l.fore ? 0.62 + 0.12 * (1 - up) : 0.52 - 0.07 * up, arch = l.fore ? 1.5 : 1.1;
+      const q = h.leap;
+      if (q?.mode) {
+        // The higher the jump the tighter: knees up and hooves under the elbows; behind the hocks fold as it comes over.
+        const big = clamp(q.rise / 1.1, 0.35, 1.1), back = q.mode === 2 ? step(0.38, 0.72, q.f) : 0;
+        if (l.fore) {
+          // (reckoned from the elbow, brought up with the arm: the forearm nearly level, the cannon folded back under it, the hoof from there)
+          const e = turn2(sub(J[2], J[1]), -0.7, J[1]), rf = len(sub(J[3], J[2])), rc = len(sub(past, J[3])), d = rf - rc + mix(0.12, 0.05, big), a = mix(0.95, 0.35, big);
+          const f = turn2(sub(past, hoof), 1.3, { y: 0, z: 0 });
+          arch = 1.3 + tilt;
+          [zz, yy] = [e.z + d * Math.cos(a) - f.z, e.y - d * Math.sin(a) - f.y];
+        } else {
+          [zz, yy] = [root.z + mix(-0.7, -0.36, back), mix(0.42, mix(0.6, 0.72, big), back)];
+          arch = mix(0.7, 1.35, back);
+        }
+      }
+      _w.lerp(_e2.set(l.footX * 0.8, yy - (q?.slack ?? 0), zz), l.air);
       tip = mix(tip, l.fore ? 1.9 : 1.5, l.air);
-      bend = mix(bend, l.fore ? 1.5 : 1.1, l.air);
+      bend = mix(bend, arch, l.air);
     }
     const lean = Math.atan2(_w.x - l.x, root.y - _w.y) - Math.atan2(l.footX - l.x, root.y - hoof.y);
     const drop = Math.hypot(_w.x - l.x, root.y - _w.y) * Math.cos(Math.atan2(l.footX - l.x, root.y - hoof.y));
@@ -647,7 +709,7 @@ export class HorseGait {
         // In the air the upper arm goes from where it was as the hoof left to where it will be as it lands, a little higher between.
         const goal = this.landingArm(l, point, ra, straight);
         turned = mix(l.arm, goal, step(0.05, 0.95, p)) + Math.sin(Math.PI * Math.min(1, p * 1.05)) * (0.1 * w[0] + 0.16 * w[1] + 0.2 * w[2]) * (still ? 0.4 : 1);
-        turned = mix(turned, -0.55, l.air);
+        turned = mix(turned, h.leap?.mode ? -0.7 : -0.55, l.air);
       }
       turned = clamp(turned, -0.75, 0.6);
       second = turned;
