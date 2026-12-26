@@ -98,7 +98,7 @@ export interface Pose {
     /** On the way on or off (world/bikeBoard.ts): how far over the bars (rad), and how far each knee goes out to its side (0..1), the leg over the bike */
     lean?: number;
     out?: [number, number];
-    /** Worn on it (world/helmet.ts): the quads' and mountain bikes' riders */
+    /** Worn on it (world/helmet.ts): the quads' and mountain bikes' riders (a horse's has it from the horse) */
     helmet?: { geometry: THREE.BufferGeometry; material: THREE.Material };
   } | null;
   /**
@@ -1998,7 +1998,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       deskW += ((sit?.bench && benchDesk && benchK > 0.9 ? 1 : 0) - deskW) * k(sit?.bench && benchK > 0.9 ? DESK.ease : 12);
       const play = alive && !flying && !riding && !sit && !lad ? p.play ?? null : null;
       if (play) playOf = play;
-      wear((alive && p.bike?.helmet) || null);
+      wear((alive && (p.bike ?? (team ? null : p.horse))?.helmet) || null); // (on a horse in a team game: the team's own helmet, in its colour)
       const headless = p.headless || play?.hidden === 'head' || (alive && p.hold?.eyes) ? 0.001 : 1;
       if (neck.scale.x !== headless) neck.scale.setScalar(headless); // PLAY: seen from its own eyes; from the collar up, or a stretched chin stays behind
       playW += ((play ? 1 : 0) - playW) * k(PLAY.ease);

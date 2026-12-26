@@ -5,6 +5,7 @@ import type { HorseSample } from '../../shared/wire.mjs';
 import { netClock, Track } from '../net/track';
 import { sound } from '../sound';
 import type { World } from './collision';
+import { helmet, type Helmet } from './helmet';
 import { horseModel } from './horseModel';
 import { paintJoints } from './paint';
 import type { FineHorse } from './horseFine';
@@ -72,6 +73,8 @@ export interface RiderFeel {
   reins?: ReinHold;
   /** Behind a rider: the hands at the rider's sides */
   behind?: boolean;
+  /** On the rider's head (world/helmet.ts) */
+  helmet?: Helmet;
 }
 
 export interface RideInput {
@@ -88,6 +91,7 @@ const LEGS = ['BL', 'FL', 'BR', 'FR'] as const;
 const GRAZE = 1.56; // neck down (rad), with the head turned back up so the muzzle reaches the grass
 const HEAD = -1.07;
 const BLEND = 1.5; // s to lower or raise the head
+const HELMET = '#20242e'; // the riders' helmets: dark, as riding helmets are
 const SADDLE = 1.64; // m, the deepest point of the seat (the model's Tack), 1 cm ahead of its middle
 const EYE = 0.85; // m above the seat
 const REINS_FAR = 70; // m: further off nobody sees a rein (2 cm wide)
@@ -438,6 +442,7 @@ export class Horses {
     if (!back && h.joints.Reins && !h.reins) h.reins = h.plainReins = new LiveReins(h.joints.Reins, h.group);
     f.reins = back ? undefined : h.reins?.hold;
     f.behind = back;
+    f.helmet = helmet(HELMET);
     return { x: p.x, y: p.y, z: p.z, yaw: h.yaw, horse: f };
   }
 

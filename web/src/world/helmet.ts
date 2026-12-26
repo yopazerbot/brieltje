@@ -1,4 +1,4 @@
-/** The helmet of whoever rides a quad or a mountain bike: an open one with a peak. net/swat.ts hangs it on the rider's head. */
+/** The helmet of whoever rides a quad, a mountain bike or a horse: an open one with a peak. net/swat.ts hangs it on the rider's head. */
 import * as THREE from 'three';
 
 /** Its sizes from the head's joint (m): the skull under it is 0.19 wide, 0.22 long and 0.16 high (the everyday figures'), hair on top. */
