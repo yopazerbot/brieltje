@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { LampBeam, type Ground } from './lampBeam';
 import { mood } from './mood';
 
 /**
@@ -11,7 +12,8 @@ import { mood } from './mood';
  * added onto what is drawn, dimmer and smaller seen from the side and gone from behind (a headlight shines
  * forward); the pools flat shapes on the ground that brighten what is under them. Two draw calls for all the
  * cars, a few arithmetic steps a pixel and no texture. Each car takes a slot (reserve) and writes its lamps into
- * it every frame it shows them (show), or takes them out (hide).
+ * it every frame it shows them (show), or takes them out (hide). A quad's pool lies on the ground's own rises and dips
+ * (world/lampBeam.ts).
  */
 
 /** The most cars with their lights on at once: the Teslas (4 and 12 placed) and the traffic, with room to spare. */
@@ -35,6 +37,8 @@ export interface LampSpots {
   head: [THREE.Vector3, THREE.Vector3];
   tail: [THREE.Vector3, THREE.Vector3];
   nose: number;
+  /** It drives over rough ground (a quad): how high that is, for its pool to lie on */
+  over?: Ground;
 }
 
 /** Spots for a car of this size until its model is in: lamps at the corners, `lift` m above the body's origin. */
@@ -141,6 +145,7 @@ class CarLights {
   private free: number[] = [];
   private used = 0; // slots handed out (the high-water mark)
   private lit = new Set<number>();
+  private beams = new Map<number, LampBeam>(); // the pools that lie on rough ground, by slot
   private v = new THREE.Vector3();
   private d = new THREE.Vector3();
   private m = new THREE.Matrix4();
@@ -185,13 +190,15 @@ class CarLights {
     this.pools.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.pools.count = 0;
     this.attrs = [at, aim, tint, bright];
-    for (const mesh of [this.pools, this.glows]) {
-      mesh.frustumCulled = false; // spread over the map
-      mesh.raycast = () => {}; // never in the way of a shot
-      mesh.userData.noAO = true;
-      mesh.renderOrder = 60;
-      this.group.add(mesh);
-    }
+    for (const mesh of [this.pools, this.glows]) this.dress(mesh);
+  }
+
+  private dress(mesh: THREE.Mesh): void {
+    mesh.frustumCulled = false; // spread over the map
+    mesh.raycast = () => {}; // never in the way of a shot
+    mesh.userData.noAO = true;
+    mesh.renderOrder = 60;
+    this.group.add(mesh);
   }
 
   /** How far night has come, 0 by day to 1 at night: the street lamps' ramp. */
@@ -210,6 +217,8 @@ class CarLights {
   release(k: number): void {
     if (k < 0) return;
     this.hide(k);
+    this.beams.get(k)?.dispose();
+    this.beams.delete(k);
     this.free.push(k);
   }
 
@@ -234,15 +243,28 @@ class CarLights {
     }
     head *= (lit[0] + lit[1]) / 2; // the pool on the road: half as bright with one headlight out
     this.bright[k] = head;
-    this.pools.setMatrixAt(k, head > 0.01 ? this.m.makeTranslation(0, 0.05, spots.nose).premultiply(ground) : this.zero);
+    if (spots.over) this.beam(k, spots.over, ground, spots.nose, head);
+    this.pools.setMatrixAt(k, head > 0.01 && !spots.over ? this.m.makeTranslation(0, 0.05, spots.nose).premultiply(ground) : this.zero);
     this.lit.add(k);
     this.changed();
+  }
+
+  /** The pool of a car on rough ground, laid over that. */
+  private beam(k: number, over: Ground, ground: THREE.Matrix4, nose: number, head: number): void {
+    let b = this.beams.get(k);
+    if (!b) {
+      this.beams.set(k, (b = new LampBeam(this.pools.material as THREE.Material, POOL_W, POOL_L, over)));
+      this.dress(b.mesh);
+    }
+    if (head > 0.01) b.lay(ground, -nose, head);
+    else b.mesh.visible = false;
   }
 
   /** A car's lights off (by day, out of sight, nobody at the wheel). */
   hide(k: number): void {
     if (k < 0) return;
-    const was = this.lit.delete(k);
+    const was = this.lit.delete(k), beam = this.beams.get(k);
+    if (beam) beam.mesh.visible = false;
     this.tint.fill(0, k * 12, k * 12 + 12);
     this.bright[k] = 0;
     this.pools.setMatrixAt(k, this.zero);
@@ -277,6 +299,11 @@ export class CarLamps {
   constructor(readonly bar: THREE.MeshStandardMaterial, length: number, width: number, lift: number, private day = 2) {
     this.spots = boxSpots(length, width, lift);
     this.dayBar = bar.emissive.clone();
+  }
+
+  /** It drives over rough ground, `half` m from its middle to its bumper: the pool of its light lies on that, from the bumper on. */
+  onRough(over: Ground, half: number): void {
+    Object.assign(this.spots, { over, nose: Math.min(this.spots.nose, -half) });
   }
 
   /** The lamps' spots from the model (its scene, its world matrices up to date), `dy` from the scene to the body. */

@@ -755,6 +755,7 @@ export class Car {
       // The wheels move to the chassis, where they were on the model; their spots give the axles.
       scene.updateMatrixWorld(true);
       this.lamps.find(scene, -ROLL_H); // the scene sits ROLL_H under the body's origin (below)
+      if (spec.quad) this.lamps.onRough((x, z, y) => this.world.groundAt(x, z, y, 0.6).y, this.halfL);
       for (const w of wheels) {
         this.chassis.add(w.pivot);
         w.pivot.matrixWorld.decompose(w.pivot.position, w.pivot.quaternion, w.pivot.scale);
