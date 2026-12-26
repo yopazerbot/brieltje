@@ -82,6 +82,17 @@ function Start-Game([bool]$overHttp) {
   }
 }
 
+# Stops the game and the dashboards. Compose reads the whole file for that too, and refuses it without a password: any
+# word will do, nothing starts with it.
+function Stop-Game {
+  $env:ADMIN_PASSWORD = 'only-to-stop'
+  $ErrorActionPreference = 'Continue'
+  try {
+    docker compose -f $compose --profile monitor stop
+    return $LASTEXITCODE -eq 0
+  } finally { Remove-Item Env:ADMIN_PASSWORD -ErrorAction SilentlyContinue }
+}
+
 # Caddy on Windows itself: it sees each player's own address (Docker Desktop would show the game one for all).
 function Start-Caddy([bool]$overHttp) {
   $env:LAN_CADDY_DATA = $caddyData -replace '\\', '/'
@@ -369,8 +380,8 @@ try {
   }
 } finally {
   Stop-Caddy $caddyProc
-  docker compose -f $compose @profileArgs stop
   $script:token = $null
   $script:password = $null
-  Write-Host 'Stopped. Accounts and rules are kept for next time. Tonight''s scores start fresh.'
+  if (Stop-Game) { Write-Host 'Stopped. Accounts and rules are kept for next time. The evening''s teams and points too, for eight hours.' }
+  else { Write-Host 'The game may still run in Docker: open Docker Desktop and stop brieltje-lan there.' -ForegroundColor Yellow }
 }
