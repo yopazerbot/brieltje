@@ -130,6 +130,7 @@ export class Host {
     this.starts = { ...DEFAULT_STARTS }; // the teams game's starts tonight: blue's and red's, each a place's id or a spot's
     this.marks = []; // the host's own spots tonight (mark): { id, x, y, z, near, team }
     this.markN = 0;
+    this.helpOff = false; // the help for beginners in Team against team (server/beginnerHelp.mjs): on until the host unticks it
     this.hosted = false; // the host started a game from the host page in the last CALM_MS (startIn; `reset` begins a new evening)
     this.hostedAt = 0; // when the host last started one (endCalm)
     this.keeper = null; // keeps this evening over a restart (server/hostKeep.mjs, set by server.mjs)
@@ -509,6 +510,7 @@ export class Host {
       inDuel: this.inDuel(), // who plays in its rooms: the hall screen follows them there (admin/watch)
       rooms: [...(this.game.hub?.rooms?.values() ?? [])].filter((r) => r.game.players.size).length, // players' rooms with someone in them: Stop brings them back
       guards: this.game.flagGuards?.view() ?? null, // Steal the flag's guards, per team (server/flagGuards.mjs)
+      beginners: !this.helpOff, // the help for beginners in Team against team (server/beginnerHelp.mjs)
       // The teams game's starts: tonight's (blue's, red's), the places there are, the host's spots, and the distances under
       // and over which the page warns (server/teamStarts.mjs). `goals`: the kills to win for 1 to 30 minutes when the host
       // names none, for who is here now (null with fewer than two).
@@ -764,6 +766,10 @@ export class Host {
         return { ok: true };
       case 'guards': // Steal the flag's guards, a test tool: { team, count, skill }, each checked there (server/flagGuards.mjs set)
         return g.flagGuards?.set(b, now) ?? { error: 'Out of range', code: 'badValue' };
+      case 'beginners': // the help for beginners in Team against team: on or off, no more; at once, in the game being played too
+        if (typeof b.on !== 'boolean') return { error: 'Out of range', code: 'badValue' };
+        this.helpOff = !b.on;
+        return { ok: true };
       default:
         return { error: 'Unknown action', code: 'badOp' };
     }

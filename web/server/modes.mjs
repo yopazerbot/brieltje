@@ -13,6 +13,7 @@ import { AssaultGame } from './assault.mjs';
 import { placeName } from './teamStarts.mjs';
 import { NEAR_M, RESULTS_MS, results } from './awards.mjs';
 import { HARDCORE, shown } from './part2.mjs';
+import { BeginnerHelp } from './beginnerHelp.mjs';
 import { DRY_MOST, DryCounts, dryAwards } from './dryAwards.mjs';
 
 const HIDE_MS = 30_000; // the seeker counts with eyes shut
@@ -140,22 +141,25 @@ export class Modes {
 
   /**
    * Where a player comes back: in Steal the flag at their base, in the teams game at their team's start (game.mjs
-   * respawn), else null.
+   * respawn), else null. `after`: back from being down (game.mjs tick), not at a game's start.
    */
-  baseSpot(name) {
-    return this.flag?.baseSpot(name) ?? this.teamSpot(name);
+  baseSpot(name, after = false) {
+    return this.flag?.baseSpot(name) ?? this.teamSpot(name, after);
   }
 
   /**
    * The teams game: a place of the player's team's start (server/teamStarts.mjs spread), a free one (nobody within a
    * metre), the furthest from the other team's living players of a few (one of the best three, for variety). By
    * parachute when the admin's rule says so and it is a respawn after a death (`drop`: game.mjs respawn). Null for a
-   * player on no team, or outside the teams game.
+   * player on no team, or outside the teams game. With the help for beginners on, somebody tagged comes back near a
+   * teammate first, when that is safe (server/beginnerHelp.mjs).
    */
-  teamSpot(name) {
+  teamSpot(name, after = false) {
     const s = this.state;
     const team = this.teamsOn && s.starts ? s.teams[name] : null;
     if (!team) return null;
+    const near = after ? s.help?.back(name, team, s) : null;
+    if (near) return near;
     const spots = s.starts[team].spots;
     const live = [...this.game.players].filter(([n, o]) => n !== name && o.alive && o.state && !o.guard);
     const foes = live.filter(([n]) => s.teams[n] && s.teams[n] !== team).map(([, o]) => o.state);
@@ -251,6 +255,13 @@ export class Modes {
     return this.friends(a, b) && !this.game.players.get(b)?.guard;
   }
 
+  /** What `name`'s hit of `amount` takes from `target`: less with the help for beginners in the teams game (server/beginnerHelp.mjs), else all of it. */
+  softened(name, target, amount) {
+    const s = this.state;
+    if (!this.teamsOn || !s.help || !s.teams[name] || !s.teams[target] || s.teams[name] === s.teams[target]) return amount;
+    return s.help.hit(target, amount);
+  }
+
   /** Under hardcore rules `name` hit `victim` of their own side: counted for the awards (server/dryAwards.mjs). */
   ownHit(name, victim) {
     this.ownOf(name).hits++;
@@ -319,6 +330,7 @@ export class Modes {
     if (!team || team === s.teams[victim]) return;
     this.dry?.down(killer, victim);
     s.score[team]++;
+    s.help?.tagged(killer, victim);
     this.teamActs(killer, victim, team);
     // `team` the name it plays under (the page's words for it), `side` the game's own (the host's points: host.mjs gameOver).
     const shown = this.sideName(team);
@@ -524,6 +536,7 @@ export class Modes {
       this.state = {
         kind, phase: 'playing', part2: opts.part2 ?? null, until: now + ms(TEAMS_MS), teams, score: { house: 0, bungalow: 0 }, goal, colors: this.game.host ? this.game.host.sideColors() : null,
         starts: chosen?.starts ?? null, startsView: chosen?.view ?? null, open: !!chosen?.open, names: sideNames,
+        help: opts.part2?.hardcore || this.game.room ? null : new BeginnerHelp(this.game), // the host's tick (server/beginnerHelp.mjs); none under hardcore rules
       };
       if (chosen?.open) {
         const { house, bungalow } = chosen.view;

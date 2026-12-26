@@ -53,6 +53,8 @@
         <div class="limit-box"><label class="limit"><span>Players at once</span>
           <input type="number" id="limit" min="0" step="1" placeholder="No limit" inputmode="numeric" aria-describedby="limit-note" /></label>
           <small class="limit-note" id="limit-note" hidden></small></div>
+        <!-- Team against team's help for beginners (server/beginnerHelp.mjs, beginners.js): on by default -->
+        <label class="switch"><input type="checkbox" id="beginners" checked /> Help for beginners</label>
       </div>
       <form class="bar-row announce" id="announce-form">
         <input type="text" id="announce" maxlength="120" placeholder="Announce on every screen  ( / )" />
@@ -217,6 +219,7 @@
 <script src="/admin/host/swap.js"></script>
 <script src="/admin/host/rooms.js"></script>
 <script src="/admin/host/even.js"></script>
+<script src="/admin/host/beginners.js"></script>
 <script src="/admin/host/part2.js"></script>
 <script src="/admin/host/clothes.js"></script>
 </body>

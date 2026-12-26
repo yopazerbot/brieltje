@@ -37,6 +37,7 @@ export function eveningOf(h) {
   return {
     locked: h.locked, admitted: [...h.admitted], lockGuests: [...h.lockGuests], lockAt: Object.fromEntries(h.lockAt), lockAny: [...h.lockAny], muted: [...h.muted], chatOff: h.chatOff, churchShut: h.churchShut,
     teamCount: h.teamCount, teams: { ...h.teams }, programme: h.programme, nextIndex: h.nextIndex,
+    helpOff: h.helpOff,
     scores: { ...h.scores }, teamPoints: h.teamPoints, history: h.history, awards: h.awards, form: { ...h.form.rows }, evenDue: h.evenDue,
     starts: h.starts, marks: h.marks, markN: h.markN, hosted: h.hosted, hostedAt: h.hostedAt, clothes: h.clothes,
   };
@@ -79,6 +80,7 @@ export function restore(h, e, stale = false, at = 0) {
   h.form = new Form();
   for (const [n, r] of Object.entries(e.form ?? {}).slice(-NAMES)) if (r && typeof r === 'object') h.form.rows[n] = { tags: count(r.tags), assists: count(r.assists), ms: count(r.ms) };
   h.evenDue = e.evenDue === true;
+  h.helpOff = e.helpOff === true; // none in a row from before it: on
   h.teamPoints = Array.isArray(e.teamPoints) && e.teamPoints.length === 4 ? e.teamPoints.map(count) : [0, 0, 0, 0];
   h.history = Array.isArray(e.history) ? e.history.filter((x) => x && typeof x.kind === 'string').slice(-50).map((x) => ({ kind: x.kind, at: count(x.at), winners: names(x.winners) })) : [];
   h.awards = Array.isArray(e.awards) ? e.awards.filter((a) => a && Array.isArray(a.list)).slice(-30) : [];

@@ -216,6 +216,8 @@ const downs = (c) => c.of('kill').filter((m) => m.victim === c.name);
 const midway = (a, b) => ({ x: a.x + (b.x - a.x) * 0.86, z: a.z + (b.z - a.z) * 0.86 });
 
 async function partOne() {
+  // The rules under it: with the help for beginners somebody tagged comes back near a teammate, and a fourth tag takes two hits (server/beginnerHelp.test.mjs).
+  ok('the host switches the help for beginners off', (await act({ op: 'beginners', on: false }))?.ok === true);
   // ---- 1. From the host's programme, with the evening's two teams: Next, its countdown, then the game.
   ok('the host deals two teams', (await act({ op: 'teams', count: 2 }))?.ok === true);
   ok('the host puts two teams games in the programme', (await act({ op: 'programme', list: [{ kind: 'teams', minutes: 8, goal: 15 }, { kind: 'teams', minutes: 1, goal: 50 }] }))?.ok === true);

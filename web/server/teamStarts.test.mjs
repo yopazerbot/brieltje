@@ -182,6 +182,7 @@ test('the teams game from chosen starts: each team at its start, spread, back th
   const ps = names.map((n) => s.join(n));
   game.host.act('admin', { op: 'teams', count: 2 });
   assert.ok(game.host.act('admin', { op: 'starts', blue: 'church', red: 'school' }).ok);
+  game.host.helpOff = true; // the start itself: with the help for beginners somebody tagged may come back near a teammate (beginnerHelp.test.mjs)
   game.modes.start('teams', 'admin');
   const st = game.modes.state;
   assert.equal(st.kind, 'teams');

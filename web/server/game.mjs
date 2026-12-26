@@ -3241,6 +3241,7 @@ export class Game {
       if (this.modes.turned(name)) return this.npcDamage(name, shooter, amount, now, 'a ricochet');
     }
     if (this.modes.flag?.soak) amount = this.modes.flag.soak(targetName, target, amount); // Attack and defend: a vest takes it first (server/assaultSupply.mjs)
+    if (w !== 'wreck') amount = this.modes.softened(name, targetName, amount); // the help for beginners in the teams game (server/beginnerHelp.mjs); a wreck takes whoever sat in it, helped or not
     if (target.police) safely('damage.police', () => this.police?.struck(name, shooter, targetName, target, target.hp - amount <= 0, now)); // an officer hit: heat (server/police.mjs)
     const left = wound(target, amount);
     target.hurtAt = now; // no parachute out of a fight (manualDrop)
@@ -3321,7 +3322,7 @@ export class Game {
     p.thrown = []; // and its grenades still in the air with it: they neither hold the holster nor go off for the one back
     // Steal the flag: always at the player's own base, on the ground (server/flags.mjs). The teams game: at their team's
     // start (server/modes.mjs teamSpot), by parachute after a death when the rule says so, as before.
-    const base = at ? null : this.modes.baseSpot?.(name);
+    const base = at ? null : this.modes.baseSpot?.(name, drop);
     if (base) [at, drop] = [base, drop && !!base.drop];
     let spawn = at?.spawn;
     if (!at) {

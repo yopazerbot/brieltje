@@ -730,6 +730,7 @@ class TeamsMode {
     const { game, cfg } = this.m;
     this.m.evening();
     const [blue, red] = cfg.starts ?? ['house', 'bungalow'];
+    game.host.helpOff = cfg.beginners === false;
     game.modes.start('teams', 'host', 'house', { part2: this.m.part2, minutes: cfg.minutes ?? undefined, goal: cfg.goal ?? undefined, look: cfg.look, starts: { blue, red } });
     this.s = game.modes.state;
     if (this.s.kind !== 'teams') throw new Error('the game did not start');

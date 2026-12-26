@@ -17,6 +17,7 @@
 // --quit: so many leave for good in the match, --late: so many join later (the game puts them in).
 // --hardcore: the team games under hardcore rules (shared/hardcore.mjs), and how careful everyone is with their own team
 //   (match_mates.mjs): the share of the hits and tags on one's own team.
+// --beginners off: the team deathmatch without the host's help for beginners (server/beginnerHelp.mjs; on, as on the host page).
 // --awards: which dry awards (server/dryAwards.mjs) each game would give, and the most of each thing in it (match_awards.mjs)
 // --aim: everyone's aim and eyes so many times worse (2) or better (0.5): is a number the game's or the bots'? --without:
 //   guns nobody uses.
@@ -49,7 +50,7 @@ async function main() {
     quit: Number(opt('quit', 0)), late: Number(opt('late', 0)), starts: opt('starts', null)?.split(',') ?? null, goal: opt('goal', null) ? Number(opt('goal')) : null,
     look: opt('look', 'paint'), ticks: flag('ticks'), heat: !!opt('heat', null), aim: Number(opt('aim', 1)), without: opt('without', null)?.split(',') ?? null, defend: opt('defend', null),
     place: opt('place', opt('mode', '') === 'rooms' ? 'sparrenhof' : 'house'), rooms: Number(opt('rooms', 0)), deal: opt('deal', 'even'), final: flag('final'), wave: Number(opt('wave', 1)), set: opt('set', null),
-    hardcore: flag('hardcore') ? opt('hardcore', 'middle') : null, awards: flag('awards'),
+    hardcore: flag('hardcore') ? opt('hardcore', 'middle') : null, awards: flag('awards'), beginners: opt('beginners', 'on') !== 'off',
   };
   const seeds = Number(opt('seeds', 8)), seed0 = Number(opt('seed', 1)), jobs = Math.min(seeds, Number(opt('jobs', 4)));
   const list = Array.from({ length: seeds }, (_, i) => seed0 + i);

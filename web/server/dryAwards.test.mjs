@@ -136,7 +136,7 @@ test('a team game: the game\'s own first award stays, the dry ones behind it; ev
     ready(us[0]);
     ready(them[0]);
     for (let k = 0; k < 40; k++) s.game.modes.tick(s.at(500), 500);
-    s.game.damage(us[0], s.p(us[0]), them[0], s.p(them[0]), 100, false, 'rifle', s.now());
+    s.game.damage(us[0], s.p(us[0]), them[0], s.p(them[0]), 200, false, 'rifle', s.now()); // 100 no longer downs them from the fourth on: the help for beginners (server/beginnerHelp.mjs)
     s.game.modes.tick(s.at(50), 50);
     assert.equal(s.p(them[0]).alive, false);
     s.game.respawn(them[0], s.p(them[0]), s.now());

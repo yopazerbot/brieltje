@@ -77,6 +77,9 @@
 .bar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 #freeze-text { flex: 1 1 200px; }
 .bar-row .limit-box { margin-left: auto; }
+.bar-row > .switch { display: inline-flex; align-items: center; gap: 6px; font-family: var(--display); font-weight: 600; color: var(--soft); cursor: pointer; }
+.bar-row > .switch input { width: 18px; height: 18px; margin: 0; accent-color: var(--sun); }
+.bar-row > .switch.bad { color: #ff8a80; }
 .announce input[type="text"] { flex: 1 1 260px; }
 .quick { display: flex; flex-wrap: wrap; gap: 6px; flex-basis: 100%; }
 .quick .q {
