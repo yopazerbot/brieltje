@@ -428,6 +428,19 @@ export class SpiritPose {
       this.standQ.setFromEuler(e1.set(tip, turnBy, 0, 'YXZ'));
     } else this.standQ.identity();
     const wrist = this.wrist.copy(l.end).sub(l.sole).applyQuaternion(this.standQ).add(sole);
+    if (standing) {
+      // Further off than it reaches (it turns quicker than it steps): it drags over the ground, and doesn't hang above it.
+      const down = root.y - wrist.y;
+      const far = (l.a + l.b) * 0.99;
+      if (down < far * 0.97) {
+        const most = Math.sqrt(far * far - down * down);
+        const off = Math.hypot(wrist.x - root.x, wrist.z - root.z);
+        if (off > most) {
+          wrist.x = root.x + ((wrist.x - root.x) * most) / off;
+          wrist.z = root.z + ((wrist.z - root.z) * most) / off;
+        }
+      }
+    }
     this.pole.copy(l.pole);
     let follow = 0; // how much the hand goes with the forearm
 
