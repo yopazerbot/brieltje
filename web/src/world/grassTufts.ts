@@ -54,6 +54,9 @@ import FC from '../../shared/football.json';
  * woods' floor, which has a litter of its own (world/forestFloor.ts), fewer of them and in its colours (beech, oak,
  * ochre), and few under the spruces: the cover image also says which cover is the woods' floor. No blade grows there:
  * the floor covers the grass.
+ *
+ * As many as the date has (world/season.ts leafYear): the first in October, all of them by December, few left in May and
+ * the odd dry one all summer. In the streets they lie where the wind and the rain leave them, against the kerb, in drifts.
  */
 
 /** In the dev build, `?oldgrass` shows the grass as it was before 14 Nov 2026, to compare (one star-shaped tuft mesh). */
@@ -87,6 +90,8 @@ const LEAVES = 24000;
 const STEP = 7;
 /** The images' side in pixels; Ultra twice that (its ring makes the area wider: about the same metres a pixel). */
 const SIZE = 512;
+/** Metres a leaf in the street looks to either side of it for a kerb to lie against. */
+const DRIFT = 1.5;
 /** Squares along the side of the small image that says where a blade or a leaf can be at all (about a metre each). */
 const GRID = 64;
 /** Metres over the ground up to which the eye's height doesn't count: on foot and in a car nothing changes. */
@@ -351,7 +356,7 @@ export class GrassTufts {
           return ring;
         };
       }
-      this.leaves = scattered(leaf(), LEAVES, 'leaf', 4242, 0.3);
+      this.leaves = scattered(leaf(), LEAVES, 'leaf', 4242, DRIFT + 0.1);
     };
     reflectionSkips.objects.add(this.group);
     this.group.userData.grass = this; // tools/dev: all of them against those in view, in one page
@@ -475,6 +480,10 @@ export class GrassTufts {
               if (over.r < 0.75 || (over.b > 0.3 && over.b < 0.7)) can.x = 1.0;
               if (can.y > 0.0) continue;
               if (over.b > 0.7) { can.y = 1.0; continue; }
+              if (over.r > 0.5 && at.x > 0 && at.y > 0) {
+                vec2 up = abs(over.g - vec2(texelFetch(gtCover, at - ivec2(1, 0), 0).g, texelFetch(gtCover, at - ivec2(0, 1), 0).g));
+                if (max(up.x, up.y) > 0.04 && min(up.x, up.y) < 0.17) { can.y = 1.0; continue; } // a kerb
+              }
               vec2 root = ((vec2(at) + 0.5) / gtSize * 2.0 - 1.0) * gtArea.z + gtArea.xy;
               vec2 uvFine = (root - ugArea.xy) / ugArea.z * 0.5 + 0.5;
               vec2 uvAll = (root - ugAreaAll.xy) / ugAreaAll.z * 0.5 + 0.5;
@@ -513,6 +522,7 @@ export class GrassTufts {
         ugShade: shade.groundShade, ugShadeAll: shade.groundShadeAll, ugArea: shade.groundArea, ugAreaAll: shade.groundAreaAll,
         ugDusk: shade.groundContact, ugDuskAll: shade.groundContactAll, ugDuskK: shade.groundDuskK, ugDuskKAll: shade.groundDuskKAll,
       });
+      if (!tufts) shader.uniforms.gtBare = wind.bare; // how many leaves have fallen (world/season.ts)
       Object.assign(shader.uniforms, washUniforms); // a helicopter's rotor wash (world/rotorWash.ts)
       if (!OLD) shader.uniforms.gtLiveOn = this.live.liveOn;
       if (blades) Object.assign(shader.uniforms, { lawnClumps: { value: lawnClumps() }, gtWet: wet.amount });
@@ -559,6 +569,7 @@ export class GrassTufts {
           varying vec3 vGtTint;
           ${WASH_GLSL}
           ${OLD && tufts ? '' : 'uniform float grassWinter;'}
+          ${tufts ? '' : 'uniform float gtBare;'}
           ${blades ? `uniform float gtWet;\n${LAWN_AT_VERTEX}\n${GRASS_LOOK_GLSL}` : ''}`,
         )
         .replace('#include <shadowmap_pars_vertex>', `#include <shadowmap_pars_vertex>${OLD ? '' : BLADE_SHADOW}`)
@@ -728,14 +739,44 @@ ${blades ? `          vec4 gtLawn = lawnAt(gtRoot); // as the ground under it: h
           // Its colour: yellower or greener with the ground's slow variation, drier in rough grass, each its own.
           vGtTint = mix(vec3(1.06, 1.0, 0.78), vec3(0.95, 1.02, 1.1), ${slowTone('gs')}) * mix(vec3(1.0), vec3(1.25, 1.12, 0.7), gtWild * gtMake.y)
             * (0.85 + 0.3 * gtMake.z) * (1.0 + 0.14 * gtMown);
-` : `          float gtInside = step(0.9, gtGround.a) * step(max(abs(gtUv.x - 0.5), abs(gtUv.y - 0.5)), 0.49);
-          // Where leaves gather: the sky half hidden (under a crown, along a wall or a hedge), not fully (indoors).
+` : `          // Where leaves gather: the sky half hidden (under a crown, along a wall or a hedge), not fully (indoors).
           float gtGather = smoothstep(0.9, 0.5, gs.g) * smoothstep(0.1, 0.28, gs.g) * 0.95;
           // On the woods' floor, which has its litter of its own (world/forestFloor.ts): the freshest leaves on it,
           // fewer, in its colours, and few under the spruces.
           float gtWood = step(0.5, gtCovered) * step(0.75, gtOver.b);
           float gtSpruce = ${spruceShareGlsl('gtRoot')};
           gtGather = mix(gtGather, 0.4 * (1.0 - 0.85 * gtSpruce), gtWood);
+          // By the date: none before October but the odd dry one, all of them by December, swept and rotted away by May. A
+          // wood keeps half of its own.
+          float gtFallen = smoothstep(0.0, 0.55, gtBare);
+          gtGather *= mix(0.05 + 0.95 * gtFallen, 0.5 + 0.5 * gtFallen, gtWood);
+          // In the street the wind and the rain leave them at the foot of the kerb, in drifts: a leaf on the road looks to either
+          // side of it, its own way, for a step up of a kerb's height, and lies against that.
+          float gtDrift = step(0.5, gtCovered) * (1.0 - gtWood) * gtFallen * (0.06 + 0.94 * smoothstep(0.42, 0.72, gtNoise(gtRoot / 5.0 + 3.7)));
+          if (gtPlace.w >= gtGather && gtPlace.w < gtDrift) {
+            vec2 gtWay = vec2(cos(gtMake.w * 43.98), sin(gtMake.w * 43.98)) / gtArea.z * 0.5;
+            for (int i = 0; i < 6; i++) {
+              float gtTo = (i % 2 == 0 ? 1.0 : -1.0) * (0.3 + 0.6 * float(i / 2));
+              float gtRise = textureLod(gtCover, gtUv + gtWay * gtTo, 0.0).g - gtOver.g;
+              if (gtRise < 0.04 || gtRise > 0.17) continue;
+              // The step lies in the last stretch looked at: halved twice, it is known to a hand's width.
+              float gtOff = gtTo - sign(gtTo) * min(0.6, abs(gtTo));
+              for (int k = 0; k < 2; k++) {
+                float gtHalf = 0.5 * (gtOff + gtTo);
+                if (textureLod(gtCover, gtUv + gtWay * gtHalf, 0.0).g - gtOver.g < 0.04) gtOff = gtHalf;
+                else gtTo = gtHalf;
+              }
+              gtOff += sign(gtTo) * (0.07 - 0.2 * gtMake.z * gtMake.z);
+              gtRoot += vec2(cos(gtMake.w * 43.98), sin(gtMake.w * 43.98)) * gtOff;
+              gtUv += gtWay * gtOff;
+              gtGround = textureLod(gtHeights, gtUv, 0.0);
+              gtOver = textureLod(gtCover, gtUv, 0.0);
+              gtY = gtGround.r;
+              gtGather = 1.0;
+              break;
+            }
+          }
+          float gtInside = step(0.9, gtGround.a) * step(max(abs(gtUv.x - 0.5), abs(gtUv.y - 0.5)), 0.49);
           float gtShow = gtInside * step(gtPlace.w, gtGather) * smoothstep(gtReach, gtReach * 0.75, gtFar) * (1.0 - smoothstep(0.05, 0.3, gtSnow));
           float gtSize = (0.05 + 0.04 * gtMake.x) * gtShow;
           float gtC = cos(gtPlace.z), gtS = sin(gtPlace.z);
@@ -753,6 +794,8 @@ ${blades ? `          vec4 gtLawn = lawnAt(gtRoot); // as the ground under it: h
           vGtTint = gtMake.y < 0.35 ? vec3(0.5, 0.34, 0.03) : gtMake.y < 0.65 ? vec3(0.42, 0.16, 0.025) : vec3(0.16, 0.085, 0.03);
           // By mid December they have lain for weeks: wet, brown, hardly one still yellow.
           vGtTint = mix(vGtTint, gtMake.y < 0.12 ? vec3(0.3, 0.2, 0.05) : gtMake.y < 0.5 ? vec3(0.15, 0.08, 0.035) : vec3(0.085, 0.052, 0.03), grassWinter * 0.9);
+          // The few of the summer are last year's: dry, pale brown.
+          vGtTint = mix(vec3(0.2, 0.14, 0.08), vGtTint, 0.15 + 0.85 * gtFallen);
           // In a wood: copper beech, oak brown, ochre, the odd yellow birch leaf, old dark ones (the floor's own).
           if (gtWood > 0.5) vGtTint = gtMake.y < 0.3 ? vec3(0.19, 0.088, 0.042) : gtMake.y < 0.55 ? vec3(0.13, 0.08, 0.047)
             : gtMake.y < 0.75 ? vec3(0.19, 0.135, 0.062) : gtMake.y < 0.83 ? vec3(0.27, 0.2, 0.065) : vec3(0.09, 0.062, 0.044);
@@ -917,12 +960,13 @@ ${blades ? `          vec4 gtLawn = lawnAt(gtRoot); // as the ground under it: h
     }
   }
 
-  /** Whether a blade (`what` 0) or a leaf (1) can be anywhere in x0..x1, z0..z1, or a hand's width off it, where a blade asks if it may grow. */
+  /** Whether a blade (`what` 0) or a leaf (1) can be anywhere in x0..x1, z0..z1, or as far off it as either looks round for its place. */
   private stands(what: number, x0: number, z0: number, x1: number, z1: number): boolean {
     const g = this.grid;
     if (!g) return true;
-    const i0 = Math.floor((x0 - 0.4 - g.x0) / g.side), i1 = Math.floor((x1 + 0.4 - g.x0) / g.side);
-    const j0 = Math.floor((z0 - 0.4 - g.z0) / g.side), j1 = Math.floor((z1 + 0.4 - g.z0) / g.side);
+    const off = what ? DRIFT : 0.4; // a leaf may lie against a kerb that far off
+    const i0 = Math.floor((x0 - off - g.x0) / g.side), i1 = Math.floor((x1 + off - g.x0) / g.side);
+    const j0 = Math.floor((z0 - off - g.z0) / g.side), j1 = Math.floor((z1 + off - g.z0) / g.side);
     if (i0 < 0 || j0 < 0 || i1 >= GRID || j1 >= GRID) return true;
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (g.px[(j * GRID + i) * 4 + what]) return true;
     return false;
