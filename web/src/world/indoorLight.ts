@@ -71,7 +71,6 @@ export class IndoorLight {
       this.placeColor.copy(color);
       this.placeScale = scale;
     }
-    this.air = 1;
   }
 
   /**
@@ -99,6 +98,7 @@ export class IndoorLight {
     this.hemi.groundColor.lerpColors(this.ground, groundIn, t);
     this.hemi.intensity = (HEMI[0] * this.hemiOut + (inHemi * this.inScale - HEMI[0] * this.hemiOut) * t) * fill;
     this.scene.environmentIntensity = (ENV[0] * this.envOut * this.fillOut + (ENV[1] * this.envOut * this.wholeIn - ENV[0] * this.envOut * this.fillOut) * t) * fill * (1 + (this.air - 1) * t);
+    this.air = 1; // (said anew each frame)
   }
 }
 
