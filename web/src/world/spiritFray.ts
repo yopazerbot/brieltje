@@ -106,12 +106,15 @@ const MARK_BODY = /* glsl */ `{
   vec3 own = vec3(0.0);
   float al;
   if (uKind == 2.0) {
-    // Water running out over the ground, in long streaks.
+    // Brook water running out over the ground in long streaks, a line of foam along either side: the way the wave takes.
     float s = n(vec2(m.x * 0.10 - uTime * 0.55, m.y * 0.33 + uSeed));
     float t = n(vec2(m.x * 0.31 - uTime * 1.1, m.y * 0.9));
-    float foam = smoothstep(0.62, 0.8, s * 0.6 + t * 0.4);
-    col = mix(vec3(0.014, 0.014, 0.010), vec3(0.42, 0.42, 0.37), foam * 0.8);
-    al = (0.55 + 0.4 * foam + 0.3 * rim) * smoothstep(0.0, 0.25, uP + 0.05);
+    float lace = smoothstep(0.42, 0.08, texture2D(uPlates, vec2(m.x * 0.27 - uTime * 0.5, m.y * 0.5) + (vec2(b, c) - 0.5) * 0.3).r);
+    float side = smoothstep(0.30, 0.04, abs(ragged - 0.84));
+    float foam = max(smoothstep(0.60, 0.8, s * 0.6 + t * 0.4) * 0.8, side * (0.35 + 0.65 * lace));
+    col = mix(vec3(0.020, 0.020, 0.013), vec3(0.62, 0.60, 0.53), foam * (0.65 + 0.35 * c));
+    own = uTint * uGlow * 0.06 * side * lace; // (at night: the light that lives in the brook)
+    al = (0.6 + 0.4 * foam) * smoothstep(0.0, 0.25, uP + 0.05);
   } else if (uKind == 3.0) {
     // Will-o'-the-wisp fire lying on the ground: tongues of it, brightest at the edge.
     float s = n(q * 0.23 + vec2(uTime * 0.09, -uTime * 0.05));
@@ -858,7 +861,10 @@ function waveMaterial(u: Record<string, { value: unknown }>): THREE.MeshStandard
           spiritRipple = vec3(a - 0.5, 0.2 * (c - 0.5), b - 0.5) + 0.5 * vec3(c - 0.5, 0.0, texture2D(uNoise, at * 5.3).r - 0.5);
           float high = vAt.y;
           float front = smoothstep(0.50, 0.62, vAt.z);
-          float tumble = smoothstep(0.34, 0.66, a * 0.4 + b * 0.35 + c * 0.25 + 0.08 * high);
+          // Down the front it falls in tongues, brown water between them under the lip; at its foot it boils.
+          float tongue = texture2D(uNoise, vec2(at.x * 2.9 + 0.1 * b, at.y * 0.55)).r * 0.6 + texture2D(uNoise, vec2(at.x * 6.3, at.y * 1.1 + 0.37)).r * 0.4;
+          float face = smoothstep(0.22, 0.5, high) * smoothstep(1.02, 0.86, high);
+          float tumble = smoothstep(0.34 + 0.13 * face, 0.62 + 0.06 * face, mix(a * 0.4 + b * 0.35 + c * 0.25, tongue, 0.8 * face) + 0.05 * high);
           // Behind it foam lies in a lace, its holes stretched along the way it runs.
           vec2 lace = at * vec2(1.0, 0.8) + (vec2(b, c) - 0.5) * 0.12;
           float web = smoothstep(0.34, 0.06, texture2D(uPlates, lace).r) * (0.35 + 0.9 * b) + 0.5 * smoothstep(0.3, 0.05, texture2D(uPlates, lace * 2.6 + 0.4).r) * c;
@@ -867,7 +873,8 @@ function waveMaterial(u: Record<string, { value: unknown }>): THREE.MeshStandard
           // Thin at the lip: the light comes through.
           float lip = smoothstep(0.6, 1.0, high);
           diffuseColor.rgb = mix(vec3(0.085, 0.078, 0.046), vec3(0.150, 0.150, 0.080), lip);
-          diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.17, 0.15, 0.11), vec3(0.58, 0.56, 0.49), smoothstep(0.25, 0.75, c * 0.6 + b * 0.4)), spiritFoam * 0.92);
+          diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.17, 0.15, 0.11), vec3(0.50, 0.485, 0.43), smoothstep(0.25, 0.75, c * 0.6 + b * 0.4)), spiritFoam * 0.92);
+          diffuseColor.rgb *= 1.0 - 0.42 * front * face; // (in the shade of its own lip)
           float ends = smoothstep(0.0, 0.16, vAt.x) * smoothstep(1.0, 0.84, vAt.x);
           float thin = smoothstep(0.0, 0.3, high + (a - 0.5) * 0.45);
           diffuseColor.a = clamp((0.66 + 0.26 * thin + 0.3 * spiritFoam) * (0.25 + 0.75 * thin), 0.0, 0.96) * ends * uFade;
