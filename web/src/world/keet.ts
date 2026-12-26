@@ -118,9 +118,10 @@ const REACH = 2.6; // as world/doors.ts
 const eye = new THREE.Vector3();
 const ahead = new THREE.Vector3();
 /**
- * An open café door you look through, within reach: its leaf has swung aside, edge-on or out of view (the front door's
- * against its reveal), so the doorway itself stands for it and Use shuts it, as world/doors.ts's own toggle would. Then
- * the door's prompt, not the timed route's offer, has the prompt line in the doorway (main.ts). Null otherwise.
+ * A café door you look through, within reach, open or still on its way: its leaf is aside, edge-on or out of view (the front
+ * door's against its reveal), so the doorway itself stands for it and Use swings it, as at its leaf. (While it swung shut the
+ * key found neither, and a second press was lost.) Then the door's prompt, not the timed route's offer, has the prompt line
+ * in the doorway (main.ts). Null otherwise.
  */
 export function keetDoorway(camera: THREE.Camera, doors: Doors): DoorInSight | null {
   camera.getWorldPosition(eye);
@@ -129,7 +130,7 @@ export function keetDoorway(camera: THREE.Camera, doors: Doors): DoorInSight | n
   for (let i = 0; i < openings.length + others.length; i++) {
     const d = openings[i] ?? others[i - openings.length];
     const [a, b] = [d.panels[0].a, d.panels[0].b];
-    if (!doors.isOpen(d.id) || Math.hypot(eye.x - (a[0] + b[0]) / 2, eye.z - (a[1] + b[1]) / 2) > REACH + 1) continue;
+    if (!doors.ajar(d.id) || Math.hypot(eye.x - (a[0] + b[0]) / 2, eye.z - (a[1] + b[1]) / 2) > REACH + 1) continue;
     // The ray against the doorway's upright rectangle: a to b, from the door's foot to its head.
     const ex = b[0] - a[0], ez = b[1] - a[1];
     const den = ahead.x * ez - ahead.z * ex;
@@ -141,7 +142,7 @@ export function keetDoorway(camera: THREE.Camera, doors: Doors): DoorInSight | n
   }
   if (!best) return null;
   const { id, name } = best.d;
-  return { id, name, open: true, locked: false, home: null, toggle: () => { doors.set(id, false, undefined, 'you'); doors.onToggle(id, false, 1); } };
+  return { id, name, open: doors.isOpen(id), locked: false, home: null, toggle: () => doors.swing(id, eye.setFromMatrixPosition(camera.matrixWorld)) };
 }
 
 /** The café's fill light indoors: warmer than a home's, and dimmer (world/indoorLight.ts setPlace). */

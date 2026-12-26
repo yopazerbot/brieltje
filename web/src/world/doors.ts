@@ -372,19 +372,23 @@ export class Doors {
       locked: !!this.lockedHome(door.spec.id),
       home: this.lockedHome(door.spec.id),
       kind: door.kind,
-      toggle: () => {
-        if (this.lockedHome(door.spec.id)) return;
-        door.target = door.target === 1 ? 0 : 1;
-        door.by = 'you';
-        const p = door.panels[0];
-        if (door.spec.both && door.target === 1 && door.open === 0 && p) {
-          // Double-action: away from you. A positive swing turns the leaf towards its normal's side.
-          const s = p.normal.x * (camera.position.x - p.a.x) + p.normal.y * (camera.position.z - p.a.y);
-          door.dir = s > 0 === p.swing > 0 ? -1 : 1;
-        }
-        this.onToggle(door.spec.id, door.target === 1, door.dir);
-      },
+      toggle: () => this.swing(door.spec.id, camera.position),
     };
+  }
+
+  /** You open door `id` or shut it, standing at `from`; halfway it turns back. */
+  swing(id: string, from: { x: number; z: number }): void {
+    const door = this.doors.find((d) => d.spec.id === id);
+    if (!door || this.lockedHome(id)) return;
+    door.target = door.target === 1 ? 0 : 1;
+    door.by = 'you';
+    const p = door.panels[0];
+    if (door.spec.both && door.target === 1 && door.open === 0 && p) {
+      // Double-action: away from you. A positive swing turns the leaf towards its normal's side.
+      const s = p.normal.x * (from.x - p.a.x) + p.normal.y * (from.z - p.a.y);
+      door.dir = s > 0 === p.swing > 0 ? -1 : 1;
+    }
+    this.onToggle(id, door.target === 1, door.dir);
   }
 
   /** A leaf's glass broke (or, with false, is back): the frame alone no longer blocks the way. */
