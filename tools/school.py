@@ -21,7 +21,9 @@ nothing of them is shipped:
 - Street View (August 2026), from the street and the square only: the front wing's walls in cream painted
   blocks on an anthracite plinth, its windows (dark grey frames, a mullion and a low transom), the gable
   on the square in light grey horizontal boards with the school's board on it, the gate between a brick
-  pier and the long block, the long block's red-brown brick under a broad pale roof edge with a chimney,
+  pier and the long block, the long block's brick under a broad pale roof edge with a chimney (seen again on 26 Dec 2026, as the hall
+  "Veerleheem": dark purple-brown on the street with two tall narrow windows, a white board with that name and a
+  small flood light, lighter orange-red on the lane, the roof further out over the playground on a row of piers),
   the fenced school garden in front of it with two arched polycarbonate bike shelters, the bench on orange
   legs, the three yellow hoop barriers and the orange egg-shaped seat on the pavement; on the square the
   low stone planter wall along the church's nave and the blue signs of the parking bays in front of it (the bays
@@ -40,8 +42,10 @@ same formula the browser uses (web/shared/terrain.json). The root node's extras 
 landmark name, so the game needs no numbers of its own.
 
 Output: one GLB, one mesh per material:
-- school_render, school_brick, school_siding, school_dark, school_stone, school_yard, school_roof: UVs in
+- school_render, school_brick, school_brick_dark, school_brick_light, school_siding, school_dark, school_stone, school_yard, school_roof: UVs in
   metres; their glTF extras name a shared game texture and its tint, so they add no graphics memory;
+- school_hall_glass, school_hall_fittings: the hall's windows and doors as seen from afar (`shut` in the extras: the game
+  hides them when its own panes and leaves are there, web/src/world/lanHall.ts);
 - school_glass: dark glass; school_clear: the bike shelters' and the corridor roof's translucent sheets;
 - school_fittings: frames, gutters, doors, fences, the goal's net, solar panels, paint on the ground, coloured per
   vertex;
@@ -63,6 +67,9 @@ import bmesh
 import bpy
 import numpy as np
 from mathutils import Vector
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import lan_hall_plan as hall  # noqa: E402 (the hall in the long block: where its outside has openings)
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 CPU = "--cpu" in argv                         # bake the play things on the processor
@@ -126,6 +133,8 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 SHARED = {
     "school_render": ("nb_brick", "#ece4cf", 0.45, "#d8cfba", 2.4),   # painted blocks: the brick texture at 2.4 times its size
     "school_brick": ("town_brick", "#a26454", 1.0, "#9a5643", 0.7),   # the long block's red-brown brick: the town's brick photo (2 m a tile in the game, so 1.4 m here)
+    "school_brick_dark": ("town_brick", "#5d4d54", 1.0, "#5d4746", 0.7),      # its end on the street: a dark purple-brown brick
+    "school_brick_light": ("town_brick", "#b48c74", 1.0, "#a9684c", 0.7),     # its long side on the lane: a lighter orange-red one
     "school_siding": ("plaster", "#c6cac8", 0.3, "#bfc3c1", 1.0),     # light grey boards (their edges are geometry)
     "school_dark": ("concrete", "#686b6e", 0.5, "#4f5153", 1.0),       # anthracite plinths
     "school_stone": ("nb_brick", "#b7b4ad", 0.9, "#a9a69f", 2.0),      # the square's planter wall: grey stone blocks
@@ -162,10 +171,18 @@ M["school_clear"].node_tree.nodes["Principled BSDF"].inputs["Alpha"].default_val
 M["school_clear"].surface_render_method = "BLENDED"
 M["school_clear"].use_backface_culling = False
 
+# The hall's glass and doors as seen from afar (`shut` in the extras): near, its own panes and leaves are there (web/src/world/lanHall.ts).
+M["school_hall_glass"] = M["school_glass"].copy()
+M["school_hall_fittings"] = M["school_fittings"].copy()
+for name in ("school_hall_glass", "school_hall_fittings"):
+    M[name].name = name
+    M[name]["shut"] = 1
+
 BM = {}
 for name in M:
     BM[name] = bmesh.new()
-BM["school_fittings"].loops.layers.float_color.new("Color")  # only the fittings are coloured per vertex
+for name in ("school_fittings", "school_hall_fittings"):
+    BM[name].loops.layers.float_color.new("Color")  # only the fittings are coloured per vertex
 
 
 def paint_face(bm, f, hexcol):
@@ -297,9 +314,10 @@ class Frame:
 
 
 class Hole:
-    def __init__(self, s0, s1, y0, y1, kind="window", depth=0.16, mullion=True, transom=0.42, frame="#3b3f43", panel=None, sill=True):
+    def __init__(self, s0, s1, y0, y1, kind="window", depth=0.16, mullion=True, transom=0.42, frame="#3b3f43", panel=None, sill=True, pane="school_glass"):
         self.s0, self.s1, self.y0, self.y1 = s0, s1, y0, y1
         self.kind, self.depth, self.mullion, self.transom, self.frame, self.panel, self.sill = kind, depth, mullion, transom, frame, panel, sill
+        self.pane = pane
 
 
 def win(sc, w, y0, y1, **kw):
@@ -350,11 +368,13 @@ def hole(f, h, mat, sill_mat):
     face(mat, [f.p(h.s0, h.y1), f.p(h.s1, h.y1), f.p(h.s1, h.y1, d), f.p(h.s0, h.y1, d)], (0, 0, -1))
     if h.kind != "door":
         face(mat, [f.p(h.s0, h.y0), f.p(h.s1, h.y0), f.p(h.s1, h.y0, d), f.p(h.s0, h.y0, d)], (0, 0, 1))
+    if h.kind == "open":     # a door of the hall: drawn by itself
+        return
     pane = [f.p(h.s0, h.y0, d), f.p(h.s1, h.y0, d), f.p(h.s1, h.y1, d), f.p(h.s0, h.y1, d)]
     if h.panel:  # a solid door leaf
         face("school_fittings", pane, f.out(), h.panel)
     else:
-        face("school_glass", pane, f.out())
+        face(h.pane, pane, f.out())
     fw, fd = 0.065, 0.045
     c = h.frame
     f.flat("school_fittings", h.s0, h.s0 + fw, h.y0, h.y1, d + fd, c)
@@ -773,41 +793,153 @@ for u in (0.6, L1 - 0.4):
 
 
 # ---------------------------------------------------------------- the long block (GRB 9796774)
-# Red-brown brick under a flat roof with a broad pale rim; the hall's end on the street with its
-# chimney, classrooms along the playground; solar panels in rows on the roof.
-C2 = (475.4, -796.68)
+# A flat roof with a broad pale rim, which sticks out furthest over the playground, on a row of piers. Its front two thirds are
+# the hall "Veerleheem" (tools/lan_hall_plan.py has its openings: a door on the lane, tall windows on the street, wide ones on
+# the playground); behind that classrooms along the playground; solar panels in rows on the roof. Three bricks: dark
+# purple-brown on the street, lighter orange-red on the lane, red-brown on the playground.
+C2 = hall.CORNER
 V2, L2 = unit(C2, (481.64, -840.06))
-W2 = (-V2[1], V2[0])                        # across, towards the car park
-D2 = 8.68
+W2 = (-V2[1], V2[0])                        # across, towards the lane
+D2 = hall.W
 P2 = lambda v, w: (C2[0] + V2[0] * v + W2[0] * w, C2[1] + V2[1] * v + W2[1] * w)
 base2 = ground_mean([P2(v, -0.3) for v in np.linspace(3, L2 - 1, 8)]) + 0.04
-WALL2, RIM0, RIM1, ROOF2 = 4.0, 3.95, 4.5, 4.08
-north = Frame(P2(0, D2), (-W2[0], -W2[1]), (-V2[0], -V2[1]), base2)
-facade(north, D2, [(0, WALL2), (D2, WALL2)], [win(s, 1.25, 1.1, 2.5, transom=0) for s in (2.2, 6.6)], "school_brick", plinth=(0.3, "school_dark"))
+assert abs(base2 - terrain(*ORIGIN) - hall.OUTSIDE) < 0.002, base2 - terrain(*ORIGIN)       # the hall's windows are measured from here
+WALL2, RIM0, RIM1, ROOF2 = 4.0, hall.OVER["y0"], hall.OVER["y1"], 4.08
+FRAME = "#2b2e31"
+north = Frame(P2(0, D2), (-W2[0], -W2[1]), (-V2[0], -V2[1]), base2)                    # along it from the lane's corner
+hs = [Hole(D2 - b, D2 - a, y0, y1, mullion=False, transom=0, frame=FRAME, pane="school_hall_glass") for a, b, y0, y1 in hall.STREET_WINDOWS.values()]
+facade(north, D2, [(0, WALL2), (D2, WALL2)], hs, "school_brick_dark", plinth=(0.3, "school_dark"))
+shades = ("#54403f", "#614a48", "#4b3a3b", "#6a4f4a", "#58444a")
+for k, h in enumerate(hs):                                                             # upright bricks over the windows
+    n = 13
+    for i in range(n):
+        a = h.s0 - 0.06 + (h.s1 - h.s0 + 0.12) * i / n
+        north.box("school_fittings", a + 0.005, a + (h.s1 - h.s0 + 0.12) / n - 0.005, h.y1 + 0.006, h.y1 + 0.205, -0.02, 0.012, shades[(i * 7 + k * 3) % 5])
 west = Frame(P2(0, 0), V2, (-W2[0], -W2[1]), base2)
-hs = []
-for v in (3.6, 7.0, 10.4, 16.2, 19.6, 23.0, 28.8, 32.2, 35.6, 41.2):
-    hs.append(win(v, 2.4, 0.9, 2.6, transom=0.45))
-hs += [win(v, 1.05, 0.0, 2.25, kind="door", mullion=False, transom=1.85, depth=0.12, frame="#2e3236") for v in (13.3, 25.9, 38.4)]
-facade(west, L2, [(0, WALL2), (L2, WALL2)], hs, "school_brick", plinth=(0.3, "school_dark"))
-east2 = Frame(P2(L2, D2), (-V2[0], -V2[1]), W2, base2)
-hs = [win(s, 1.6, 1.3, 2.5, transom=0) for s in (3.0, 7.5, 12.0, 20.5, 25.0, 29.5, 34.0, 38.5)]
+hs = [Hole(a, b, y0, y1, transom=0.45, frame=FRAME, pane="school_hall_glass") for a, b, y0, y1 in hall.YARD_WINDOWS]
+hs += [win(v, 2.4, 0.9, 2.6, transom=0.45) for v in (28.8, 32.2, 35.6, 41.2)]
+hs.append(win(38.4, 1.05, 0.0, 2.25, kind="door", mullion=False, transom=1.85, depth=0.12, frame="#2e3236"))
+hs.append(win(25.9, 1.05, 0.0, 2.25, kind="door", mullion=False, transom=0, depth=0.12, frame="#2e3236", panel="#4c6672"))
+yard_door = Hole(*hall.YARD_DOOR, hall.FL - hall.OUTSIDE, hall.YARD_HEAD - hall.OUTSIDE, kind="open")
+facade(west, L2, [(0, WALL2), (L2, WALL2)], [*hs, yard_door], "school_brick", plinth=(0.3, "school_dark"))
+east2 = Frame(P2(L2, D2), (-V2[0], -V2[1]), W2, base2)                                 # along it from the far end
+hs = [Hole(L2 - b, L2 - a, y0, y1, transom=0, frame=FRAME, pane="school_hall_glass") for a, b, y0, y1 in hall.LANE_WINDOWS]
+hs += [win(s, 1.6, 1.3, 2.5, transom=0) for s in (3.0, 7.5, 12.0)]
 hs.append(win(16.4, 1.0, 0.0, 2.2, kind="door", mullion=False, transom=0, panel="#5a5f63", depth=0.1))
-facade(east2, L2, [(0, WALL2), (L2, WALL2)], hs, "school_brick", plinth=(0.3, "school_dark"))
+lane_door = Hole(L2 - hall.FRONT_DOOR[1], L2 - hall.FRONT_DOOR[0], hall.FL - hall.OUTSIDE, hall.FRONT_HEAD - hall.OUTSIDE, kind="open")
+facade(east2, L2, [(0, WALL2), (L2, WALL2)], [*hs, lane_door], "school_brick_light", plinth=(0.3, "school_dark"))
+# The hall's two doors: their frames, and their leaves shut as they are seen from afar, flush with the game's own.
+for f, h, glazed in ((west, yard_door, False), (east2, lane_door, True)):
+    w, d, c = 0.07, -0.165, FRAME
+    for s0, s1, y0, y1 in ((h.s0, h.s0 + w, h.y0, h.y1), (h.s1 - w, h.s1, h.y0, h.y1), (h.s0 + w, h.s1 - w, h.y1 - w, h.y1)):
+        f.box("school_fittings", s0, s1, y0, y1, d - 0.02, d + 0.075, c)
+    f.box("school_stone", h.s0 - 0.05, h.s1 + 0.05, h.y0 - 0.24, h.y0, -0.2, 0.16)      # its doorstep
+    a, b, top = h.s0 + w, h.s1 - w, h.y1 - w
+    if not glazed:
+        f.flat("school_hall_fittings", a, b, h.y0, top, -0.115, hall.BLUE)
+        continue
+    m = (a + b) / 2
+    for s0, s1 in ((a, m), (m, b)):
+        f.flat("school_hall_glass", s0, s1, h.y0, top, -0.135)
+        for q in ((s0, s0 + 0.09, h.y0, top), (s1 - 0.09, s1, h.y0, top), (s0 + 0.09, s1 - 0.09, top - 0.09, top), (s0 + 0.09, s1 - 0.09, h.y0, h.y0 + 0.18)):
+            f.flat("school_hall_fittings", *q, -0.114, hall.DARK)
 south = Frame(P2(L2, 0), W2, V2, base2)
 facade(south, D2, [(0, WALL2), (D2, WALL2)], [win(4.3, 1.7, 0.0, 2.25, kind="door", mullion=True, transom=0, panel="#5a5f63", depth=0.1),
                                               win(7.2, 0.9, 1.4, 2.4, mullion=False, transom=0)], "school_brick", plinth=(0.3, "school_dark"))
-# The rim: a pale band all round, 0.35 m out past the walls, its soffit underneath; the roof inside it.
-O = 0.35
-for (v0, w0), (v1, w1) in (((-O, -O), (L2 + O, -O)), ((L2 + O, -O), (L2 + O, D2 + O)), ((L2 + O, D2 + O), (-O, D2 + O)), ((-O, D2 + O), (-O, -O))):
+# The rim: a pale band all round, its soffit underneath, 1.4 m out over the playground; the roof inside it.
+PALE, EDGE = "#e4e0d6", hall.OVER
+rv0, rv1, rw0, rw1 = -EDGE["street"], L2 + EDGE["far"], -EDGE["yard"], D2 + EDGE["lane"]
+for (v0, w0), (v1, w1) in (((rv0, rw0), (rv1, rw0)), ((rv1, rw0), (rv1, rw1)), ((rv1, rw1), (rv0, rw1)), ((rv0, rw1), (rv0, rw0))):
     (dv, dw), n = (v1 - v0, w1 - w0), math.hypot(v1 - v0, w1 - w0)
     inv, inw = -dw / n * 0.6, dv / n * 0.6               # inwards, 0.6 m
     a, b = P2(v0, w0), P2(v1, w1)
     ai, bi = P2(v0 + inv + dv / n * 0.6, w0 + inw + dw / n * 0.6), P2(v1 + inv - dv / n * 0.6, w1 + inw - dw / n * 0.6)
-    solid("school_fittings", [q + (base2 + y,) for q in (a, b, ai, bi) for y in (RIM0, RIM1)], "#e4e0d6")
+    solid("school_fittings", [q + (base2 + y,) for q in (a, b, ai, bi) for y in (RIM0, RIM1)], PALE)
+solid("school_fittings", [P2(v, w) + (base2 + y,) for v in (rv0 + 0.55, rv1 - 0.55) for w in (rw0 + 0.55, 0.25) for y in (RIM0 + 0.03, ROOF2)], "#d9d4c8")       # over the walk along the playground
+for v in np.arange(rv0 + 1.2, rv1 - 0.6, 1.2):           # the joints between its boards
+    solid("school_fittings", [P2(v + dv, w) + (base2 + y,) for dv in (-0.012, 0.012) for w in (rw0 + 0.6, -0.005) for y in (RIM0 + 0.018, RIM0 + 0.04)], "#a29d92")
+pu, (hu, hd) = hall.PIERS["u"], hall.PIERS["half"]
+for v in hall.PIERS["d"]:                                # the piers, a beam from each to the wall
+    g = terrain(*P2(v, pu)) - 0.25
+    solid("school_fittings", [P2(v + a, pu + b) + (y,) for a in (-hd, hd) for b in (-hu, hu) for y in (g, base2 + RIM0)], "#dcd7ca")
+    solid("school_fittings", [P2(v + a, pu + b) + (y,) for a in (-hd - 0.02, hd + 0.02) for b in (-hu - 0.02, hu + 0.02) for y in (g, g + 0.37)], "#8f8c85")
+    solid("school_fittings", [P2(v + a, w) + (base2 + y,) for a in (-0.07, 0.07) for w in (pu, 0.0) for y in (RIM0 - 0.17, RIM0 + 0.02)], "#dcd7ca")
 solid("school_fittings", [P2(v, w) + (base2 + y,) for v in (0.2, L2 - 0.2) for w in (0.2, D2 - 0.2) for y in (WALL2 - 0.1, ROOF2)], "#4a4b4d")
-north.box("school_brick", 3.0, 3.65, WALL2 - 0.2, 5.75, -1.5, -0.85)                   # the chimney, near the street end
-north.box("school_dark", 2.92, 3.73, 5.75, 5.85, -1.58, -0.77)
+# The chimney near the street end, a third from the right: square, with two dark flues.
+c2 = hall.CHIMNEY
+solid("school_brick_dark", [P2(v, w) + (base2 + y,) for v in (c2["d0"], c2["d1"]) for w in (c2["u0"], c2["u1"]) for y in (WALL2 - 0.2, c2["top"])])
+solid("school_dark", [P2(v, w) + (base2 + y,) for v in (c2["d0"] - 0.07, c2["d1"] + 0.07) for w in (c2["u0"] - 0.07, c2["u1"] + 0.07) for y in (c2["top"], c2["top"] + 0.09)])
+for w in (c2["u0"] + 0.19, c2["u1"] - 0.19):
+    q = P2((c2["d0"] + c2["d1"]) / 2, w)
+    tube("school_fittings", q + (base2 + c2["top"],), q + (base2 + c2["top"] + 0.52,), 0.095, "#2a2b2d")
+    tube("school_fittings", q + (base2 + c2["top"] + 0.52,), q + (base2 + c2["top"] + 0.58,), 0.13, "#232425")
+
+
+# The name on the street's end: a white board, black letters with serifs drawn here (no font), between quotation marks.
+def letters(f, text, s0, s1, y, cap, d, paint):
+    """`text` on wall `f`, from s0 (its left as one reads it) to at most s1, standing on y, capitals `cap` high, `d` out of the wall. The
+    pieces of each letter are convex, in units of the capitals' height: stems, hairlines, bows of changing width, serifs."""
+    X, ST, HAIR = 0.68, 0.135, 0.05
+
+    def bar(x0, x1, y0, y1):
+        return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+
+    def bow(cx, cy, rx, ry, a0, a1, wide, n=14):
+        """An arc from a0 to a1 degrees, as wide at angle a as wide(a) says, measured inwards."""
+        out, was = [], None
+        for i in range(n + 1):
+            a = math.radians(a0 + (a1 - a0) * i / n)
+            w = wide(math.degrees(a))
+            now = ((cx + rx * math.cos(a), cy + ry * math.sin(a)), (cx + (rx - w) * math.cos(a), cy + (ry - min(w, 0.075 + 0.25 * w)) * math.sin(a)))
+            if was:
+                out.append([was[0], now[0], now[1], was[1]])
+            was = now
+        return out
+    fat = lambda a: HAIR + (ST + 0.01 - HAIR) * abs(math.cos(math.radians(a))) ** 1.4
+    foot = lambda x, w=0.11: bar(x - w, x + ST + w, 0, 0.042)
+    flag = lambda x, top: [(x - 0.1, top - 0.055), (x + ST, top - 0.055), (x + ST, top), (x + 0.02, top), (x - 0.1, top - 0.035)]
+    arch = lambda x: [*bow(x + 0.235, X - 0.255, 0.235, 0.255, 0, 128, lambda a: HAIR + (ST - HAIR) * max(0.0, math.cos(math.radians(a))) ** 0.8), bar(x + 0.47 - ST, x + 0.47, 0, X - 0.255)]
+    G = {
+        "V": (0.92, [[(0.1, 1.0), (0.265, 1.0), (0.53, 0.0), (0.46, 0.0)], [(0.75, 1.0), (0.81, 1.0), (0.52, 0.0), (0.46, 0.0)], bar(0.0, 0.37, 0.958, 1.0), bar(0.63, 0.92, 0.958, 1.0)]),
+        "e": (0.60, [*bow(0.30, X / 2, 0.275, X / 2 + 0.012, 8, 322, fat, 26), bar(0.12, 0.555, X / 2 + 0.03, X / 2 + 0.078)]),
+        "r": (0.50, [bar(0.1, 0.1 + ST, 0, X), foot(0.1), flag(0.1, X), *bow(0.40, X - 0.235, 0.2, 0.235, 62, 158, lambda a: 0.07), *bow(0.425, X - 0.095, 0.078, 0.078, 0, 360, lambda a: 0.078, 12)]),
+        "l": (0.36, [bar(0.1, 0.1 + ST, 0, 1.04), foot(0.1), flag(0.1, 1.04)]),
+        "h": (0.76, [bar(0.1, 0.1 + ST, 0, 1.04), foot(0.1), flag(0.1, 1.04), *arch(0.19), foot(0.66 - ST)]),
+        "m": (1.16, [bar(0.1, 0.1 + ST, 0, X), foot(0.1), flag(0.1, X), *arch(0.19), foot(0.66 - ST), *arch(0.59), foot(1.06 - ST)]),
+        "(": (0.34, [[(0.05, 0.70), (0.13, 0.66), (0.17, 0.78), (0.14, 0.98), (0.08, 0.92)], [(0.2, 0.70), (0.28, 0.66), (0.32, 0.78), (0.29, 0.98), (0.23, 0.92)]]),
+        ")": (0.34, [[(0.04, 0.70), (0.10, 0.76), (0.14, 0.90), (0.12, 1.0), (0.03, 0.98)], [(0.19, 0.70), (0.25, 0.76), (0.29, 0.90), (0.27, 1.0), (0.18, 0.98)]]),
+    }
+    long = sum(G[c][0] for c in text)
+    k = min(cap, (s1 - s0) / long) if s1 > s0 else min(cap, (s0 - s1) / long)
+    way = 1 if s1 > s0 else -1
+    x = (s0 + s1) / 2 - way * long * k / 2
+    for c in text:
+        for ring in G[c][1]:
+            face("school_fittings", [f.p(x + way * px * k, y + py * k, d) for px, py in ring], f.out(), paint)
+        x += way * G[c][0] * k
+
+
+s2 = hall.SIGN
+a, b = D2 - s2["u0"], D2 - s2["u1"]                      # its left and right as one reads it, along `north`
+north.box("school_fittings", b, a, s2["y0"], s2["y1"], 0.0, 0.035, "#f1efe9")
+north.box("school_fittings", b - 0.02, a + 0.02, s2["y0"] - 0.02, s2["y1"] + 0.02, 0.0, 0.026, "#b9b8b3")
+letters(north, "(Veerleheem)", a - 0.12, b + 0.12, s2["y0"] + 0.135, 0.36, 0.0365, "#17181a")
+l2 = hall.LAMP_OUT                                       # the small flood light
+north.box("school_fittings", D2 - l2["u"] - 0.025, D2 - l2["u"] + 0.025, l2["y"] - 0.02, l2["y"] + 0.1, 0.0, 0.16, "#3a3d40")
+north.box("school_fittings", D2 - l2["u"] - 0.11, D2 - l2["u"] + 0.11, l2["y"] - 0.14, l2["y"] + 0.02, 0.09, 0.2, "#303336")
+north.flat("school_fittings", D2 - l2["u"] - 0.09, D2 - l2["u"] + 0.09, l2["y"] - 0.12, l2["y"], 0.202, "#c9ced2")
+# The canopy over the hall's door: a dark steel plate on two rods; and in the lane, wooden posts.
+k2 = hall.CANOPY
+east2.box("school_fittings", L2 - k2["d1"], L2 - k2["d0"], k2["y0"], k2["y1"], 0.0, k2["out"], "#3a3e41")
+east2.box("school_fittings", L2 - k2["d1"] + 0.05, L2 - k2["d0"] - 0.05, k2["y0"] - 0.012, k2["y0"] + 0.01, 0.0, k2["out"] - 0.05, "#d8d3c6")
+for v in (k2["d0"] + 0.2, k2["d1"] - 0.2):
+    rod_a, rod_b = east2.p(L2 - v, k2["y1"] + 0.62, 0.0), east2.p(L2 - v, k2["y1"], k2["out"] - 0.12)
+    tube("school_fittings", rod_a, rod_b, 0.014, "#3a3e41")
+for w, v in hall.LANE_POSTS:
+    q = P2(v, w)
+    g = terrain(*q)
+    solid("school_fittings", [(q[0] + V2[0] * a + W2[0] * b, q[1] + V2[1] * a + W2[1] * b, g + y) for a in (-0.06, 0.06) for b in (-0.06, 0.06) for y in (-0.2, 0.94)], "#7a6650")
+    solid("school_fittings", [(q[0] + V2[0] * a + W2[0] * b, q[1] + V2[1] * a + W2[1] * b, g + 0.94) for a in (-0.06, 0.06) for b in (-0.06, 0.06)] + [q + (g + 1.0,)], "#87725a")
 # Solar panels: 28 rows of four, each panel 1.7 m across the roof and 1 m up its 12 degree slope.
 tilt = math.radians(12)
 for r in range(28):
@@ -819,8 +951,10 @@ for r in range(28):
         face("school_fittings", [q[0] + (base2 + hi,), q[1] + (base2 + hi,), q[3] + (base2 + lo,), q[2] + (base2 + lo,)], (V2[0], V2[1], 4), "#273041")
         face("school_fittings", [q[2] + (base2 + lo,), q[3] + (base2 + lo,), q[3] + (base2 + lo - 0.06,), q[2] + (base2 + lo - 0.06,)], (V2[0], V2[1], 0), "#8a8f94")
         face("school_fittings", [q[0] + (base2 + hi,), q[1] + (base2 + hi,), q[1] + (base2 + ROOF2,), q[0] + (base2 + ROOF2,)], (-V2[0], -V2[1], 0), "#5b5f63")
-tube("school_fittings", P2(0.5, -0.38) + (base2 - 0.1,), P2(0.5, -0.38) + (base2 + RIM0,), 0.045, "#3d4044")
-tube("school_fittings", P2(L2 - 0.5, -0.38) + (base2 - 0.1,), P2(L2 - 0.5, -0.38) + (base2 + RIM0,), 0.045, "#3d4044")
+tube("school_fittings", P2(-0.065, 0.17) + (base2 - 0.1,), P2(-0.065, 0.17) + (base2 + RIM0,), 0.05, "#2e3033")          # at the street's left corner
+for y in (0.6, 2.2, 3.6):
+    north.box("school_fittings", D2 - 0.17 - 0.07, D2 - 0.17 + 0.07, y - 0.02, y + 0.02, 0.0, 0.075, "#2a2c2f")
+tube("school_fittings", P2(L2 - 0.5, -0.07) + (base2 - 0.1,), P2(L2 - 0.5, -0.07) + (base2 + RIM0,), 0.045, "#3d4044")
 
 
 # ---------------------------------------------------------------- the pavilion (GRB 9758237)
@@ -1175,7 +1309,14 @@ for hinge, direction in ((P1(L1 + 0.5, D1 + 0.15), N1), (P2(0.85, -0.12), V2)):
         beam("school_fittings", p + (hy,), p + (hy + 1.95,), 0.025, 0.025, black)
 # The fences (data/smetlede.json, `barriers`: the build keeps them as blocks to walk into): black round the
 # school garden, dark green along the playground's south and west sides (made up).
+# The third ran right across the lane between the hall and the chip shop: it stops before that now, its gate open against it.
 for k, (fa, fb) in enumerate(SURVEY["barriers"]["fences"]):
+    if k == hall.LANE_GATE["fence"]:
+        depth = lambda q: (q[0] - C2[0]) * V2[0] + (q[1] - C2[1]) * V2[1]
+        fb = lerp(tuple(fa), tuple(fb), (hall.LANE_GATE["stop"] - depth(fa)) / (depth(fb) - depth(fa)))
+        t, _ = unit(tuple(fa), fb)
+        gate = [(q[0] - t[1] * 0.16, q[1] + t[0] * 0.16) for q in (fb, lerp(fb, tuple(fa), 2.3 / math.dist(fa, fb)))]
+        mesh_fence(*gate, 1.7, black, post_every=2.3)
     mesh_fence(tuple(fa), tuple(fb), 1.8, black if k < 3 else "#2e4a38")
 
 
