@@ -48,20 +48,20 @@ test('the way to the village: three things, the first what is on at the square, 
 
 test('the board: a picture and the texts for every tile, in both languages', () => {
   const board = read('./thingsBoard.ts');
-  const ids = [...board.matchAll(/^    id: '([a-z]+)', title: '(todo\.[a-z]+)\.title'/gm)];
-  assert.equal(ids.length, 14);
+  const ids = [...board.matchAll(/^    id: '([a-z]+)', title: '([A-Za-z.]+)', where: '([A-Za-z.]+)'/gm)];
+  assert.equal(ids.length, 15);
   const texts = read('../i18n.ts');
-  for (const [, id, key] of ids) {
+  for (const [, id, title, where] of ids) {
     assert.ok(picture(id), id);
-    for (const part of ['title', 'where', 'lead']) assert.equal(texts.split(`'${key}.${part}':`).length - 1, 2, `${key}.${part}`);
+    for (const key of [title, where]) assert.equal(texts.split(`'${key}':`).length - 1, 2, key);
   }
-  for (const [, key] of board.matchAll(/t\('(todo\.[A-Za-z.]+)'/g)) assert.equal(texts.split(`'${key}':`).length - 1, 2, key);
+  for (const [, key] of board.matchAll(/'(todo\.[A-Za-z.]+)'/g)) assert.equal(texts.split(`'${key}':`).length - 1, 2, key);
 });
 
 test('"Show the way" to a room to walk into ends out of doors, a step before its door', async () => {
   const json = (file) => JSON.parse(read(`../../shared/${file}`));
-  const [{ makeChurch }, { makeCornerCafe }, { makeCafe }] = await Promise.all(['church', 'cornerCafe', 'sparrenhof'].map((m) => import(`../../shared/${m}.mjs`)));
-  const inside = { church: makeChurch(json('church.json'), 0), cafe: makeCornerCafe(json('corner_cafe.json'), 0), sparrenhof: makeCafe(json('sparrenhof.json'), 0) };
+  const [{ makeChurch }, { makeCornerCafe }, { makeCafe }, { makeKeet }] = await Promise.all(['church', 'cornerCafe', 'sparrenhof', 'keet'].map((m) => import(`../../shared/${m}.mjs`)));
+  const inside = { church: makeChurch(json('church.json'), 0), cafe: makeCornerCafe(json('corner_cafe.json'), 0), sparrenhof: makeCafe(json('sparrenhof.json'), 0), keet: makeKeet(json('../src/data/keet_shell.json'), json('../src/data/keet_rooms.json')) };
   const board = read('./thingsBoard.ts');
   for (const [id, place] of Object.entries(inside)) {
     const [, x, z] = new RegExp(`id: '${id}',[\\s\\S]*?way: \\{ x: (-?[\\d.]+), z: (-?[\\d.]+) \\}`).exec(board).map(Number);

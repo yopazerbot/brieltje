@@ -107,8 +107,13 @@ const TILES: Tile[] = [
   },
   {
     id: 'cafe', title: 'todo.cafe.title', where: 'todo.cafe.where', lead: () => t('todo.cafe.lead'),
-    tips: () => [{ text: t('todo.cafe.other') }],
+    tips: () => [],
     way: { x: 551.9, z: -759.8 }, // before its front door
+  },
+  {
+    id: 'keet', title: 'place.keet', where: 'place.keetSub', lead: () => t('todo.keet.lead'),
+    tips: () => [{ text: t('todo.keet.two') }],
+    way: { x: 542.8, z: -725.5 }, // before its front door
   },
   {
     id: 'paintball', title: 'todo.paintball.title', where: 'todo.paintball.where', lead: () => t('todo.paintball.lead'),
@@ -262,7 +267,7 @@ export class ThingsBoard {
         li.append(el('span', '', tip.text));
         list.append(li);
       }
-      body.append(list);
+      if (list.childElementCount) body.append(list);
       if (tile.way) {
         const way = el('button', 'things-way');
         way.type = 'button';

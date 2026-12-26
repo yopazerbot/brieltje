@@ -57,6 +57,7 @@ if (!wanted.length) throw new Error('no picture to take');
 /** The buildings one goes into: a corner, the ways along their front and into them, and where their floor's height stands. */
 const ROOMS = {
   cafe: { o: [551.91, -759.56], u: [-0.1686, 0.9857], d: [0.9857, 0.1686], floor: 'briel.cornerCafe().cafe.floor' },
+  keet: { o: [543.64, -724.39], u: [-0.99139, -0.13091], d: [-0.13091, 0.99139], floor: 'briel.keetLife.frame.floor' }, // as tools/keet_plan.py counts
   sparrenhof: { o: [655.86, 948.38], u: [-0.0773, 0.997], d: [0.997, 0.0773], floor: 'briel.sparrenhof().cafe.floor' },
   church: { o: [521.51, -744.15], u: [-0.81585, -0.57826], d: [-0.57826, 0.81585], floor: 'briel.church().church.floor' },
 };
