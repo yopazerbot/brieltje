@@ -112,6 +112,9 @@ vec2 spRise( vec2 p ) { float a = spN( p ); return vec2( spN( p + vec2( 0.008, 0
 
 /** The mirrored room (Medium and up). */
 const MIRROR = /* glsl */ `
+#if defined( SP_SMOOTH ) || ( defined( SP_BY_DAY ) && ! defined( SP_GLASS ) )
+#define SP_CURVE
+#endif
 uniform sampler2D spSeen; uniform vec4 spAxes;
 uniform vec3 spEye[ SP_ROOMS ]; uniform vec3 spLo[ SP_ROOMS ]; uniform vec3 spHi[ SP_ROOMS ]; uniform vec2 spMean[ SP_ROOMS ];
 uniform vec3 spLampsSeen; uniform vec3 spDaySeen; uniform float spSun;
@@ -131,8 +134,9 @@ vec3 spTap( float slot, float level, vec2 p ) {
   float side = exp2( 8.0 - level );
   vec2 o = level < 0.5 ? vec2( 0.0 ) : level < 1.5 ? vec2( 256.0, 0.0 ) : vec2( 384.0 - 2.0 * side, 128.0 );
   vec2 at = vec2( mod( slot, 3.0 ) * 384.0, floor( slot / 3.0 ) * 256.0 ) + o + 2.0 + p * ( side - 4.0 ), size = vec2( textureSize( spSeen, 0 ) );
-  #ifdef SP_SMOOTH
-  // In a clear sheet of glass the picture's dots are a finger wide, and a window's edge had teeth: they run together along a smooth curve.
+  #ifdef SP_CURVE
+  // In a home's clear sheet of glass, its hob or its oven's door the picture's dots are a finger wide, and a window's edge had teeth:
+  // they run together along a smooth curve.
   if ( level < 0.5 ) {
     vec2 i = floor( at - 0.5 ) + 0.5, f = at - i, g = 1.0 - f;
     vec2 w0 = g * g * g / 6.0, w1 = 2.0 / 3.0 - 0.5 * f * f * ( 2.0 - f ), w3 = f * f * f / 6.0, a = w0 + w1, b = 1.0 - a;
@@ -154,7 +158,16 @@ vec3 spMirror( int room, vec3 at, vec3 r, float rough ) {
   float t = max( min( to.x, min( to.y, to.z ) ), 0.0 );
   vec3 ray = p + r * t - spEye[ room ];
   ray /= abs( ray.x ) + abs( ray.y ) + abs( ray.z );
-  vec2 q = ray.y < 0.0 ? ( 1.0 - abs( ray.zx ) ) * vec2( ray.x < 0.0 ? - 1.0 : 1.0, ray.z < 0.0 ? - 1.0 : 1.0 ) : ray.xz;
+  vec2 way = vec2( ray.x < 0.0 ? - 1.0 : 1.0, ray.z < 0.0 ? - 1.0 : 1.0 ), g = abs( ray.xz );
+  #ifdef SP_CURVE
+  // The picture is folded where x, y or z is nought, and what is read there is a mean of both sides of the fold: a window's straight edge
+  // had a thorn on it. The look moves by as much as that mean is off (0.30 degrees at the most, 0.03 after it).
+  vec3 fold = max( 1.5 - abs( ray ) * vec3( 126.0, 89.0, 126.0 ), 0.0 );
+  fold *= fold * fold * vec3( 0.00132, 0.0016, 0.00132 );
+  g *= 1.0 - fold.zx;
+  g += vec2( 0.5, - 0.5 ) * ( g.y - g.x ) * fold.y;
+  #endif
+  vec2 q = ( ray.y < 0.0 ? 1.0 - g.yx : g ) * way;
   q = q * 0.5 + 0.5;
   float blur = clamp( rough * mix( 0.6, 1.0, clamp( t * 0.5, 0.0, 1.0 ) ), 0.0, 1.0 ) * 4.0, a = min( floor( blur ), 3.0 ), f = blur - a, s = float( room );
   return SP_LAMPS_SEEN( room ) * mix( spTap( s, a, q ), spTap( s, a + 1.0, q ), f ) + spDaySeen * mix( spTap( s + float( SP_ROOMS ), a, q ), spTap( s + float( SP_ROOMS ), a + 1.0, q ), f );
@@ -654,7 +667,7 @@ export class CafeRoomsLook {
   }
 
   private pars(use: Use): string {
-    return `${this.defines}${use === 'shell' ? `#define SP_SHELL\n${TILE_PARS}` : ''}${PARS}${this.pictures.seen ? MIRROR : ''}${this.pictures.art && use !== 'shell' && use !== 'cut' && use !== 'leaves' ? '#define SP_ART\nuniform sampler2D spArt;\n' : ''}${use === 'cut' || use === 'leaves' ? '' : WOOD}${use === 'glass' ? '#define SP_GLASS\n' : ''}${this.extra?.pars ?? ''}`;
+    return `${this.defines}${use === 'glass' ? '#define SP_GLASS\n' : ''}${use === 'shell' ? `#define SP_SHELL\n${TILE_PARS}` : ''}${PARS}${this.pictures.seen ? MIRROR : ''}${this.pictures.art && use !== 'shell' && use !== 'cut' && use !== 'leaves' ? '#define SP_ART\nuniform sampler2D spArt;\n' : ''}${use === 'cut' || use === 'leaves' ? '' : WOOD}${this.extra?.pars ?? ''}`;
   }
 
   /** Medium and up: a lit material of three's, its light and what it mirrors the rooms' own. */

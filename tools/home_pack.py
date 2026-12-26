@@ -388,6 +388,14 @@ def blurred(picture, way, rough, axes, n=256):
     return (total / weight).reshape(way.shape)
 
 
+def sharp(picture, side, axes, n=4):
+    """The level for what mirrors as a mirror does: each texel the mean over all of its square, `n` by `n` looks, and of what the
+    picture keeps, the fourth root. A mean of the light itself is all but white with a tenth of a window in it, and the window's
+    edge came out in steps, a tooth for each texel."""
+    p = look_up(np.minimum(picture, BRIGHT) ** 0.25, round_map((side - 4) * n, 2 * n), axes)
+    return p.reshape(side, n, side, n, 3).mean(axis=(1, 3)) ** 4
+
+
 def shrunk(picture, n):
     """A panorama averaged down n times, so few looks miss no small bright lamp."""
     h, w = picture.shape[0] // n, picture.shape[1] // n
@@ -403,7 +411,7 @@ def slot(job):
     for i in range(LEVELS):
         (x, y), side = level_at(i)
         way = round_map(side - 4)
-        out[y:y + side, x:x + side] = look_up(shrunk(picture, 2), way, axes) if i == 0 else blurred(shrunk(picture, (4, 8, 16, 16)[i - 1]), way, i / (LEVELS - 1), axes)
+        out[y:y + side, x:x + side] = sharp(picture, side, axes) if i == 0 else blurred(shrunk(picture, (4, 8, 16, 16)[i - 1]), way, i / (LEVELS - 1), axes)
     return out
 
 
