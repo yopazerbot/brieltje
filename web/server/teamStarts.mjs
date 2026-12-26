@@ -40,6 +40,17 @@ export const START_PLACES = new Map(PORTALS.map((p) => {
   const own = SPAWNS.find((s) => s.team === p.id); // the house's and the bungalow's own first start place (the street, the drive)
   return [p.id, { id: p.id, x: own?.x ?? p.out[0], z: own?.z ?? p.out[1] }];
 }));
+/**
+ * Where a team stands when it is not the portal's own spot: `at` [x, z], and `out`, the way out everyone there looks at
+ * (the most open ground, what the other places look at, is the field at the back of that yard). The school's portal is in the yard between two long
+ * halls, and its only way to the church square is a passage 3 m wide and 12 m long. Fifteen people came out of it one by
+ * one in front of fifteen others: in whole matches played by scripted players (tools/dev/match_sim.mjs, 24 a time) the
+ * church's side won 24 of 24 with 30 players and 17 of 24 with 16, whichever colour stood there. More places beside the
+ * old ones or a start in the street changed little (21 or 22 of 24). The yard next door, 25 m to the side, has
+ * more than one way: beside the hall (81 m, out at the square's near corner) and round the far side of the next hall
+ * (102 m, out 22 m further on), or over the field at the back (125 m): 48 of 96 with 30 players.
+ */
+const TEAM_SPOTS = new Map([['school', { at: [490, -814], out: { x: 500, z: -801 } }]]);
 /** m between the two starts under which the host page warns (they would shoot each other as they start), and over which. */
 export const NEAR_M = 40;
 export const FAR_M = 400;
@@ -143,9 +154,12 @@ export class TeamStarts {
     }
     const p = START_PLACES.get(id);
     if (!p) return { error: 'Unknown place', code: 'badValue' };
-    const y = this.game.standAt(p.x, p.z).y;
-    const spots = this.spread(p.x, y, p.z, toward);
-    return spots.length ? { ok: true, x: p.x, y: round(y), z: p.z, spots } : { error: 'No room there', code: 'startCramped' };
+    const moved = TEAM_SPOTS.get(id);
+    const [x, z] = moved?.at ?? [p.x, p.z];
+    const y = this.game.standAt(x, z).y;
+    const spots = this.spread(x, y, z, toward);
+    if (moved) for (const s of spots) s.face = this.faceOut(s.x, s.z, moved.out);
+    return spots.length ? { ok: true, x, y: round(y), z, spots } : { error: 'No room there', code: 'startCramped' };
   }
 
   /**

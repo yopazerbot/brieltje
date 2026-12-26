@@ -87,6 +87,51 @@ test('the host\'s own spot: refused inside a home, its garden, the water, indoor
   }
 });
 
+test('the school\'s team starts in the yard with more than one way out, not behind the one passage of the portal\'s yard', () => {
+  const { game } = setup();
+  const church = START_PLACES.get('church');
+  const portal = START_PLACES.get('school');
+  const r = game.teamStarts.place('school', church);
+  assert.ok(r.ok && r.spots.length >= 30, `${r.spots.length} places`);
+  for (const s of r.spots) {
+    assert.ok(Math.hypot(s.x - portal.x, s.z - portal.z) > 12, 'none in the portal\'s own yard');
+    // Nobody looks at the open field behind them: the way out and the church tower are ahead.
+    const turn = Math.atan2(s.face[0] - s.x, s.face[1] - s.z) - Math.atan2(church.x - s.x, church.z - s.z);
+    assert.ok(Math.cos(turn) > 0.35, `(${s.x}, ${s.z}) looks ${Math.round((Math.acos(Math.cos(turn)) * 180) / Math.PI)} degrees off`);
+  }
+  const { solids } = game.bikeHits.env;
+  const ground = (x, z) => game.standAt(x, z).y;
+  /** Metres on foot from `from` to the church square on a grid of half a metre (along x and z), with the ground round `shut` closed. */
+  const way = (from, shut = null) => {
+    const [x0, z0, nx, nz] = [440, -880, 240, 260];
+    const open = (i, j) => {
+      const x = x0 + i / 2, z = z0 + j / 2;
+      return i >= 0 && j >= 0 && i < nx && j < nz && !(shut && Math.hypot(x - shut[0], z - shut[1]) < 4) && solids.boxFree(x, z, 0, 0.3, 0.3, ground(x, z) + 0.45, ground(x, z) + 1.7);
+    };
+    const start = [Math.round((from.x - x0) * 2), Math.round((from.z - z0) * 2)];
+    const seen = new Map([[start.join(), 0]]);
+    for (let list = [start], d = 1; list.length; d++) {
+      const next = [];
+      for (const [i, j] of list) {
+        if (Math.hypot(x0 + i / 2 - church.x, z0 + j / 2 - church.z) < 2) return (d - 1) / 2;
+        for (const [a, b] of [[i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]]) {
+          const k = `${a},${b}`;
+          if (seen.has(k) || !open(a, b)) continue;
+          seen.set(k, d);
+          next.push([a, b]);
+        }
+      }
+      list = next;
+    }
+    return Infinity;
+  };
+  const beside = [519, -786], shed = [502, -801]; // the passage beside the hall, the opening at the yard's own corner
+  const now = way(r), noPassage = way(r, beside), noShed = way(r, shed);
+  assert.ok(now < 130 && noPassage < now + 40 && noShed < now + 70, `${now} m, ${noPassage} m without the passage beside the hall, ${noShed} m over the field`);
+  const old = way(portal), oldShut = way(portal, [475.5, -797]);
+  assert.ok(oldShut > old + 40, `the portal's yard: ${old} m, ${oldShut} m without its passage`);
+});
+
 test('"Blue starts here": the admin\'s own spot as the server has it, never the page\'s; only the admin', () => {
   const s = setup();
   const { game } = s;
@@ -148,7 +193,7 @@ test('the teams game from chosen starts: each team at its start, spread, back th
   const line = s.all.filter((m) => m.t === 'system').at(-1);
   assert.equal(line.code, 'teamvteamStarted');
   assert.deepEqual([line.args.team, line.args.place, line.args.team2, line.args.place2], ['blue', 'church', 'red', 'school']);
-  const centre = { house: START_PLACES.get('church'), bungalow: START_PLACES.get('school') };
+  const centre = { house: START_PLACES.get('church'), bungalow: { x: 490, z: -814 } }; // the school's team: the yard next to its portal's (teamStarts.mjs TEAM_SPOTS)
   const at = new Set();
   for (const [n, p] of [['admin', admin], ...names.map((n, i) => [n, ps[i]])]) {
     const team = st.teams[n];
