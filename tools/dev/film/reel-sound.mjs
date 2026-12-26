@@ -1,7 +1,8 @@
 // The music of the game night's reel, and the sounds of what is seen in it (reel.json `sounds`), all made in code (sound.mjs).
-// 120 beats a minute, fifteen bars in D: the tower's bell and a held chord; the church, wide and almost still; up the stairs
+// 120 beats a minute, eighteen bars in D: the tower's bell and a held chord; the church, wide and almost still; up the stairs
 // to a first full beat over the village and in the cafés; rain, with only a piano; the beat again in the air and in the wood; a
-// roll down into one dark bar for the zombies; and the bell once more under the last words, from where it can start again.
+// roll down into one dark bar for the zombies; the tune once more, as everybody is asked to come; and the bell under the last
+// words, from where it can start again.
 //
 //   node tools/dev/film/reel-sound.mjs --out reel.wav [--film tools/dev/film/reel.json] [--only music|sounds]
 import { readFileSync } from 'node:fs';
@@ -27,14 +28,15 @@ const BARS = [
   { pad: N('B2', 'F#3', 'D4', 'F#4'), bass: 'B1', tune: N('F#5', 'D5', 'F#5', 'B5', 'A5', 'B5') }, { pad: N('F#2', 'C#3', 'A#3', 'E4'), bass: 'F#1' },
   { pad: N('G2', 'D3', 'B3', 'F#4'), bass: 'G1' }, { pad: N('D2', 'A2', 'F#3', 'E4', 'A4'), bass: 'D1' },
 ];
-const full = (b) => (b >= 5 && b <= 8) || (b >= 10 && b <= 12);
+BARS.splice(14, 0, BARS[10], BARS[11], BARS[8]); // who comes along
+const LAST = 17, full = (b) => (b >= 5 && b <= 8) || (b >= 10 && b <= 12) || (b >= 14 && b < LAST);
 
 if (o.only !== 'sounds') {
   const K = kick(), KS = kick(0.7), C = clap(0.8), S = snare(0.8), H = hat(0.8), HO = hat(0.62, 1), SH = shaker(0.6), rnd = chance(9);
   BARS.forEach((b, i) => {
     if (!b) return;
     const quiet = [1, 9].includes(i), wide = i === 2 || i === 3;
-    if (i < 14) d.put(at(i), pad(b.pad, BAR, full(i) ? { from: 1800, to: 4200, rise: 0.05, fall: 0.25, gain: 0.5 } : i === 4 ? { from: 500, to: 3200, rise: 0.2, fall: 0.1, gain: 0.62 } : i === 13 ? { from: 260, to: 620, rise: 0.1, fall: 0.2, gain: 0.8 } : { from: 380, to: wide ? 1300 : 620, rise: 0.35, fall: 0.7, gain: quiet ? 0.5 : 0.62 }), { soft: full(i), hall: wide ? 0.55 : 0.25, gain: wide || quiet ? 0.34 : 0.55 });
+    if (i < LAST) d.put(at(i), pad(b.pad, BAR, full(i) ? { from: 1800, to: 4200, rise: 0.05, fall: 0.25, gain: 0.5 } : i === 4 ? { from: 500, to: 3200, rise: 0.2, fall: 0.1, gain: 0.62 } : i === 13 ? { from: 260, to: 620, rise: 0.1, fall: 0.2, gain: 0.8 } : { from: 380, to: wide ? 1300 : 620, rise: 0.35, fall: 0.7, gain: quiet ? 0.5 : 0.62 }), { soft: full(i), hall: wide ? 0.55 : 0.25, gain: wide || quiet ? 0.34 : 0.55 });
     if (wide) d.put(at(i), choir(b.pad.slice(1).map((n) => n + 12), BAR, { rise: i === 2 ? 0.9 : 0.4, fall: 0.8 }), { gain: 0.55, hall: 0.7 });
     if (full(i)) {
       for (let k = 0; k < 4; k++) {
@@ -82,12 +84,13 @@ if (o.only !== 'sounds') {
   d.put(at(13), bass(note('F#1'), BAR * 0.96, { edge: 0.7 }), { gain: 0.85 });
   for (const [n, k] of [['F#4', 0], ['G4', 0.5], ['F#4', 1], ['C#5', 2], ['D5', 2.5], ['C#5', 3]]) d.put(at(13, k), piano(note(n), 0.45, BEAT, 0.7), { gain: 0.6, hall: 0.5 });
   d.put(at(13, 2), riser(BAR / 2, 0.8), { hall: 0.1 });
+  d.put(at(14), boom(0.7), { hall: 0.25 });
   // The last words: a wide chord, the bell, the tune's end; all of it rings out.
-  d.put(at(14), pad(BARS[14].pad, BAR, { from: 1400, to: 900, rise: 0.02, fall: 0.6, gain: 0.7 }), { gain: 0.7, hall: 0.4 });
-  d.put(at(15), pad(BARS[15].pad, BAR * 0.6, { from: 1000, to: 400, rise: 0.1, fall: 0.8, gain: 0.7 }), { gain: 0.7, hall: 0.4 });
-  d.put(at(14), boom(0.9), { hall: 0.3 }), d.put(at(14), bell(note('D5'), 0.8, 4), { gain: 0.8, hall: 0.35 }), d.put(at(15), bell(note('D4'), 0.55, 2), { gain: 0.6, hall: 0.4 });
-  d.put(at(14), bass(note('G2'), BAR, { edge: 0.15 }), { gain: 0.62 }), d.put(at(15), bass(note('D2'), BAR * 0.8, { edge: 0.1 }), { gain: 0.62 });
-  [['D5', 0], ['G5', 0.5], ['B5', 1], ['A5', 2], ['F#5', 3], ['D5', 4], ['A4', 4.5], ['D4', 5]].forEach(([n, k]) => (d.put(at(14, k), marimba(note(n), 0.7), { gain: 0.8, hall: 0.35, pan: k % 1 ? 0.2 : -0.2 }), d.put(at(14, k), piano(note(n), 0.5, BEAT * 3, 0.35), { gain: 0.6, hall: 0.4 })));
+  d.put(at(LAST), pad(BARS[LAST].pad, BAR, { from: 1400, to: 900, rise: 0.02, fall: 0.6, gain: 0.7 }), { gain: 0.7, hall: 0.4 });
+  d.put(at(LAST + 1), pad(BARS[LAST + 1].pad, BAR * 0.6, { from: 1000, to: 400, rise: 0.1, fall: 0.8, gain: 0.7 }), { gain: 0.7, hall: 0.4 });
+  d.put(at(LAST), boom(0.9), { hall: 0.3 }), d.put(at(LAST), bell(note('D5'), 0.8, 4), { gain: 0.8, hall: 0.35 }), d.put(at(LAST + 1), bell(note('D4'), 0.55, 2), { gain: 0.6, hall: 0.4 });
+  d.put(at(LAST), bass(note('G2'), BAR, { edge: 0.15 }), { gain: 0.62 }), d.put(at(LAST + 1), bass(note('D2'), BAR * 0.8, { edge: 0.1 }), { gain: 0.62 });
+  [['D5', 0], ['G5', 0.5], ['B5', 1], ['A5', 2], ['F#5', 3], ['D5', 4], ['A4', 4.5], ['D4', 5]].forEach(([n, k]) => (d.put(at(LAST, k), marimba(note(n), 0.7), { gain: 0.8, hall: 0.35, pan: k % 1 ? 0.2 : -0.2 }), d.put(at(LAST, k), piano(note(n), 0.5, BEAT * 3, 0.35), { gain: 0.6, hall: 0.4 })));
 }
 
 // What is seen is heard: { at (beat), sound (its name in sound.mjs), with: [its own arguments], gain, pan, hall }.
