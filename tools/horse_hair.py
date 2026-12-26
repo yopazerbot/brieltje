@@ -88,19 +88,34 @@ def crest(clay, z, x):
 
 
 def mane(s, clay):
-    for layer, (count, x0, off, reach) in enumerate(((52, -0.016, 0.004, 1.0), (58, -0.004, 0.010, 0.98), (58, 0.007, 0.016, 0.93))):
+    for layer, (count, x0, off, reach) in enumerate(((60, -0.016, 0.004, 1.0), (66, -0.004, 0.010, 1.0), (66, 0.007, 0.017, 0.95))):
         f = (np.arange(count) + s.rnd.uniform(0.1, 0.9, count)) / count
         z = 0.455 + (1.072 - 0.455) * f
         p = crest(clay, z, np.full(count, x0) + s.rnd.normal(0, 0.002, count))
-        long = np.interp(f, (0, 0.12, 0.45, 0.85, 1.0), (0.15, 0.225, 0.315, 0.300, 0.225)) * reach * s.rnd.uniform(0.78, 1.12, count)
+        long = np.interp(f, (0, 0.12, 0.45, 0.85, 1.0), (0.19, 0.285, 0.375, 0.345, 0.25)) * reach * s.rnd.uniform(0.74, 1.12, count)
         v = unit(np.stack([s.rnd.uniform(-1.05, -0.75, count), s.rnd.uniform(0.35, 0.75, count), s.rnd.uniform(-0.30, 0.06, count)], axis=1))
         own = np.stack([np.zeros(count), np.zeros(count), s.rnd.normal(-0.10, 0.12, count)], axis=1)
         line, face = fall(clay, p, v, long / 7, 7, off + s.rnd.uniform(0, 0.006, count), 0.48, own=own)
         for i in range(count):
             tilt = np.array((0, 0, s.rnd.normal(0, 0.12)))
-            w = 0.040 * s.rnd.uniform(0.7, 1.3) * np.interp(np.arange(8) / 7, (0, 0.25, 0.7, 1.0), (0.85, 1.05, 1.0, 0.62))
+            w = 0.043 * s.rnd.uniform(0.7, 1.3) * np.interp(np.arange(8) / 7, (0, 0.25, 0.7, 1.0), (0.85, 1.05, 1.0, 0.62))
             sky = np.interp(np.arange(8) / 7, (0, 0.2, 0.6, 1), (0.72, 0.90, 1.0, 1.0)) * (0.50, 0.80, 1.0)[layer]
             s.lay(line[i], unit(face[i] + tilt), w, int(s.rnd.integers(0, 3)) if layer < 2 else int(s.rnd.integers(2, 7)), "mane", None, sky)
+
+
+def other_side(s, clay):
+    """A few short locks that have fallen to the left, as they do on any horse out in the wind."""
+    count = 26
+    f = np.sort(s.rnd.uniform(0.02, 0.98, count))
+    z = 0.47 + (1.06 - 0.47) * f
+    p = crest(clay, z, np.full(count, 0.008) + s.rnd.normal(0, 0.003, count))
+    long = np.interp(f, (0, 0.2, 0.6, 1.0), (0.09, 0.13, 0.15, 0.12)) * s.rnd.uniform(0.55, 1.35, count)
+    v = unit(np.stack([s.rnd.uniform(0.7, 1.05, count), s.rnd.uniform(0.35, 0.8, count), s.rnd.uniform(-0.30, 0.06, count)], axis=1))
+    own = np.stack([np.zeros(count), np.zeros(count), s.rnd.normal(-0.10, 0.14, count)], axis=1)
+    line, face = fall(clay, p, v, long / 6, 6, 0.005 + s.rnd.uniform(0, 0.008, count), 0.5, own=own)
+    for i in range(count):
+        w = 0.034 * s.rnd.uniform(0.6, 1.25) * np.interp(np.arange(7) / 6, (0, 0.25, 0.7, 1.0), (0.8, 1.0, 0.9, 0.5))
+        s.lay(line[i], unit(face[i] + (0, 0, s.rnd.normal(0, 0.15))), w, int(s.rnd.integers(2, 7)), "mane", None, np.interp(np.arange(7) / 6, (0, 0.3, 1), (0.7, 0.95, 1.0)))
 
 
 def forelock(s, clay):
@@ -134,7 +149,7 @@ def tail(s, clay):
             # Round the dock: over its back and its sides, and under it further down.
             g = (i + s.rnd.uniform(0.2, 0.8)) / count * math.tau
             root = abs(s.rnd.uniform(0.0, 1.0)) ** 0.8 * 0.36 * (0.45 + 0.55 * (0.5 - 0.5 * math.cos(g))) if layer else s.rnd.uniform(0.08, 0.36)
-            end = far[-1] * s.rnd.uniform(0.80, 1.0) - 0.05 * (2 - layer) * s.rnd.random()
+            end = far[-1] * (1.0 - 0.36 * s.rnd.random() ** 1.6) - 0.04 * (2 - layer) * s.rnd.random()  # one after the other: it runs to a point
             d = root + (end - root) * (np.arange(11) / 10) ** 0.92
             c = np.stack([0 * d, on(d, 1), on(d, 0) - 0.04], axis=1)
             w2 = np.stack([np.interp(d, far, way[:, k]) for k in (0, 1)], axis=1)
@@ -146,7 +161,7 @@ def tail(s, clay):
             across, deep = np.sin(gg) * on(d, 2) * r, -np.cos(gg) * on(d, 3) * r
             p = c + np.array((1.0, 0, 0)) * across[:, None] - back * deep[:, None]
             out = unit(np.array((1.0, 0, 0)) * (np.sin(gg) / np.maximum(on(d, 2), 0.02))[:, None] - back * (-np.cos(gg) / np.maximum(on(d, 3), 0.02))[:, None])
-            wide = 0.050 * s.rnd.uniform(0.85, 1.2) * np.interp(f, (0, 0.15, 0.6, 1.0), (0.55, 0.95, 1.0, 0.55))
+            wide = 0.050 * s.rnd.uniform(0.85, 1.2) * np.interp(f, (0, 0.15, 0.6, 1.0), (0.55, 0.95, 0.95, 0.34))
             bones = []
             for q in d:
                 k = np.interp(q, TAIL_BONES, range(5))
@@ -198,13 +213,13 @@ def small(s, clay):
     look = np.array((0.55, 0.0, 1.0))
     look = unit(look - e_up * (look @ e_up))
     across = np.cross(e_up, look)
-    for i in range(9):
-        a, b = s.rnd.uniform(-1, 1), s.rnd.uniform(0.030, 0.095)
-        p = root + e_up * b + look * 0.004 + across * a * 0.015
+    for i in range(16):  # fine and thin: a few hairs each, the skin of the ear between them
+        a, b = s.rnd.uniform(-1, 1), s.rnd.uniform(0.026, 0.098)
+        p = root + e_up * b + look * 0.003 + across * a * 0.016
         d = unit(look * 0.75 + e_up * 0.75 + across * a * 0.35)
-        L = s.rnd.uniform(0.026, 0.040)
+        L = s.rnd.uniform(0.022, 0.036)
         line = np.stack([p + d * L * f + e_up * 0.006 * f * f for f in (0, 0.35, 0.7, 1.0)])
-        s.lay(line, np.tile(unit(across * (1 if a < 0 else -1) + look * 0.3), (4, 1)), np.interp((0, 0.35, 0.7, 1), (0, 0.5, 1), (0.016, 0.018, 0.010)), int(s.rnd.integers(5, 8)), "tuft", "EarL", (0.55, 0.8, 1, 1), free=3.0, arch=0.001)
+        s.lay(line, np.tile(unit(across * (1 if a < 0 else -1) + look * 0.3), (4, 1)), np.interp((0, 0.35, 0.7, 1), (0, 0.5, 1), (0.013, 0.015, 0.012)), 14 + int(s.rnd.integers(0, 2)), "tuft", "EarL", (0.55, 0.8, 1, 1), free=3.0, arch=0.001)
     for a, b, x in ((0.560, -0.155, 0.020), (0.545, -0.160, 0.012), (0.585, -0.140, 0.022), (0.520, -0.150, 0.030), (0.600, -0.095, 0.034), (0.575, -0.105, 0.044)):
         p = np.array(head_at(a, b - 0.05, x))
         p = clay.land(p[None], unit(np.subtract(head_at(a, b + 0.05, x), p))[None])[0]
@@ -218,6 +233,7 @@ def hair(clay):
     """(what is not mirrored: mane, forelock, tail), (the left side's small ones)."""
     one, two = Strips(7), Strips(11)
     mane(one, clay)
+    other_side(one, clay)
     forelock(one, clay)
     tail(one, clay)
     tufts(two, clay)

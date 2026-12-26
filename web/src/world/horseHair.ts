@@ -51,6 +51,14 @@ vStrand = normalMatrix * hStrand;
 `;
 
 const SWAY = /* glsl */ `
+#ifdef USE_SKINNING
+if (vKind < 1.5) {
+  // A lock hangs down, however its neck and head are turned: a rider's horse with its nose in the grass too.
+  vec3 hFell = mat3(skinMatrix) * vec3(0.0, -1.0, 0.0), hTo = vec3(0.0, -1.0, 0.0) - hFell, hNo = normalize(objectNormal);
+  hTo -= hNo * min(0.0, dot(hTo, hNo));
+  transformed += hTo * hLook.w * (vKind < 0.5 ? 0.27 : 0.13);
+}
+#endif
 {
   float hMuch = max(0.0, hWay.w) * (vKind < 1.5 ? 1.0 : vKind < 2.5 ? 0.45 : 0.0);
   if (hMuch > 0.0) {
@@ -86,7 +94,7 @@ float hRough = 0.5;
   float hGrain = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy) + 97.0 * vLook.x, vec2(0.06711056, 0.00583715)))) - 0.5;
   float hMany = smoothstep(0.6, 2.4, hMip);
 #ifdef ALPHA_TO_COVERAGE
-  diffuseColor.a = mix(clamp((hHas - 0.42) / clamp(fwidth(hHas) * 1.5, 0.05, 1.0) + 0.5, 0.0, 1.0), clamp(hPic.a * 1.25 + hGrain * 0.2, 0.0, 1.0), hMany);
+  diffuseColor.a = mix(clamp((hHas - 0.42) / clamp(fwidth(hHas) * 1.5, 0.05, 1.0) + 0.5, 0.0, 1.0), clamp(smoothstep(0.16, 0.66, hPic.a) + hGrain * 0.12, 0.0, 1.0), hMany); // (a whole shape with a soft edge, no cloud of dots)
   if (diffuseColor.a < 0.1) discard;
 #else
   if (hHas < 0.42 + hGrain * 0.3 * hMany) discard;
@@ -96,7 +104,7 @@ float hRough = 0.5;
   if (vKind > 2.5) {
     float hSock = vRest.z > 0.0 ? (vRest.x > 0.0 ? uSocks.x : uSocks.y) : (vRest.x > 0.0 ? uSocks.z : uSocks.w);
     if (vKind < 3.5) hOwn = vRest.y > 1.0 ? mix(uCoat, uPoints, 0.35) * 1.15 : hSock > 0.13 ? vec3(0.62, 0.59, 0.53) : mix(uCoat, uPoints, max(uDark, 0.25)); // in the ears; behind the fetlocks
-    else hOwn = vRest.z > 1.3 ? vec3(0.20, 0.17, 0.14) : vec3(0.012, 0.009, 0.008); // whiskers; lashes
+    else hOwn = vRest.z > 1.3 ? vec3(0.060, 0.050, 0.044) : vec3(0.012, 0.009, 0.008); // whiskers; lashes
   }
   float hPart = hPic.r / 0.42 - 1.0; // this strand against the hair as a whole
   hShift = clamp(hPart, -1.0, 1.0) * 0.17;

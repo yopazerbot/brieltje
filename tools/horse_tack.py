@@ -318,22 +318,30 @@ def seat(part, body):
     skirt(part, body, grid[4, edge] + out[edge] * 0.0015)
 
 
+GIRTH_TOP = 1.235
+
+
+def girth_at(f):
+    """Its middle and its width, `f` of the way down from under the flap to the breastbone."""
+    return 0.268 + 0.040 * step(0, 0.8, f), 0.078 + 0.030 * step(0.2, 0.8, f)
+
+
 def girth(part, body):
     a = np.linspace(0, 1, 15)
     end = body.s[:, -1]
     rows = []
     C = np.array((-0.5, -0.36, 0.0, 0.36, 0.5))
     for f in a:
-        u = 0.268 + 0.040 * step(0, 0.8, f)
-        w = 0.078 + 0.030 * step(0.2, 0.8, f)
+        u, w = girth_at(f)
         uu = u - C * w
-        s0 = body.down(uu, np.full(5, 1.235))
+        s0 = body.down(uu, np.full(5, GIRTH_TOP))
         s1 = np.interp(uu, body.u, end)
         rows.append(body.far(uu, s0 + (s1 - s0) * f))
     p = np.array(rows)
     p[-1, :, 0] = 0
     n = body.out(p)
-    part.sheet(p + n * 0.004, n, 0.010, "leather", None, rim=(1, 0, 1, 1), shade=0.35)
+    part.sheet(p - n * 0.002, n, 0.009, "leather", None,  # done up: its edges press into the coat
+               rim=(1, 0, 1, 1), shade=0.35)
 
 
 def stirrup(part, body):
@@ -426,8 +434,13 @@ def covered(co, clay):
     on = np.nonzero((u > -0.30) & (u < 0.45) & (y > LOW))[0]
     t = body.down(u[on], y[on]) / body.down(u[on], np.full(len(on), LOW))
     pad[on] = step(0.012, 0.030, FRONT(t) - u[on]) * step(0.012, 0.030, u[on] - BACK(t)) * step(0.012, 0.030, y[on] - LOW)
-    band = step(0.225, 0.245, u) * step(0.375, 0.355, u) * step(1.13, 1.10, y) * step(0.75, 0.80, y)
-    return np.maximum(pad, band)
+    # The girth: the skin is left out only well inside its edges; the coat beside it is pressed down a little too.
+    by, near = np.zeros(len(co)), np.nonzero((u > 0.18) & (u < 0.42) & (y > 0.70) & (y < 1.20))[0]
+    top, end = body.down(u[near], np.full(len(near), GIRTH_TOP)), np.interp(u[near], body.u, body.s[:, -1])
+    mid, wide = girth_at(np.clip((body.down(u[near], y[near]) - top) / (end - top), 0, 1))
+    inside = wide / 2 - np.abs(u[near] - mid)
+    by[near] = np.maximum(step(0.010, 0.018, inside), 0.9 * step(-0.012, 0.006, inside)) * step(1.20, 1.17, y[near])
+    return np.maximum(pad, by)
 
 
 def tack(clay):
