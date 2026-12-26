@@ -151,7 +151,7 @@ export class Countryside {
     const off = this.off;
     const low = this.o.phone || this.o.quality() === 'low';
     wind.strength.value = this.o.phone || off.has('wind') ? 0 : 1; // on Low too: it is a few vertex sums, under 0.1 ms there
-    this.herds.low = low;
+    this.herds.low = this.birds.low = this.ducks.low = low;
     rowDetail.value = this.o.phone || off.has('rows') ? 0 : 1;
     // Switched off: hidden. Switched on: update() draws what is in view.
     this.birds.group.visible = this.ducks.group.visible = !off.has('birds');
