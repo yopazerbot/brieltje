@@ -49,7 +49,7 @@ test('the way to the village: three things, the first what is on at the square, 
 test('the board: a picture and the texts for every tile, in both languages', () => {
   const board = read('./thingsBoard.ts');
   const ids = [...board.matchAll(/^    id: '([a-z]+)', title: '([A-Za-z.]+)', where: '([A-Za-z.]+)'/gm)];
-  assert.equal(ids.length, 17);
+  assert.equal(ids.length, 18);
   const texts = read('../i18n.ts');
   for (const [, id, title, where] of ids) {
     assert.ok(picture(id), id);
@@ -60,8 +60,8 @@ test('the board: a picture and the texts for every tile, in both languages', () 
 
 test('"Show the way" to a room to walk into ends out of doors, a step before its door', async () => {
   const json = (file) => JSON.parse(read(`../../shared/${file}`));
-  const [{ makeChurch }, { makeCornerCafe }, { makeCafe }, { makeKeet }] = await Promise.all(['church', 'cornerCafe', 'sparrenhof', 'keet'].map((m) => import(`../../shared/${m}.mjs`)));
-  const inside = { church: makeChurch(json('church.json'), 0), cafe: makeCornerCafe(json('corner_cafe.json'), 0), sparrenhof: makeCafe(json('sparrenhof.json'), 0), pool: makeKeet(json('../src/data/keet_shell.json'), json('../src/data/keet_rooms.json')) };
+  const [{ makeChurch }, { makeCornerCafe }, { makeCafe }, { makeKeet }, { makeLanHall }] = await Promise.all(['church', 'cornerCafe', 'sparrenhof', 'keet', 'lanHall'].map((m) => import(`../../shared/${m}.mjs`)));
+  const inside = { church: makeChurch(json('church.json'), 0), cafe: makeCornerCafe(json('corner_cafe.json'), 0), sparrenhof: makeCafe(json('sparrenhof.json'), 0), lan: makeLanHall(json('lan_hall.json'), 0), pool: makeKeet(json('../src/data/keet_shell.json'), json('../src/data/keet_rooms.json')) };
   const board = read('./thingsBoard.ts');
   for (const [id, place] of Object.entries(inside)) {
     const [, x, z] = new RegExp(`id: '${id}',[\\s\\S]*?way: \\{ x: (-?[\\d.]+), z: (-?[\\d.]+) \\}`).exec(board).map(Number);
