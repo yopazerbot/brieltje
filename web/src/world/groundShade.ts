@@ -695,7 +695,7 @@ export class GroundShade {
             ? `#include <normal_fragment_maps>
           // A low sun lights one side of each clump and leaves the other in its shade.
           normal = normalize(normal - mat3(viewMatrix) * vec3(gsLawn.z, 0.0, gsLawn.w) * 0.11);`
-            : hard || loose ? `#include <normal_fragment_maps>\n${SMALL_STONES}` : '#include <normal_fragment_maps>',
+            : hard || loose ? `#include <normal_fragment_maps>\n${SMALL_STONES}${loose ? LOOSE_STONES : ''}` : '#include <normal_fragment_maps>',
         )
         .replace(
           '#include <lights_fragment_end>',
@@ -1043,6 +1043,13 @@ const SMALL_STONES = /* glsl */ `
             roughnessFactor = mix(roughnessFactor, 1.0, 0.7 * gsSmall * (1.0 - max(wetK, wetPuddle))); // a wet street keeps its mirror (world/wetGround.ts)
           }
           #endif`;
+
+/**
+ * And loose ones: gravel is no smoother than this while it is dry. From some 6 m on the texture's smaller copies have its stones flat
+ * already, long before they are smaller than a pixel, and the half polished sheet that left mirrored a low sun as white as snow.
+ */
+const LOOSE_STONES = /* glsl */ `
+          roughnessFactor = mix(max(roughnessFactor, 0.95), roughnessFactor, max(wetK, wetPuddle));`;
 
 /**
  * The lawn's own part (after the texture and the slow variation): its kind from the shading's fourth
