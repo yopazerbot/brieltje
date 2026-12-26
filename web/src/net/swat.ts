@@ -404,7 +404,7 @@ const PLAY = { ease: 9, lift: 0.045, step: 0.5, tip: 0.021, back: [0.62, 0.23, 0
  * turns: the knees up to the chest, the ankles `ahead` m before the hips and `below` m under them, the back `bend` rad over,
  * the chin down, the hands round the shins. Opened out again to land. (The caller turns the figure.)
  */
-const ROLL = { in: [0.01, 0.16], out: [0.72, 0.94], ahead: 0.2, below: 0.12, bend: 0.8, chin: 0.35 } as const;
+const ROLL = { in: [0, 0.4], out: [0.72, 0.94], ahead: 0.2, below: 0.12, bend: 0.8, chin: 0.35 } as const;
 /**
  * Wading deep, as GTA's figure does (Yoshi, 18 Dec 2026; filmed, the arms and the gun carried low swung through the
  * water): from `from` m deep, fully at `full`, the free hands come up `over` m above the surface, a little ahead and
@@ -3682,7 +3682,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         for (const [arm, s] of [[arms.l, -1], [arms.r, 1]] as const) {
           const l = legs.find((e) => e.sign === s)!;
           target.copy(worldPos(l.lower, swimT)).lerp(worldPos(l.ankle, swimA), 0.38).addScaledVector(fwd, 0.07).addScaledVector(right, s * 0.05);
-          worldPos(arm.upper, pole).addScaledVector(UP, -0.3).addScaledVector(right, s * 0.5).addScaledVector(fwd, 0.1);
+          // (The elbow out and back: never in line with the hand, which goes from ahead of the chest to under the shoulder as the knees open.)
+          worldPos(arm.upper, pole).addScaledVector(UP, -0.15).addScaledVector(right, s * 0.5).addScaledVector(fwd, -0.4);
           armTo(arm, target, pole, rollW);
         }
       }
