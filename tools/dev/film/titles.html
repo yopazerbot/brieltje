@@ -27,7 +27,9 @@
   .place { margin-top: 26px; font-weight: 600; font-size: 58px; line-height: 1.12; text-shadow: 0 2px 12px rgba(13, 20, 48, 0.7); }
   .free { margin-top: 56px; font: 500 48px/1.1 "Alegreya Sans"; word-spacing: 0.1em; text-shadow: 0 2px 12px rgba(13, 20, 48, 0.7); }
   .web { margin-top: 8px; font-weight: 600; font-size: 70px; line-height: 1.1; color: var(--sun); text-shadow: 0 3px 0 rgba(0, 0, 0, 0.4), 0 0 24px rgba(13, 20, 48, 0.6); }
-  .with { margin-top: 30px; font: 500 32px/1.2 "Alegreya Sans"; opacity: 0.92; text-shadow: 0 2px 10px rgba(13, 20, 48, 0.8); }
+  .with { font: 500 42px/1.2 "Alegreya Sans"; text-shadow: 0 2px 10px rgba(13, 20, 48, 0.8); }
+  .logo img { display: block; width: 470px; margin: 12px auto 0; }
+  .tight .pill { margin-top: 14px; } .tight .date { margin-top: 40px; } .tight .time { margin-top: 22px; } .tight .place { margin-top: 18px; } .tight .free { margin-top: 30px; } .tight .web { margin-top: 2px; }
 </style>
 </head>
 <body>
@@ -69,7 +71,9 @@
     },
     // The end: what, when, where, and how one comes along. w.lines: [[class, text], ...]
     card(box, w) {
-      const parts = w.lines.map(([cls, text]) => { const e = el('div', cls); e.append(...closer(text)); box.append(e); return e; });
+      if (w.tight) box.classList.add('tight');
+      // (`logo`: a picture out of web/public, the partner's own. Its text is where it is.)
+      const parts = w.lines.map(([cls, text]) => { const e = el('div', cls); if (cls === 'logo') e.append(Object.assign(new Image(), { src: `../../../web/public/${text}` })); else e.append(...closer(text)); box.append(e); return e; });
       return (t, left) => {
         box.style.opacity = soft(left / (w.out ?? 0.01));
         parts.forEach((e, i) => { const k = t - (w.lines[i][2] ?? i * 0.11), s = spring(k, 1.1); e.style.opacity = clamp(k / 0.1); e.style.transform = `translateY(${((1 - s) * 46).toFixed(2)}px) scale(${(0.9 + 0.1 * s).toFixed(4)})`; });

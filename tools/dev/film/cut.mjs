@@ -38,7 +38,7 @@ async function page() {
   await b.send('Page.navigate', { url: pathToFileURL(join(HERE, 'titles.html')).href });
   await b.waitFor('typeof window.seek === "function"');
   await b.evaluate(`say(${JSON.stringify(words)})`, false);
-  await b.evaluate("Promise.all(['600 90px Fredoka', '500 40px \"Alegreya Sans\"', '800 40px \"Alegreya Sans\"'].map((f) => document.fonts.load(f))).then(() => true)");
+  await b.evaluate("Promise.all(['600 90px Fredoka', '500 40px \"Alegreya Sans\"', '800 40px \"Alegreya Sans\"'].map((f) => document.fonts.load(f))).then(() => Promise.all([...document.images].map((i) => i.decode()))).then(() => true)");
   const [l, t, r, d] = film.safe ?? [0, 0, W0, H0];
   for (const [text, x0, y0, x1, y1] of await b.evaluate('places()', false)) if (x0 < l || y0 < t || x1 > r || y1 > d) console.log(`"${text}" is not all in the safe part: ${x0}, ${y0} to ${x1}, ${y1} (${l}, ${t} to ${r}, ${d})`);
   let was = '', png = null; // most of the time the words only stand there: one picture of them does for all that time

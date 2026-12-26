@@ -125,7 +125,8 @@
     { "kind": "line", "at": 44.15, "until": 46.9, "y": 300, "text": "Speel ploeg tegen ploeg." },
     { "kind": "line", "at": 47.6, "until": 51.9, "y": 300, "text": "Hou samen de zombies tegen." },
     { "kind": "veil", "at": 52, "until": 60.1, "side": "all", "dark": 0.5, "in": 0.5, "out": 0.01 },
-    { "kind": "card", "at": 52.2, "until": 60.1, "y": 330, "lines": [["kicker", "BRIELTJE"], ["pill", "GAME NIGHT"], ["date", "{date}"], ["time", "{hour}"], ["place", "{place}"], ["free", "Gratis. Schrijf je in op"], ["web", "brieltje.be/inschrijven"]] }
+    { "kind": "card", "at": 52.1, "until": 60.1, "y": 276, "lines": [["with", "In samenwerking met"], ["logo", "brand/partners/gezinsbond-smetlede-impe-papegem.png"]] },
+    { "kind": "card", "at": 52.3, "until": 60.1, "y": 576, "scale": 0.9, "tight": true, "lines": [["kicker", "BRIELTJE"], ["pill", "GAME NIGHT"], ["date", "{date}"], ["time", "{hour}"], ["place", "{place}"], ["free", "Gratis. Schrijf je in op"], ["web", "brieltje.be/inschrijven"]] }
   ],
   "sounds": [
     { "at": 3.3, "sound": "whoosh", "with": [0.4, true, 0.7] },
@@ -144,7 +145,8 @@
     { "at": 47.5, "sound": "groan", "with": [1.0, 40], "gain": 0.7, "pan": -0.35, "hall": 0.3 }, { "at": 49.5, "sound": "groan", "with": [0.95, 36], "gain": 0.75, "pan": 0.35, "hall": 0.3 }
   ],
   "cover": { "picture": "cover-01.jpg", "at": 0.9, "words": [
-    { "kind": "veil", "at": 0, "until": 9, "side": "all", "dark": 0.1, "in": 0.01 },
-    { "kind": "card", "at": 0, "until": 9, "y": 1040, "lines": [["kicker", "BRIELTJE", 0], ["pill", "GAME NIGHT", 0], ["date", "{date}", 0]] }
+    { "kind": "veil", "at": 0, "until": 9, "side": "bottom", "dark": 0.82, "reach": 62, "in": 0.01 },
+    { "kind": "card", "at": 0, "until": 9, "y": 820, "tight": true, "lines": [["kicker", "BRIELTJE", 0], ["pill", "GAME NIGHT", 0], ["date", "{date}", 0], ["place", "{place}", 0], ["web", "brieltje.be/inschrijven", 0]] },
+    { "kind": "card", "at": 0, "until": 9, "y": 1470, "lines": [["with", "In samenwerking met", 0], ["logo", "brand/partners/gezinsbond-smetlede-impe-papegem.png", 0]] }
   ] }
 }
