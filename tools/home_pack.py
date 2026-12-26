@@ -208,6 +208,10 @@ def slim_light(rows, pts, n, front, reach=0.12):
         near = front & (np.abs(pts - pts[i]).max(axis=1) < reach)
         if near.any():
             out[i] = np.minimum(out[i], 1.33 * out[near].mean(axis=0))
+        # Its thickness, a millimetre or less before the wall or the leaf behind it, lay in the dark: a row of dots along the doorway.
+        same = front & (np.abs(pts - pts[i]).max(axis=1) < 0.0015)
+        if same.any():
+            out[i] = np.maximum(out[i], 0.85 * out[same].mean(axis=0))
     return out
 
 
