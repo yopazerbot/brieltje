@@ -81,7 +81,7 @@ def stack_chair(k, t=None):
         r = 1 - 0.1 * abs(v - 0.5) * 2
         return x * w * 0.95 * r, y + 0.2 + 0.19 * v + 0.012 * (1 - x * x), 0.205 + 0.045 * v + 0.028 * (1 - x * x)
     for f, off, dn in ((seat, 0.011, (0, 1, 0)), (back, 0.011, (0, 0, 1))):
-        k.sheet(f, n, e if f is seat else 3, m, both=not k.low, color=c)
+        k.sheet(f, n, e if f is seat else 3, m, both=True, color=c)
         if not k.low:
             k.sheet(lambda u, v, f=f, off=off, dn=dn: tuple(a - off * b for a, b in zip(f(u, v), dn)), n, e if f is seat else 3, m, both=True, color=c)
     tube, r = "tube_grey" if (t or {}).get("seat", 0) != 1 else "steel_dark", 0.0095
