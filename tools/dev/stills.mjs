@@ -344,6 +344,21 @@ function inPage() {
   S.santa = async () => {
     for (let t; (t = B.santa.state().t) < 128 || t > 500; ) await new Promise((r) => setTimeout(r, 500));
   };
+  /** Somebody walked here through the snow: their prints along a line of x, z, x, z ... (world/snowPrints.ts), as the game lays a
+   *  villager's. `size` 1 is a grown man's shoe, 0.65 a child's. */
+  S.walked = (line, size = 1) => {
+    const who = {};
+    let left = false, rest = 0;
+    for (let i = 2; i < line.length; i += 2) {
+      const [ax, az, bx, bz] = line.slice(i - 2, i + 2);
+      const long = Math.hypot(bx - ax, bz - az), yaw = Math.atan2(ax - bx, az - bz);
+      for (; rest < long; rest += 0.72 * size, left = !left) {
+        const [x, z] = [ax + ((bx - ax) * rest) / long, az + ((bz - az) * rest) / long];
+        B.snowPrints.tread(who, 'shoe', x, B.world.groundAt(x, z, 60, 0).y, z, yaw, size, left);
+      }
+      rest -= long;
+    }
+  };
   /** Weight on the rope bridge at (x, z) for whom the view's `cast` puts there: it gives under them, and its small lights light
    *  who is on it (roofs/ways.ts). */
   S.onRope = (x, z) => {
