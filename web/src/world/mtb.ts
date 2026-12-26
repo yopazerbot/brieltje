@@ -96,6 +96,7 @@ export class Springs {
   private rough = 0;
   private lastY = NaN;
   private lastV = 0;
+  private flew = false;
 
   /** Got on, put somewhere: at rest on the ground. */
   rest(): void {
@@ -152,6 +153,9 @@ export class Springs {
       for (const i of [0, 1]) this.end[i] = { y: (flying ? y : ground[i]) - (ridden ? SPRING.sag : 0), v: 0 };
       this.body.q = this.body.v = 0;
     }
+    // Off the ground and back on it, the wheels count from elsewhere: the springs stay as far in as they were (the nose jumped 10 degrees).
+    else if (flying !== this.flew) for (const i of [0, 1]) this.end[i].y = (flying ? y : ground[i]) - this.comp[i];
+    this.flew = flying;
     const up = (y - this.lastY) / dt;
     this.lastY = y;
     const sag = ridden ? SPRING.sag : 0;
@@ -219,6 +223,19 @@ export interface MtbMarks {
   shockB: THREE.Vector3;
   /** From the main pivot to the back axle */
   arm: THREE.Vector3;
+}
+
+/** m from the grip furthest off a rider's hips stay free, and how much further they come at most: past that no arm reaches. */
+const HOLDS = { free: 0.72, more: 0.05 };
+const _bars = new THREE.Vector3();
+
+/** Hips standing on the pedals, no further from the two `grips` than hands on them let. */
+export function heldBack(hips: THREE.Vector3, grips: readonly THREE.Vector3[]): THREE.Vector3 {
+  const far = Math.max(hips.distanceTo(grips[0]), hips.distanceTo(grips[1])), over = far - HOLDS.free;
+  if (over <= 0) return hips;
+  _bars.addVectors(grips[0], grips[1]).multiplyScalar(0.5).sub(hips);
+  const most = HOLDS.free + HOLDS.more * (1 - Math.exp(-over / HOLDS.more)), wide = far * far - _bars.lengthSq();
+  return hips.addScaledVector(_bars, 1 - Math.sqrt(Math.max(0.01, most * most - wide)) / _bars.length());
 }
 
 /** The seat tube's way up (76 degrees, tools/mtb.py SEAT), in the GLB's axes. */

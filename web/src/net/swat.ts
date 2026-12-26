@@ -9,6 +9,7 @@ import { halfSize, loadFile } from '../world/textureFiles';
 import { asFloats } from '../world/drawAhead';
 import type { Everyday } from './everyday';
 import { gripPose, fitGrip, newBar, slideBack, alignHand, type Bar } from './grip';
+import { ARM_MOST, giveWay } from './barReach';
 import { CLEAR, clears } from './clear';
 import { BOB, bobOf, FACE, Facing, Gait, phaseFor, strideAt, WARP_BY, type Way } from './gait';
 import { brought, Level, foothold, footOver, onGround, STAIR, Stairs, swungOn, swungUp } from './stairs';
@@ -1620,7 +1621,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let barW = 0; // the hands closed round a wheel's rim or a bike's grips (Pose.car.bars)
   let heldBars: [Bar, Bar] | null = null;
   let lapW = 0; // LAP
-  let barLean = 0; // rad further over a bike's bars, as far as the arms are too short for its grips
+  const barAt = [new THREE.Vector3(), new THREE.Vector3()]; // where both wrists go on a bike's grips, and the most their arms reach
+  const barMost = [0, 0];
   const barTurn = new THREE.Quaternion();
   const rope = newBar(); // SWING
   const barFree = new THREE.Quaternion();
@@ -2378,8 +2380,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       const sitting = riding && p.car ? p.car : null; // in a car's seat
       const saddle = riding && !p.bike && !sitting && p.horse ? p.horse : null; // on a horse
       const rideW = saddle ? Math.max(0, Math.min(1, p.ride ?? 1)) : 0;
-      // In a seat that leans with what it is in (a helicopter in a turn): its own forward, right and up; else the world's.
-      const tilted = sitting?.frame;
+      // In a seat that leans with what it is in (a helicopter in a turn), on a bike that leans: its own forward, right and up; else the world's.
+      const tilted = sitting?.frame ?? (riding && p.bike ? rootQ : null);
       if (tilted) {
         seatFwd.set(0, 0, -1).applyQuaternion(tilted);
         seatUp.set(0, 1, 0).applyQuaternion(tilted);
@@ -2740,8 +2742,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           stairLow += (Math.abs(stairs.steep(s)) * (STAIR.low + STAIR.lower * Math.max(0, p.speed - 1.4)) - stairLow) * k(8);
           step += (e0[13] - stairs.ramp(s) + stairLow - step) * stairW;
         } else stairLow = 0;
-        // HALT: standing, the hips over the lower foot, up as well where both feet stand higher than the body's middle.
-        const rests = sets && airW < 0.01;
+        // HALT: standing, the hips over the lower foot, up as well where both feet stand higher than the body's middle. Not on
+        // a bike or in a car: there they stay in their seat, up a hill and down it (they came 40 cm late off a jump).
+        const rests = sets && airW < 0.01 && !riding;
         if (rests) step = -Math.min(legs[0].off, legs[1].off);
         const even = e0[13] - level.to(e0[13] - step, rests, dt);
         step = even + (step - even) * (onSeat ? smooth(0, 0.3, sitW) : smooth(0, 0.1, play?.hang ?? 0)); // (the way up onto a seat is no stair, nor the way down off a rope: the hips waited under it, and over it)
@@ -2764,7 +2767,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         const cycling = riding && p.bike ? p.bike : null;
         const deskLean = benchDesk ? deskW * Math.min(DESK.lean, BENCH.back + 0.05 + Math.max(0, benchDesk[1] + (benchDesk[2] ?? DESK.on) - DESK.arm) * 1.9) : 0;
         const benchLean = benchW ? BENCH.bend * Math.sin(Math.PI * benchK) - BENCH.back * benchK + BENCH.fore.lean * benchWay[0] + BENCH.out.lean * benchWay[1] + deskLean : 0;
-        let lean = CROUCH_LEAN * crouchW * ownCrouch * live - (benchW ? -benchLean : swingW ? (SWING.back + SWING.more * swingKick) * (ropeW / Math.max(sitW, 1e-6)) : SIT.back) * sitW - FALL.back * fallW + ROLL.bend * rollW * live + flyW * 0.35 * Math.max(0, Math.min(1, p.forward / 3)) + (cycling ? (cycling.lean ?? 0.3) + barLean : 0) + dip * 1.5; // on a bike, over the bars; landing, over the knees
+        let lean = CROUCH_LEAN * crouchW * ownCrouch * live - (benchW ? -benchLean : swingW ? (SWING.back + SWING.more * swingKick) * (ropeW / Math.max(sitW, 1e-6)) : SIT.back) * sitW - FALL.back * fallW + ROLL.bend * rollW * live + flyW * 0.35 * Math.max(0, Math.min(1, p.forward / 3)) + (cycling ? cycling.lean ?? 0.3 : 0) + dip * 1.5; // on a bike, over the bars; landing, over the knees
         if (rollW > 0.01) rotateWorld(neck, right, -ROLL.chin * rollW * live);
         if (swingW && sitW > 0.01) {
           // SWING: the head stays nearer upright than the back and the ropes.
@@ -2793,7 +2796,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         }
         if (cycling) {
           // Over a bike's bars too: eyes on the road, not on the wheel.
-          const nod = (cycling.lean ?? 0.3) + barLean;
+          const nod = cycling.lean ?? 0.3;
           rotateWorld(neck, seatRight, nod * 0.35);
           rotateWorld(head, seatRight, nod * 0.5);
           if (cycling.stands) {
@@ -3545,13 +3548,21 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       barW = bars ? barW + (1 - barW) * k(12) : grips ? barW * (1 - k(12)) : 0;
       // Let go, and nowhere near it any more (the car it sat in last): no arm reaching back for it.
       if (!bars && barW > 0 && heldBars && worldPos(arms.l.upper, _c).distanceToSquared(heldBars[0].at) > 1.5 * 1.5) barW = 0;
-      if (!p.bike?.bars) barLean = 0;
       lapW = !grips ? 0 : lapW + ((sitting?.lap ? 1 : 0) - lapW) * k(8);
-      let short = -1; // m the arm furthest from its grip lacks (below 0: to spare)
       if (grips) {
-        // On a bike: both hands on the grips, the elbows bent down and a little out (in a car on the wheel, or the lap).
+        // On a bike: both hands on the grips, the elbows bent down and a little out, further with the knees wide (in a car on the wheel, or the lap).
+        const broad = p.bike?.out && !sitting ? Math.min(...p.bike.out) : 0;
+        if (p.bike && !sitting && heldBars && barW >= 0.01) {
+          // Neither lets go: the trunk gives way first (net/barReach.ts).
+          for (const i of [0, 1] as const) {
+            t.grip.onBar(i ? 'right' : 'left', heldBars[i], barAt[i], barTurn, 0.031);
+            barAt[i].lerp(grips[i], 1 - barW);
+            barMost[i] = armLengths[i ? 0 : 1] * ARM_MOST + (1 - barW) * 0.5;
+          }
+          giveWay(spine, [neck, head], [arms.l.upper, arms.r.upper], barAt, barMost);
+        }
         for (const [arm, grip, s] of [[arms.l, grips[0], -1], [arms.r, grips[1], 1]] as const) {
-          worldPos(arm.upper, pole).addScaledVector(seatUp, -0.45).addScaledVector(seatRight, s * 0.3).addScaledVector(seatFwd, -0.15);
+          worldPos(arm.upper, pole).addScaledVector(seatUp, -0.45 + 0.35 * broad).addScaledVector(seatRight, s * (0.3 + 0.3 * broad)).addScaledVector(seatFwd, -0.15);
           if (barW < 0.01) {
             reach(arm.upper, arm.lower, arm.wrist, grip, pole);
             if (lapW < 0.01) continue;
@@ -3564,7 +3575,6 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
             continue;
           }
           t.grip.onBar(s < 0 ? 'left' : 'right', heldBars![s < 0 ? 0 : 1], target, barTurn, 0.031);
-          short = Math.max(short, worldPos(arm.upper, _c).distanceTo(target) - armLengths[s < 0 ? 1 : 0] * 0.995);
           reach(arm.upper, arm.lower, arm.wrist, target.lerp(grip, 1 - barW), pole);
           barFree.copy(arm.wrist.quaternion);
           alignHand(arm.wrist, barTurn, noTurn);
@@ -3572,7 +3582,6 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         }
         if (barW > 0.01) for (const f of fingers) bendFinger(f, 'bar', barW);
         else if (lapW > 0.01) for (const f of fingers) bendFinger(f, BENCH.lie, lapW);
-        if (p.bike?.bars && !sitting) barLean += (Math.min(0.5, Math.max(-0.1, barLean + short * 1.5)) - barLean) * k(6);
       }
       if (saddle && !shownGun && rideW > 0.01) {
         // On a horse with no gun in hand: both hands on the reins, the fingers closed round them.

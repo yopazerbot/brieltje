@@ -19,7 +19,7 @@ import { pedalTilt, STAND, StandFoot } from './bikeStand';
 import { mood } from './mood';
 import { helmet } from './helmet';
 import { before } from './quad';
-import { lowered, MTB, postAt, shockAt, Springs, swung, type BikeKind, type MtbMarks } from './mtb';
+import { heldBack, lowered, MTB, postAt, shockAt, Springs, swung, type BikeKind, type MtbMarks } from './mtb';
 import { knock } from './propSound';
 import { Joints, laid, rattle, type Tread, treadOf } from './roadFeel';
 import { waterLevel } from './water';
@@ -1201,6 +1201,12 @@ export class Bikes {
     k.bars.forEach((b, i) => {
       const s = i ? 1 : -1;
       b.at.copy(k.grips[i]);
+      if (k.springs) {
+        // Its grips lie across: the fingers over them from behind, the palms on them from above.
+        b.palm.set(-s * 0.12, -0.8, -0.58).transformDirection(bars);
+        b.along.set(s * 0.1, -0.58, -0.8).transformDirection(bars);
+        return;
+      }
       b.palm.set(-s * 0.75, -0.66, 0).transformDirection(bars);
       b.along.set(s * 0.66, -0.75, 0).transformDirection(bars);
     });
@@ -1235,6 +1241,7 @@ export class Bikes {
       const ahead = -back * Math.cos(p) - up * Math.sin(p), high = up * Math.cos(p) - back * Math.sin(p);
       const side = Math.sin(k.lean) * (high - 0.1);
       k.hips.set(k.x + fx * ahead - fz * side, k.y + 0.1 + (high - 0.1) * Math.cos(k.lean), k.z + fz * ahead + fx * side);
+      heldBack(k.hips, k.grips);
     }
     k.saddle.applyMatrix4(k.matrix);
   }
@@ -1294,14 +1301,17 @@ export class Bikes {
   private seatOf(k: Bike): BikeSeat {
     const rests = k.foot.rests;
     const [fx, fz] = k.forward;
-    const root = _v.copy(k.saddle).addScaledVector(k.up, SIT_UP - HIPS - STAND.slide[1] * rests);
+    const root = _v.copy(k.saddle).addScaledVector(k.up, SIT_UP - STAND.slide[1] * rests);
     root.x += (fz * STAND.slide[0] + fx * STAND.slide[2]) * rests;
     root.z += (-fx * STAND.slide[0] + fz * STAND.slide[2]) * rests;
     // Up on a mountain bike's pedals: the hips where its rider's own balance has them.
     const w = k.springs?.stand ?? 0;
-    if (w > 0) root.lerp(_h.copy(k.hips).addScaledVector(k.up, -HIPS), w);
+    if (w > 0) root.lerp(k.hips, w);
+    // From the hips down to the figure's floor, as the figure itself is turned (its nose goes up and down less than the bike's).
+    const pitch = k.pitch * (1 - 0.7 * w);
+    root.add(_h.set(0, -HIPS, 0).applyEuler(_e.set(pitch, k.yaw, -k.lean, 'YXZ')));
     return {
-      x: k.saddle.x, y: k.saddle.y, z: k.saddle.z, yaw: k.yaw - Math.PI, roll: -k.lean, pitch: k.pitch * (1 - 0.7 * w),
+      x: k.saddle.x, y: k.saddle.y, z: k.saddle.z, yaw: k.yaw - Math.PI, roll: -k.lean, pitch,
       root: { x: root.x, y: root.y, z: root.z }, bike: { lean: k.springs?.bow, out: w > 0 ? [0.3 * w, 0.3 * w] : undefined, pedals: k.pedals, tilt: k.tilt, stands: rests, grips: k.grips, bars: k.bars, helmet: k.springs ? helmet(`#${k.paint.getHexString()}`) : undefined, at: { x: k.x, y: k.y, z: k.z, yaw: k.yaw, v: k.speed } },
     };
   }

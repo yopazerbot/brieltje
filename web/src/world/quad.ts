@@ -230,7 +230,7 @@ export class QuadRig {
     _bars.compose(COLUMN, _q.copy(this.barsRest).multiply(_a.set(0, 0, 0) && _turn.setFromAxisAngle(Y, barsFor(this.motion))), _s.set(1, 1, 1)).multiply(this.barsBack).premultiply(frame);
     for (let i = 0; i < 2; i++) {
       const seat = this.seats[i];
-      const up = this.stand * (i ? 0.55 : 1);
+      const up = this.stand * (i ? 0.15 : 1); // (the one behind stays on the seat: standing, no hand reaches the rail)
       // The hips in the quad's own frame.
       const y = SEAT + (i ? 0.05 : 0) + 0.27 * up + clamp(this.dip, -0.2 * (0.25 + up), 0.08);
       const z = (i ? 0.575 : 0.2 - 0.03 * up) - (i ? 0.1 : 0.32) * this.fore * (0.35 + 0.65 * up);
