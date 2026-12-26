@@ -628,6 +628,11 @@ function compare(fa, fb, allow) {
   const d = (x, y, count) => (x == null || y == null ? '-' : (y - x > 0 ? '+' : '') + (count ? String(y - x) : (y - x).toFixed(1)));
   console.log(`| seconds to play | | | | ${f(a.playS)} | ${f(b.playS)} | ${d(a.playS, b.playS)} |`);
   for (const [k, label, count] of ROWS) console.log(`| ${label} | ${f(a.peak[k], count)} | ${f(b.peak[k], count)} | ${d(a.peak[k], b.peak[k], count)} | ${f(a.play[k], count)} | ${f(b.play[k], count)} | ${d(a.play[k], b.play[k], count)} |`);
+  const empty = [[a, na], [b, nb]].filter(([r]) => r.villageReadyS == null).map(([, n]) => n);
+  if (empty.length) {
+    console.log(`\nFAIL: the village never came in ${empty.join(' and ')}: those numbers are a start screen's. Measure again.`);
+    return 1;
+  }
   const grewPeak = b.peak.totalMB - a.peak.totalMB, grewPlay = b.play.totalMB - a.play.totalMB;
   if (grewPeak > allow || grewPlay > allow) {
     console.log(`\nFAIL: the total grew by ${grewPeak.toFixed(1)} MB at the peak and ${grewPlay.toFixed(1)} MB in play (allowed: ${allow} MB)`);
