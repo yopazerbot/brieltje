@@ -244,6 +244,13 @@ export class BigMap {
     });
   }
 
+  /** A house that stands apart from the village's data (the friends' house, a model of its own): its outline. */
+  addHouse(outline: [number, number][]): void {
+    this.add('building', [outline]);
+    this.dirty = true;
+    this.groundVersion++;
+  }
+
   /** A home's inside has come (world/insides.ts): its ground-floor rooms join the main house on the map. */
   addInside(rooms: Room[]): void {
     for (const r of rooms) if (r.level === 'gf') this.add('home', r.p);
@@ -536,6 +543,7 @@ export class BigMap {
   }
 
   private addPrism(p: Prism): void {
+    if (p.lm === 'school' && p.m === 'concrete') return this.add('hedge', p.p); // the plant bed along the church, lit with the school's model
     if (p.lm === 'church' || p.lm === 'school') return this.add(p.lm, p.p);
     if (p.n === 'street' || p.m === 'road' || p.m === 'rd_asphalt' || p.m === 'rd_concrete') return this.add('road', p.p);
     if (FIELDS[p.m]) return this.add(FIELDS[p.m], p.p);

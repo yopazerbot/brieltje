@@ -6504,6 +6504,7 @@ async function buildVillage(): Promise<void> {
   if (friendsHouse) { // the friends' house: its shell's solids stand in until its inside comes
     friendsHouse.install(world, doors, glass);
     scene.add(friendsHouse.group);
+    bigMap.addHouse(friendsHouse.outline); // no block of the village stands there
     insides.walkInReady('friends_house');
   }
   if (home6House) { // home 6 on Molenhoek: its shell's solids stand in until its inside comes
