@@ -122,7 +122,7 @@ export async function addModelRoofs(world: World, roots: THREE.Object3D[], groun
       const corners = index ? index.length : pos.count;
       // Drawn from one side: only what faces up from above (not a soffit, a ceiling); a mirrored mesh turns its faces.
       const mats = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]) as THREE.Material[];
-      const both = mats.some((m) => m.side === THREE.DoubleSide);
+      const both = mats.some((m) => m.side === THREE.DoubleSide && !m.userData.darkBack); // (a back of a hand-made house's: world/wallBacks.ts)
       // A mesh of roofs (by its name or its material's) counts as soon as any of a triangle reaches ROOF_ABOVE: a shed's or
       // an annex's roof where the ground the collision has lies higher than the model's own (World cuts what lies lower).
       const roofy = [mesh.name, mesh.userData.material, ...mats.map((m) => m.name)].some((n) => typeof n === 'string' && ROOFS.test(n));

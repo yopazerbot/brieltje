@@ -271,6 +271,7 @@ import { wet, WetMirror, wetOnModel } from './world/wetGround';
 import { glass as glassLook, GlassProbe, glassOnModel } from './world/glassLook';
 import { leafyGreens } from './world/greenLeaves';
 import { switchedOff, trackVillageHouse, VILLAGE_HOUSES } from './world/villageHouses';
+import { darkBacks } from './world/wallBacks';
 import { mood } from './world/mood';
 import { Uplights } from './world/uplights';
 import { FineParts } from './world/fineParts';
@@ -6826,6 +6827,7 @@ function gameTextures(root: THREE.Object3D): void {
       if (u.tiles && !phone) surfaces.push(import('./world/pantiles').then((p) => p.pantiles(m, u.tiles!), () => {})); // pantiles that stand out of the roof
       if (u.laid && !phone) surfaces.push(import('./world/laidSlabs').then((s) => s.laidSlabs(m), () => {})); // a terrace slab by slab
       if (u.worn && !phone) surfaces.push(import('./world/wornGravel').then((g) => g.wornGravel(m, JSON.parse(u.worn!)), () => {})); // a drive with its wheels' tracks
+      if (name.startsWith('vh_')) darkBacks(m, u.texture); // through a crack the dark inside, not the street behind (world/wallBacks.ts)
       if (u.texture === 'nb_brick' && name !== 'church_brick') brickSurface(m); // grey mortar, a shade per brick (world/brickSurface.ts); the church has its own
       mesh.material = m;
     } else if ((mesh.material as THREE.Material).name === 'vh_stone') {
