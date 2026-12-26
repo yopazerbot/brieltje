@@ -474,7 +474,7 @@ function drapedGeometry(p: Prism): THREE.BufferGeometry {
 export function claimCovers(prisms: Prism[], ground: number): void {
   for (const p of prisms) {
     if (claimOf(p)) continue;
-    const rank = coverRank(p.m);
+    const rank = p.over ? RANK.block : coverRank(p.m);
     if (p.d !== undefined) {
       if (rank !== undefined && p.y1 - p.y0 <= COVER_DEEP) claimPrism(p, rank);
       continue;

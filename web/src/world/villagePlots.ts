@@ -11,6 +11,7 @@ import { planSteps } from './housePlan';
 import { frontClear, plotSteps, type PlotInput } from './plots';
 import { streetFills, streetRuns } from './roadDetail';
 import { terrain } from './terrain';
+import { treePits } from './treePits';
 
 type Ring = [number, number][];
 /** A door's span on its outline: ax, az, bx, bz, outward nx, nz, kind ('d' a door, 'g' a garage door) */
@@ -159,8 +160,9 @@ export async function villagePlots(kept: VillageData, drawn: Surroundings, model
     g = back.next();
   }
   drawn.posts.push(...g.value.posts);
+  const pits = gardens.light ? [] : treePits(kept.trees, [...(drawn.prisms ?? []), ...r.value.covers]); // earth round those that stand in paving
   kept.trees.push(...g.value.trees); // the village's own list (drawn's too): drawn, walked against and on the map as the data's
   gardens.props(g.value.props, g.value.sheds, g.value.plants, g.value.gardens.map((q) => q.ring));
-  return [...r.value.covers, ...r.value.fronts, ...g.value.covers, ...g.value.blocks];
+  return [...r.value.covers, ...r.value.fronts, ...g.value.covers, ...g.value.blocks, ...pits];
 }
 

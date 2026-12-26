@@ -31,6 +31,8 @@ export interface Prism {
    * the browser cuts the shape along a grid of this many metres and lifts each corner onto it.
    */
   d?: number;
+  /** A ground cover let into the paving it lies on (the earth round a tree, world/treePits.ts): over it, under the streets */
+  over?: true;
   /** The key of the house a garden wall belongs to (world/plots.ts): its brick looks as the rest of that wall's */
   hk?: number;
   /** A pasture's fence (tools/pasture_fences.mjs): 1 its wires, 2 its gate (world/pastureFence.ts) */
