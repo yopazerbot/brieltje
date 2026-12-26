@@ -7,7 +7,7 @@ photographed skins and eyes (MakeHuman system assets, CC0) and the players' hair
 on the skeleton of the villagers' man, so the recorded dances of tools/dances.py fit them. What they wear is made here:
 - the priest: a black cassock with its row of buttons and a sash, a white collar, round spectacles, black shoes, and
   headphones with one cup on his ear and the other pushed back behind it;
-- Jesus: a cream robe with wide sleeves and a cord, a brick red cloth over one shoulder, sandals, long hair and a short beard.
+- Jesus: a cream robe with wide sleeves and a cord, a brick red cloth over one shoulder, sandals, hair to the shoulders and a short beard.
 Both robes hang from the waist on twelve strings of three bones each (`Robe<string>_<joint>`), and the wide sleeves on one bone
 each: the page lets them swing (web/src/world/robe.ts). Two meshes each, near and further off (`_mid`), with the villagers'
 pictures; and in <out>_low.glb a plain one of few triangles without pictures, for Low and phones.
@@ -36,7 +36,7 @@ from crowd_layout import CLOTH, FIXED, HAIR_AT, HANDS, PLAIN, SHOE_AT, SKIN_LAYE
 # The colour slots of web/src/world/churchParty.ts (2, 5 and 6 are cloth to the crowd's shader, 2 with folds at the elbows).
 SKIN, HAIR, TOP, LEGS, LEATHER, SKIRT, OVER, CUSHION, RIM, WHITE, DARK, METAL, CORD, PLASTIC, _, SOLE = range(16)
 crowd.EVERY["priest"] = ("man", dict(crowd.M, age=0.74, muscle=0.42, weight=0.68, proportions=0.45), "mid_m", "jumper", "derby", "parted")
-crowd.EVERY["jesus"] = ("man", dict(crowd.M, age=0.5, muscle=0.5, weight=0.42, proportions=0.7), "young_m", "jumper", "derby", "long")
+crowd.EVERY["jesus"] = ("man", dict(crowd.M, age=0.5, muscle=0.5, weight=0.42, proportions=0.7), "young_m", "jumper", "derby", "shoulder")
 STRINGS, JOINTS = 12, 3  # of a robe: round it, and down each
 AT = (0.10, 0.40, 0.70)  # where a string's joints are, of the way down from the waist to the hem
 BONES = crowd.BONES + [f"Robe{k}_{j}" for k in range(STRINGS) for j in range(JOINTS)] + ["SleeveL", "SleeveR"]
@@ -47,6 +47,21 @@ GRIN = dict(priest=0.85, jesus=0.95)
 OPEN = dict(priest=0.75, jesus=0.95)
 GLAD = 0.5
 rnd = random.Random(24)
+
+
+class Shoulder(hair_cuts.Wavy):
+    """Down to the shoulders in waves, parted in the middle, off the face: it lies on them and doesn't get into the cloth as he dances."""
+
+    part, gathered, many = 0.003, 0.03, 260
+
+    def front(self, s):
+        return s[:, 2] + 0.008 * self.noise(s + 4, 0.03) > 0.092
+
+    def end(self, p):
+        return p[:, 1] - (1.462 + 0.022 * self.noise(p * [1, 0, 1] + 5, 0.03) + 0.012 * hair_cuts.step(0.02, 0.10, p[:, 2]))
+
+
+hair_cuts.CUTS["shoulder"] = Shoulder
 
 
 def tree_of(*parts):
