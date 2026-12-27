@@ -1,9 +1,11 @@
 import { notOurs, stackLines } from '../../shared/faultText.mjs';
+import { ofTheNetwork } from '../tellFault';
 
 /**
  * The game tells of its own faults (Yoshi, 19 Dec 2026: a player's game froze after a car crash and nothing was left
  * to find it by): an error nobody caught, a promise nobody handled, the page standing still for seconds, the page not
- * answering at all (ui/faultWatch.ts, a worker) and a lost graphics context. Each goes to the server as a report
+ * answering at all (ui/faultWatch.ts, a worker) and a lost graphics context. What is caught on purpose, so that the rest
+ * goes on, comes here through tellFault.ts. Each goes to the server as a report
  * among the players' own (server/feedback.mjs fault): what happened, where in our code, and the game's state as a
  * report has it. No name, no picture, nothing typed. A few per page at most, each message once.
  */
@@ -45,7 +47,7 @@ export function watchFaults(o: { state: () => Record<string, unknown>; active: (
     const stack = r instanceof Error ? r.stack ?? '' : '';
     const msg = r instanceof Error ? `${r.name}: ${r.message}` : r;
     // A fetch that failed or was stopped is the network's, not a fault of the game.
-    if (notOurs(msg, '', stack) || (r instanceof Error && (r.name === 'AbortError' || r.name === 'TimeoutError' || /fetch|network|load failed|dynamically imported/i.test(r.message)))) return;
+    if (notOurs(msg, '', stack) || ofTheNetwork(r)) return;
     send('promise', { msg: text(msg), stack: stackLines(stack) });
   });
   o.canvas.addEventListener('webglcontextlost', () => send('context'));

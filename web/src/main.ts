@@ -82,6 +82,7 @@ import { FIRST, lookCode } from '../shared/look.mjs';
 import { myLook, onMyLook, setMyLook } from './myLook';
 import type { ReportPanel } from './ui/report';
 import { watchFaults } from './ui/faultReport';
+import { tellFault } from './tellFault';
 import { errorLog, FrameLog, grabFrame, watchErrors } from './ui/reportLog';
 import { FirstSteps, drawStep, type Step } from './ui/firstSteps';
 import spawns from '../shared/spawns.json';
@@ -486,7 +487,7 @@ function readyToPlay(): void {
   };
   // Everything else first, then a few frames drawn from where play begins, whatever the start (getEverythingReady).
   prepaint(true);
-  void getEverythingReady(at, zombiesStart).then(begin, begin);
+  void getEverythingReady(at, zombiesStart).catch((e) => tellFault('getting ready failed', e)).then(begin);
   setTimeout(() => rules.parachute !== false && void parachutes.load(), 1200); // and the parachute, if the start didn't bring it in
 }
 /**
@@ -7225,7 +7226,7 @@ async function drawnOnce(root: THREE.Object3D): Promise<void> {
   performance.mark(`briel:came in, drawn ${n}`);
 }
 THREE.DefaultLoadingManager.itemEnd('main');
-if (mode === 'auto') void autoDetect().catch(loaded);
+if (mode === 'auto') void autoDetect().catch((e) => (testDropped || tellFault('the graphics test failed', e), loaded())); // dropped on purpose: no fault
 else {
   void compileWorld()
     .then(() => menu.started)
@@ -7234,7 +7235,8 @@ else {
       placeShadow();
       composer.render(0);
     })
-    .then(loaded, loaded);
+    .catch((e) => tellFault('the first picture failed', e))
+    .then(loaded);
 }
 
 // Development only: lets automated checks move the player without a controller.

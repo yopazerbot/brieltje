@@ -5,6 +5,7 @@ import { serverText, t } from '../i18n';
 import { PROTO, type Tick } from '../../shared/wire.mjs';
 import { seatHeaders, seatProtocols } from '../seat';
 import { watch } from '../watch';
+import { tellFault } from '../tellFault';
 import { Backoff, CHECK_MS, fullDelay, Watchdog } from './link';
 import { Outbox } from './outbox';
 
@@ -559,7 +560,7 @@ export class Net {
       try {
         this.onMessage(m);
       } catch (err) {
-        console.error(err); // one bad message never stops the others
+        tellFault(`message ${m.t}`, err); // one bad message never stops the others
       }
     };
     ws.onclose = (e) => {
