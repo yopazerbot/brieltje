@@ -239,4 +239,5 @@ main:has(.alltime) { justify-content: flex-start; padding-top: 0; padding-bottom
 .cards.six { gap: 1.6vmin 2.4vmin; }
 .alltime .card { padding: 1.1vmin 2vmin 1.3vmin; }
 .alltime .card h3 { margin-bottom: 0.5vmin; font-size: 2.5vmin; }
+.alltime .card h3:not(:first-child) { margin-top: 0.9vmin; } /* the jumping course: two sizes of fence on one card */
 .alltime .card .line { font-size: 2.05vmin; padding: 0.12vmin 0; }

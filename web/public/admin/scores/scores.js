@@ -3,8 +3,8 @@
 // "board"), in Dutch or English. Admin only: the stream needs the admin's session. Names are what
 // players typed, so everything is put on the page as text, never as HTML. At a LAN night (server/host.mjs) the
 // "Tonight" button shows the evening's scoreboard instead: the teams' totals and everyone's points, with tonight's best
-// route times beside them (guests too); pressed again, "All-time": the five all-time boards (Zombies,
-// the three routes, the party games; accounts only) from the public GET /api/boards and /api/scores,
+// route times beside them (guests too); pressed again, "All-time": the all-time boards (Zombies,
+// three routes, the jumping course, the party games; accounts only) from the public GET /api/boards and /api/scores,
 // fetched when shown and each minute. Everything from the server is checked (route ids looked up in this page's own
 // list, times and counts in range) and goes in as text. The footer shows the address this screen was opened on, which
 // is the one players type on a local server.
@@ -24,8 +24,8 @@
       tonight: 'Vanavond', game: 'Het spel', games: '{n} spellen gespeeld', games1: '1 spel gespeeld', won: 'Winst', played: 'Spellen', noGames: 'Nog geen spellen gespeeld vanavond',
       blue: 'Blauw', red: 'Rood', green: 'Groen', purple: 'Paars',
       allTime: 'Aller tijden', racesTonight: 'Races vanavond', gamesWon: 'Gewonnen groepsspelletjes',
-      nobody: 'Nog niemand', foot: 'Het kerkplein te voet', bike: 'Dorpsronde met de fiets', car: 'Toertje Briel met de auto',
-      bestRuns: 'Zombies: beste rondes', carTonight: 'Telt alleen voor vanavond',
+      nobody: 'Nog niemand', foot: 'Het kerkplein te voet', bike: 'Dorpsronde met de fiets', car: 'Toertje Briel met de auto', mtb: 'Het bos met de mountainbike', quad: 'Het bos met de quad',
+      bestRuns: 'Zombies: beste rondes', jumps0: 'Springen, lage hindernissen', jumps1: 'Springen, hoge hindernissen', clear: 'foutloos', fault1: '1 strafpunt', faults: '{n} strafpunten',
       accounts: 'Spelers met een account · bijgewerkt om {time}', offline: 'Nu even niet op te halen',
       awardsTonight: 'Prijzen vanavond', gameN: 'spel {n}',
     },
@@ -42,8 +42,8 @@
       tonight: 'Tonight', game: 'The game', games: '{n} games played', games1: '1 game played', won: 'Wins', played: 'Games', noGames: 'No games played yet tonight',
       blue: 'Blue', red: 'Red', green: 'Green', purple: 'Purple',
       allTime: 'All-time', racesTonight: 'Races tonight', gamesWon: 'Party games won',
-      nobody: 'Nobody yet', foot: 'Church square on foot', bike: 'Village loop by bike', car: 'Round Briel by car',
-      bestRuns: 'Zombies: best runs', carTonight: 'Counts for tonight only',
+      nobody: 'Nobody yet', foot: 'Church square on foot', bike: 'Village loop by bike', car: 'Round Briel by car', mtb: 'The woods by mountain bike', quad: 'The woods by quad',
+      bestRuns: 'Zombies: best runs', jumps0: 'Jumping, small fences', jumps1: 'Jumping, big fences', clear: 'clear', fault1: '1 fault', faults: '{n} faults',
       accounts: 'Players with an account · updated {time}', offline: "Can't be fetched just now",
       awardsTonight: 'Awards tonight', gameN: 'game {n}',
     },
@@ -429,7 +429,9 @@
 
   // ---- the boards of the routes and the party games (server/goals.mjs, server/boards.mjs)
   /** The routes, by the ids this page knows: a route id from the server is only ever looked up here, never shown. */
-  const ROUTES = ['foot', 'bike', 'car'];
+  const ROUTES = ['foot', 'bike', 'mtb', 'car', 'quad'];
+  /** Those with an all-time board: the car's and the quad's times count for tonight only (server/goals.mjs). */
+  const KEPT = ['foot', 'bike', 'mtb'];
   /** A name as it may be shown (as text only): a string of 1 to 40 characters, else null. */
   const nameOf = (v) => (typeof v === 'string' && v.length > 0 && v.length <= 40 ? v : null);
   /** A whole number from `min` to `max`, else null. */
@@ -472,7 +474,7 @@
       });
       if (lines.length) cards.append(card(t(id), lines));
     }
-    cards.style.setProperty('--n', String(Math.max(1, cards.children.length)));
+    cards.style.setProperty('--n', String(Math.min(2, Math.max(1, cards.children.length)))); // two side by side: in three the routes' names were cut short
     races.append(cards);
     if (cards.children.length) box.append(races);
     return box.children.length ? box : null;
@@ -496,7 +498,10 @@
     if (view === 'alltime') draw();
   }
 
-  /** The five all-time boards in a grid: Zombies, the three routes, the party games; ten rows each at most. */
+  /**
+   * The all-time boards, six in a grid: Zombies, the routes that keep their times, the jumping course (its small and its
+   * big fences on one card) and the party games. Ten rows a card at most.
+   */
   function allTime() {
     const box = el('div', 'alltime');
     if (!allTimeData) {
@@ -512,13 +517,20 @@
       return n && w !== null ? [[n, t('wave', { n: w })]] : [];
     });
     grid.append(card(t('bestRuns'), zombies));
-    for (const id of ROUTES) {
+    for (const id of KEPT) {
       const lines = rowsOf(own(own(b, 'races'), id), 10).flatMap((r) => {
         const n = nameOf(r?.username), v = time(r?.ms);
         return n && v ? [[n, v]] : [];
       });
-      grid.append(card(t(id), lines, id === 'car' ? t('carTonight') : t('nobody')));
+      grid.append(card(t(id), lines));
     }
+    // A round over the fences: its faults first, then its time (shared/jumping.mjs).
+    const rounds = ['jumps0', 'jumps1'].map((id) => card(t(id), rowsOf(own(own(b, 'races'), id), 4).flatMap((r) => {
+      const n = nameOf(r?.username), v = time(r?.ms), p = whole(r?.points, 0, 999);
+      return n && v && p !== null ? [[n, `${p ? t(p === 1 ? 'fault1' : 'faults', { n: p }) : t('clear')} · ${v}`]] : [];
+    })));
+    rounds[0].append(...rounds[1].children);
+    grid.append(rounds[0]);
     const games = rowsOf(own(b, 'games'), 10).flatMap((r) => {
       const n = nameOf(r?.username), v = whole(r?.wins, 1, 9999);
       return n && v ? [[n, String(v)]] : [];
