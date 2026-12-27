@@ -1995,6 +1995,7 @@ const en = {
   // ---- Messages from the server, by code (the server sends the same English text along)
   'srv.kicked': '{name} was removed by the admin',
   'srv.rules': '{name} turned {list}',
+  'srv.rulesNotSaved': 'The new rules hold now, but saving them failed: after a restart the old ones are back. Change one again to try once more.',
   'srv.newRoundBy': '{name} started a new round',
   'srv.newRound': 'New round: first to {n} kills',
   'srv.newRound.paint': 'New round: first to tag the others {n} times',
@@ -4170,6 +4171,7 @@ const nl = {
   // ---- Messages from the server, by code
   'srv.kicked': 'De beheerder heeft {name} verwijderd',
   'srv.rules': '{name} heeft de huisregels aangepast: {list}',
+  'srv.rulesNotSaved': 'De nieuwe regels gelden nu, maar bewaren lukte niet: na een herstart gelden de oude weer. Verander er een om het opnieuw te proberen.',
   'srv.newRoundBy': '{name} is een nieuwe ronde begonnen',
   'srv.newRound': 'Nieuwe ronde: wie eerst aan {n} kills is, wint',
   'srv.newRound.paint': 'Nieuwe ronde: wie eerst {n} keer tikt, wint',
