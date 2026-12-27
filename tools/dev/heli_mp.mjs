@@ -15,9 +15,10 @@
 //    the house sees it there with its four. A party game started by the admin puts everyone out and the machine home.
 // 3. The four board the house's machine. Pilot gets out on the ground, RiderA takes the stick (the up key), Pilot boards
 //    again into the seat freed; RiderA lifts off. RiderB's page closes in the air (his seat empties everywhere), then
-//    RiderA's, the pilot's: the machine hangs still, the line says nobody flies; after 20 s the two left aboard are put
-//    out and it is on its pad, with a line in the chat. The admin's rule off: the line beside it says so and Use asks
-//    nothing. Zombies started in the air puts Pilot and RiderC out and the machine home.
+//    RiderA's, the pilot's: the line says nobody flies, for the two seconds in which someone aboard can take the stick;
+//    then it falls (server/heliCrash.mjs, Yoshi, 12 Dec 2026), a wreck on every page, the two left aboard with it. Under a
+//    minute later it is whole on its pad. The admin's rule off: the line beside it says so and Use asks nothing. Zombies
+//    started in the air puts Pilot and RiderC out and the machine home.
 // 4. Only on its own (--phases 4): the watcher's frame time with the four aboard hanging 12 m over the house's pad, and
 //    with it parked empty there, each against the same view without it (briel.bench, alternated), on Medium and Low.
 // 5. The jump together (--phases 5 on its own takes three pages): Pilot, RiderC (the phone) and RiderA aboard, 60 m
@@ -584,25 +585,28 @@ try {
     const hang = await machine(P, 'house');
     A.close();
     pages.splice(pages.indexOf(A), 1);
-    await sleep(4000);
-    for (const b of pages) {
-      const m = await machine(b, 'house');
-      ok(`${b.who}: with nobody at the stick it hangs still`, Math.hypot(m.x - hang.x, m.y - hang.y, m.z - hang.z) < 1 && !m.ground && (await seatsOn(b, 'house'))[0] === null, `${r2(Math.hypot(m.x - hang.x, m.y - hang.y, m.z - hang.z))} m`);
-    }
-    for (const b of [P, C]) ok(`${b.who}: the line says nobody flies`, /Nobody is flying/.test(await prompt(b)), `"${await prompt(b)}"`);
-    await shot(C, '3_nobody_flies_riderC_phone');
-    let out = false;
-    for (let i = 0; i < 60 && !out; i++) {
-      await sleep(500);
-      out = !(await aboard(P)).aboard && !(await aboard(C)).aboard;
-    }
-    ok('after 20 s without a pilot the two aboard are put out', out);
-    await sleep(2500);
-    for (const b of [P, C]) ok(`${b.who}: the chat says it went home`, /went back to its pad/.test(await chatText(b)));
-    for (const b of pages) {
-      const m = await machine(b, 'house');
-      ok(`${b.who}: the house's machine on its pad`, Math.hypot(m.x - PARK.house.x, m.z - PARK.house.z) < 1 && m.ground);
-    }
+    const lines = await Promise.all([P, C].map(async (b) => {
+      let line = '';
+      for (let i = 0; i < 30 && !/Nobody is flying/.test(line); i++) await sleep(50), (line = await prompt(b));
+      return line;
+    }));
+    for (const [i, b] of [P, C].entries()) ok(`${b.who}: the line says nobody flies`, /Nobody is flying/.test(lines[i]), `"${lines[i]}"`);
+    // `what` on every page, within `secs`: on which it came.
+    const everywhere = async (what, secs) => {
+      const came = new Set();
+      for (const until = Date.now() + secs * 1000; came.size < pages.length && Date.now() < until; await sleep(300)) for (const b of pages) if (!came.has(b) && (await b.evaluate(what))) came.add(b);
+      return came;
+    };
+    const wreck = await everywhere("briel.helis.wrecked('house')", 8);
+    for (const b of pages) ok(`${b.who}: with nobody at the stick it falls`, wreck.has(b));
+    const down = await everywhere(`__M('house').s.y < ${hang.y - 30}`, 20);
+    for (const b of pages) ok(`${b.who}: and comes down`, down.has(b), JSON.stringify(await machine(b, 'house')));
+    await shot(C, '3_down_riderC_phone');
+    ok('the two aboard are out of it', !(await aboard(P)).aboard && !(await aboard(C)).aboard);
+    // One waits right beside the pad for it (server/helis.mjs standing); the two who fell go a little way off.
+    for (const [b, dx] of [[pages.find((q) => q !== P && q !== C), 2.6], [P, 9], [C, 10]]) await b.evaluate(`briel.teleport(${PARK.house.x} + ${dx}, ${PARK.house.z}, ${PARK.house.y}, 1.57, 0)`, false);
+    const back = await everywhere(`!briel.helis.wrecked('house') && __M('house').s.ground && Math.hypot(__M('house').s.x - ${PARK.house.x}, __M('house').s.z - ${PARK.house.z}) < 1`, 70);
+    for (const b of pages) ok(`${b.who}: within a minute it is whole on its pad, with somebody waiting beside it`, back.has(b));
     for (const b of [P, C]) {
       const p = await b.evaluate('({ feet: briel.player.feet, ground: briel.world.groundAt(briel.player.x, briel.player.z, briel.player.feet + 0.2, 0).y })');
       ok(`${b.who}: on the ground after the fall`, Math.abs(p.feet - p.ground) < 0.3, JSON.stringify(p));
