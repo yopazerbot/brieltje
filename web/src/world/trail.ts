@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { earthLift, HALF, HALF_SIDE, ON_LOOP, ON_SIDE, QUAD_STAND, START_DECK, startDeck, trailAt, trailLift, trailLine, type TrailLine } from '../../shared/trail.mjs';
+import { climbLine, HALF_CLIMB, LANDING, landLift, landRing, rampBlocks } from '../../shared/bigRamp.mjs';
+import { earthLift, HALF, HALF_BACK, HALF_SIDE, ON_BACK, ON_LOOP, ON_SIDE, QUAD_STAND, START_DECK, startDeck, trailAt, trailLift, trailLine, type TrailLine } from '../../shared/trail.mjs';
+import { rampWood } from './bigRamp';
 import type { GroundShade } from './groundShade';
 import { blockMaterial } from './houseMeshes';
 import { snowy } from './snowCover';
@@ -11,7 +13,7 @@ import { terrain } from './terrain';
  * the woods' own floor, leaves and all, raised where it was built up; on it the trodden loam of the farm tracks (their
  * shader, world/farmTracks.ts), with water in its low places; and what the village made of wood: the start's gate and
  * deck, the plank bridge, the bikes' narrow planks, drop and log, stakes with a rope along the outside of the bends and
- * boards with an arrow. No shader of its own.
+ * boards with an arrow; and the big ramp (world/bigRamp.ts). No shader of its own.
  *
  * In stretches of STRETCH m, each drawn within SEEN m. A phone gets the earth with fewer corners and without the loam's
  * shader: plain soil in the middle. A phone and Low have it laid only once you come within LAY m of it, its wood with fewer
@@ -26,6 +28,9 @@ const OVER = 0.004;
 const LOAM = 0.006;
 
 type V3 = [number, number, number];
+/** Its lines: the loop, the bikes' own, the way back from the big ramp and that ramp's landing. */
+const NAMES = ['loop', 'side', 'back', 'land'] as const;
+type Name = (typeof NAMES)[number];
 
 /** How full the low places stand: none on a slope, always in the dip; the rest through the year as the farm tracks'. */
 const NEVER = { value: 0 };
@@ -83,6 +88,8 @@ const ACROSS = [0, 0.22, 0.44, 0.66, 0.9, 1.15, 1.4, 1.62, 1.85, 2.1, 2.35, 2.55
 const ACROSS_FEW = [0, 0.75, 1.45, 1.9, 2.4, 3, 4.2];
 const ACROSS_SIDE = [0, 0.18, 0.36, 0.52, 0.72, 1, 1.35, 1.9];
 const ACROSS_SIDE_FEW = [0, 0.5, 1, 1.6];
+const ACROSS_LAND = [0, 0.3, 0.6, 0.9, 1.2, 1.5, 1.8, 2.05, 2.3];
+const ACROSS_LAND_FEW = [0, 1.2, 2.3];
 const both = (half: number[]) => [...half.slice(1).reverse().map((v) => -v), ...half];
 
 export class Trail {
@@ -94,6 +101,7 @@ export class Trail {
   constructor(private shade: GroundShade, private renderer: THREE.WebGLRenderer, private ground: number, private loam: typeof import('./farmTracks').loam | null, private light = false) {
     this.group.name = 'trail';
     this.timber(new Woodwork((x, z) => this.y(x, z), this.solids, null)); // what stands in the way is there before any of it is drawn
+    this.solids.push(...rampBlocks(ground, (x, z) => terrain.bare(x, z)));
   }
 
   /** Whether (x, z) is near enough for it to be laid (a phone and Low). */
@@ -113,16 +121,17 @@ export class Trail {
     };
     // Sandy loam under the leaves: paler and warmer than the fields' ruts, so that it reads in the trees' shade.
     if (loams) for (const m of [loams.dry, loams.wet]) m.color.set('#e2c79c').multiplyScalar(1.6);
-    for (const name of ['loop', 'side'] as const) {
+    for (const name of NAMES) {
       const line = trailLine(name);
       const few = !this.loam;
-      const all = stations(line, name === 'loop' ? ON_LOOP : ON_SIDE, few ? 1.1 : 0.55);
-      const across = both(name === 'loop' ? (few ? ACROSS_FEW : ACROSS) : few ? ACROSS_SIDE_FEW : ACROSS_SIDE);
+      const all = stations(line, name === 'loop' ? ON_LOOP : name === 'side' ? ON_SIDE : name === 'back' ? ON_BACK : [], few ? 1.1 : 0.55);
+      // (the way back has high banks too, as the loop)
+      const across = both(name === 'land' ? (few ? ACROSS_LAND_FEW : ACROSS_LAND) : name !== 'side' ? (few ? ACROSS_FEW : ACROSS) : few ? ACROSS_SIDE_FEW : ACROSS_SIDE);
       const pieces = Math.max(1, Math.round(line.long / STRETCH));
       for (let k = 0; k < pieces; k++) {
         const [from, to] = [(k / pieces) * line.long, ((k + 1) / pieces) * line.long];
         const s = all.filter((v) => v > from && v < to);
-        s.unshift(from);
+        s.unshift(name === 'land' && !k ? 0.03 : from); // (just past its upright front)
         s.push(to);
         const under = this.earthSheet(line, name, s, across, few);
         if (under) {
@@ -161,7 +170,7 @@ export class Trail {
   }
 
   /** The built-up earth of a stretch, in the woods' floor (`few`: and plain soil where it is ridden). */
-  private earthSheet(line: TrailLine, name: 'loop' | 'side', at: number[], across: number[], few: boolean): THREE.BufferGeometry | null {
+  private earthSheet(line: TrailLine, name: Name, at: number[], across: number[], few: boolean): THREE.BufferGeometry | null {
     const s = new Sheet();
     const rows: number[] = [];
     const cols: number[] = [];
@@ -201,6 +210,7 @@ export class Trail {
         const k = i * w + j;
         const q = [k, k + 1, k + w, k + w + 1];
         if (Math.max(...q.map((c) => lifts[c])) < 0.004) continue;
+        if (name !== 'land' && q.some((c) => landLift(xs[c], zs[c]) > 0.02)) continue; // never up the landing's upright sides
         const mid = trailAt((xs[k] + xs[k + w + 1]) / 2, (zs[k] + zs[k + w + 1]) / 2);
         if (mid && mid.line !== name && Math.abs(mid.t) < mid.half) continue; // the other line's own ground
         const bare = few && !!mid?.on ? 1 : 0;
@@ -218,9 +228,9 @@ export class Trail {
   }
 
   /** The trodden loam of a stretch: [in the wet dip?, its shape]. */
-  private loamSheets(line: TrailLine, name: 'loop' | 'side', at: number[], across: number[]): [boolean, THREE.BufferGeometry][] {
+  private loamSheets(line: TrailLine, name: Name, at: number[], across: number[]): [boolean, THREE.BufferGeometry][] {
     const sheets: [Sheet, Sheet] = [new Sheet(), new Sheet()];
-    const half = name === 'loop' ? HALF : HALF_SIDE;
+    const half = name === 'loop' ? HALF : name === 'side' ? HALF_SIDE : name === 'back' ? HALF_BACK : LANDING.half;
     const w = across.length;
     const spots = at.map((v) => {
       const [x, z, dx, dz] = line.at(v);
@@ -300,6 +310,7 @@ export class Trail {
     w.gate(loop, 2.2);
     w.start(this.ground);
     w.quads();
+    rampWood(w, this.ground, (x, z) => terrain.bare(x, z), this.light);
   }
 }
 
@@ -312,7 +323,7 @@ const trailTop = (line: TrailLine, s: number): number => {
 const WHITE = new THREE.Color(1, 1, 1);
 
 /** How pale the earth is where a jump has to be read from far off: its way up in dark fresh soil, its lip and the start of its landing worn pale. */
-function lipTone(name: 'loop' | 'side', s: number, tone: number): number {
+function lipTone(name: Name, s: number, tone: number): number {
   if (name === 'side') return tone;
   for (const f of ON_LOOP) {
     if (f.kind !== 'table') continue;
@@ -343,7 +354,7 @@ const POST = '#7b6a55';
 const TAPE = ['#f4f1ea', '#c9261c'];
 const PAINT = '#d9a21b';
 
-class Woodwork {
+export class Woodwork {
   private parts: THREE.BufferGeometry[][] = [];
   /** The clods: small, so drawn only near. */
   private small: THREE.BufferGeometry[] = [];
@@ -355,7 +366,7 @@ class Woodwork {
   private put(g: THREE.BufferGeometry): void {
     g.computeBoundingBox();
     const c = g.boundingBox!.getCenter(new THREE.Vector3());
-    const k = Math.floor((c.x + 420) / 56) * 10 + Math.floor((c.z + 130) / 56);
+    const k = Math.floor((c.x + 420) / 56) * 10 + Math.floor((c.z + 186) / 56); // (from 0 up: the boardwalk to the big ramp comes to z -143)
     (this.parts[k] ??= []).push(g);
   }
 
@@ -383,7 +394,7 @@ class Woodwork {
    * A board from a to b (its middle line), `wide` across along `side` and `thick`: its edges worn, its face in strips of
    * grain, a shade of its own.
    */
-  private board(a: V3, b: V3, wide: number, thick: number, side: THREE.Vector3, colour?: string): void {
+  board(a: V3, b: V3, wide: number, thick: number, side: THREE.Vector3, colour?: string): void {
     const k = this.seed++;
     if (this.light === null) return;
     const [p, q] = [new THREE.Vector3(...a), new THREE.Vector3(...b)];
@@ -425,7 +436,7 @@ class Woodwork {
   }
 
   /** A round pole from a to b, `r0` m thick at a and `r1` at b (its radius). */
-  private pole(a: V3, b: V3, r0: number, r1: number, colour: string, sides = 9, rough = 0.05): void {
+  pole(a: V3, b: V3, r0: number, r1: number, colour: string, sides = 9, rough = 0.05): void {
     const k = this.seed++;
     if (this.light === null) return;
     if (this.light) sides = Math.max(5, Math.round(sides * 0.6));
@@ -461,7 +472,7 @@ class Woodwork {
   }
 
   /** Something nobody walks through: a post's square, `r` m either way, from the ground to `top` m over it. */
-  private solid(x: number, z: number, r: number, top: number): void {
+  solid(x: number, z: number, r: number, top: number): void {
     const y = this.earth(x, z);
     this.solids.push({ m: 'old_wood', n: 'trailpost', y0: y - 0.2, y1: y + top, p: [[[x - r, z - r], [x + r, z - r], [x + r, z + r], [x - r, z + r]]] });
   }
@@ -812,7 +823,7 @@ function facing(a: V3, b: V3, c: V3, n: THREE.Vector3): boolean {
 /** Rings round every bit of it, for what must not grow there (Undergrowth.addBare): short pieces, `more` m past its edge. */
 export function trailRings(more = 0.55): [number, number][][][] {
   const out: [number, number][][][] = [];
-  for (const name of ['loop', 'side'] as const) {
+  for (const name of ['loop', 'side', 'back'] as const) {
     const line = trailLine(name);
     for (let s = 0; s < line.long; s += 5) {
       const ring: [number, number][] = [];
@@ -826,6 +837,14 @@ export function trailRings(more = 0.55): [number, number][][][] {
       }
       out.push([ring]);
     }
+  }
+  out.push([landRing(more + 1.2)]); // (a stump stands wide)
+  // Under the boardwalk's first metres, where it lies low.
+  const climb = climbLine();
+  for (let s = 1.5; s < 11; s += 2) {
+    const side = (v: number, t: number): [number, number] => { const [x, z, dx, dz] = climb.at(v); return [x - dz * t, z + dx * t]; };
+    const h = HALF_CLIMB + 0.3;
+    out.push([[side(s, -h), side(s, h), side(s + 2.1, h), side(s + 2.1, -h)]]);
   }
   const d = startDeck();
   const { long, wide, ramp } = START_DECK;
