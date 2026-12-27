@@ -62,6 +62,8 @@ In the long meadow by the wood stands a jumping course: ten fences, at two heigh
 
 In the wood lies a loop of 642 metres with banked turns, waves and jumps. Two quads and four mountain bikes stand ready at the start. Bikes have a narrow line of their own beside it.
 
+From the bikes a boardwalk climbs between the trunks to a platform eleven metres up. There the big ramp begins: down, over the lip and some twenty metres through the air, right over the loop.
+
 | | |
 |---|---|
 | ![A rider and horse over a fence on the jumping course](web/public/things/jumps.webp) | ![A quad on the track in the woods](web/public/things/track.webp) |

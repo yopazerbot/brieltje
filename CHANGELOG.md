@@ -4,6 +4,7 @@ What changed in Brieltje, newest first. The game itself is described in the [REA
 
 ## 27 December 2026
 
+- **A very big ramp in the woods.** A boardwalk climbs from the mountain bikes up between the trees to a platform eleven metres high. You ride down, take off over the loop and fly some twenty metres. The rails and the ramp help you, so everybody lands. A path brings you back to the start.
 - **A quicker second visit.** The browser finds most of its finished shaders again, so on Medium a second start takes 24 to 32 seconds on our PC, where it took more than 50. A first start is a little shorter too, and the long stops just after landing are mostly gone.
 - **No long stop on a slow laptop.** A computer that can't keep up goes to the lightest graphics by itself. On a weak chip that step stopped the game for 51 seconds. Now the longest stop is under a second.
 - **The first press counts.** On a slow computer the first E at a car, a horse or a bike sometimes did nothing. Now that press counts too.
