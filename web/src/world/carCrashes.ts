@@ -116,7 +116,10 @@ export class CarCrashes implements Rams {
     return (this.me = bodyOf(car.spec, car));
   }
 
-  /** The cars with their middle within `r` m of `at`; `all`: the ones driving too. */
+  /**
+   * The cars with their middle within `r` m of `at`; `all`: the ones driving too. Never `at` itself: one of the village's own is
+   * drawn as parked until its own model is there, and it was pushed out of itself (over to your side, with a wall behind it).
+   */
   private about(at: Car, r: number, all: boolean): Other[] {
     const list: Other[] = [];
     const by = (o: { x: number; z: number; y: number }) => Math.abs(o.x - at.x) < r && Math.abs(o.z - at.z) < r && Math.abs(o.y - at.y) < 1.5;
@@ -131,7 +134,7 @@ export class CarCrashes implements Rams {
     }
     for (const s of this.d.traffic().around(at.x, at.z, r)) {
       const spec = streetSpec(s.kind);
-      if (!spec || !by(s) || (s.move && !all) || list.some((o) => o.id === s.id)) continue;
+      if (!spec || s.id === at.id || !by(s) || (s.move && !all) || list.some((o) => o.id === s.id)) continue;
       const v = s.move?.v ?? 0;
       list.push({ id: s.id, b: bodyOf(spec, s, -Math.sin(s.yaw) * v, -Math.cos(s.yaw) * v), y: s.y, car: null, street: s, moving: !!s.move, was: s.move, driven: false });
     }
