@@ -314,7 +314,7 @@ import { cafePrisms, makeCafe } from '../shared/sparrenhof.mjs';
 import { cornerPrisms, makeCornerCafe } from '../shared/cornerCafe.mjs';
 import { HALL_PANES, hallPrisms, hallShutPrisms, makeLanHall } from '../shared/lanHall.mjs';
 import { ownBlocks, solidBlocks } from '../shared/solidBlocks.mjs';
-import { carName, doorName, isGuard, isOfficerName, lang, onLang, placeName, playerName, portalName, serverText, setLang, t, whoName } from './i18n';
+import { carName, doorName, isGuard, isOfficerName, lang, num, onLang, placeName, playerName, portalName, serverText, setLang, t, whoName } from './i18n';
 import { seat, tellHost } from './seat';
 import { ViewGlide } from './viewGlide';
 import { motionStrength } from './viewMotion';
@@ -5211,6 +5211,7 @@ function insideInstalled(pack: InsidePack): void {
 }
 let exposure = renderer.toneMappingExposure;
 let flyHint = 0; // seconds the flying controls still show after taking off
+let furthest = 0; // m through the air off the big ramp in the woods, this visit
 let edgeHint = 0; // seconds "you can't go further" still shows after pushing against the edge of the game
 let calmHint = 0; // seconds "no shooting here" still shows on the school grounds
 let calmTried = 0; // and over the line of what is at hand: only after you tried
@@ -5864,6 +5865,10 @@ renderer.setAnimationLoop((now: number) => {
       if (hit > 2) {
         rumble(Math.min(1, hit / 8), 0.4, 100);
         camWeight.quake(Math.min(0.3, hit / 25));
+      }
+      if (bikes.flew > 9) { // down from the big ramp in the woods, on the far side
+        hud.announce(`${num(bikes.flew, 1)} m`, t(bikes.flew > furthest && furthest ? 'ramp.best' : 'ramp.flew'));
+        furthest = Math.max(furthest, bikes.flew);
       }
       if ((frame === polled && input.heli.view) || frame.squarePressed) bikes.eyes = !bikes.eyes; // V: from the rider's own eyes, or from behind
       if (frame.jumpPressed && !bikes.hop()) {

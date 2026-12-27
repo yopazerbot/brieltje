@@ -86,7 +86,7 @@ const TILES: Tile[] = [
   {
     id: 'track', title: 'todo.track.title', where: 'todo.track.where', lead: () => t('todo.track.lead'),
     tips: (c) => [
-      { key: k('use', c), text: t('todo.track.ride') }, { text: t('todo.track.two') }, { text: t('todo.track.jumps') },
+      { key: k('use', c), text: t('todo.track.ride') }, { text: t('todo.track.two') }, { text: t('todo.track.jumps') }, { text: t('todo.track.ramp') },
       c === 'touch' ? { text: t('todo.race.startTouch') } : { key: k('race', c), text: t('todo.track.race') },
     ],
     way: { x: -323.6, z: -113.9 }, // between the bikes' deck and the quads (shared/trail.mjs)
