@@ -69,3 +69,20 @@ test('a reload and the pace they go at are those of before', async (t) => {
   assert.deepEqual(heard, ['reload'], 'and is heard once');
   assert.ok(kid().speed > 1.5, `${kid().speed.toFixed(2)} m/s: no start from a stand`);
 });
+
+test('who lies dead stays lying when the figure is made again, and gets up when they are back', async (t) => {
+  const { kid, tick, again } = await page(t);
+  const head = () => { kid().root.updateMatrixWorld(true); return kid().root.getObjectByName('Head').getWorldPosition(new THREE.Vector3()).y; };
+  tick(10);
+  assert.ok(head() > 1.3, `standing: ${head().toFixed(2)} m`);
+  tick(60, { alive: false });
+  const lies = head();
+  assert.ok(lies < 0.6, `down: ${lies.toFixed(2)} m`);
+  again();
+  for (let i = 0; i < 10; i++) {
+    tick(1, { alive: false });
+    assert.ok(Math.abs(head() - lies) < 0.05, `${i}: the head at ${head().toFixed(2)} m, it lay at ${lies.toFixed(2)}`);
+  }
+  tick(40, { warp: 1 });
+  assert.ok(head() > 1.3, `back in the game: ${head().toFixed(2)} m`);
+});

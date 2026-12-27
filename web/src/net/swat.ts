@@ -1654,6 +1654,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let flyW = 0;
   let deathW = 0;
   let wasDead = false;
+  let begun = false; // posed before
   const fellAt = new THREE.Vector3(); // LETGO: where they stood as they went down (the world)
   let fall = 0; // the fastest fall of this time in the air (m/s, negative)
   let landT = -1; // s since landing hard
@@ -2108,6 +2109,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
 
       // Dying: the fall plays from its start and takes over in a sixth of a second.
       if (!alive && !wasDead) death.reset().play(), root.getWorldPosition(fellAt);
+      // Down already as the figure is first seen (made again for another team, or you joined just now): it lies there, the fall is over.
+      if (!alive && !begun) (death.time = death.getClip().duration), (deathW = 1);
+      begun = true;
       const anew = alive && wasDead && root.getWorldPosition(v).distanceTo(fellAt) > LETGO.near;
       wasDead = !alive;
       deathW = anew ? 0 : Math.min(1, Math.max(0, deathW + (alive ? -dt / 0.2 : dt / 0.16)));
