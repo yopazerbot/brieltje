@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import * as THREE from 'three';
+import { RUN, RUN_FACTOR } from '../shared/pace.mjs';
 import { DROP, dropStep, roomToOpen } from '../shared/parachute.mjs';
 import { makeTerrain } from '../shared/terrain.mjs';
 import { trailAt } from '../shared/trail.mjs';
@@ -22,7 +23,7 @@ function load(file, deps, names) {
 const terrain = makeTerrain(JSON.parse(readFileSync(new URL('../shared/terrain.json', import.meta.url), 'utf8')));
 const { RoofField, climb } = load('./world/roofField.ts', {}, ['RoofField', 'climb']);
 const { World } = load('./world/collision.ts', { terrain, trailAt, RoofField, climb }, ['World']);
-const { Player } = load('./player.ts', { THREE, DROP, dropStep, roomToOpen, FLOAT: 1.35, wetGround: () => null, ViewMotion, ...FOOT }, ['Player']);
+const { Player } = load('./player.ts', { THREE, RUN_FACTOR, DROP, dropStep, roomToOpen, FLOAT: 1.35, wetGround: () => null, ViewMotion, ...FOOT }, ['Player']);
 
 const NONE = { moveX: 0, moveY: 0, lookX: 0, lookY: 0, mouseX: 0, mouseY: 0, sprint: false, jumpPressed: false, jumpHeld: false, downHeld: false };
 const PRESS = { ...NONE, jumpPressed: true, jumpHeld: true };
@@ -107,7 +108,7 @@ test('over a 1 m fence: hands on it, over and down on the far side, at no more t
   assert.ok(!p.climbing, 'done within a second');
   assert.ok(p.z < 13.5 - 0.25, `past it: z ${p.z}`);
   assert.ok(Math.abs(p.feet - p.ground.y) < 0.02 && Math.abs(p.feet - g) < 0.2, `on the ground beyond: ${p.feet - g}`);
-  assert.ok(fastest < 1.4 * 2.5 * 1.3, `along within the server's pace on foot (game.mjs RUN_SPEED): ${fastest.toFixed(2)} m/s`);
+  assert.ok(fastest < RUN * 1.3, `along within the server's pace on foot (game.mjs RUN_SPEED): ${fastest.toFixed(2)} m/s`);
 });
 
 test('a run goes on over the fence: pressed from close by or a metre off, never still, never a jolt, and on at a run', () => {

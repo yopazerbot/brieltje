@@ -120,6 +120,7 @@ import { HeliPeople } from './world/heliPeople';
 import { DROP, dropFrom, dropSize, dropStart, HOME_DROP } from '../shared/parachute.mjs';
 import { FALL, fallCost, hardFall, softness } from '../shared/falls.mjs';
 import { soak } from '../shared/hearts.mjs';
+import { WALK } from '../shared/pace.mjs';
 import { HARDCORE } from '../shared/hardcore.mjs';
 import { HeartHunt } from './hearts';
 import { netClock } from './net/track';
@@ -2059,7 +2060,7 @@ weapon.paneHolds = (i) => glass.locked(i);
 weapon.onVent = (at) => effects.laserVent(at, 0.22); // at the gun in your hands, drawn small
 
 /** The walking speed together: the real pace for everyone (alone, the menu's own). Running is 2.5 times it. */
-const REAL_WALK = 1.4;
+const REAL_WALK = WALK;
 player.walkSpeed = menu.walkSpeed;
 
 // Settings (pause menu): look speed, field of view, volume, inverted look, vibration.

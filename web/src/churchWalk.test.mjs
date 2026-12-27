@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import * as THREE from 'three';
+import { RUN_FACTOR } from '../shared/pace.mjs';
 import { DROP, dropStep, roomToOpen } from '../shared/parachute.mjs';
 import { makeChurch } from '../shared/church.mjs';
 import { makeTerrain } from '../shared/terrain.mjs';
@@ -25,7 +26,7 @@ const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), '
 const terrain = makeTerrain(read('../shared/terrain.json'));
 const { RoofField, climb } = load('./world/roofField.ts', {}, ['RoofField', 'climb']);
 const { World } = load('./world/collision.ts', { terrain, trailAt, RoofField, climb }, ['World']);
-const { Player } = load('./player.ts', { THREE, DROP, dropStep, roomToOpen, FLOAT: 1.35, wetGround: () => null, ViewMotion, ...FOOT }, ['Player']);
+const { Player } = load('./player.ts', { THREE, RUN_FACTOR, DROP, dropStep, roomToOpen, FLOAT: 1.35, wetGround: () => null, ViewMotion, ...FOOT }, ['Player']);
 
 const NONE = { moveX: 0, moveY: 0, lookX: 0, lookY: 0, mouseX: 0, mouseY: 0, sprint: false, jumpPressed: false, jumpHeld: false, downHeld: false };
 const camera = new THREE.PerspectiveCamera();

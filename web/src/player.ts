@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { FrameInput } from './controls/input';
 import type { Ground, World } from './world/collision';
+import { RUN_FACTOR } from '../shared/pace.mjs';
 import { DROP, dropStep, roomToOpen } from '../shared/parachute.mjs';
 import { FLOAT, wetGround, type Wet } from './world/water';
 import type { PlayTower, Ride } from './world/playground';
@@ -13,7 +14,7 @@ const EYE = 1.65;          // m, eye height above the floor
 export const HEIGHT = 1.8;        // m, body height for head clearance
 const RADIUS = 0.25;       // m, body radius
 export const STEP_UP = 0.5;       // m, highest edge you walk onto without jumping (two stair risers)
-const SPRINT_FACTOR = 2.5; // sprint speed = walking speed x this
+const SPRINT_FACTOR = RUN_FACTOR; // sprint speed = walking speed x this, the server's too
 /**
  * The move keys' own pace on land = walking speed x this, a jog (2.45 m/s together); Alt walks (Yoshi: "This really needs to
  * feel like a polished AAA game"; the open-world games jog by default and walk on a key). The sprint is as it was.

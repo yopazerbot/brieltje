@@ -30,7 +30,6 @@ test('the page\'s numbers copied here are still the page\'s (src/world/bike.ts, 
   const car = text('../src/world/car.ts');
   for (const k of ['ACCEL', 'BRAKE', 'TYRE']) assert.equal(constant(car, k), CAR[k], `car.ts ${k}`);
   assert.match(car, /\(this\.spec\.accel \?\? ACCEL\) \* this\.pedal \* Math\.max\(0, 1 - 0\.65 \* \(u \/ max\) \*\* 2\)/, 'car.ts: the pull less towards the top');
-  assert.match(text('../src/main.ts'), /REAL_WALK = 1\.4\b/, 'main.ts REAL_WALK');
   assert.equal(RUN, 3.5);
   assert.ok(text('./game.mjs').includes(`const MTB = { pedal: ${MTB.pedal}, max: ${MTB.max}, accel: ${MTB.accel}, power: ${MTB.power} };`), 'mtb.ts');
   for (const k of Object.values(BIKES.bikes)) if (k.kind === 'mtb') assert.equal(k.maxSpeed, MTB.max);

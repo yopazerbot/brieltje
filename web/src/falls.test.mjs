@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import * as THREE from 'three';
+import { RUN_FACTOR } from '../shared/pace.mjs';
 import { DROP, dropStep, roomToOpen } from '../shared/parachute.mjs';
 import { FALL, FallWatch, ROLL } from '../shared/falls.mjs';
 import { makeTerrain } from '../shared/terrain.mjs';
@@ -21,7 +22,7 @@ function load(file, deps, names) {
 const terrain = makeTerrain(JSON.parse(read('../shared/terrain.json')));
 const { RoofField, climb } = load('./world/roofField.ts', {}, ['RoofField', 'climb']);
 const { World } = load('./world/collision.ts', { terrain, trailAt, RoofField, climb }, ['World']);
-const { Player, FASTEST } = load('./player.ts', { THREE, DROP, dropStep, roomToOpen, FLOAT: 1.35, wetGround: () => null, ViewMotion, ...FOOT }, ['Player', 'FASTEST']);
+const { Player, FASTEST } = load('./player.ts', { THREE, RUN_FACTOR, DROP, dropStep, roomToOpen, FLOAT: 1.35, wetGround: () => null, ViewMotion, ...FOOT }, ['Player', 'FASTEST']);
 
 const NONE = { moveX: 0, moveY: 0, lookX: 0, lookY: 0, mouseX: 0, mouseY: 0, sprint: false, jumpPressed: false, jumpHeld: false, downHeld: false };
 const RUN = { ...NONE, moveY: 1, sprint: true };
@@ -232,7 +233,7 @@ test('a roof with a rail: held by it on foot, over it with the jump key, and dow
 // The landing roll (shared/falls.mjs ROLL): crouch pressed `press` s before the ground, held for `hold` s, off a roof 6 m up
 // at a run. It is their own page's alone: the server counts the same metres.
 let wall = 0;
-const Rolls = load('./player.ts', { THREE, DROP, dropStep, roomToOpen, FLOAT: 1.35, wetGround: () => null, ViewMotion, ...FOOT, performance: { now: () => wall } }, ['Player', 'ROLL', 'RADIUS']);
+const Rolls = load('./player.ts', { THREE, RUN_FACTOR, DROP, dropStep, roomToOpen, FLOAT: 1.35, wetGround: () => null, ViewMotion, ...FOOT, performance: { now: () => wall } }, ['Player', 'ROLL', 'RADIUS']);
 function leap(world, fps, { press = null, hold = 0.25, after = RUN, z = 11.5, feet = G + 6, s = 4 } = {}) {
   const go = (down) => {
     wall = 5000;
