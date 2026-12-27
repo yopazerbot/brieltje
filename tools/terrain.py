@@ -19,7 +19,7 @@ that one: a slope continues), one character for -32 to 31 cm and four for anythi
 grid of about 147,000 points takes 150 KB instead of the 700 KB of a list of numbers, and
 compresses to a third of that.
 
-Writes web/shared/terrain.json; tools/build_house.py places the surroundings on it.
+Writes web/shared/terrain.json; private-src/tools/build_house.py places the surroundings on it.
 """
 import json
 import math

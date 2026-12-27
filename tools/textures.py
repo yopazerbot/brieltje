@@ -71,8 +71,10 @@ def fetch(url, dest):
         return dest
     dest.parent.mkdir(parents=True, exist_ok=True)
     req = urllib.request.Request(url, headers={"User-Agent": "briel-walkthrough/0.1"})
-    with urllib.request.urlopen(req, timeout=120) as r, open(dest, "wb") as f:
+    part = dest.with_name(dest.name + ".part")  # a download cut short never passes for the file at the next run
+    with urllib.request.urlopen(req, timeout=120) as r, open(part, "wb") as f:
         f.write(r.read())
+    part.replace(dest)
     return dest
 
 

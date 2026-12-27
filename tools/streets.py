@@ -28,7 +28,7 @@ from neighbours import features, zone as world_zone
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "web" / "src" / "data" / "streets.json"
 
-# Lambert 72 → model (as in tools/build_house.py): x = aX + bY + xoff, z = cX + dY + zoff.
+# Lambert 72 → model (as in private-src/tools/build_house.py): x = aX + bY + xoff, z = cX + dY + zoff.
 A, B, C, D, XOFF, ZOFF = -0.746292959, -0.665617623, -0.665617623, 0.746292959, 211874.050655751, -58903.965184599
 PLOT = (118911.0, 184981.0)  # the plot's middle (model 4.45, -3)
 MIN_STRETCH = 70  # m

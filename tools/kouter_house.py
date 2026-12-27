@@ -1,12 +1,12 @@
 """Build the southern house and its front garden from the public model outline and street-side references.
 
-Run after neighbours.py and terrain.py, before build_house.py:
+Run after neighbours.py and terrain.py, before private-src/tools/build_house.py:
   blender -b -P tools/kouter_house.py -- web/public/models/kouter_house.glb data/kouter_house.json
 
 The roof and footprint follow the GRB and laser scan. The visible facade and clipped front garden follow
 the street-side reference; unseen rear windows and terrace are an interpretation. No reference imagery,
 house numbers, names or addresses are exported. Everything is made here, with the game's shared textures.
-The accompanying JSON supplies the same garden collision to the browser and the server through build_house.py.
+The accompanying JSON supplies the same garden collision to the browser and the server through that tool.
 """
 import json
 import math

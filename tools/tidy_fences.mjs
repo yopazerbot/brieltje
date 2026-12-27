@@ -1,5 +1,5 @@
 // The village's garden fences and hedges where somebody would have put them (web/src/data/village.json, made by
-// tools/build_house.py from plot lines): the lines know nothing of doors, so a fence ran through a shed, before a garage
+// private-src/tools/build_house.py from plot lines): the lines know nothing of doors, so a fence ran through a shed, before a garage
 // door, down a brook or twice side by side, and many stopped a hand short of the wall they should meet.
 //
 //   node tools/tidy_fences.mjs [--dry]

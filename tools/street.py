@@ -33,7 +33,7 @@ road) and WTZ (water surfaces). From them, in model coordinates:
   (web/src/world/groundShade.ts).
 
 Nothing here is keyed by address: the survey's houses are model positions.
-Writes data/street.json and a check image data/debug/street.png; tools/build_house.py builds them.
+Writes data/street.json and a check image data/debug/street.png; private-src/tools/build_house.py builds them.
 What the file already has is kept (`keep_before`): only a region new to the map is added; `--fresh` builds it all anew.
 Run from the project root:
     tools/.venv/Scripts/python.exe tools/street.py
