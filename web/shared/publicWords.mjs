@@ -15,7 +15,6 @@ const SIGN_UP = /plans?\b|floor ?plans?|PDF/i;
 const ALLOWED = [
   { file: /^web\/shared\/public(Words|Clean\.test)\.mjs$/, why: 'the words looked for, by name' },
   { file: /^web\/shared\/terrain\.json$/, words: /^WC$/, why: 'a base64 height grid: two letters by chance, not a word' },
-  { file: /^tools\/assets\/fps_arms\.blend$/, words: /^WC$/, why: 'a binary model file (the CC0 hands): two letters by chance, not a word' },
   // the game's furniture catalogue: generic pieces
   { file: /^web\/shared\/furniture\.json$/, line: /"id": "(dining200|dining160|oval220|chair|officechair|bookwall|jacuzzi)"/, words: /dining|office|book ?wall|jacuzzi/i, why: 'catalogue entries: generic pieces' },
   { file: /^web\/src\/i18n\.ts$/, line: /dining200: 'Eettafel|desk: 'Bureau 140|officechair: 'Bureaustoel|desksetup: 'Bureau 180|bookwall: 'Boekenwand|kidsdesk: 'Laag bureau/, words: /dining|bureau|book ?wall|jacuzzi/i, why: 'Dutch names of catalogue pieces' },
@@ -52,8 +51,9 @@ const ALLOWED = [
   { file: /^(DECISIONS|PROGRESS)\.md$/, line: /sign-up|sign up|their home|their house|neighbours' own plans|Plans in a private|house plans 18|of a house needs|plans stay private|plans never|plans go to|deletes the plans|plans as five-minute|aren't plans|their plan|plan whose delete|its plans after|the plans (and|stay)/, words: /^plans$/i, why: 'the sign-up page: neighbours\' own plans, with consent' },
   { file: /^web\/public\/legal\/credits\.html$/, line: /Landbouwgebruikspercelen/, words: /^perceel$/i, why: 'the open data of farm land' },
 ];
-/** Files that hold no text to read. npz: packed arrays of numbers (tools/assets/people). */
-export const NO_TEXT = /\.(png|jpe?g|webp|ktx2|glb|gltf|hdr|woff2?|wasm|br|ico|enc|lock|bin|npz|mp3|ogg|wav|mp4|svg)$|package-lock\.json$/;
+/** Files with no words to look for, by their ending or whole name. Not every .pdf: one of those is looked at before it goes in. npz: packed arrays of numbers (tools/assets/people). */
+export const KINDS = ['.png', '.jpg', '.jpeg', '.webp', '.ktx2', '.glb', '.gltf', '.hdr', '.woff', '.woff2', '.wasm', '.br', '.ico', '.enc', '.lock', '.bin', '.npz', '.mp3', '.ogg', '.wav', '.mp4', '.svg', 'package-lock.json', 'lan/Start local game server.pdf', 'tools/assets/fps_arms.blend'];
+export const NO_TEXT = { test: (file) => KINDS.some((k) => file.endsWith(k)) };
 
 /** The words on `line` of `file` that may not be there. */
 export function wordsIn(file, line) {
