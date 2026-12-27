@@ -30,6 +30,7 @@
 // From the chat (or the menu's list) also to a street: /location kapellenhoek (shared/places.json).
 
 import { randomInt } from 'node:crypto';
+import { rampBlocks } from '../shared/bigRamp.mjs';
 import { lookCode, parseLook } from '../shared/look.mjs';
 import { readFileSync } from 'node:fs';
 import { WebSocketServer } from 'ws';
@@ -322,6 +323,7 @@ const SOLID_PRISMS = [
   ...HOUSE.prisms, ...(HOUSE.surroundings?.prisms ?? []), ...cornerPrisms(cafePrisms(churchPrisms(VILLAGE.prisms ?? [], CHURCH), CAFE), CORNER), ...ROOFWAYS,
   ...Object.values(houseData('homestreet.json').clusters).flatMap((c) => c.blocks ?? []),
   ...ALONE_SOLIDS,
+  ...rampBlocks(HOUSE.ground, (x, z) => TERRAIN.bare(x, z), false), // the big ramp in the woods (shared/bigRamp.mjs); last: glass keeps the page's numbers
 ];
 /** (the cafés' rooms and the church's inside as solid here: nothing that belongs out of doors is put down in them) */
 const SOLIDS = makeSolids([...SOLID_PRISMS, ...CAFE.fill, ...CORNER.fill, ...CHURCH.fill], (x, z) => TERRAIN.height(x, z));

@@ -2,7 +2,8 @@
 //
 //   node tools/trail_line.mjs [--check]
 //
-// Writes web/shared/trailLine.mjs: a point every metre of the loop (and of the narrower mountain bike line beside it),
+// Writes web/shared/trailLine.mjs: a point every metre of the loop, of the narrower mountain bike line beside it, and of the
+// boardwalk to the big ramp and the way back from it,
 // in whole centimetres. The way it runs is drawn here by hand (GUIDE, SIDE); what the tool does is keep it clear: no
 // trunk within CLEAR of the middle, a bend never tighter than BEND, neighbouring stretches APART. What is on it (jumps,
 // banked turns, rollers) is web/shared/trail.mjs, which both the page and the server read.
@@ -10,6 +11,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { makeTerrain } from '../web/shared/terrain.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const json = (p) => JSON.parse(readFileSync(join(root, p), 'utf8'));
@@ -37,6 +39,25 @@ const SIDE = [
   [-342.5, -59.7], [-346, -59.2], [-348.9, -54.5], [-348, -51.1], [-344.2, -42.3], [-345.4, -36.9], [-348.2, -32.3], [-348.5, -26.9],
   [-347.2, -22.9], [-345.7, -18.6], [-343.4, -14.4], [-340.4, -11.6], [-337, -9.8],
 ];
+
+/**
+ * The big ramp (web/shared/bigRamp.mjs). Its run goes straight: from the middle of the platform's back edge, `deg` degrees
+ * from north, clockwise. The line was looked for among all that miss every trunk (2.1 m from its middle under the wood, 3 m
+ * in the flight, 5 m on the landing) with the loop under the flight. The boardwalk up to it begins on the start's deck; the
+ * way back begins under the landing and comes onto the loop just before the start.
+ */
+const RUN = { x: -363.87, z: -131.04, deg: 138 };
+const CLIMB = [
+  [-328.9, -116.1], [-330.5, -114.8], [-336.3, -114.4], [-339.6, -117.4], [-341, -122], [-340.8, -128.7], [-345.5, -134.3], [-351.6, -135.3],
+  [-356.5, -139.6], [-363.1, -142.3], [-370.9, -142.9], [-379, -141.7], [-383.8, -136.1], [-381.7, -130.3], [-376.6, -126.5], [-373.2, -125.5],
+  [-369.8, -126.3], [-366, -128.4], [-362.4, -129.3],
+];
+const BACK = [
+  [-327, -90.2], [-323.1, -85.7], [-318.7, -78.4], [-314.4, -77.4], [-309.2, -80.5], [-309.7, -88.4], [-311.4, -96], [-312, -104.1], [-313.9, -111.3],
+  [-318.4, -116], [-322.5, -115.6],
+];
+/** The start's deck stands this high over the relief there (web/shared/trail.mjs START_DECK.h). */
+const DECK_H = 0.3;
 
 /** A smooth line past the drawn points (a cubic B-spline: no kink, no sudden change of its bend), about `ds` metres a point. */
 export function curve(guide, closed, ds = 0.5) {
@@ -188,9 +209,15 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === join(process.argv[1]))
   main.forEach((p, i) => main.forEach((q, j) => { const g = Math.min((j - i + main.length) % main.length, (i - j + main.length) % main.length); if (g > 26) gap = Math.min(gap, Math.hypot(p[0] - q[0], p[1] - q[1])); }));
   console.log(`loop ${main.length} m, nearest trunk ${least(main).toFixed(2)} m, tightest bend ${tight(main, true).toFixed(1)} m, stretches ${gap.toFixed(1)} m apart`);
   if (side.length) console.log(`side line ${side.length - 1} m, nearest trunk ${least(side).toFixed(2)} m, tightest bend ${tight(side, false).toFixed(1)} m`);
+  const climb = even(curve(CLIMB, false), 1, false);
+  const back = even(curve(BACK, false), 1, false);
+  for (const [name, line] of [['boardwalk', climb], ['way back', back]]) console.log(`${name} ${line.length - 1} m, nearest trunk ${least(line).toFixed(2)} m, tightest bend ${tight(line, false).toFixed(1)} m`);
+  const terrain = makeTerrain(json('web/shared/terrain.json'));
+  const a = (RUN.deg * Math.PI) / 180;
+  const run = { x: RUN.x, z: RUN.z, dx: +Math.sin(a).toFixed(6), dz: +(-Math.cos(a)).toFixed(6), foot: +(terrain.bare(...climb[0]) + DECK_H).toFixed(3) };
   const cm = (pts) => pts.map(([x, z]) => `${Math.round(x * 100)},${Math.round(z * 100)}`).join(' ');
   if (!process.argv.includes('--check')) {
     routes(main);
-    writeFileSync(join(root, 'web/shared/trailLine.mjs'), `// Made by tools/trail_line.mjs: a point every metre of the track in the woods, x,z in whole centimetres.\nexport const LOOP =\n  '${cm(main)}';\nexport const SIDE =\n  '${cm(side)}';\n`);
+    writeFileSync(join(root, 'web/shared/trailLine.mjs'), `// Made by tools/trail_line.mjs: a point every metre of the track in the woods, x,z in whole centimetres.\nexport const LOOP =\n  '${cm(main)}';\nexport const SIDE =\n  '${cm(side)}';\n/** The way back from the big ramp to the start; the boardwalk up to it; its run (bigRamp.mjs): where it begins, its way, and how high the boardwalk's foot lies. */\nexport const BACK =\n  '${cm(back)}';\nexport const CLIMB =\n  '${cm(climb)}';\nexport const RUN = { x: ${run.x}, z: ${run.z}, dx: ${run.dx}, dz: ${run.dz}, foot: ${run.foot} };\n`);
   }
 }

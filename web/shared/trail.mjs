@@ -11,11 +11,14 @@
 // Sizes: from published guides for such tracks (DECISIONS.md, 26 Dec 2026). A banked turn of 8 m carries 8 m/s at 40
 // degrees without any grip at all (v^2 = g r tan a). A tabletop can always be rolled over: nothing here has a gap in it.
 
-import { LOOP, SIDE } from './trailLine.mjs';
+import { landLift, landRounds, landSpot, landWay } from './bigRamp.mjs';
+import { BACK, LOOP, SIDE } from './trailLine.mjs';
+import { gridOf, lay, near, pointOf } from './trailPath.mjs';
 
 /** Metres either side of the loop's middle that are trodden flat; of the bikes' own line. */
 export const HALF = 1.45;
 export const HALF_SIDE = 0.5;
+export const HALF_BACK = 0.6;
 /** The earth that every metre of it has, in metres: a little at its edges, less where the wheels go. */
 const EDGE = 0.08;
 const TREAD = 0.05;
@@ -82,6 +85,12 @@ export const ON_SIDE = [
   { kind: 'log', s: 41, ramp: 1.4, long: 6.2, h: 0.36, half: 0.2 },
 ];
 
+/** What is on the way back from the big ramp's landing to the start (bigRamp.mjs), by metres along it: a high bank round the oak, two waves. */
+export const ON_BACK = [
+  { kind: 'bank', s: 8, to: 26, h: 1.1 },
+  { kind: 'roll', s: 33, n: 3, every: 4.4, h: 0.3 },
+];
+
 /**
  * The start's own wooden deck beside the loop, where the mountain bikes stand in their rack: its middle by the loop (`s`,
  * and `t` m to its right), `long` m along the loop, `wide` across, `h` high, with a sloping end of `ramp` m towards the loop.
@@ -94,87 +103,24 @@ export const QUAD_STAND = { x: -319.4, z: -109.2, r: 3.2, yaw: 1.042, at: [[-318
 const G2 = (v) => v * v * (3 - 2 * v);
 const smooth = (a, b, v) => G2(Math.max(0, Math.min(1, (v - a) / (b - a))));
 
-/** Points in metres from the tool's whole centimetres. */
-const points = (text) => text.split(' ').map((p) => p.split(',').map((n) => n / 100));
-
-/** A line as the lift needs it: a point every half metre (a Catmull-Rom curve through the tool's), with the way it bends. */
-function lay(text, closed) {
-  const src = points(text);
-  const n = src.length;
-  const at = (i) => (closed ? src[(i + n) % n] : src[Math.max(0, Math.min(n - 1, i))]);
-  const x = [];
-  const z = [];
-  for (let i = 0; i < (closed ? n : n - 1); i++) {
-    const [a, b, c, d] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
-    for (const t of [0, 0.5]) {
-      const w = [-0.5 * t + t * t - 0.5 * t ** 3, 1 - 2.5 * t * t + 1.5 * t ** 3, 0.5 * t + 2 * t * t - 1.5 * t ** 3, -0.5 * t * t + 0.5 * t ** 3];
-      x.push(a[0] * w[0] + b[0] * w[1] + c[0] * w[2] + d[0] * w[3]);
-      z.push(a[1] * w[0] + b[1] * w[1] + c[1] * w[2] + d[1] * w[3]);
-    }
-  }
-  if (!closed) {
-    x.push(src[n - 1][0]);
-    z.push(src[n - 1][1]);
-  }
-  const m = x.length;
-  const s = new Float64Array(m + 1);
-  for (let i = 0; i < m; i++) {
-    const j = closed ? (i + 1) % m : Math.min(m - 1, i + 1);
-    s[i + 1] = s[i] + Math.hypot(x[j] - x[i], z[j] - z[i]);
-  }
-  // Which way it turns, over 3 m either side: + to the right as it goes.
-  const turn = new Float64Array(m);
-  for (let i = 0; i < m; i++) {
-    const p = closed ? (i + m - 6) % m : Math.max(0, i - 6);
-    const q = closed ? (i + 6) % m : Math.min(m - 1, i + 6);
-    turn[i] = (x[i] - x[p]) * (z[q] - z[i]) - (z[i] - z[p]) * (x[q] - x[i]);
-  }
-  return { x, z, s, turn, closed, m, long: closed ? s[m] : s[m - 1] };
-}
-
 let made = null;
 function lines() {
   if (made) return made;
   const loop = lay(LOOP, true);
   const side = lay(SIDE, false);
+  const back = lay(BACK, false);
   // Every bank leans away from the way its bend goes.
-  const banks = ON_LOOP.filter((f) => f.kind === 'bank').map((f) => {
+  const leaning = (line, on) => on.filter((f) => f.kind === 'bank').map((f) => {
     let sum = 0;
-    for (let i = 0; i < loop.m; i++) if (loop.s[i] >= f.s && loop.s[i] <= f.to) sum += loop.turn[i];
+    for (let i = 0; i < line.m; i++) if (line.s[i] >= f.s && line.s[i] <= f.to) sum += line.turn[i];
     return { ...f, side: sum > 0 ? -1 : 1 };
   });
-  Object.assign(loop, { half: HALF, on: ON_LOOP.filter((f) => f.kind !== 'bank'), banks });
+  Object.assign(loop, { half: HALF, on: ON_LOOP.filter((f) => f.kind !== 'bank'), banks: leaning(loop, ON_LOOP) });
   Object.assign(side, { half: HALF_SIDE, on: ON_SIDE, banks: [] });
-  // Which half metres of either line are near a square of CELL m: those a spot in it can lie on or beside.
-  const box = [Infinity, Infinity, -Infinity, -Infinity];
-  for (const l of [loop, side]) {
-    for (let i = 0; i < l.m; i++) {
-      box[0] = Math.min(box[0], l.x[i] - REACH);
-      box[1] = Math.min(box[1], l.z[i] - REACH);
-      box[2] = Math.max(box[2], l.x[i] + REACH);
-      box[3] = Math.max(box[3], l.z[i] + REACH);
-    }
-  }
-  const nx = Math.ceil((box[2] - box[0]) / CELL);
-  const nz = Math.ceil((box[3] - box[1]) / CELL);
-  for (const l of [loop, side]) {
-    l.cells = new Array(nx * nz).fill(null);
-    for (let i = 0; i < (l.closed ? l.m : l.m - 1); i++) {
-      const ax = (l.x[i] - box[0]) / CELL, az = (l.z[i] - box[1]) / CELL, r = (REACH + 0.6) / CELL;
-      for (let c = Math.max(0, Math.floor(ax - r)); c <= Math.min(nx - 1, Math.floor(ax + r)); c++) {
-        for (let d = Math.max(0, Math.floor(az - r)); d <= Math.min(nz - 1, Math.floor(az + r)); d++) (l.cells[d * nx + c] ??= []).push(i);
-      }
-    }
-    // The gate's half metres and the last ones are neighbours: put in one row.
-    if (l.closed) for (const list of l.cells) {
-      if (!list || list[0] > 60 || list[list.length - 1] < l.m - 60) continue;
-      const cut = list.findIndex((i, k) => k > 0 && i - list[k - 1] > 60);
-      if (cut > 0) list.push(...list.splice(0, cut));
-    }
-  }
+  Object.assign(back, { half: HALF_BACK, on: ON_BACK.filter((f) => f.kind !== 'bank'), banks: leaning(back, ON_BACK) });
   const [x, z, dx, dz] = pointOf(loop, START_DECK.s);
   const deck = { x: x - dz * START_DECK.t, z: z + dx * START_DECK.t, dx, dz };
-  return (made = { loop, side, box, nx, nz, deck });
+  return (made = { loop, side, back, grid: gridOf([loop, side, back]), deck });
 }
 
 /** How high the start's deck stands at (x, z), 0 beside it. */
@@ -188,10 +134,6 @@ function deckLift(x, z) {
   if (v > wide / 2 || v < -wide / 2 - ramp) return 0;
   return v > -wide / 2 ? h : (h * (v + wide / 2 + ramp)) / ramp;
 }
-
-/** Metres from its middle that any of it reaches. */
-const REACH = 5.6;
-const CELL = 4;
 
 /** How high the earth stands in the middle at `s` (m), without the banks, and whether planks lie on it (their height, and half their width). */
 function along(line, s, out) {
@@ -281,46 +223,6 @@ function across(line, s, t, planks) {
   return y;
 }
 
-/** What `find` found: how far along the line (m), how far to its right (m), and the lift there. */
-const HIT = { s: 0, t: 0 };
-
-/** Calls `each(line, s, t)` for the nearest spot of every stretch of either line that passes (x, z). */
-function near(x, z, each) {
-  const w = lines();
-  const { box } = w;
-  const c = Math.floor((x - box[0]) / CELL) + Math.floor((z - box[1]) / CELL) * w.nx;
-  for (const l of [w.loop, w.side]) {
-    const list = l.cells[c];
-    if (!list) continue;
-    let best = REACH * REACH;
-    let s = -1;
-    let t = 0;
-    let last = list[0];
-    for (let q = 0; q <= list.length; q++) {
-      const i = q < list.length ? list[q] : -1000;
-      if (Math.abs(i - last) > 40 && !(last > l.m - 3 && i < 3 && i >= 0)) { // another stretch of it, metres further along
-        if (s >= 0) each(l, s, t);
-        best = REACH * REACH;
-        s = -1;
-      }
-      if (i < 0) break;
-      last = i;
-      const j = i + 1 === l.m ? 0 : i + 1;
-      const dx = l.x[j] - l.x[i], dz = l.z[j] - l.z[i];
-      const len2 = dx * dx + dz * dz;
-      let f = ((x - l.x[i]) * dx + (z - l.z[i]) * dz) / len2;
-      f = f < 0 ? 0 : f > 1 ? 1 : f;
-      const ox = x - l.x[i] - dx * f, oz = z - l.z[i] - dz * f;
-      const d2 = ox * ox + oz * oz;
-      if (d2 < best) {
-        best = d2;
-        s = l.s[i] + (l.s[i + 1] - l.s[i]) * f;
-        t = Math.sqrt(d2) * (dx * oz - dz * ox > 0 ? 1 : -1); // + to its right as it goes (z runs south)
-      }
-    }
-  }
-}
-
 let most = 0;
 let timber = true;
 const higher = (line, s, t) => {
@@ -333,9 +235,8 @@ export function trailLift(x, z) {
   if (x < -404 || x > -268 || z < -122 || z > 32) return 0; // (the quick no, for the whole of the village: checked by trail.test.mjs)
   most = 0;
   timber = true;
-  near(x, z, higher);
-  const deck = deckLift(x, z);
-  return deck > most ? deck : most;
+  near(lines().grid, x, z, higher);
+  return Math.max(most, deckLift(x, z), landLift(x, z));
 }
 
 /** The same without its timber: the earth as it is drawn, under the planks. */
@@ -343,63 +244,52 @@ export function earthLift(x, z) {
   if (x < -404 || x > -268 || z < -122 || z > 32) return 0;
   most = 0;
   timber = false;
-  near(x, z, higher);
-  return most;
+  near(lines().grid, x, z, higher);
+  return Math.max(most, landLift(x, z));
 }
 
 /**
- * What of the track is at (x, z), or null: `line` ('loop' or 'side'), `s` m along it, `t` m to the right of its middle,
+ * What of the track is at (x, z), or null: `line` ('loop', 'side', 'back' or 'land'), `s` m along it, `t` m to the right of its middle,
  * `on`: 'planks', 'mud' (the wet dip), 'earth' (where it is ridden) or null (its shoulders).
  */
 export function trailAt(x, z) {
   if (x < -404 || x > -268 || z < -122 || z > 32) return null;
   let found = null;
-  near(x, z, (line, s, t) => {
+  near(lines().grid, x, z, (line, s, t) => {
     if (found && Math.abs(found.t) / found.half <= Math.abs(t) / line.half) return;
     along(line, s, A);
     bankAt(line, s, B);
     const out = B.k > 0 && t * B.side > 0 ? OUT * Math.min(1, B.k * 2) : 0;
     const on = A.deck > 0 && Math.abs(t) <= A.half ? 'planks' : Math.abs(t) > line.half + out + 0.1 ? null : A.wet > 0.5 ? 'mud' : 'earth';
-    found = { line: line === made.loop ? 'loop' : 'side', s, t, on, half: line.half };
+    found = { line: line === made.loop ? 'loop' : line === made.side ? 'side' : 'back', s, t, on, half: line.half };
   });
-  return found;
-}
-
-/** The spot `s` m along a line and the way it goes there. */
-function pointOf(l, s) {
-  if (l.closed) s = ((s % l.long) + l.long) % l.long;
-  else s = Math.max(0, Math.min(l.long - 1e-6, s));
-  let i = Math.min(l.m - 1, Math.floor((s / l.long) * l.m));
-  while (i > 0 && l.s[i] > s) i--;
-  while (i < l.m - 1 && l.s[i + 1] <= s) i++;
-  const j = l.closed ? (i + 1) % l.m : Math.min(l.m - 1, i + 1);
-  const f = (s - l.s[i]) / (l.s[i + 1] - l.s[i] || 1);
-  const d = Math.hypot(l.x[j] - l.x[i], l.z[j] - l.z[i]) || 1;
-  return [l.x[i] + (l.x[j] - l.x[i]) * f, l.z[i] + (l.z[j] - l.z[i]) * f, (l.x[j] - l.x[i]) / d, (l.z[j] - l.z[i]) / d];
+  return landSpot(x, z) ?? found;
 }
 
 /** The start's deck: its middle, and the way the loop goes beside it. */
 export const startDeck = () => ({ ...lines().deck });
 
-/** A line's own points for whoever draws it, sets things along it or rides it: { long, closed, at(s): [x, z, dx, dz] }. */
+/** A line's own points for whoever draws it, sets things along it or rides it: { long, closed, at(s): [x, z, dx, dz] }. 'land': the big ramp's landing. */
 export function trailLine(name) {
+  if (name === 'land') return landWay();
   const l = lines()[name];
   return { long: l.long, closed: l.closed, half: l.half, at: (s) => pointOf(l, s), bank: (s) => (bankAt(l, s, B), B.k * B.side), banks: l.banks };
 }
 
 /**
  * The way along the track from one spot on it to another ([x, z] each), as it is ridden: for the maps. On the bikes' own
- * line: along that and then the loop. `either`: the other way round when that is shorter (to the start, before a run).
+ * line or the way back: along that and then the loop. `either`: the other way round when that is shorter (to the start, before a run).
  */
 export function alongTrail(from, to, either = false) {
-  const { loop, side } = lines();
+  const { loop, side, back: home } = lines();
   const line = [from];
   let a = trailAt(from[0], from[1]);
   const b = trailAt(to[0], to[1]);
   if (!a || b?.line !== 'loop') return [from, to];
-  if (a.line === 'side') {
-    for (let s = Math.ceil(a.s); s < side.long; s += 2) line.push(pointOf(side, s).slice(0, 2));
-    const [x, z] = pointOf(side, side.long - 0.01);
+  if (a.line !== 'loop') {
+    const own = a.line === 'side' ? side : home;
+    for (let s = a.line === 'land' ? 0 : Math.ceil(a.s); s < own.long; s += 2) line.push(pointOf(own, s).slice(0, 2));
+    const [x, z] = pointOf(own, own.long - 0.01);
     a = { s: loopAt(x, z) };
   }
   const on = (b.s - a.s + loop.long) % loop.long;
@@ -421,10 +311,11 @@ function loopAt(x, z) {
   return at;
 }
 
-/** Rounds [x, z, r] that cover both lines and the start's deck: nothing grows or lies in them. */
+/** Rounds [x, z, r] that cover its lines, the start's deck and the big ramp's landing: nothing grows or lies in them. */
 export function keptClear() {
-  const { loop, side, deck } = lines();
+  const { loop, side, back, deck } = lines();
   const out = [[deck.x, deck.z, 4.2], [QUAD_STAND.x, QUAD_STAND.z, QUAD_STAND.r]];
-  for (const [l, r] of [[loop, 3.4], [side, 1.6]]) for (let s = 0; s < l.long; s += r) out.push([...pointOf(l, s).slice(0, 2), r]);
+  for (const [l, r] of [[loop, 3.4], [side, 1.6], [back, 1.8]]) for (let s = 0; s < l.long; s += r) out.push([...pointOf(l, s).slice(0, 2), r]);
+  out.push(...landRounds());
   return out;
 }

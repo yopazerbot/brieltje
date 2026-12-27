@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import * as THREE from 'three';
 import { makeTerrain } from '../../shared/terrain.mjs';
+import { landLift } from '../../shared/bigRamp.mjs';
 import { trailLine } from '../../shared/trail.mjs';
 
 const code = readFileSync(new URL('./lampBeam.ts', import.meta.url), 'utf8').replace(/^import .*$/gm, '').replace(/^export /gm, '');
@@ -15,6 +16,8 @@ const place = (s) => {
   return { x, z, y: terrain.height(x, z), m: new THREE.Matrix4().makeRotationY(Math.atan2(-dx, -dz)).setPosition(x, terrain.height(x, z), z), way: [dx, dz] };
 };
 
+const walled = (x, z) => [-0.4, 0, 0.4].some((a) => [-0.4, 0, 0.4].some((b) => landLift(x + a, z + b) > 0));
+
 test('round the whole track it lies on the ground, from the bumper on', () => {
   const beam = new LampBeam(new THREE.MeshBasicMaterial(), 7, 17, (x, z) => terrain.height(x, z));
   let off = 0, sum = 0, n = 0;
@@ -23,6 +26,7 @@ test('round the whole track it lies on the ground, from the bumper on', () => {
     beam.lay(m, 1.05, 1);
     const p = beam.mesh.geometry.attributes.position.array;
     for (let i = 0; i < p.length; i += 3) {
+      if (walled(p[i] + x, p[i + 2] + z)) continue; // (against the big landing's upright logs it climbs them)
       const e = Math.abs(p[i + 1] + y - 0.05 - terrain.height(p[i] + x, p[i + 2] + z));
       off = Math.max(off, e);
       sum += e;

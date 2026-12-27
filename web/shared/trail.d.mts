@@ -16,7 +16,7 @@ export interface TrailFeature {
 
 /** A spot of the track: how far along its line, how far to the right of its middle (m), and what is there. */
 export interface TrailSpot {
-  line: 'loop' | 'side';
+  line: 'loop' | 'side' | 'back' | 'land';
   s: number;
   t: number;
   on: 'planks' | 'mud' | 'earth' | null;
@@ -38,15 +38,17 @@ export interface TrailLine {
 
 export const HALF: number;
 export const HALF_SIDE: number;
+export const HALF_BACK: number;
 export const ON_LOOP: TrailFeature[];
 export const ON_SIDE: TrailFeature[];
+export const ON_BACK: TrailFeature[];
 export const START_DECK: { s: number; t: number; long: number; wide: number; h: number; ramp: number };
 export const QUAD_STAND: { x: number; z: number; r: number; yaw: number; at: [number, number][] };
 export function startDeck(): { x: number; z: number; dx: number; dz: number };
 export function trailLift(x: number, z: number): number;
 export function earthLift(x: number, z: number): number;
 export function trailAt(x: number, z: number): TrailSpot | null;
-export function trailLine(name: 'loop' | 'side'): TrailLine;
+export function trailLine(name: 'loop' | 'side' | 'back' | 'land'): TrailLine;
 /** The way along the track between two spots on it ([x, z]), as it is ridden; `either`: the other way round when shorter */
 export function alongTrail(from: [number, number], to: [number, number], either?: boolean): [number, number][];
 /** Rounds [x, z, r] that cover both lines and the start's deck */
