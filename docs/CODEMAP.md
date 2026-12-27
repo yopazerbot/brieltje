@@ -136,6 +136,8 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/net/scopeGlint.ts`: From here on (m) a sniper's scope that is on you catches the light, a fair warning.
 - `web/src/net/seeThrough.test.mjs`: Who is drawn as a thin screen, for a camera behind you (src/net/seeThrough.ts).
 - `web/src/net/seeThrough.ts`: Who stands between the camera and you, or right before the camera, is drawn as a thin screen (25 Dec 2026): filmed from behind, a friend at your back in...
+- `web/src/net/serverTime.test.mjs`: The clock all players share, on a page that was busy as it joined (src/net/serverTime.ts).
+- `web/src/net/serverTime.ts`: The clock all players share, as this page knows it: what walks and drives by it (villagers, traffic, cats, horses out in the meadows) is worked out from the...
 - `web/src/net/stairs.test.mjs`: Feet on stairs (net/stairs.ts): the risers found where they are, strides of whole treads, landings with the foot on its tread.
 - `web/src/net/stairs.ts`: Feet on stairs and kerbs (Yoshi, 25 Dec 2026: "proper leg movement at all speeds and all movements").
 - `web/src/net/steps.test.mjs`: As the bundler does: a module without its ending.
@@ -1303,6 +1305,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/server/paths.mjs`: A request path as a file name (server.mjs serveFile).
 - `web/server/paths.test.mjs`: Tests for paths, e.g. "a request path with a broken %-escape is no file: null (the server answers 400, without a log line)".
 - `web/server/pgPool.test.mjs`: The database's pool had no listener for its 'error' (an idle connection the database or the network dropped: that error, unheard, ends the whole process)...
+- `web/server/pingTime.test.mjs`: Every ping says the server's time: a page that read its welcome late puts its clock right by it (src/net/serverTime.ts).
 - `web/server/playerLimit.test.mjs`: The load never refuses here: this test's own process is busy while it runs (the load's own test: capacity.test.mjs).
 - `web/server/police.mjs`: The village police on the server (shared/police.mjs has the numbers and the officer's brain; Yoshi, 12 Dec 2026: "I want some kind of a police system so...
 - `web/server/police.test.mjs`: The village police (server/police.mjs, shared/police.mjs): heat from what the server itself decided a player did, officers that come for the wanted player...
