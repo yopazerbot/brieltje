@@ -23,6 +23,7 @@ import { CHURCH_FLOOR, CHURCH_SWITCH, toMap } from '../../web/shared/churchParty
 import { atStall, BEFORE } from '../../web/shared/marketPeople.mjs';
 import { BOARDS, DRUMS, KEYBOARDS, KICKERS, POOLS, SWITCHES, throwSpot } from '../../web/shared/toyPlaces.mjs';
 import { makeCourse } from '../../web/shared/jumping.mjs';
+import { onRun, PLATFORM, runWay } from '../../web/shared/bigRamp.mjs';
 import { launch, options, startGame } from './cdp.mjs';
 import { SAID, told, WATCH } from './places.mjs';
 import { show } from './spirit_show.mjs';
@@ -172,6 +173,9 @@ try {
     await step('to the mountain bikes', beside(`briel.bikes.bikes.find((k) => k.id === 'track1')`, 1), 3000);
     await step('on a mountain bike', use, 3000);
     await step('riding it', 'briel.hold({ throttle: 1 });', 4000);
+    const [top, way] = [onRun(1), runWay()];
+    await step('up on the big ramp', `briel.hold({}); const k = briel.bikes.byId.get('track1'), y = briel.world.baseGround + ${PLATFORM.y}; k.x = ${top[0]}; k.z = ${top[1]}; k.y = y; k.yaw = ${Math.atan2(-way[0], -way[1])}; k.speed = 0; k.springs?.rest();`, 4000);
+    await step('off it, through the air', 'briel.hold({ throttle: 1 });', 9000);
     await step('off it', use, 2500);
   }
   if (parts.includes('guns')) {

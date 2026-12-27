@@ -1,11 +1,11 @@
 // Rides the track in the woods (web/shared/trail.mjs) in a fresh browser with a bike or a quad: a driver in the page steers
 // along the loop, frame by frame through the vehicle's own code, at three speeds (a child's, an easy one, as fast as it
-// goes) and the bikes' own line once. Says for each: the time round, how far off the middle it came, what it hit, every
+// goes), the bikes' own line and the way back from the big ramp (the ramp itself: ramp_ride.mjs). Says for each: the time round, how far off the middle it came, what it hit, every
 // flight and landing. Fails when it stands still, leaves the track or hits something.
 //
 //   node tools/dev/trail_ride.mjs --url http://localhost:5480/ --port 15830 [--with bike|quad] [--quality low] [--out dir]
 //
-// --only ground: every half metre of both lines, at the middle and near both edges: the page's ground, the server's height
+// --only ground: every half metre of its lines and the big ramp's landing, at the middle and near both edges: the page's ground, the server's height
 // (shared/terrain.mjs) and the earth as it is drawn, against each other.
 //
 // With --out also pictures of a real ride (from behind, as you play) at the jumps, the banks and the bikes' own line.
@@ -24,7 +24,7 @@ try {
   await b.waitFor(`briel.village()==='ready'`, 90000);
   await b.sleep(1000);
   const quad = o.with === 'quad';
-  await b.evaluate(`window.__t = { loop: ${JSON.stringify(pts('loop'))}, side: ${JSON.stringify(pts('side'))} };
+  await b.evaluate(`window.__t = { loop: ${JSON.stringify(pts('loop'))}, side: ${JSON.stringify(pts('side'))}, back: ${JSON.stringify(pts('back'))} };
   // The driver: where along the line it is, and what it does with the bars, the throttle and the brake.
   window.__drive = (line, s, k, v, top) => {
     const L = __t[line], n = L.p.length, at = (d) => { let i = Math.round(d * 2); i = L.closed ? ((i % n) + n) % n : Math.max(0, Math.min(n - 1, i)); return L.p[i]; };
@@ -46,7 +46,7 @@ try {
   };`);
   if (o.only === 'ground') {
     const terrain = makeTerrain(JSON.parse(readFileSync(new URL('../../web/shared/terrain.json', import.meta.url), 'utf8')));
-    for (const name of ['loop', 'side']) {
+    for (const name of ['loop', 'side', 'back', 'land']) {
       const l = trailLine(name), spots = [];
       for (let s = 0; s < l.long; s += 0.5) for (const t of [0, -l.half * 0.8, l.half * 0.8]) { const [x, z, dx, dz] = l.at(s), p = [x - dz * t, z + dx * t]; spots.push([...p, terrain.height(...p) - 0.1, s, trailAt(...p)?.on ?? null]); }
       const seen = JSON.parse(await b.evaluate(`JSON.stringify(${JSON.stringify(spots.map((p) => p.slice(0, 3)))}.map(([x, z, y]) => briel.world.groundAt(x, z, y + 0.4, 0.3).y))`));
@@ -71,7 +71,7 @@ try {
     ${quad ? 'k.vx = k.vz = k.turn = k.vy = k.pedal = 0; k.air = false; k.fresh = true;' : "if (briel.bikes.mounted !== 'track1') briel.getOnBike('track1');"}
     let vy = 0;
     const dt = 1 / 60; let s = ${from}, t = 0, far = 0, hits = [], still = 0, air = 0, from = 0, flights = [], most = 0, went = 0, worst = 0, low = 1e9;
-    const need = ${line === 'loop' ? '__t.loop.long' : '__t.side.long - 3 - ' + from};
+    const need = ${line === 'loop' ? '__t.loop.long' : `__t.${line}.long - 3 - ${from}`};
     while (went < need && t < 400) {
       const v = ${quad ? 'k.speed' : 'k.speed'};
       const d = __drive('${line}', s, k, v, ${top});
@@ -90,7 +90,7 @@ try {
     }
     return { done: went >= need, s: +s.toFixed(1), time: +t.toFixed(1), off: +far.toFixed(2), at: +worst.toFixed(0), top: +most.toFixed(1), slowest: +low.toFixed(1), hits: hits.slice(0, 8), flights };
   })())`).then((r) => JSON.parse(r));
-  if (!o.only || o.only === 'runs') for (const [line, from, top] of [['loop', 0, 4.2], ['loop', 0, 7], ['loop', 0, 99], ...(quad ? [] : [['side', 1, 5], ['side', 1, 99]])]) {
+  if (!o.only || o.only === 'runs') for (const [line, from, top] of [['loop', 0, 4.2], ['loop', 0, 7], ['loop', 0, 99], ...(quad ? [] : [['side', 1, 5], ['side', 1, 99], ['back', 1, 5], ['back', 1, 99]])]) {
     const r = await run(line, from, top);
     console.log(line, top === 99 ? 'flat out' : `${top} m/s`, JSON.stringify(r));
     if (!r.done || r.off > 2.3 || r.hits.length) failed = true;

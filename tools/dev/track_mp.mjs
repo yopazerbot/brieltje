@@ -4,12 +4,16 @@
 // frame, both ends of the ride at the same spot on both pages, no health lost by a landing, and one speed for the quad
 // that the server takes (its page and the server's copy never drift apart).
 //   node tools/dev/track_mp.mjs --url http://localhost:8810/ --ports 15832,15833 [--out <folder>]
+//
+// With --only ramp the big ramp instead (web/shared/bigRamp.mjs): Bas rides up the boardwalk, over the lip and back to the
+// start while Ann watches; then she walks up on foot, he sees her up there, and she walks off the lip: that costs health.
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { climbLine, climbTop, LAND_TO, LIP, onRun, PLATFORM, runTop, runWay } from '../../web/shared/bigRamp.mjs';
 import { trailLine } from '../../web/shared/trail.mjs';
 import { landed, launch, localOnly, options } from './cdp.mjs';
 
-const o = options({ url: 'http://localhost:8810/', ports: '15832,15833', out: '' });
+const o = options({ url: 'http://localhost:8810/', ports: '15832,15833', out: '', only: '' });
 localOnly(o.url, '--url'); // two players join and ride: a throwaway server on this computer only
 if (o.out) mkdirSync(o.out, { recursive: true });
 const [pa, pb] = o.ports.split(',').map(Number);
@@ -31,6 +35,7 @@ async function player(port, name) {
     const n = document.querySelector('#nick'); n.value = '${name}'; n.dispatchEvent(new Event('input', { bubbles: true }));
     document.querySelector('[data-mp=multi]').click();
     const age = document.querySelector('#mp-age'); if (!age.checked) age.click();
+    if (${o.only === 'ramp'}) document.querySelector('#mode-start [data-play=action]').click(); // (only whoever is armed has health to lose by a fall)
     document.querySelector('#choose-kbm').click();
   })()`, false);
   await b.waitFor('!!window.briel', 60000);
@@ -71,7 +76,7 @@ try {
   // Both walk there, straight, at 4.2 m/s: about a minute and a half. (Put there at once, the server only follows at a run,
   // and slower still: a page that stands still tells it little.)
   const stand = (b, x, z) => b.evaluate(`(async () => { const p = briel.player, t0 = performance.now(); let last = t0;
-    while (last - t0 < 150000) { await new Promise((r) => requestAnimationFrame(r)); const now = performance.now(), dt = Math.min(0.4, (now - last) / 1000), d = Math.hypot(${x} - p.x, ${z} - p.z); last = now; if (d < 0.02) break;
+    while (last - t0 < 260000) { await new Promise((r) => requestAnimationFrame(r)); const now = performance.now(), dt = Math.min(0.4, (now - last) / 1000), d = Math.hypot(${x} - p.x, ${z} - p.z); last = now; if (d < 0.02) break;
       const s = Math.min(d, 4.2 * dt), nx = p.x + (${x} - p.x) / d * s, nz = p.z + (${z} - p.z) / d * s; p.place(nx, nz, briel.world.groundAt(nx, nz, 60, 0).y, Math.atan2(p.x - ${x}, p.z - ${z}), -0.1); } })()`, true);
   // From the church, where new players start, it is a kilometre over the roofs: through the portal to the house first.
   // (First the drop at its start place: until that begins a page stands by the house, and a trip asked in the air does nothing.)
@@ -85,6 +90,94 @@ try {
     }
   }));
   console.log('  from', JSON.stringify([await read(ann, '[briel.player.x, briel.player.z]'), await read(bas, '[briel.player.x, briel.player.z]')]));
+  if (o.only === 'ramp') await ramp(stand);
+  else await track(stand);
+} catch (e) {
+  ok('the check ran to its end', false, String(e.message).slice(0, 300));
+  await shot(ann, 'x_ann').catch(() => {}); await shot(bas, 'x_bas').catch(() => {});
+} finally { ann.close(); bas.close(); }
+console.log(failed ? `${failed} FAILED` : 'passed');
+process.exitCode = failed ? 1 : 0;
+
+/** Bas over the big ramp by bike, Ann up it on foot. */
+async function ramp(stand) {
+  const list = (n, at) => JSON.stringify(Array.from({ length: n }, (_, i) => at(i).map((v) => +v.toFixed(2))));
+  const climb = climbLine(), back = trailLine('back');
+  const [P, D] = [onRun(0), runWay()];
+  const UP = list(Math.floor(climb.long), (i) => [...climb.at(i).slice(0, 2), climbTop(i)]);
+  const DOWN = list(Math.floor(LIP), (i) => [...onRun(i + 1), runTop(i + 1)]); // (its back rail keeps who walks a step from the very edge)
+  const HOME = list(Math.floor(back.long), (i) => back.at(i).slice(0, 2));
+  const bike = "briel.bikes.byId.get('track1')";
+  const k = await read(bas, `(({ x, z }) => ({ x, z }))(${bike})`);
+  await Promise.all([stand(bas, k.x + 0.8, k.z), stand(ann, -328, -104)]);
+  const t1 = Date.now();
+  while (Date.now() - t1 < 60000 && (await bas.evaluate("briel.bikes.mounted ?? ''")) !== 'track1') {
+    await bas.evaluate("briel.getOnBike('track1')", false);
+    await bas.sleep(2500);
+  }
+  ok('Bas rides a mountain bike', (await bas.evaluate("briel.bikes.mounted ?? ''")) === 'track1');
+  const hp = [await ann.evaluate('briel.combat.hp'), await bas.evaluate('briel.combat.hp')];
+  // On both pages, every frame: the bike's height over the flat ground, how far along the run it is, and its speed on screen.
+  for (const b of [ann, bas]) await b.evaluate(`(() => { window.__r = { top: 0, over: 0, far: 0, step: 0, n: 0, under: 0 }; let last = null, t0 = 0;
+    const look = (t) => { const k = ${bike}; if (k.rider) { const u = (k.x - ${P[0]}) * ${D[0]} + (k.z - ${P[1]}) * ${D[1]}, v = -(k.x - ${P[0]}) * ${D[1]} + (k.z - ${P[1]}) * ${D[0]}, y = k.y - briel.world.baseGround;
+        __r.top = Math.max(__r.top, y); if (Math.abs(v) < 2 && u > ${LIP} && u < ${LAND_TO}) { __r.over = Math.max(__r.over, y); if (y > 3.4) __r.far = Math.max(__r.far, u); }
+        if (last && t - t0 < 60) __r.step = Math.max(__r.step, Math.hypot(k.x - last[0], k.y - last[2], k.z - last[1]) / ((t - t0) / 1000)); last = [k.x, k.z, k.y]; t0 = t; __r.n++; }
+      requestAnimationFrame(look); }; requestAnimationFrame(look); })()`, false);
+  // The driver: off the rack onto the deck, up along the boardwalk, down the run, home. Where it is it reads from its place.
+  await bas.evaluate(`(() => { const UP = ${UP}, HOME = ${HOME}; window.__leg = 0; window.__stood = performance.now(); window.__back = 0;
+    const near = (L, k) => { let e = 1e9, at = 0; L.forEach((p, i) => { const d = Math.hypot(p[0] - k.x, p[1] - k.z); if (d < e) [e, at] = [d, i]; }); return [at, e]; };
+    window.__keys = (k) => { const u = (k.x - ${P[0]}) * ${D[0]} + (k.z - ${P[1]}) * ${D[1]}, y = k.y - briel.world.baseGround, now = performance.now();
+      if (Math.abs(k.speed) > 0.3) window.__stood = now;
+      if (now - __stood > 2500 && __leg < 3) { window.__back = now + 1500; window.__stood = now + 1500; }
+      if (now < window.__back) return { throttle: 0, brake: 1, steer: 0, handbrake: false };
+      if (__leg === 0 && y > ${PLATFORM.y} - 0.1 && u > 1.2 && u < ${PLATFORM.long}) window.__leg = 1;
+      if (__leg === 1 && u > ${LAND_TO} - 5) window.__leg = 2;
+      const L = __leg === 0 ? UP : HOME, [i] = near(L, k);
+      if (__leg === 2 && i > HOME.length - 6) window.__leg = 3;
+      if (__leg === 3) return { throttle: 0, brake: 1, steer: 0, handbrake: true };
+      const p = __leg === 1 ? [k.x + ${D[0]}, k.z + ${D[1]}] : L[Math.min(L.length - 1, i + 3)], w = Math.atan2(k.x - p[0], k.z - p[1]) - k.yaw;
+      return { throttle: __leg === 2 && k.speed > 5.5 ? 0 : 1, brake: __leg === 2 && k.speed > 6.5 ? 0.8 : 0, steer: Math.max(-1, Math.min(1, -2.6 * Math.atan2(Math.sin(w), Math.cos(w)))), handbrake: false }; };
+  })()`, false);
+  await bas.waitFor('window.__leg === 1', 90000);
+  await shot(bas, 'r1_bas_platform'); await shot(ann, 'r1_ann_sees');
+  await bas.waitFor('window.__leg === 2', 30000);
+  await shot(ann, 'r2_ann_after');
+  await bas.waitFor('window.__leg === 3', 60000);
+  await bas.sleep(3500);
+  const [saw, his] = [await read(ann, '__r'), await read(bas, '__r')];
+  ok('Bas is up on the platform on both pages', Math.abs(his.top - PLATFORM.y) < 0.1 && Math.abs(saw.top - his.top) < 0.1, JSON.stringify([his, saw]));
+  ok('he comes over the lip as high on both', his.over > 5 && Math.abs(saw.over - his.over) < 0.3, `${his.over.toFixed(2)} m on his own page, ${saw.over.toFixed(2)} on hers`);
+  ok('and as far', his.far > LIP + 8 && Math.abs(saw.far - his.far) < 1.5, `${(his.far - LIP).toFixed(1)} and ${(saw.far - LIP).toFixed(1)} m past the lip still as high as it`);
+  ok('and he never leaps', saw.step < 30, `${saw.step.toFixed(1)} m/s at most between two frames`);
+  const at = await Promise.all([ann, bas].map((b) => read(b, `[${bike}.x, ${bike}.y, ${bike}.z]`)));
+  ok('the bike ends at one place on both pages', Math.hypot(at[0][0] - at[1][0], at[0][1] - at[1][1], at[0][2] - at[1][2]) < 0.4, JSON.stringify(at));
+  ok('the landing cost him no health', (await bas.evaluate('briel.combat.hp')) === hp[1]);
+  // Ann goes up on foot, along the boardwalk's middle, her feet on its planks.
+  const walk = (points, pace = 4) => ann.evaluate(`(async () => { const p = briel.player, L = ${points}; let last = performance.now(), i = 0;
+    while (i < L.length && i < 1e5) { await new Promise((r) => requestAnimationFrame(r)); const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000); last = now;
+      const d = Math.hypot(L[i][0] - p.x, L[i][1] - p.z); if (d < 0.1) { i++; continue; }
+      const s = Math.min(d, ${pace} * dt), nx = p.x + (L[i][0] - p.x) / d * s, nz = p.z + (L[i][1] - p.z) / d * s; p.place(nx, nz, briel.world.groundAt(nx, nz, p.feet + 0.3, 0.3).y, Math.atan2(p.x - L[i][0], p.z - L[i][1]), -0.1); } return p.feet - briel.world.baseGround; })()`, true);
+  await stand(ann, ...climb.at(0).slice(0, 2));
+  const foot = await ann.evaluate('briel.combat.hp'); // (her way here went over roofs, and off them)
+  const up = await walk(UP);
+  await ann.sleep(1500);
+  const seen = await read(bas, `(() => { const v = briel.avatars.view('${A.toLowerCase()}') ?? briel.avatars.view('${A}'); return v ? [v.at.x, v.at.y - briel.world.baseGround, v.at.z] : null; })()`);
+  ok('Ann walks up to the platform, and Bas sees her there', up > PLATFORM.y - 0.1 && !!seen && Math.abs(seen[1] - PLATFORM.y) < 0.3, `${up.toFixed(2)} m up, he sees ${JSON.stringify(seen)}`);
+  await shot(ann, 'r3_ann_up');
+  await walk(DOWN, 3.5);
+  const before = await ann.evaluate('briel.combat.hp');
+  ok('neither the way up nor the run down on foot costs her any', before >= foot, `${foot}, then ${before}`);
+  // Over the edge on her own feet, with the key held: a step at once would be no fall to the server.
+  await ann.evaluate(`(async () => { const p = briel.player, y = p.feet; p.place(p.x, p.z, p.feet, Math.atan2(-${D[0]}, -${D[1]}), 0); briel.hold({ moveY: 1 });
+    for (let t = performance.now(); performance.now() - t < 6000 && p.feet > y - 1;) await new Promise((r) => requestAnimationFrame(r)); briel.hold(null); })()`, true);
+  await ann.sleep(2500);
+  const [after, low] = [await ann.evaluate('briel.combat.hp'), await ann.evaluate('briel.player.feet - briel.world.baseGround')];
+  ok('stepping off the lip costs her health, not her life', low < 0 && after < before && after > 0, `${before} to ${after}, down at ${low.toFixed(2)} m`);
+  for (const [n, b] of [['Ann', ann], ['Bas', bas]]) { const e = await read(b, 'window.__errs'); ok(`no errors on ${n}'s page`, !e.length, e.slice(0, 3).join(' | ')); }
+}
+
+/** The first jumps: on the quad together, then Bas by mountain bike. */
+async function track(stand) {
   const q = await read(ann, `(({ x, y, z, yaw }) => ({ x, y, z, yaw }))(${quad})`);
   const [rx, rz] = [Math.cos(q.yaw), -Math.sin(q.yaw)]; // to its right
   await Promise.all([stand(ann, q.x - rx * 1.2, q.z - rz * 1.2), stand(bas, q.x + rx * 1.2, q.z + rz * 1.2)]);
@@ -148,9 +241,4 @@ try {
   const hp2 = [await ann.evaluate('briel.combat.hp'), await bas.evaluate('briel.combat.hp')];
   ok('no landing cost anyone health', hp2[0] === hp[0] && hp2[1] === hp[1], JSON.stringify([hp, hp2]));
   for (const [n, b] of [['Ann', ann], ['Bas', bas]]) { const e = await read(b, 'window.__errs'); ok(`no errors on ${n}'s page`, !e.length, e.slice(0, 3).join(' | ')); }
-} catch (e) {
-  ok('the check ran to its end', false, String(e.message).slice(0, 300));
-  await shot(ann, 'x_ann').catch(() => {}); await shot(bas, 'x_bas').catch(() => {});
-} finally { ann.close(); bas.close(); }
-console.log(failed ? `${failed} FAILED` : 'passed');
-process.exitCode = failed ? 1 : 0;
+}
