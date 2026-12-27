@@ -21,16 +21,22 @@ import { wind } from './wind';
  * and short ones once it is in a cloud, so a far cloud's edge has its billows too.
  *
  * Only what is drawn: their shadows over the land are a pattern of their own (world/cloudShadow.ts), and they thin out round the sun, which keeps shining as the shadows
- * say. Medium and up on a computer; the module is fetched by the first preset that has it. The maps hold shares of light
+ * say. On a computer only; the module is fetched by the first preset that has it. Low has them too since 27 Dec 2026, painted
+ * at a quarter of the pace: a clear gradient over half the screen gave Low away more than anything else. On a weak built-in chip
+ * they take 0.1 ms of a picture's 7.5. The maps hold shares of light
  * (8 bits), not light itself, so nothing here can run over in a half-float picture.
  */
 
 /** Tiles along each side of the map. */
 const TILES = 8;
-/** The map's side in pixels: Medium's, and High's and Ultra's. */
-const SIZE = { medium: 1024, high: 1536 };
+/** How much is spent on them: Low's, Medium's, and High's and Ultra's */
+export type CloudCare = 'low' | 'medium' | 'high';
+/** The map's side in pixels. Low has Medium's: a page that comes down to it keeps its sky. */
+const SIZE = { low: 1024, medium: 1024, high: 1536 };
+/** Frames for a tile, once the first two maps are there: on Low a map takes about four seconds, some 40 m of wind. */
+const PACE = { low: 4, medium: 1, high: 1 };
 /** Steps a ray may take at most, and how long a short one is beside a long one. */
-const MARCH = { medium: { STEPS: 72, SHORT: '0.24' }, high: { STEPS: 110, SHORT: '0.16' } };
+const MARCH = { medium: { STEPS: 72, SHORT: '0.24' }, high: { STEPS: 110, SHORT: '0.16' } }; // (Low's are Medium's: the same shader)
 /** Milliseconds a frame for making the noise. */
 const BUDGET = 3;
 /** Seconds for the clouds to come up once the first maps are there. */
@@ -180,6 +186,8 @@ export class Clouds {
   /** The maps: the two shown, and the one being painted */
   private maps: THREE.WebGLRenderTarget[] = [];
   private tile = 0;
+  /** Frames since the last tile */
+  private waited = 0;
   private done = 0;
   private come = 0;
   private quad: FullScreenQuad | null = null;
@@ -200,11 +208,11 @@ export class Clouds {
   drop(): void {
     for (const m of this.maps) m.dispose();
     this.maps = [];
-    this.tile = this.done = this.come = 0;
+    this.tile = this.waited = this.done = this.come = 0;
   }
 
   /** Paints a tile and hands the sky its maps. `amount` 0 to 1: how much of the clouds the mood has (0: nothing is done). */
-  update(dt: number, sky: Sky, big: boolean, amount: number, light: { sun: THREE.Color; sky: THREE.Color; dir: THREE.Vector3 }): void {
+  update(dt: number, sky: Sky, care: CloudCare, amount: number, light: { sun: THREE.Color; sky: THREE.Color; dir: THREE.Vector3 }): void {
     if (this.making) {
       const end = performance.now() + BUDGET;
       while (performance.now() < end) {
@@ -227,15 +235,16 @@ export class Clouds {
     // About 9 m/s up there in the sunny day's breeze, in km.
     this.at.addScaledVector(wind.dir.value, -wind.speed.value * dt * 0.009);
     if (amount <= 0) return sky.noFair();
-    const size = big ? SIZE.high : SIZE.medium;
+    const size = SIZE[care];
     if (this.maps[0]?.width !== size) {
       this.drop();
       for (let i = 0; i < 3; i++) this.maps.push(new THREE.WebGLRenderTarget(size, size, { depthBuffer: false, magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, generateMipmaps: false }));
     }
-    this.paint(size, light.dir);
+    const pace = this.done < 2 ? 1 : PACE[care];
+    if (++this.waited >= pace) (this.waited = 0), this.paint(size, light.dir);
     if (this.done < 2) return sky.noFair();
     this.come = Math.min(1, this.come + dt / COME);
-    sky.setFair(this.maps[0].texture, this.maps[1].texture, this.tile / (TILES * TILES), amount * this.come, light.sun, light.sky, light.dir);
+    sky.setFair(this.maps[0].texture, this.maps[1].texture, (this.tile + this.waited / pace) / (TILES * TILES), amount * this.come, light.sun, light.sky, light.dir);
   }
 
   private paint(size: number, dir: THREE.Vector3): void {

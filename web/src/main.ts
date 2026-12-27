@@ -7285,7 +7285,7 @@ async function autoDetect(again = false): Promise<void> {
  */
 const firstCompile = environmentReady.then(() => {
   const { sky } = environment;
-  if (!phone && quality !== 'low') sky?.carryFair(); // (its clouds come in a moment later)
+  if (!phone) sky?.carryFair(); // (its clouds come in a moment later)
   if (sky) void precompile(sky.mesh); // before all others: a slow PC's play begins under it, whatever else is still being made
   return skyGridReady; // the walls' shaders read the sky's grid: asked for without it, twenty were made that nothing was ever drawn with
 }).then(() => precompile(scene));

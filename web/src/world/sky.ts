@@ -66,7 +66,7 @@ const fragmentShader = /* glsl */ `
   uniform float up; // how much of the haze over the land shows from the eye's height
   ${AIR_TONE_GLSL}
   #ifdef FAIR
-  // Fair-weather clouds (world/clouds.ts, Medium and up): two maps of the sky's upper half, crossfading. Red how much
+  // Fair-weather clouds (world/clouds.ts, on a computer): two maps of the sky's upper half, crossfading. Red how much
   // sun a cloud sends on, green how much of the sky's light, blue the high veils, alpha how much it covers.
   uniform sampler2D fairA;
   uniform sampler2D fairB;
@@ -222,7 +222,7 @@ export class Sky {
   /** From now on its shader can draw the fair-weather clouds (setFair). Said before it is asked for: it isn't made twice then, nor in the frame the clouds come in. */
   carryFair(): void {
     const m = this.mesh.material as THREE.ShaderMaterial;
-    if (!m.defines.FAIR) m.defines.FAIR = 1, (m.needsUpdate = true); // Low's sky never carries them
+    if (!m.defines.FAIR) m.defines.FAIR = 1, (m.needsUpdate = true); // a phone's sky never carries them
   }
 
   /**
@@ -245,7 +245,7 @@ export class Sky {
     this.cloud.mist.value.set(colour.r, colour.g, colour.b, amount);
   }
 
-  /** No fair-weather clouds (Low). */
+  /** No fair-weather clouds just now (under a grey sky, or not painted yet). */
   noFair(): void {
     this.fair.fair.value.x = 0;
   }

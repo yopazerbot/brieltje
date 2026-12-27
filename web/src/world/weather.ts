@@ -7,7 +7,7 @@ import { marketAt } from '../../shared/calendar.mjs';
 import { GROUND } from './airHaze';
 import { hazeRound, hazeWay } from './hazeWay';
 import { bakeMood, setBakeSkySun } from './bakedLight';
-import type { Clouds } from './clouds';
+import type { CloudCare, Clouds } from './clouds';
 import type { World } from './collision';
 import { CoverMap, type CoverCrown } from './coverMap';
 import { environment, LIGHT_WIDTH, loadSky, type SkyLook } from './environment';
@@ -310,8 +310,9 @@ export class Weather {
   private tmp: Look = blendLook(look('sunny', { ...LOOKS.sunny }, ['#fff', '#fff', '#fff', '#fff']), LOOKS.sunny, LOOKS.sunny, 0);
   private coverMap: CoverMap | null = null;
   private haze = new THREE.Color();
-  /** The fair-weather clouds once a preset has fetched them (setFairClouds), whether this preset has them, and in the finer size */
-  private clouds: { of: Clouds; on: boolean; big: boolean } | null = null;
+  /** The fair-weather clouds once fetched (setFairClouds), and how much this preset spends on them */
+  private clouds: Clouds | null = null;
+  private cloudCare: CloudCare = 'medium';
   private cloudSun = new THREE.Color();
   private cloudSky = new THREE.Color();
   private cloudShade = new THREE.Color();
@@ -499,7 +500,7 @@ export class Weather {
     this.rain.heard.small = phone;
     this.snowfall.setCount(SNOW_COUNT[phone ? 'low' : quality] ?? SNOW_COUNT.medium, phone || quality === 'low');
     this.lamps.setQuality(quality, phone);
-    void this.setFairClouds(quality !== 'low' && !phone, quality !== 'medium').catch(() => undefined); // not fetched: a clear sky, as before
+    if (!phone) void this.setFairClouds(quality === 'low' || quality === 'medium' ? quality : 'high').catch(() => undefined); // not fetched: a clear sky, as before
   }
 
   /** The cycle at this moment: alone the page's, together the server's on the server's clock. */
@@ -533,16 +534,12 @@ export class Weather {
     return null;
   }
 
-  /** The preset's fair-weather clouds: none on Low and on a phone, where the module isn't even fetched. */
-  private async setFairClouds(on: boolean, big: boolean): Promise<void> {
-    if (this.clouds) {
-      if (this.clouds.on && !on) this.clouds.of.drop();
-      this.clouds.on = on;
-      this.clouds.big = big;
-    } else if (on) {
-      const { Clouds } = await import('./clouds');
-      this.clouds ??= { of: new Clouds(this.renderer), on, big };
-    }
+  /** The preset's fair-weather clouds: none on a phone, where the module isn't even fetched. */
+  private async setFairClouds(care: CloudCare): Promise<void> {
+    this.cloudCare = care;
+    if (this.clouds) return;
+    const { Clouds } = await import('./clouds');
+    this.clouds ??= new Clouds(this.renderer);
   }
 
   /** Each frame: the pair of moods shown and how far, blended into every light, the rain round the eye and the lamps. */
@@ -600,12 +597,12 @@ export class Weather {
     // Fair-weather clouds in the sun and at dusk (world/clouds.ts), gone by night and under a grey sky.
     if (this.clouds && environment.sky) {
       const n = this.now;
-      const amount = this.clouds.on ? (1 - n.overcast) * (1 - THREE.MathUtils.smoothstep(n.night, 0.45, 0.9)) * (environment.clouds ?? 0) : 0;
+      const amount = (1 - n.overcast) * (1 - THREE.MathUtils.smoothstep(n.night, 0.45, 0.9)) * (environment.clouds ?? 0);
       this.cloudSun.copy(n.sunColor).multiplyScalar(n.sun * CLOUD_SUN);
       const h = this.cloudSky.copy(this.haze).lerp(this.hazeB, pair.k);
       h.lerp(this.cloudShade.copy(n.hemiSky).multiplyScalar((h.r * 0.2126 + h.g * 0.7152 + h.b * 0.0722) * 1.15), 0.7).multiplyScalar(CLOUD_SKY);
-      this.clouds.of.update(dt, environment.sky, this.clouds.big, amount, { sun: this.cloudSun, sky: this.cloudSky, dir: this.sunDir });
-      cloudShadows(amount, dt); // and their shadows over the land
+      this.clouds.update(dt, environment.sky, this.cloudCare, amount, { sun: this.cloudSun, sky: this.cloudSky, dir: this.sunDir });
+      cloudShadows(this.cloudCare === 'low' ? 0 : amount, dt); // and their shadows over the land (not on Low: every lit dot reads them)
     } else cloudShadows(0, dt);
 
     // Wet: on Auto as the cycle has it (the same on every page); else towards the mood's, quickly up, slowly dry.
