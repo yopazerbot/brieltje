@@ -37,7 +37,7 @@ function model(path) {
 let wall = Infinity;
 const me = Object.assign(Object.create(Villagers.prototype), {
   kinds: [], fars: [], group: new THREE.Group(), downs: new Map(), paints: new Map(), crowdBase: null, palTex: new THREE.DataTexture(new Uint8Array(4), 1, 1),
-  clock: 0, carSpeed: [], active: new Map(), want: true, cheap: () => true, reach: () => 100, seen: () => true, out: () => true, floor: () => 0, ground: () => 0,
+  clock: 0, pictures: 0, carSpeed: [], active: new Map(), want: true, cheap: () => true, reach: () => 100, seen: () => true, out: () => true, floor: () => 0, ground: () => 0,
   world: { groundAt: () => 0, resolve: (p) => { p.x = Math.min(p.x, wall); } },
 });
 me.build(await model('../../public/models/villagers.glb'), await model('../../public/models/dogs.glb'));
@@ -60,6 +60,7 @@ test('a villager who is held up finishes the step and stands, and goes on when t
         const t = i * dt, on = t < 3 ? t : t < 6 ? 3 : t - 3;
         wall = t < 3 ? Infinity : t < 6 ? pace * 3 - 0.02 : Infinity;
         me.clock = t;
+        me.pictures = i;
         me.step(v, { here: true, x: pace * (t < 3 ? t : Math.min(t, 3.4) + Math.max(0, t - 6)), z: 0, yaw: -Math.PI / 2, hx: 1, hz: 0, speed: pace, sit: false, talk: false, road: false, on }, dt, dt, t, eye, look, null, [], near);
         if (t > 1 && t < 3) assert.ok(goes(), `kind ${kind}: on their way they walk (${v.clip})`);
         if (t > 3 && t < 6) {
@@ -77,4 +78,22 @@ test('a villager who is held up finishes the step and stands, and goes on when t
   }
   if (process.env.SAY) console.log(said.join('\n'));
   assert.ok(said.length >= 12, `${said.length} kinds and paces`);
+});
+
+test('further off everyone meets what stands in their way in every third picture, however many there are a second', () => {
+  // (27 Dec 2026: whose turn it was went by the clock. At 20 pictures a second or fewer one in three never had a turn, and
+  // walked on through a parked car.)
+  const set = buildVillagers(JSON.parse(readFileSync(new URL('../data/villagers.json', import.meta.url))));
+  const eye = new THREE.Vector3(1000, 1.6, 0), look = new THREE.Vector3(0, 0, -1);
+  for (const rate of [20, 30, 60, 144]) {
+    const people = set.list.slice(0, 12).map((def) => ({ id: def.id, def, kind: def.kind, x: 0, y: 0, z: 0 })), meets = new Map(people.map((v) => [v.id, 0]));
+    const all = Object.assign(Object.create(me), {
+      set, boneTex: {}, shown: 1, clock: 0, pictures: 0, scanAt: Infinity, lastT: 0, offset: 0, order: people, active: new Map(people.map((v) => [v.id, v])),
+      makeRoom() {}, carSpeeds() {}, draw() {}, step(v, _p, _dt, _real, _t, _eye, _look, _me, _cars, near) { this.who = v, this.move(v, 0.02, 0, near); },
+      world: { resolve: () => meets.set(all.who.id, meets.get(all.who.id) + 1) },
+    });
+    for (let i = 0; i < 90; i++) all.update(1 / rate, eye, look, null, []);
+    const turns = [...meets.values()];
+    assert.ok(turns.every((n) => n === 30), `${rate} pictures a second: ${turns} times in 90 pictures`);
+  }
 });

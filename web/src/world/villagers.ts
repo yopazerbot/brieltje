@@ -578,6 +578,8 @@ export class Villagers {
   private forHands: { lines: number[]; party: number[]; lan: number[]; sat: number[]; at: (row: number) => number; skins: Pick<THREE.SkinnedMesh, 'skeleton' | 'bindMatrix'>[] } | null = null;
   private me: Me | null = null;
   private frame = 0;
+  /** Pictures so far: far off, each villager meets what stands in their way in every third (move) */
+  private pictures = 0;
   private palFree: number[] = [];
   /** Near the eye on Medium and up: people with skin, eyes and real clothes (world/crowd.ts), by kind; null until they are in. */
   private crowd: Look[][] | null = null;
@@ -1542,6 +1544,7 @@ export class Villagers {
     if (!this.set || !this.boneTex) return;
     this.group.visible = true;
     this.clock += dt;
+    this.pictures++;
     this.me = me;
     this.frame = dt;
     this.carSpeeds(cars, dt);
@@ -1892,7 +1895,7 @@ export class Villagers {
   private move(v: V, dx: number, dz: number, near: boolean): void {
     v.x += dx;
     v.z += dz;
-    if (near || (this.clock * 60 + v.id) % 3 < 1) {
+    if (near || (this.pictures + v.id) % 3 === 0) { // (by the clock, at 20 pictures a second or fewer one in three never had a turn)
       const pos = { x: v.x, z: v.z };
       this.world.resolve(pos, v.y, v.kind === BIKE ? 0.3 : 0.25, 0.45, 1.6);
       v.x = pos.x;
