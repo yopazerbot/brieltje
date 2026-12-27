@@ -18,6 +18,7 @@ import { brakeFor, sightFor, speedFor } from './driverSight';
 import type { WheelFx, WheelTouch } from './wheelFx';
 import { finished, streetSource, type StreetParts } from './streetCar';
 import { CAST_LAYER } from './tiles';
+import { hangSpares } from './warmShaders';
 
 /**
  * The traffic on the village's roads and the cars parked on the drives (tools/roads.py writes the
@@ -454,6 +455,8 @@ export class Traffic {
     streetSource((kind) => this.partsFor(kind));
     this.addRoutes(data.routes);
     this.addParked(data.parked);
+    // A car that drives by far off takes the plain paint. The parked ones wear it as many copies: another shader (0.4 s at a landing).
+    hangSpares(this.group, new THREE.Mesh(this.models.get(KINDS[0])!.paint, this.parkedPaint[1]));
   }
 
   /** A model's shapes for a car somebody drives (world/streetCar.ts): everything there is where that is drawn at all. */
