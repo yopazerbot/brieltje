@@ -21,7 +21,7 @@ test('the changed three.js loads, and its rules hold', async () => {
   try {
     writeFileSync(join(dir, 'three.core.js'), readFileSync(join(three, 'three.core.js'), 'utf8'));
     writeFileSync(join(dir, 'package.json'), '{"type":"module"}');
-    writeFileSync(join(dir, 'three.module.js'), `${lean(source)}\nexport { readsColorAlpha, plainPhysical, standardDefines, unpatched };\n`);
+    writeFileSync(join(dir, 'three.module.js'), `${lean(source)}\nexport { readsColorAlpha, plainPhysical, standardDefines, unpatched, inOrder, isLit };\n`);
     const T = await import(pathToFileURL(join(dir, 'three.module.js')).href);
     const m = new T.MeshStandardMaterial();
     assert.equal(T.readsColorAlpha(m), false);
@@ -35,6 +35,11 @@ test('the changed three.js loads, and its rules hold', async () => {
     assert.equal(T.unpatched(Object.assign(new T.MeshStandardMaterial(), { onBeforeCompile() {} })), false);
     assert.equal(T.unpatched(new T.MeshBasicMaterial()), false);
     assert.deepEqual(T.standardDefines(new T.MeshPhysicalMaterial()), new T.MeshStandardMaterial().defines);
+    for (const lit of [m, new T.MeshPhysicalMaterial(), new T.MeshLambertMaterial(), new T.ShaderMaterial({ lights: true })]) assert.equal(T.isLit(lit), true, lit.type);
+    for (const unlit of [new T.MeshBasicMaterial(), new T.MeshDepthMaterial(), new T.ShaderMaterial(), new T.PointsMaterial()]) assert.equal(T.isLit(unlit), false, unlit.type);
+    // A setting switched off and on again comes last in the material: it has to stay the same shader.
+    assert.deepEqual(Object.entries(T.inOrder({ STANDARD: '', WALL_SUN: 1, ROOMS: 2 })), [['ROOMS', 2], ['STANDARD', ''], ['WALL_SUN', 1]]);
+    assert.equal(T.inOrder(undefined), undefined);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

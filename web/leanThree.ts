@@ -19,6 +19,9 @@ import type { Plugin } from 'vite';
  * - High's and Ultra's sun shadow is left out of every lit shader while the sun says so (`plainShadow`; main.ts plainSun).
  * - three's own lit shader, with no line of ours in it, always reads a colour per corner; a number says to count it as white where
  *   the material has none. (Never more than 15 of the 16 attributes one may have; with our lines in it, it stays as it was.)
+ * - A material's own settings (`defines`) count in the order of their names, whichever was set first.
+ * - How many lamps there are is only said to a shader that light falls on, how many suns and shadows never to one that draws depths:
+ *   each came once more for every scene with other lights (the café's two lamps are off on Low).
  * - "It has normals" is only said to a shader that asks: the shadow maps' and the unlit ones came twice over it.
  * What a material or the sun says of itself for this (`colorAlpha`, `glareEdge`) stands in its `userData`: a copy of it takes that along.
  *
@@ -58,6 +61,24 @@ function standardDefines( material ) {
 	return defines;
 
 }
+
+/** (web/leanThree.ts) Whether light falls on it at all (three's own materialNeedsLights). */
+function isLit( material ) {
+
+	return material.isMeshStandardMaterial === true || material.isMeshLambertMaterial === true || material.isMeshPhongMaterial === true || material.isMeshToonMaterial === true ||
+		material.isShadowMaterial === true || material.lights === true;
+
+}
+
+/** (web/leanThree.ts) A material's own settings in the order of their names: one switched off and on again came last, and made another shader of the same one. */
+function inOrder( defines ) {
+
+	if ( defines === undefined ) return defines;
+	const names = Object.keys( defines );
+	if ( names.every( ( n, i ) => i === 0 || names[ i - 1 ] < n ) ) return defines;
+	return Object.fromEntries( names.sort().map( ( n ) => [ n, defines[ n ] ] ) );
+
+}
 `;
 
 /** What to look for, how often it is there, and what comes in its place. */
@@ -71,7 +92,7 @@ export const CHANGES: [string, number, string][] = [
   // (the material's version went up twice a frame for each see-through thing with two sides)
   ...['BackSide', 'FrontSide'].map((side): [string, number, string] => [`material.side = ${side};\n\t\t\t\tmaterial.needsUpdate = true;`, 2, `material.side = ${side};\n\t\t\t\tmaterial.needsUpdate = material.isMeshStandardMaterial !== true;`]),
   ['shaderType: material.type,', 1, "shaderType: plainPhysical( material ) ? 'MeshStandardMaterial' : material.type,"],
-  ['defines: material.defines,', 1, 'defines: plainPhysical( material ) ? standardDefines( material ) : material.defines,'],
+  ['defines: material.defines,', 1, 'defines: inOrder( plainPhysical( material ) ? standardDefines( material ) : material.defines ),'],
   ['opaque: material.transparent === false && material.blending === NormalBlending && material.alphaToCoverage === false,', 1,
     'opaque: material.isMeshStandardMaterial !== true && material.transparent === false && material.blending === NormalBlending && material.alphaToCoverage === false,\n\t\t\topaqueK: material.transparent === false && material.blending === NormalBlending && material.alphaToCoverage === false ? 1 : 0,'],
   ['#ifdef OPAQUE\\ndiffuseColor.a = 1.0;\\n#endif', 1, '#ifdef OPAQUE\\ndiffuseColor.a = 1.0;\\n#elif defined( STANDARD )\\ndiffuseColor.a = mix( diffuseColor.a, 1.0, opaqueK );\\n#endif'],
@@ -82,6 +103,10 @@ export const CHANGES: [string, number, string][] = [
   ['materialProperties.instancingColor = parameters.instancingColor;', 1, 'materialProperties.instancingColor = parameters.instancingColor;\n\t\t\tmaterialProperties.opaqueK = parameters.opaqueK;'],
   ["'#define SHADER_NAME ' + parameters.shaderName,", 4, "'',"],
   ['vertexNormals: !! geometry.attributes.normal,', 1, 'vertexNormals: !! geometry.attributes.normal && ( material.isMeshStandardMaterial === true || material.isMeshLambertMaterial === true || material.isMeshPhongMaterial === true || material.isMeshToonMaterial === true || material.isShadowMaterial === true || material.lights === true ),'],
+  ['numPointLights: lights.point.length,', 1, 'numPointLights: isLit( material ) ? lights.point.length : 0,'],
+  ['numDirLights: lights.directional.length,', 1, 'numDirLights: material.isMeshDepthMaterial === true ? 0 : lights.directional.length,'],
+  ['numHemiLights: lights.hemi.length,', 1, 'numHemiLights: material.isMeshDepthMaterial === true ? 0 : lights.hemi.length,'],
+  ['shadowMapEnabled: renderer.shadowMap.enabled && shadows.length > 0,', 1, 'shadowMapEnabled: renderer.shadowMap.enabled && shadows.length > 0 && material.isMeshDepthMaterial !== true,'],
   ['vertexColors: material.vertexColors,', 1, 'vertexColors: material.vertexColors || unpatched( material ),'],
   ['#elif defined( USE_COLOR )\\n\\tvColor.rgb *= color;\\n#endif', 1, '#elif defined( USE_COLOR ) && defined( STANDARD )\\n\\tvColor.rgb *= mix( color, vec3( 1.0 ), colorless );\\n#elif defined( USE_COLOR )\\n\\tvColor.rgb *= color;\\n#endif'],
   ['defined( USE_BATCHING_COLOR )\\n\\tvarying vec4 vColor;\\n#endif";\n\nvar color_vertex', 1, 'defined( USE_BATCHING_COLOR )\\n\\tvarying vec4 vColor;\\n#endif\\n#if defined( USE_COLOR ) && defined( STANDARD )\\n\\tuniform float colorless;\\n#endif";\n\nvar color_vertex'],
@@ -89,7 +114,7 @@ export const CHANGES: [string, number, string][] = [
   ['numDirectionalShadows ++;', 1, 'numDirectionalShadows ++;\n\t\t\t\t\tif ( light.userData.plainShadow === true ) plainSun = true;'],
   ['hash.numDirectionalShadows !== numDirectionalShadows ||', 1, 'hash.numDirectionalShadows !== numDirectionalShadows ||\n\t\t\thash.plainSun !== plainSun ||'],
   ['hash.numDirectionalShadows = numDirectionalShadows;', 1, 'hash.numDirectionalShadows = numDirectionalShadows;\n\t\t\thash.plainSun = state.plainSun = plainSun;'],
-  ['numDirLightShadows: lights.directionalShadowMap.length,', 1, 'numDirLightShadows: lights.directionalShadowMap.length,\n\t\t\tplainSun: lights.plainSun === true && ( material.isMeshStandardMaterial === true || material.isMeshLambertMaterial === true ),'],
+  ['numDirLightShadows: lights.directionalShadowMap.length,', 1, 'numDirLightShadows: material.isMeshDepthMaterial === true ? 0 : lights.directionalShadowMap.length,\n\t\t\tplainSun: lights.plainSun === true && ( material.isMeshStandardMaterial === true || material.isMeshLambertMaterial === true ),'],
   ['array.push( parameters.numDirLightShadows );', 1, 'array.push( parameters.numDirLightShadows );\n\t\tarray.push( parameters.plainSun );'],
   ["parameters.premultipliedAlpha ? '#define PREMULTIPLIED_ALPHA' : '',", 1, "parameters.premultipliedAlpha ? '#define PREMULTIPLIED_ALPHA' : '',\n\t\t\tparameters.plainSun ? '#define SUN_PLAIN' : '',"],
 ];
