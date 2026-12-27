@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SEAT_WAIT_MS, SUNK_M, SUNK_S, SeatAsk, Sunk, seatStep } from './carSeat.ts';
+import { SEAT_WAIT_MS, SUNK_M, SUNK_S, SeatAsk, SeatClock, Sunk, seatStep } from './carSeat.ts';
 
 const news = (o) => ({ driver: false, passenger: false, full: false, ours: true, driving: false, riding: false, waiting: false, ...o });
 
@@ -75,4 +75,27 @@ test('an ask lasts SEAT_WAIT_MS, then the page may ask again', () => {
   a.ask('k3', 5000);
   a.end();
   assert.equal(a.of(5001), null);
+});
+
+test('a page that stood still just after its ask still takes its seat; one that ran on and heard nothing may ask again', () => {
+  const clock = new SeatClock();
+  const a = new SeatAsk();
+  for (let i = 0; i < 60; i++) clock.frame(1000 / 60);
+  a.ask('sp125', clock.now);
+  // The car's first drawing holds the page up for four seconds; the answer lay waiting all that time.
+  clock.frame(4000);
+  const waiting = a.waits('sp125', clock.now);
+  assert.ok(waiting);
+  assert.equal(seatStep(news({ driver: true, waiting })), 'drive', 'never given back');
+  // Frames as usual and no answer: a no after SEAT_WAIT_MS, as before.
+  a.ask('sp126', clock.now);
+  let ms = 0;
+  while (a.of(clock.now) !== null && ms < 5000) {
+    clock.frame(1000 / 60);
+    ms += 1000 / 60;
+  }
+  assert.ok(Math.abs(ms - SEAT_WAIT_MS) < 20, `after ${ms.toFixed(0)} ms`);
+  const was = clock.now;
+  clock.frame(-5);
+  assert.equal(clock.now, was, 'never back');
 });

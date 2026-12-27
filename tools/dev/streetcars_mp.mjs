@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { PORTALS } from '../../web/shared/portals.mjs';
 import { launch, localOnly, options } from './cdp.mjs';
 
-const o = options({ url: 'http://localhost:5331/', ports: '9735,9736', out: '', part: 'all', at: '' }); // --part jack: only the hijack; --at football: a parked car near that travel point
+const o = options({ url: 'http://localhost:5331/', ports: '9735,9736', out: '', part: 'all', at: '', stall: '' }); // --stall 3000: her page stands still after it asked for a parked car; --part jack: only the hijack; --at football: a parked car near that travel point
 localOnly(o.url, '--url'); // two players join and drive: a throwaway server on this computer only
 const [pa, pb] = o.ports.split(',').map(Number);
 if (o.out) mkdirSync(o.out, { recursive: true });
@@ -110,8 +110,11 @@ try {
   await walk(alice, p.x, p.z, p.cx, p.cz);
   await walk(bob, p.x + 3 * Math.sign(p.x - p.cx || 1), p.z + 3 * Math.sign(p.z - p.cz || 1), p.cx, p.cz);
   await alice.sleep(800);
+  // --stall <ms>: her page stands still that long just after it asked, as a slow laptop's does (src/carSeat.ts SeatClock).
+  if (+o.stall) await ev(alice, `(() => { const send = WebSocket.prototype.send; WebSocket.prototype.send = function (d) { const sent = send.call(this, d);
+    if (typeof d === 'string' && d.includes('"car"') && d.includes('"in"')) { WebSocket.prototype.send = send; setTimeout(() => { const t = performance.now(); while (performance.now() - t < ${+o.stall}); }, 0); } return sent; }; })()`);
   await press(alice, 'KeyE');
-  await alice.sleep(1500);
+  await alice.sleep(1500 + (+o.stall || 0));
   for (const [b, who] of [[alice, 'Alice'], [bob, 'Bob']]) {
     const c = await get(b, CAR(sp));
     ok(`${who}'s page: the parked car is Alice's`, c?.shown && c.driver === ALICE, JSON.stringify(c));

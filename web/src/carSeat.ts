@@ -15,6 +15,21 @@
 
 /** ms the page waits for the server's answer to its 'in' (a round trip and more on a busy evening's network). */
 export const SEAT_WAIT_MS = 1500;
+/** ms: a frame counts for this much of the wait at most. */
+const FRAME_MOST_MS = 100;
+
+/**
+ * The clock of these waits (ms): the page's own frames, a long stop counted as one of FRAME_MOST_MS. By the wall clock a
+ * page that stood still for longer than SEAT_WAIT_MS just after the ask (a slow laptop, a car's first drawing) found its
+ * seat lying there as an answer that came too late, and gave it back: the use key did nothing, and the car stood where
+ * the player had stood.
+ */
+export class SeatClock {
+  now = 0;
+  frame(took: number): void {
+    this.now += Math.min(FRAME_MOST_MS, Math.max(0, took));
+  }
+}
 
 /** What the page has, and what the server says of one car's seats. */
 export interface SeatNews {
@@ -55,7 +70,8 @@ export function seatStep(n: SeatNews): SeatStep {
 }
 
 /**
- * The thing (a horse's number, a bike's id) the page asked the server for, while its wait lasts: SEAT_WAIT_MS, unless
+ * The thing (a horse's number, a bike's id) the page asked the server for, while its wait lasts: SEAT_WAIT_MS of the
+ * page's own clock (SeatClock), unless
  * the answer comes first (end). After that no answer is a no, and the page may ask again.
  */
 export class SeatAsk<T> {
