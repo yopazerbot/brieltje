@@ -47,6 +47,11 @@ const LEAST = 0.14;
 /** A wheel's track lies in pieces: this long at most, straight on; a new one where it turns this much (rad). Farther than LEAP in one picture is no rolling. */
 const PIECE = 1.1;
 const BEND = 0.045;
+/** And a new one once the ground between its ends lies this far off the straight line (m), looked at every so many metres: over the waves of the track in the woods a whole piece hung 6 cm in the air. */
+const SAG = 0.012;
+const LOOK = 0.2;
+/** m to either side of a print's middle where the ground's slope across it is felt. */
+const SIDE = 0.12;
 const LEAP = 5;
 /** m from a bike's middle to its wheels. */
 const HALF_BIKE = 0.54;
@@ -57,6 +62,7 @@ const VERTEX_PARS = /* glsl */ `
 attribute vec4 pAt;
 attribute vec4 pLook;
 attribute vec4 pLie;
+attribute float pTilt;
 uniform float printClock;
 uniform vec3 printPools[ 3 ];
 varying vec3 vPrint;
@@ -133,6 +139,10 @@ interface Wheel {
   at: number;
   far: number;
   way: number | null;
+  /** How steep the ground is across it, where the piece began and where it was looked at last, and how far on it is looked at again (m) */
+  from: number;
+  tilt: number;
+  next: number;
 }
 
 export class SnowPrints {
@@ -147,6 +157,7 @@ export class SnowPrints {
   private at!: THREE.InstancedBufferAttribute;
   private look!: THREE.InstancedBufferAttribute;
   private lie!: THREE.InstancedBufferAttribute;
+  private tilts!: THREE.InstancedBufferAttribute;
   private clock = { value: 0 };
   /** The first three pools: where each starts, how many it holds, whose place is next */
   private pools = { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] };
@@ -205,7 +216,16 @@ export class SnowPrints {
     const half = (PRINTS[kind].long / 2) * size;
     const [a, b] = [this.floor(x - fx * half, z - fz * half, y), this.floor(x + fx * half, z + fz * half, y)];
     if (Math.abs(a - b) > 0.12 || Math.abs((a + b) / 2 - y) > 0.3) return; // half over an edge: no print there
-    this.lay(this.take(pool), kind, x, (a + b) / 2, z, fx, fz, half, (b - a) / 2, size, left, 0, deep, this.clock.value);
+    this.lay(this.take(pool), kind, x, (a + b) / 2, z, fx, fz, half, (b - a) / 2, size, left, 0, deep, this.clock.value, this.tilt(x, (a + b) / 2, z, fx, fz));
+  }
+
+  /**
+   * How steep the ground lies across (fx, fz) at (x, y, z), metres up a metre to the right: a bank, a ditch's side. A kerb or
+   * a step beside it is none: both sides have to say the same.
+   */
+  private tilt(x: number, y: number, z: number, fx: number, fz: number): number {
+    const r = this.floor(x - fz * SIDE, z + fx * SIDE, y) - y, l = this.floor(x + fz * SIDE, z - fx * SIDE, y) - y;
+    return Math.abs(r + l) < 0.035 ? Math.max(-1.2, Math.min(1.2, (r - l) / (2 * SIDE))) : 0;
   }
 
   /**
@@ -289,7 +309,7 @@ export class SnowPrints {
     if (!all) this.wheels.set(who, (all = []));
     let w = all[i];
     if (up || !this.near(x, z)) return void (all[i] = null);
-    const anew = (from: Wheel | null, run: number, way: number | null): Wheel => ({ x: from ? from.x : x, y: from ? from.y : y, z: from ? from.z : z, run, at: -1, far: 0, way });
+    const anew = (from: Wheel | null, run: number, way: number | null): Wheel => ({ x: from ? from.x : x, y: from ? from.y : y, z: from ? from.z : z, run, at: -1, far: 0, way, from: from ? from.tilt : 0, tilt: from ? from.tilt : 0, next: 0 });
     if (!w) return void (all[i] = anew(null, 0, null));
     const [dx, dz] = [x - w.x, z - w.z];
     const d = Math.hypot(dx, dz);
@@ -303,10 +323,18 @@ export class SnowPrints {
       w.at = this.take('wheels') - this.start.wheels;
       this.rolling[w.at] = w;
     }
-    this.lay(this.start.wheels + w.at, kind, (w.x + x) / 2, (w.y + y) / 2, (w.z + z) / 2, dx / d, dz / d, d / 2, (y - w.y) / 2, 1, false, w.run / PRINTS[kind].long, 1, this.clock.value);
+    const [mx, my, mz] = [(w.x + x) / 2, (w.y + y) / 2, (w.z + z) / 2];
+    let hangs = false;
+    if (d >= w.next) {
+      if (!w.next) w.from = this.tilt(w.x, w.y, w.z, dx / d, dz / d);
+      w.next = d + LOOK;
+      w.tilt = this.tilt(x, y, z, dx / d, dz / d);
+      hangs = d > LOOK && Math.abs(this.floor(mx, mz, my) - my) > SAG;
+    }
+    this.lay(this.start.wheels + w.at, kind, mx, my, mz, dx / d, dz / d, d / 2, (y - w.y) / 2, 1, false, w.run / PRINTS[kind].long, 1, this.clock.value, (w.from + w.tilt) / 2);
     w.far = d;
     w.way ??= d > 0.25 ? way : null;
-    if (d > PIECE || (d > 0.3 && turned > BEND)) {
+    if (d > PIECE || hangs || (d > 0.3 && turned > BEND)) {
       const { long } = PRINTS[kind];
       w = all[i] = anew(null, (w.run + d) % (long * 64), way);
     }
@@ -328,11 +356,11 @@ export class SnowPrints {
         p.rise = Math.abs(a - b) < 0.1 ? (b - a) / 2 : NaN;
       }
       if (Number.isNaN(p.rise)) continue;
-      this.lay(i++, kind, p.x, p.y, p.z, fx, fz, half, p.rise!, p.size, p.left, 0, p.deep, NEVER, false);
+      this.lay(i++, kind, p.x, p.y, p.z, fx, fz, half, p.rise!, p.size, p.left, 0, p.deep, NEVER, 0, false);
     }
     for (const end = this.start.older + max; i < end; i++) this.look.setX(i, 0); // the rest of the pool: nothing
-    for (const a of [this.at, this.look, this.lie]) {
-      a.addUpdateRange(this.start.older * 4, max * 4);
+    for (const a of [this.at, this.look, this.lie, this.tilts]) {
+      a.addUpdateRange(this.start.older * a.itemSize, max * a.itemSize);
       a.needsUpdate = true;
     }
   }
@@ -347,14 +375,15 @@ export class SnowPrints {
     return this.start[pool] + i;
   }
 
-  private lay(i: number, kind: PrintKind, x: number, y: number, z: number, fx: number, fz: number, half: number, rise: number, size: number, left: boolean, from: number, deep: number, born: number, send = true): void {
+  private lay(i: number, kind: PrintKind, x: number, y: number, z: number, fx: number, fz: number, half: number, rise: number, size: number, left: boolean, from: number, deep: number, born: number, tilt: number, send = true): void {
     const { layer, wide, long } = PRINTS[kind];
     this.at.setXYZW(i, x, y + LIFT, z, Math.atan2(-fx, -fz));
     this.look.setXYZW(i, (wide / 2) * size * (left ? -1 : 1), half, layer, born);
     this.lie.setXYZW(i, rise, from, deep, long * size);
+    this.tilts.setX(i, tilt);
     if (!send) return;
-    for (const a of [this.at, this.look, this.lie]) {
-      a.addUpdateRange(i * 4, 4);
+    for (const a of [this.at, this.look, this.lie, this.tilts]) {
+      a.addUpdateRange(i * a.itemSize, a.itemSize);
       a.needsUpdate = true;
     }
   }
@@ -394,10 +423,11 @@ export class SnowPrints {
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, 0, -1, 1, 0, -1, -1, 0, 1, 1, 0, 1]), 3));
     g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]), 3));
     g.setIndex([0, 1, 2, 2, 1, 3]);
-    const pool = () => new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4).setUsage(THREE.DynamicDrawUsage) as THREE.InstancedBufferAttribute;
+    const pool = (n = 4) => new THREE.InstancedBufferAttribute(new Float32Array(max * n), n).setUsage(THREE.DynamicDrawUsage) as THREE.InstancedBufferAttribute;
     g.setAttribute('pAt', (this.at = pool()));
     g.setAttribute('pLook', (this.look = pool()));
     g.setAttribute('pLie', (this.lie = pool()));
+    g.setAttribute('pTilt', (this.tilts = pool(1)));
     g.instanceCount = max; // one without a width is nothing
     // What is there already, times what comes out of here.
     const m = new THREE.MeshStandardMaterial({
@@ -423,14 +453,14 @@ export class SnowPrints {
           float pS = sin( pAt.w ), pC = cos( pAt.w );
           vec3 pWay = vec3( - pS * pLook.y, pLie.x, - pC * pLook.y );
           vec3 pAlong = normalize( pWay );
-          vec3 pAcross = vec3( pC, 0.0, - pS );
+          vec3 pAcross = vec3( pC, pTilt, - pS );
           vec3 objectNormal = cross( pAcross, pAlong );`)
         .replace('#include <begin_vertex>', /* glsl */ `
           vec3 transformed = pAt.xyz + pAcross * position.x * abs( pLook.x ) + pWay * position.z;
           float pMirror = pLook.x < 0.0 ? -1.0 : 1.0;
           vPrint = vec3( position.x * pMirror * 0.5 + 0.5, pLie.y + ( position.z + 1.0 ) * pLook.y / pLie.w, pLook.z );
           vPrintSize = vec2( abs( pLook.x ) * 2.0, pLie.w );
-          vAcross = ( viewMatrix * vec4( pAcross * pMirror, 0.0 ) ).xyz;
+          vAcross = ( viewMatrix * vec4( normalize( pAcross ) * pMirror, 0.0 ) ).xyz;
           vAlong = ( viewMatrix * vec4( pAlong, 0.0 ) ).xyz;
           vPrintAt = transformed;
           bool pOlder = pLook.w < ${(NEVER / 2).toFixed(1)};
