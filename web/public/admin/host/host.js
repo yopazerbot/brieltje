@@ -12,7 +12,7 @@
 // browser (localStorage, keys briel.host.*), a convenience only.
 (() => {
   const $ = (id) => document.getElementById(id);
-  const KINDS = { hide: 'Hide and seek', tag: 'Tag', treasure: 'Treasure hunt', teams: 'Team against team', zombies: 'Zombies', rooms: 'Zombies in rooms', duel: 'Zombies duel', flag: 'Steal the flag', assault: 'Attack and defend' };
+  const KINDS = window.brielGameNames;
   // Where a team of the teams game can start (server/teamStarts.mjs START_PLACES: the portals' places), besides your own spots.
   const START_NAMES = { house: 'the house', bungalow: 'the bungalow', church: 'the church square', school: 'the school', molenhoek: 'Molenhoek', molenhoek_mid: 'the middle of Molenhoek', molenhoek_end: 'the end of Molenhoek', sparrenhof: 'the Sparrenhof', football: 'the football ground', friends_house: 'the friends\' house', molenhoek_home: 'the friends\' home on Molenhoek' };
   // Steal the flag's fields (shared/flagFields.mjs): blue always at the church.
