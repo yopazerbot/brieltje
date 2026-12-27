@@ -45,7 +45,7 @@ import { LookStep } from './ui/lookStep';
 import { WaitStep, waitPictures } from './ui/waitStep';
 import { buttonLoad } from './ui/loadView';
 import { lookAnswered, lookOfAccount } from './myLook';
-import { gameFollows } from './whoPlays';
+import { gameFollows, sessionFromBefore } from './whoPlays';
 
 const $ = (id: string) => document.getElementById(id)!;
 
@@ -473,8 +473,8 @@ const leftWorld = (next: 'out' | 'switch'): boolean => {
   leaveAndReload();
   return true;
 };
-/** On the fresh page: it says that you are logged out, or has the login card ready for the next one. */
-function justLeft(): void {
+/** On the fresh page: it says that you are logged out, or has the login card ready for the next one. Not (`say`) once somebody is in: then it is only forgotten. */
+function justLeft(say: boolean): void {
   let left: string | null = null;
   try {
     left = sessionStorage.getItem(LEFT);
@@ -482,6 +482,7 @@ function justLeft(): void {
   } catch {
     // storage blocked
   }
+  if (!say) return;
   if (left === 'out') {
     accountMsg = () => t('start.loggedOut');
     accountMsgCalm = true;
@@ -569,9 +570,15 @@ if (logoutPending) {
   });
 } else {
   // A session from before (its cookie): the welcome back on step 1, and nothing joined until step 2 says so.
-  api.me().then((account) => setSession({ username: account.username, role: account.role })).catch(() => {
-    setSession(null);
-    justLeft();
+  void sessionFromBefore(api.me(), {
+    joining: () => joining,
+    isIn: () => session !== null,
+    left: () => accountGen,
+    welcome: (account) => setSession({ username: account.username, role: account.role }),
+    nobody: (late) => {
+      if (!late) setSession(null, accountMsg); // what a refused join said meanwhile stays
+      justLeft(!late);
+    },
   });
   accountCard.fromLink(); // a link from an account mail (#reset=, #confirm=, #forgot=): src/ui/account.ts
   addEventListener('hashchange', () => accountCard.fromLink()); // the same, opened in a tab that has the game already
