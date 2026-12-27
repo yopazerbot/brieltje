@@ -1832,6 +1832,7 @@ const en = {
   'net.locked': 'The host has closed the doors. Waiting to be let in…',
   'net.reload': 'The game has been updated. Reload the page to keep playing together.',
   'err.villageLoad': "The village couldn't load. Try again, or reload the page.",
+  'err.villageReload': "The village couldn't load. Reload the page to try again.",
 
   // ---- Portals and travelling
   'portal.house': "Yoshi & Liesl's home",
@@ -4005,6 +4006,7 @@ const nl = {
   'net.locked': 'De host heeft de deuren gesloten. Even wachten tot je binnen mag…',
   'net.reload': 'Het spel is bijgewerkt. Laad de pagina opnieuw om samen te blijven spelen.',
   'err.villageLoad': 'Het dorp kon niet laden. Probeer opnieuw, of laad de pagina opnieuw.',
+  'err.villageReload': 'Het dorp kon niet laden. Herlaad de pagina om het opnieuw te proberen.',
 
   // ---- Portals and travelling
   'portal.house': 'Woning Yoshi & Liesl',

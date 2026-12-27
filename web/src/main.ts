@@ -83,6 +83,7 @@ import { myLook, onMyLook, setMyLook } from './myLook';
 import type { ReportPanel } from './ui/report';
 import { watchFaults } from './ui/faultReport';
 import { tellFault } from './tellFault';
+import { buildOnce } from './buildOnce';
 import { errorLog, FrameLog, grabFrame, watchErrors } from './ui/reportLog';
 import { FirstSteps, drawStep, type Step } from './ui/firstSteps';
 import spawns from '../shared/spawns.json';
@@ -3834,7 +3835,7 @@ async function travel(to: Destination, via: 'portal' | 'chat'): Promise<void> {
   try {
     if (to.village && village !== 'ready') {
       hud.announce('Smetlede', t('travel.village'));
-      await loadVillage();
+      await loadVillage(true);
     }
     // Molenhoek's and Kapellenhoek's baked light, if it is still coming (buildVillage); never more than a few seconds.
     if (to.village) {
@@ -6365,7 +6366,12 @@ player.update(0, input.poll(), camera);
  * the sun is known.
  */
 let village: 'waiting' | 'loading' | 'ready' = 'waiting';
-let villageJob: Promise<void> | null = null;
+/** Its build, once (buildOnce.ts): the player is told of a failure, and whether trying again is any use. */
+const villageBuilt = buildOnce(buildVillage, (e, again) => {
+  village = 'waiting';
+  chat.system(() => t(again ? 'err.villageLoad' : 'err.villageReload'));
+  tellFault('the village failed', e);
+});
 /** What comes in with the village once it is built (the road's life, the town board, the shot index, the map's village). */
 let villageAfter: Promise<unknown> = Promise.resolve();
 /** The end house of the new terrace at Molenhoek, to walk into (world/walkIn.ts), once its street model is in. */
@@ -6496,16 +6502,11 @@ function streetBakesNow(): void {
 let villageSmoke: Smoke | null = null;
 /** And thin smoke from the houses' chimneys in cold weather (world/villageSmoke.ts). Not on a phone. */
 let stoves: VillageSmoke | null = null;
-/** The village, once: later calls wait for the same load (a trip through a portal to it). */
-function loadVillage(): Promise<void> {
-  // A load that failed (a deploy took the old files away, the network dropped) isn't kept: the next trip tries
-  // again, and the player is told instead of the trip failing in silence.
-  return (villageJob ??= buildVillage().catch((e: unknown) => {
-    villageJob = null;
-    village = 'waiting';
-    chat.system(() => t('err.villageLoad'));
-    throw e;
-  }));
+/** The village, once: later calls wait for the same load (a trip through a portal to it). `asked`: a player asks for it now. */
+function loadVillage(asked = false): Promise<void> {
+  // A load whose file didn't come (a deploy took the old files away, the network dropped) isn't kept: the next trip tries
+  // again. One that failed halfway is: only a reload helps then, and each trip there says so instead of failing in silence.
+  return villageBuilt(asked);
 }
 /**
  * Compiles `root`'s shaders in the background (where the browser can), for the composer's target as the game draws
@@ -6539,12 +6540,13 @@ function precompileShadows(own?: THREE.Object3D): Promise<unknown> {
     scene.fog = fog;
   }
 }
-async function buildVillage(): Promise<void> {
+async function buildVillage(begun: () => void): Promise<void> {
   village = 'loading';
   // A frame between the big steps: built all at once, it stopped the game for a second just after it began.
   const between = soon; // in a hidden tab too: a timer there goes off once a second (src/pause.ts)
   const data = (await import('./data/village.json')).default as unknown as VillageData;
   if (!phone) await prepareClippedHedges(renderer);
+  begun(); // from here on `data` and the world change: never a second time (buildOnce.ts)
   if (!phone) (data.poles ??= []).push(...jumpLamps((x, z) => house.ground + terrain.height(x, z))); // the jumping course's lamps, with the street's
   breakage.village(data); // what a car breaks, numbered from the data as it came (world/breakage.ts)
   let land = data.area;
