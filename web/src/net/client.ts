@@ -348,8 +348,14 @@ export interface DuelView {
 
 /** An answer that wasn't ok: the server's English text, and its code and parameters when it sent them. */
 export class ApiError extends Error {
-  constructor(message: string, readonly code: unknown, readonly args: unknown, readonly status: number) {
+  readonly code: unknown;
+  readonly args: unknown;
+  readonly status: number;
+  constructor(message: string, code: unknown, args: unknown, status: number) { // written out: node reads this file for its test
     super(message);
+    this.code = code;
+    this.args = args;
+    this.status = status;
   }
 }
 
@@ -670,10 +676,14 @@ export class Net {
     return this.stopped || this.over;
   }
 
+  /** You left. What was said of the connection goes with it ("Reconnecting…", the unstable note), but not why the server ended it. */
   disconnect(): void {
+    const ended = this.ended;
     this.stopped = true;
     clearTimeout(this.retryTimer);
     this.drop('Bye');
+    this.steady();
+    if (!ended) this.onStatus(() => '');
   }
 
   /** Over to a Zombies room (`id`) or back to the open world (null): this connection ends, a new one starts there. */
