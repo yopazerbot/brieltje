@@ -463,6 +463,8 @@ export class Net {
    * no reconnecting. Why, in the current language.
    */
   onEnded: (why: () => string) => void = () => {};
+  /** The server's time (ms since 1970), said with every ping (src/net/serverTime.ts) */
+  onTime: (server: number) => void = () => {};
   /** The last time there and back to the server (ms), as the server measured it; null before the first */
   rtt: number | null = null;
   /** Everything received and sent since the page opened: bytes and messages */
@@ -533,7 +535,7 @@ export class Net {
       const text = String(e.data);
       this.counts.bytesIn += text.length;
       this.counts.msgsIn++;
-      let m: ServerMsg | { t: 'ping'; n: number; rtt: number | null } | { t: 'full'; max?: unknown; busy?: unknown } | { t: 'locked' };
+      let m: ServerMsg | { t: 'ping'; n: number; rtt: number | null; at?: unknown } | { t: 'full'; max?: unknown; busy?: unknown } | { t: 'locked' };
       try {
         m = JSON.parse(text);
       } catch {
@@ -543,6 +545,7 @@ export class Net {
       if (m.t === 'ping') {
         this.send({ t: 'pong', n: m.n });
         if (typeof m.rtt === 'number') this.rtt = m.rtt;
+        if (typeof m.at === 'number') this.onTime(m.at);
         return;
       }
       if (m.t === 'full') {

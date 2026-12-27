@@ -3869,7 +3869,7 @@ export class Game {
 
   /**
    * Every two seconds a ping to each page, carrying the last time there and back for it
-   * to show. The answer counts only for the ping asked (a random number), once: a page can't make its
+   * to show, and the time (the page's src/net/serverTime.ts). The answer counts only for the ping asked (a random number), once: a page can't make its
    * time look shorter, and unasked answers are dropped. A page that sent nothing for SILENT_MS is let
    * go (its 'close' frees what it held); it connects again when it wakes up, back where it was.
    */
@@ -3884,7 +3884,7 @@ export class Game {
       p.pingNext = t + PING_MS;
       p.pingN = randomInt(1, 2 ** 31);
       p.pingAt = t;
-      this.send(p.ws, { t: 'ping', n: p.pingN, rtt: p.rtt });
+      this.send(p.ws, { t: 'ping', n: p.pingN, rtt: p.rtt, at: Date.now() });
     }
   }
 

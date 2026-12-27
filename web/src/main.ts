@@ -124,6 +124,7 @@ import { WALK } from '../shared/pace.mjs';
 import { HARDCORE } from '../shared/hardcore.mjs';
 import { HeartHunt } from './hearts';
 import { netClock } from './net/track';
+import { ServerTime } from './net/serverTime';
 import { everyPicture, runSteps } from './net/steps';
 import { HeardSteps } from './net/heardSteps';
 import { linkMode } from './net/linkMode';
@@ -1528,6 +1529,19 @@ const horseAsk = new SeatAsk<number>(); // the horse asked the server for, while
 const horseCall = new HorseCall(horses, world, () => me?.username ?? 'you'); // the whistle, and the seat behind a rider
 let clockOffset = 0; // the shared clock minus this page's (s), for the herds in the meadows
 const sharedClock = () => performance.now() / 1000 + clockOffset; // and a home's pets (world/pets.ts)
+const serverTime = new ServerTime();
+/** Everything that walks, drives or strikes by the clock all players share is set by the server's (ms since 1970). */
+function setSharedClock(serverMs: number): void {
+  cats.setClock(serverMs);
+  villagers.setClock(serverMs);
+  clowns.setClock(serverMs);
+  horses.setClock(serverMs);
+  life.setClock(serverMs);
+  setHomeClock(serverMs);
+  santa.setClock(serverMs);
+  clockOffset = serverMs / 1000 - performance.now() / 1000;
+  roadLife.setClock(serverMs);
+}
 let countryside: import('./world/countryside').Countryside | null = null;
 const horseFeel = new HorseFeel((at, n) => effects.hoofDust(at, n)); // dust, the wind and a whinny at a gallop (world/horseFeel.ts)
 horses.onDust = (at) => horseFeel.dust(at);
@@ -4025,6 +4039,10 @@ doors.onMove = (door, does) => {
 /** The connection's state at the top (drawn again in another language). */
 let netText: () => string = () => '';
 /** The connection unstable for a few seconds (src/net/link.ts): a small note on the map's lower edge, not over the game. */
+net.onTime = (at) => {
+  const now = serverTime.heard(at, performance.now());
+  if (now !== null) setSharedClock(now); // the welcome was read late (a page still loading)
+};
 net.onUnstable = (on) => {
   const note = document.getElementById('net-note')!;
   note.textContent = on ? t('net.unstable') : '';
@@ -4182,15 +4200,8 @@ net.onMessage = (m: ServerMsg) => {
         ['pickups', () => pickups.setAll(w.items ?? [])],
         ['time', () => {
           if (!w.time) return;
-          cats.setClock(w.time);
-          villagers.setClock(w.time);
-          clowns.setClock(w.time);
-          horses.setClock(w.time);
-          life.setClock(w.time);
-          setHomeClock(w.time);
-          santa.setClock(w.time);
-          clockOffset = w.time / 1000 - performance.now() / 1000;
-          roadLife.setClock(w.time);
+          serverTime.welcome(w.time, performance.now());
+          setSharedClock(w.time);
         }],
         ['cats', () => cats.setDown(w.cats ?? [])],
         ['villagers', () => {

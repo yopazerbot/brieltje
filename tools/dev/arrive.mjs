@@ -87,7 +87,7 @@ async function join(name) {
   ws.on('message', (d) => {
     const s = String(d);
     if (s.startsWith('{"t":"s"')) me.ticks.push(performance.now());
-    else if (d.length < 64 && s.includes('"ping"')) ws.send(JSON.stringify({ t: 'pong', n: JSON.parse(s).n }));
+    else if (d.length < 120 && s.includes('"ping"')) ws.send(JSON.stringify({ t: 'pong', n: JSON.parse(s).n }));
   });
   ws.on('close', (c) => (me.closed = c));
   await new Promise((done, fail) => (ws.on('open', done), ws.on('error', fail)));

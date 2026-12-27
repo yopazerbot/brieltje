@@ -1190,7 +1190,7 @@ async function main() {
       ws.on('message', (d) => {
         cur.watchBytes += d.length;
         cur.watchMsgs++;
-        if (d.length < 80 && String(d).includes('"ping"')) return ws.send(JSON.stringify({ t: 'pong', n: JSON.parse(String(d)).n }));
+        if (d.length < 120 && String(d).includes('"ping"')) return ws.send(JSON.stringify({ t: 'pong', n: JSON.parse(String(d)).n }));
         if (this.i === 0 && d[2] === 0x74 && d[6] === 0x73) { // {"t":"s": the first watcher checks every move
           const m = JSON.parse(String(d));
           for (const e of m.p ?? []) checkMove(m.st, e);
