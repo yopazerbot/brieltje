@@ -5956,7 +5956,7 @@ renderer.setAnimationLoop((now: number) => {
     flagRacks.update(dt);
     assaultCamp.update();
     games.flagHud?.update(games.flagOn ? games.view.flag ?? null : null, me?.username ?? '');
-    resultsPanel.update();
+    resultsPanel.update(games.left);
     callMatch();
     objective.update(games.flagOn ? games.view.flag ?? null : null, flagTeam(), combat.alive, camera, { x: player.x, y: player.feet, z: player.z }, flagCarrier, me?.username ?? '');
     // The cars: E or Triangle next to one gets you in (unless two are in it already), and out again.

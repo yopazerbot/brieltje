@@ -222,6 +222,11 @@ export class Games {
     this.clock.stand('freeze', on);
   }
 
+  /** ms left on the game's clock, for the result screen (ui/results.ts). */
+  get left(): number {
+    return this.clock.left;
+  }
+
   /** Playing in Explore or not: in the teams game an explorer is told how to take part (the menu's team picker). */
   setExploring(exploring: boolean): void {
     if (exploring === this.exploring) return;

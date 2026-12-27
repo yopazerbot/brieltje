@@ -64,7 +64,6 @@ export class ResultsPanel {
   private list = document.createElement('ol');
   private foot = document.createElement('div');
   private key = '';
-  private ends = 0;
   private view: Shown | null = null;
   private me = '';
 
@@ -97,14 +96,16 @@ export class ResultsPanel {
       this.key = '';
       return;
     }
-    this.ends = performance.now() + (view.ms ?? 0);
     this.draw();
   }
 
-  /** Every frame: the seconds to free play; the words again after a change of language (draw by its key). */
-  update(): void {
+  /**
+   * Every frame: the seconds to free play, by the game's own clock (`ms` left; ui/gameClock.ts, which waits in the host's
+   * freeze); the words again after a change of language (draw by its key).
+   */
+  update(ms: number): void {
     if (!this.view) return;
-    const left = Math.max(0, Math.ceil((this.ends - performance.now()) / 1000));
+    const left = Math.max(0, Math.ceil(ms / 1000));
     const foot = t('res.free', { n: left });
     if (this.foot.textContent !== foot) this.foot.textContent = foot;
     this.draw();
