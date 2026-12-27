@@ -5719,6 +5719,7 @@ renderer.setAnimationLoop((now: number) => {
   combat.waiting = games.view.kind !== 'zombies' ? null : games.zombies && !solo ? () => (helpedBy ? t('z.helping', { name: helpedBy }) : t('z.downWait')) : () => '';
   // A report open (ui/report.ts) holds the game as the menu does: you stay where you were, the world plays on.
   if (menu.open || reporting()) {
+    holdT = stakeT = useT = 0; // a key held as it opened is no longer held: let go in the menu, it threw a grenade once you were back
     travelPanel.hide();
     stallChip.hide(); // the menu or the big map came up: the coins' chip goes
     if (menu.onStartScreen) warm.place(startCamera); // or the warm-up's view (src/startWarm.ts)

@@ -33,3 +33,12 @@ test('no time went by: no picture, so nothing ever gets a step of 0 s', () => {
   const step = new Function(...Object.keys(stubs), `let last = 1000; return (now) => {${top}\n return dt; };`)(...Object.values(stubs));
   assert.deepEqual([1000, 990, 1016, 1016, 1010, 1026, 5000].map((now) => step(now)), [undefined, undefined, 0.016, undefined, undefined, 0.01, 0.05]);
 });
+
+test('a key held as the menu or a report opens is forgotten: no grenade thrown, nothing placed once you are back', () => {
+  const held = [...between('let holdT = 0;', 'let rewardWait').matchAll(/^let (\w+) = 0;$/gm)].map((m) => m[1]);
+  assert.deepEqual(held, ['holdT', 'stakeT', 'useT']);
+  const at = loop.indexOf('  if (menu.open || reporting()) {\n');
+  const branch = loop.slice(at, loop.indexOf('\n  } else', at));
+  assert.ok(at > 0 && branch.length > 100);
+  assert.match(branch, new RegExp(`^ {4}${held.join(' = ')} = 0;`, 'm')); // at the branch's own level: whatever else is open
+});
