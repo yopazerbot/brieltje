@@ -4,6 +4,7 @@ import { bankAt, bankOf, type Bank, type BankPoint } from './bankShape';
 import type { DipSpec, Prism, Ring } from './houseData';
 import { climb, RoofField } from './roofField';
 import { terrain } from './terrain';
+import { guided, raisedAt } from '../../shared/bigRamp.mjs';
 import { trailAt } from '../../shared/trail.mjs';
 
 /** A dip as the data has it (houseData.ts DipSpec); a pond or ditch has water, and a name. */
@@ -542,6 +543,13 @@ export class World {
         g.mat = spot.on === 'planks' ? 'old_wood' : spot.on === 'mud' ? 'mud' : 'track_damp';
       }
     }
+    // The big ramp's planks: a floor of their own over the woods' (shared/bigRamp.mjs), for whoever is on them or falls to them.
+    const wood = raisedAt(x, z);
+    if (wood && this.baseGround + wood.y <= feet + stepUp && this.baseGround + wood.y > g.y) {
+      g.y = this.baseGround + wood.y;
+      g.name = 'Trail';
+      g.mat = 'old_wood';
+    }
     // A drawn roof (world/roofField.ts) within a step. Asked from below one (feet inside its solid, a helicopter's hub
     // under it), the floor under is the answer: the way out of a roof is the player's own (World.roofOut).
     const r = this.roofs;
@@ -552,6 +560,17 @@ export class World {
       g.drawn = true;
     }
     return g;
+  }
+
+  /** Whether something at height `y` over (x, z) is on the big ramp's planks, or a little above them. */
+  onRamp(x: number, z: number, y: number): boolean {
+    const wood = raisedAt(x, z);
+    return !!wood && y - this.baseGround > wood.y - 0.6 && y - this.baseGround < wood.y + 1.6;
+  }
+
+  /** Where the big ramp's rails lead a bike on it at height `y` (shared/bigRamp.mjs guided); null: nowhere else. */
+  led(x: number, z: number, y: number, yaw: number, dt: number): ReturnType<typeof guided> {
+    return guided(x, z, y - this.baseGround, yaw, dt);
   }
 
   /**

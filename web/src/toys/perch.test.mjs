@@ -151,7 +151,7 @@ test('the church\'s chairs: from the way before them, not over their backs, nor 
   const load = (file, deps, name) => new Function(...Object.keys(deps), `${stripTypeScriptTypes(readFileSync(new URL(file, import.meta.url), 'utf8')
     .replace(/^import[^;]*;\s*$/gm, '').replace(/^export (?=(class|function|const|interface|type) )/gm, ''), { mode: 'transform' })}\nreturn ${name};`)(...Object.values(deps));
   const RoofField = load('../world/roofField.ts', {}, 'RoofField');
-  const World = load('../world/collision.ts', { terrain, RoofField, climb: load('../world/roofField.ts', {}, 'climb') }, 'World');
+  const World = load('../world/collision.ts', { terrain, raisedAt: () => null, RoofField, climb: load('../world/roofField.ts', {}, 'climb') }, 'World');
   const data = read('../../shared/church.json');
   const base = read('../data/house_shell.json').ground;
   const church = makeChurch(data, base + terrain.height(...data.origin));

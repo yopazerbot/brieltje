@@ -13,6 +13,7 @@ import { RUN_FACTOR } from '../../shared/pace.mjs';
 import { DROP, dropStep, jumpStart, roomToOpen } from '../../shared/parachute.mjs';
 import { barrierHeights, HOMES, homeAt, inEndGarden } from '../../shared/homes.mjs';
 import { makeTerrain } from '../../shared/terrain.mjs';
+import { guided, raisedAt } from '../../shared/bigRamp.mjs';
 import { trailAt } from '../../shared/trail.mjs';
 import { ViewMotion } from '../viewMotion.ts';
 import * as FOOT from '../footMove.ts';
@@ -29,7 +30,7 @@ function load(file, deps, names) {
 // The ground: the game's own terrain (the end house and the fourth home stand up the slope).
 const terrain = makeTerrain(JSON.parse(readFileSync(new URL('../../shared/terrain.json', import.meta.url), 'utf8')));
 const { RoofField, climb } = load('./roofField.ts', {}, ['RoofField', 'climb']);
-const { World } = load('./collision.ts', { terrain, trailAt, RoofField, climb }, ['World']);
+const { World } = load('./collision.ts', { terrain, trailAt, guided, raisedAt, RoofField, climb }, ['World']);
 const { Player, HEIGHT, STEP_UP } = load('../player.ts', { THREE, RUN_FACTOR, DROP, dropStep, roomToOpen, FLOAT: 1.35, wetGround: () => null, ViewMotion, ...FOOT }, ['Player', 'HEIGHT', 'STEP_UP']);
 
 const NONE = { moveX: 0, moveY: 0, lookX: 0, lookY: 0, mouseX: 0, mouseY: 0, sprint: false, jumpPressed: false, jumpHeld: false, downHeld: false };

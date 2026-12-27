@@ -122,8 +122,10 @@ export class Springs {
     this.wait -= dt;
     const follow = clamp(v * slope, -7, 7);
     if (this.wind > 0 && (this.wind -= dt) <= 0) {
-      this.vy = Math.max(follow, 0) + HOP.up;
-      this.air = 1e-3;
+      // Off a big lip it adds less; and one asked for just before a lip counts though the wheels have left it by now.
+      const up = Math.max(follow, this.vy, 0);
+      this.vy = up + HOP.up * (1 - clamp((up - 2) / 7, 0, 0.6));
+      this.air = Math.max(this.air, 1e-3);
       return Math.max(y, line) + this.vy * dt;
     }
     const was = this.vy;

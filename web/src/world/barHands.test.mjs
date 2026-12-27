@@ -40,7 +40,7 @@ const json = (name) => JSON.parse(fs.readFileSync(new URL(`../../shared/${name}.
 await bodyReady(0);
 
 const terrain = makeTerrain(json('terrain')), loop = trailLine('loop'), DT = 1 / 60, PACES = [6, 8, 11];
-const world = { groundAt: (x, z) => ({ y: terrain.height(x, z), mat: 'wood' }), boxFree: () => true, boxInBounds: () => true, setMoving() {}, bounds: null, touching: () => null };
+const world = { groundAt: (x, z) => ({ y: terrain.height(x, z), mat: 'wood' }), boxFree: () => true, boxInBounds: () => true, setMoving() {}, bounds: null, touching: () => null, led: () => null, onRamp: () => false };
 const box = new THREE.BoxGeometry(0.1, 0.1, 0.1), paint = new THREE.MeshBasicMaterial();
 const figure = () => {
   const b = buildSwat('', '#888888', { main: '#444444', dark: '#222222' }, paint, box, box, null, undefined, 0);

@@ -42,7 +42,7 @@ const { sound } = await import('../sound.ts');
 sound.context = () => null; // no hooves to hear
 
 const dt = 1 / 60;
-const world = { groundAt: () => ({ y: 0, mat: 'grass' }), boxInBounds: () => true, boxFree: () => true, setMoving() {} };
+const world = { groundAt: () => ({ y: 0, mat: 'grass' }), boxInBounds: () => true, onRamp: () => false, boxFree: () => true, setMoving() {} };
 await horseModel();
 assert.ok((await bodyReady(0)) && (await bodyReady(1)), 'the models are in');
 const bare = (await horseModel()).getObjectByName('Reins');

@@ -497,7 +497,8 @@ export class Horses {
     // In the air it clears what is lower than its belly is high, but never the edge of the game
     // (shared/bounds.mjs), however high it jumps: there it stops, as at a wall too tall to jump.
     this.atEdge = !this.world.boxInBounds(x, z, h.yaw, 1.1, 0.35, { x: h.x, z: h.z, yaw: h.yaw });
-    if (!this.atEdge && this.world.boxFree(x, z, h.yaw, 1.1, 0.35, h.y + 0.4 + h.jump, h.y + 1.7 + h.jump, `horse-${h.state.i}`)) [h.x, h.z] = [x, z];
+    // (nor onto the planks up to the big ramp in the woods: those are for bikes and feet)
+    if (!this.atEdge && !this.world.onRamp(x, z, h.y) && this.world.boxFree(x, z, h.yaw, 1.1, 0.35, h.y + 0.4 + h.jump, h.y + 1.7 + h.jump, `horse-${h.state.i}`)) [h.x, h.z] = [x, z];
     else h.speed *= 0.3;
     h.y = this.world.groundAt(h.x, h.z, h.y + 0.5, 0.4).y;
     Object.assign(h.state, { x: h.x, z: h.z, yaw: h.yaw, speed: h.speed, jump: h.jump });

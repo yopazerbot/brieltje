@@ -46,7 +46,7 @@ await horseModel();
 await bodyReady(0);
 
 const dt = 1 / 60, chip = {}; // (a renderer: here only a word for "Medium and up")
-const world = { groundAt: () => ({ y: 0, mat: 'grass' }), boxInBounds: () => true, boxFree: () => true, setMoving() {} };
+const world = { groundAt: () => ({ y: 0, mat: 'grass' }), boxInBounds: () => true, onRamp: () => false, boxFree: () => true, setMoving() {} };
 const cm = (m) => `${(m * 100).toFixed(1)} cm`;
 const mesh = (h, name) => h.fine.model.getObjectByName(`horse_${name}`);
 

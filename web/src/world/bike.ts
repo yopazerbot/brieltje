@@ -11,7 +11,7 @@ import { netClock, Track } from '../net/track';
 import type { Body, Pose } from '../net/swat';
 import { newBar, type Bar } from '../net/grip';
 import type { Obstacle } from './car';
-import type { Point, World } from './collision';
+import type { Brush, Point, World } from './collision';
 import { behind } from './behindWalls';
 import { SADDLE_FAST, SADDLE_NEAR, Saddling, type BikeSeat, type Stood } from './bikeBoard';
 import { BikeSound, ringBell } from './bikeSound';
@@ -138,6 +138,11 @@ const SPIN_STEP = 0.3; // rad: the most a wheel turns per frame on screen (faste
 const HIPS = 0.927; // m: the figures' hip joints over their own floor, where they stay on a bike
 const SIT_UP = 0.05; // m: those joints over the saddle's top (they were 0.18 over it: a rider hung over the saddle and reached no pedal)
 const CAM_PITCH = 0.24;
+/** Down the big ramp and through the air after it a bike may go this much faster than its most (m/s): inside the server's room for a rider. */
+const RAMP_MORE = 2;
+/** The big ramp's rails and the two posts at its foot lead a bike (shared/bigRamp.mjs guided): no wall to its box. */
+const RAIL = (b: Brush) => b.name === 'ramprail' || b.name === 'ramppost';
+const RAMP = (b: Brush) => !!b.name?.startsWith('ramp');
 /** Steal the flag's bikes, in their team's colour (shared/flagFields.mjs) */
 const BLUE_PAINT = '#1f4f8f';
 const RED_PAINT = '#9a1c22';
@@ -253,6 +258,10 @@ class Bike {
   crank = 0;
   /** The stand: 0 down, 1 folded up */
   fold = 0;
+  /** On the big ramp's planks (shared/bigRamp.mjs); down its run and in the flight after it; where that flight began */
+  led = false;
+  ramp = false;
+  from: { x: number; z: number } | null = null;
   /** Its place in the meshes this frame, while it is drawn (Bikes.row) */
   row = 0;
   rider: string | null = null;
@@ -369,6 +378,8 @@ export class Bikes {
   mounted: string | null = null;
   /** Riding this frame it ran into the edge of the game (main.ts says so) */
   atEdge = false;
+  /** You came down this frame from the big ramp, so many metres past its lip (main.ts says so); 0: no */
+  flew = 0;
   /** Where a bike's wheels stand, each frame of one near by: its tracks in the snow (main.ts) */
   onRoll: ((bike: object, x: number, front: number, back: number, z: number, yaw: number, down: boolean) => void) | null = null;
   private bikes: Bike[];
@@ -819,6 +830,7 @@ export class Bikes {
    * against the world and `others` (players). Returns how hard it hit something (m/s), 0 if not.
    */
   ride(dt: number, input: PedalInput, others: Obstacle[]): number {
+    this.flew = 0;
     const k = this.mounted ? this.byId.get(this.mounted) : undefined;
     if (!k || !(dt > 0)) return 0;
     const reach = 4 + MAX * dt;
@@ -838,6 +850,16 @@ export class Bikes {
     k.y += (g.y - k.y) * (1 - Math.exp(-dt * 14));
     if (impact > 1.5) k.noise.thump(k.x, k.y, k.z, impact);
     return impact;
+  }
+
+  /** Off the big ramp's lip and down again: how far, for whoever wants to know (`flew`). */
+  private flight(k: Bike, m: Springs): void {
+    if (m.air > 0.05) k.from ??= this.world.led(k.x, k.z, k.y, k.yaw, 0)?.run ? null : { x: k.x, z: k.z };
+    else if (k.from) {
+      this.flew = Math.hypot(k.x - k.from.x, k.z - k.from.z);
+      k.from = null;
+      k.ramp = false;
+    } else if (!k.led) k.ramp = false;
   }
 
   /** The ground under a mountain bike's two wheels at (x, z), as a height and a slope along `yaw`. */
@@ -871,9 +893,10 @@ export class Bikes {
     for (let i = 0; i < steps; i++) {
       slope = clamp(this.under(k, k.x, k.z, k.yaw)[1], -k.kind.slope, k.kind.slope);
       const flies = m.air > 0.05;
-      impact = Math.max(impact, this.step(k, h, flies ? { throttle: 0, brake: 0, steer: input.steer * 0.35 } : input, near, flies ? 0 : slope, bank));
+      impact = Math.max(impact, this.step(k, h, flies ? { throttle: 0, brake: 0, steer: input.steer * (k.ramp ? 0.07 : 0.35) } : k.ramp && k.speed > 3 ? { ...input, steer: input.steer * 0.07 } : input, near, flies ? 0 : slope, bank));
       const [line, along] = this.under(k, k.x, k.z, k.yaw);
       k.y = m.rise(k.y, line, clamp(along, -k.kind.slope, k.kind.slope), k.speed, h);
+      if (k.ramp) this.flight(k, m);
     }
     k.pedalling = m.air < 0.05 && input.throttle > 0.05 && k.speed > -0.1 && k.speed < (pedalCap(slope) * k.kind.pedal) / PEDAL + 0.3;
     if (m.landed > 0) {
@@ -887,11 +910,12 @@ export class Bikes {
   private free(k: Bike, x: number, z: number, yaw: number, others: Obstacle[]): boolean {
     // Over a crest the ground between a mountain bike's wheels stands higher than they do: nothing it runs into.
     const crest = k.springs ? clamp(this.world.groundAt(x, z, k.y + CLEAR + 0.2, CLEAR + 0.2).y - k.y, 0, 0.35) : 0;
-    if (!this.world.boxFree(x, z, yaw, HALF_L, HALF_W, k.y + crest + CLEAR, k.y + RIDER_H, k.key)) return false;
+    if (!this.world.boxFree(x, z, yaw, HALF_L, HALF_W, k.y + crest + CLEAR, k.y + RIDER_H, k.key, RAIL)) return false;
+    if (!k.springs && this.world.led(x, z, k.y, yaw, 0)?.run) return false; // a city bike stops where the big ramp goes down
     if (k.springs && this.under(k, x, z, yaw)[0] - k.y > 0.24) return false; // a step in the ground (the end of a ramp from below): no riding up it
     // A standing bike is only in the way of people and bikes (a car knocks it aside): its block is a walking one, so here.
     for (const o of this.bikes) {
-      if (o === k || !o.ready || o.rider || o.lie || o.fall || Math.abs(o.y - k.y) > 1.1 || Math.abs(o.x - x) > 2.5 || Math.abs(o.z - z) > 2.5) continue;
+      if (k.led || o === k || !o.ready || o.rider || o.lie || o.fall || Math.abs(o.y - k.y) > 1.1 || Math.abs(o.x - x) > 2.5 || Math.abs(o.z - z) > 2.5) continue;
       if (boxesOverlap({ x, z, yaw, halfL: HALF_L, halfW: HALF_W }, { x: o.x, z: o.z, yaw: o.yaw, halfL: HALF_L, halfW: HALF_W })) return false;
     }
     const fx = -Math.sin(yaw);
@@ -911,6 +935,8 @@ export class Bikes {
     let v = k.speed;
     // Pedalling: a rider's power (more pull at a crawl), easing off towards 25 km/h on the flat (less
     // uphill, more downhill: pedalCap), none past it. Gravity along the slope on top.
+    // Who stopped in the bottom of the big ramp gets out of it, slowly: over the lip, or back up.
+    if (k.ramp && slope > 0 && v < 3 && input.throttle > 0) slope *= 0.3;
     let a = -G * slope;
     const cap = (pedalCap(slope) * c.pedal) / PEDAL;
     if (input.throttle > 0 && v < cap + 0.15) a += input.throttle * Math.min(c.accel, c.power / (MASS * Math.max(v, 1))) * Math.min(1, (cap + 0.15 - v) / 0.35);
@@ -924,7 +950,7 @@ export class Bikes {
     if (was > 0 && v < 0 && input.brake > 0 && was > 0.15) v = 0; // braking stops it; walking back is a new start
     // Standing or at a crawl with nothing pressed: a foot goes down (it doesn't roll off by itself).
     if (input.throttle <= 0 && input.brake <= 0 && Math.abs(v) < 0.4) v *= Math.exp(-dt * 6);
-    v = clamp(v, -BACK, c.max);
+    v = clamp(v, -BACK, k.ramp ? c.max + RAMP_MORE : Math.max(c.max, k.speed - 3 * dt));
     // Full lock at a crawl, about a third of it at 15 km/h: sharp round a gate, steady along a road.
     const lock = (STEER / (1 + (Math.abs(v) / 3.5) ** 1.5)) * (1 + 1.7 * Math.max(0, -bank * Math.sign(input.steer)));
     k.steer += (-input.steer * lock - k.steer) * (1 - Math.exp(-dt * 10));
@@ -958,6 +984,15 @@ export class Bikes {
       v = 0;
     }
     k.speed = v;
+    // On the big ramp: never off its edge, and down its run straight along the middle.
+    const led = this.world.led(k.x, k.z, k.y, k.yaw, dt);
+    k.led = !!led || this.world.onRamp(k.x, k.z, k.y);
+    if (led) {
+      k.x = led.x;
+      k.z = led.z;
+      if (!Number.isNaN(led.way)) k.yaw = angle(k.yaw + angle(led.way - k.yaw) * (1 - Math.exp(-dt * (led.run ? 3 : 6) * Math.min(1, Math.abs(k.speed) / 1.5))));
+      if (led.run && k.springs) k.ramp = true;
+    }
     return impact;
   }
 
@@ -990,7 +1025,7 @@ export class Bikes {
       z: target.z + Math.cos(h) * Math.cos(this.camPitch) * dist,
     };
     // Something between you and the camera (a wall, a hedge): it comes closer.
-    let c = Math.max(0.12, this.world.clearance(target, want, k.key) - 0.3 / dist);
+    let c = Math.max(0.12, this.world.clearance(target, want, k.key, k.led || k.ramp ? RAMP : undefined) - 0.3 / dist);
     if (k.springs) {
       // Among the trees: never in a trunk, and over the ground behind (a bank, a jump's far side).
       for (const o of this.trees) c = Math.min(c, before(o, target, want));
@@ -998,7 +1033,7 @@ export class Bikes {
       c = Math.max(0.12, Math.min(this.camNear, c + 0.12));
     }
     camera.position.set(target.x + (want.x - target.x) * c, target.y + (want.y - target.y) * c, target.z + (want.z - target.z) * c);
-    if (k.springs) camera.position.y = Math.max(camera.position.y, this.world.groundAt(camera.position.x, camera.position.z, k.y + 1, 0.3).y + 0.45);
+    if (k.springs) camera.position.y = Math.max(camera.position.y, this.world.groundAt(camera.position.x, camera.position.z, k.y + (k.led ? 4 : 1), 0.3).y + (k.led ? 1.1 : 0.45));
     camera.lookAt(target.x, target.y, target.z);
     this.camRoll += (-0.25 * sway.by * k.bend - this.camRoll) * (1 - Math.exp(-Math.min(dt, 0.1) * 4));
     const quick = 1 - Math.exp(-Math.max(0, Math.abs(k.speed) - 2.5) / 4);
