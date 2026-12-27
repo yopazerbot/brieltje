@@ -9,6 +9,7 @@ import type { DipSpec, DoorSpec, FixtureSpec, Prism, Ring, VillageData } from '.
 import { prismGeometry, surfaceMaterial } from './houseMeshes';
 import { clearGlass } from './glassLook';
 import { hitBoxMaterial } from './hitBox';
+import { textGone } from './shaderText';
 import type { GroundCuts } from './terrain';
 import { ITEMS } from './furnishing';
 import { addPets, type PetSpec, type Pets } from './pets';
@@ -156,7 +157,11 @@ const NO_SUN = (() => {
   const chunk = THREE.ShaderChunk.lights_fragment_begin;
   const start = chunk.indexOf('#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )');
   const end = chunk.indexOf('#endif', chunk.indexOf('#pragma unroll_loop_end', start));
-  return start < 0 || end < 0 ? chunk : chunk.slice(0, start) + chunk.slice(end + '#endif'.length);
+  if (start < 0 || end < 0) {
+    textGone('a home without the sun');
+    return chunk;
+  }
+  return chunk.slice(0, start) + chunk.slice(end + '#endif'.length);
 })();
 
 /**

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { TileKind } from './houseStyle';
+import { mustReplace } from './shaderText';
 
 /**
  * The open-data houses' roof tiles in relief near the eye (world/surroundings.ts puts every pitched roof's slopes and
@@ -44,9 +45,11 @@ export function setRoofDetail(on: boolean): void {
  * underside (the back faces: the overhang seen from under the eaves) is the soffit's smooth boards: no tiles in its
  * shading, and a painted board's sheen.
  */
-const NORMAL_MAPS = THREE.ShaderChunk.normal_fragment_maps.replace(
+const NORMAL_MAPS = mustReplace(
+  THREE.ShaderChunk.normal_fragment_maps,
   'mapN.xy *= normalScale;',
   'mapN.xy *= normalScale;\n#ifdef ROOF_RELIEF\nmapN = normalize( mix( mapN, rlN, rlNear ) );\n#endif\nif ( ! gl_FrontFacing ) { mapN = vec3( 0.0, 0.0, 1.0 ); roughnessFactor = 0.8; }',
+  'the relief of the roof tiles',
 );
 
 const FRAGMENT_PARS = /* glsl */ `

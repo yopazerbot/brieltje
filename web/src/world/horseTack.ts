@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mustReplace } from './shaderText';
 import { wet } from './wetGround';
 
 /**
@@ -129,9 +130,7 @@ export function horseTack(look: HorseTack, hair: THREE.Data3DTexture): THREE.Mes
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\nattribute vec4 hLook;\nattribute vec2 hUv;\n${PARS}`)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position;\nvLook = hLook;\nvAt = hUv;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>')
-      .replace('varying vec3 vViewPosition;', `varying vec3 vViewPosition;\n${FRAG}`)
+    shader.fragmentShader = mustReplace(shader.fragmentShader, 'varying vec3 vViewPosition;', `varying vec3 vViewPosition;\n${FRAG}`, "the leather and cloth of a horse's tack")
       .replace('#include <color_fragment>', `#include <color_fragment>\n${COLOUR}`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(tRough, 0.08, 1.0);')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = tMetal;')

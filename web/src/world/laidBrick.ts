@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mustReplace } from './shaderText';
 
 /**
  * A wall of brick laid by hand, for a brick whose picture and bond come from a tool (tools/house_brick.py for the main
@@ -161,4 +162,4 @@ float hbMeet(vec2 u, vec2 go) {
 }
 
 /** The relief read where the colour was. */
-export const LAID_NORMAL = THREE.ShaderChunk.normal_fragment_maps.replace('vec3 mapN = texture2D( normalMap, vNormalMapUv )', 'vec3 mapN = textureGrad( normalMap, hbAt, hbDx, hbDy )');
+export const LAID_NORMAL = mustReplace(THREE.ShaderChunk.normal_fragment_maps, 'vec3 mapN = texture2D( normalMap, vNormalMapUv )', 'vec3 mapN = textureGrad( normalMap, hbAt, hbDx, hbDy )', 'the relief of bricks laid one by one');

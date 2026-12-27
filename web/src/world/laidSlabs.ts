@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { followBrickDetail } from './brickSurface';
-import { NORMAL_DONE } from './shaderText';
+import { mustReplace, NORMAL_DONE } from './shaderText';
 
 /**
  * A terrace of pale stone slabs in four sizes, laid in the one pattern that comes back every few steps (the friends' house on
@@ -109,15 +109,14 @@ const MAP = (size: number) => /* glsl */ `
 #endif`;
 
 /** The relief read where the colour was; the slabs' rounded edges in it, and a breath of a slope a slab (no two lie quite level). */
-const NORMAL = THREE.ShaderChunk.normal_fragment_maps
-  .replace('vec3 mapN = texture2D( normalMap, vNormalMapUv )', 'vec3 mapN = textureGrad( normalMap, lsAt, lsDx, lsDy )')
-  .replace('mapN.xy *= normalScale;', /* glsl */ `mapN.xy *= normalScale * lsFlip;
+const READ = mustReplace(THREE.ShaderChunk.normal_fragment_maps, 'vec3 mapN = texture2D( normalMap, vNormalMapUv )', 'vec3 mapN = textureGrad( normalMap, lsAt, lsDx, lsDy )', 'the relief of slabs laid one by one');
+const NORMAL = mustReplace(READ, 'mapN.xy *= normalScale;', /* glsl */ `mapN.xy *= normalScale * lsFlip;
 #ifdef BRICK_DETAIL
   {
     vec2 lsRim = (1.0 - smoothstep(vec2(0.0016), vec2(0.0085), lsOff)) * sign(lsQ - 0.5 * lsWide);
     mapN.xy += lsRim * 0.75 * (1.0 - smoothstep(0.0022, 0.007, max(lsPx.x, lsPx.y))) + (vec2(lsOwn, lsHue) - 0.5) * 0.012;
   }
-#endif`);
+#endif`, 'the rounded edges of slabs');
 
 const done = new WeakSet<THREE.Material>();
 

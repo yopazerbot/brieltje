@@ -24,6 +24,7 @@ import { keptFile, type KeptFile } from './keptFile';
 import { mood } from './mood';
 import { leap, QUAD, QuadRig, shy, type Free, type Tune } from './quad';
 import { Joints, laid, rattle, rush, type Tread, treadOf } from './roadFeel';
+import { mustReplace } from './shaderText';
 import { skidMarks } from './skidMarks';
 import { blanket, blanketLies, blanketMaterial, blankets, blanketShape, topOf } from './snowBlanket';
 import { snowOnCar } from './snowCover';
@@ -348,7 +349,8 @@ export function horizonReflection(m: THREE.MeshStandardMaterial): void {
     );
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <envmap_physical_pars_fragment>',
-      SKYLINE + THREE.ShaderChunk.envmap_physical_pars_fragment.replace(
+      SKYLINE + mustReplace(
+        THREE.ShaderChunk.envmap_physical_pars_fragment,
         /vec4 envMapColor = textureCubeUV\( envMap, envMapRotation \* reflectVec, roughness \);\s*return envMapColor\.rgb \* envMapIntensity;/,
         `vec4 envMapColor = textureCubeUV( envMap, envMapRotation * reflectVec, roughness );
 			// Above the horizon the sky, lifted a little so the band at the horizon is the bright haze over it;
@@ -363,6 +365,7 @@ export function horizonReflection(m: THREE.MeshStandardMaterial): void {
 			float stands = skyline( reflectVec, vOnCar, 0.012 + 0.5 * roughness );
 			seen = mix( seen, sky * vec3( 0.30, 0.27, 0.23 ), stands * above * 0.85 );
 			return seen * envMapIntensity;`,
+        'what the paint of a car mirrors',
       ),
     );
   };

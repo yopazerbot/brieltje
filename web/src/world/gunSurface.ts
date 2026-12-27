@@ -20,6 +20,7 @@
  * it gets the grain and the scuffs and no more.
  */
 import * as THREE from 'three';
+import { mustReplace } from './shaderText';
 
 /** What wears through and how, per material of weapons.glb (and lasergun.glb): the colour under the finish, how metallic and how rough that is, the grain's strength, the wood's streaks. */
 interface Look {
@@ -106,7 +107,8 @@ const mirror = { value: 2 };
  * seams less of it (nothing reaches in there), and indoors a dim grey room instead of the sky. Capped well under
  * the half-float limit (the sun's pixels in the map are near it). A few sums, on the gun's pixels only.
  */
-const MIRROR = THREE.ShaderChunk.envmap_physical_pars_fragment.replace(
+const MIRROR = mustReplace(
+  THREE.ShaderChunk.envmap_physical_pars_fragment,
   'return envMapColor.rgb * envMapIntensity;',
   `float gunSoft = 0.03 + 0.5 * roughness * roughness;
 			float gunAbove = smoothstep( - gunSoft, gunSoft, reflectVec.y );
@@ -116,6 +118,7 @@ const MIRROR = THREE.ShaderChunk.envmap_physical_pars_fragment.replace(
 			vec3 gunSeen = mix( gunGround, gunSky, gunAbove );
 			gunSeen = mix( gunSeen, vec3( dot( gunSeen, vec3( 0.2126, 0.7152, 0.0722 ) ) * 0.35 ), uGunInside );
 			return min( gunSeen * gunSpecK, vec3( 30000.0 ) );`,
+  'what a gun mirrors',
 );
 
 /**

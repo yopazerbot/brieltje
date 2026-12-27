@@ -12,6 +12,7 @@ import { findLamps, HeliLights } from './heliLights';
 import { HeliSound } from './heliSound';
 import { padNear } from './heliPads';
 import { mood } from './mood';
+import { mustReplace } from './shaderText';
 import { waterLevel } from './water';
 import { windAt } from './wind';
 
@@ -113,7 +114,8 @@ function horizonReflection(m: THREE.MeshStandardMaterial): THREE.MeshStandardMat
   m.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <envmap_physical_pars_fragment>',
-      THREE.ShaderChunk.envmap_physical_pars_fragment.replace(
+      mustReplace(
+        THREE.ShaderChunk.envmap_physical_pars_fragment,
         /vec4 envMapColor = textureCubeUV\( envMap, envMapRotation \* reflectVec, roughness \);\s*return envMapColor\.rgb \* envMapIntensity;/,
         `vec4 envMapColor = textureCubeUV( envMap, envMapRotation * reflectVec, roughness );
 			vec3 skyVec = normalize( vec3( reflectVec.x, max( reflectVec.y, 0.15 ), reflectVec.z ) );
@@ -123,6 +125,7 @@ function horizonReflection(m: THREE.MeshStandardMaterial): THREE.MeshStandardMat
 			vec3 seen = mix( envMapColor.rgb * 0.3, mix( sky, envMapColor.rgb, smoothstep( 0.15, 0.4, reflectVec.y ) ), above );
 			seen *= 1.0 + 1.4 * exp( - pow( reflectVec.y / ( 0.04 + soft ), 2.0 ) ) * above;
 			return seen * envMapIntensity;`,
+        'what the paint of the helicopter mirrors',
       ),
     );
   };

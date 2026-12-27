@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { HomeHead } from './homeRoomsFile';
 import { LAMP_TONE, lampTone } from './lampTone';
+import { mustReplace } from './shaderText';
 
 /**
  * The light in the air of a home's rooms (world/homeRooms.ts), for what has no light of its own worked out: whoever walks
@@ -155,7 +156,7 @@ export class HomeAir {
         vHaAt = ( modelMatrix * haP ).xyz;`);
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>\n#define HA_YS ${this.head.volume.ys.length}\n${PARS}`)
-        .replace('#include <lights_fragment_begin>', () => THREE.ShaderChunk.lights_fragment_begin.replaceAll(SUN, `${SUN}\n\t\tdirectLight.color *= haSun;`))
+        .replace('#include <lights_fragment_begin>', () => mustReplace(THREE.ShaderChunk.lights_fragment_begin, SUN, `${SUN}\n\t\tdirectLight.color *= haSun;`, 'the sun in a home'))
         .replace('#include <lights_fragment_maps>', LIGHT);
     };
     s.customProgramCacheKey = () => `${key}|${this.key} air`;

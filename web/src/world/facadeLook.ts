@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mustReplace } from './shaderText';
 import { snowOn } from './snowCover';
 import { renderOf, stable } from './houseKeys';
 
@@ -115,7 +116,7 @@ export function renderable<T extends THREE.Material>(m: T): T {
         diffuseColor.rgb = mix(diffuseColor.rgb, vColor.rgb * (0.56 + 0.12 * (dot(sampledDiffuseColor.rgb, vec3(0.3333)) - 0.56)), vFacade);
         #endif`,
       )
-      .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace('mapN.xy *= normalScale;', 'mapN.xy *= normalScale * (1.0 - 0.85 * vFacade);'));
+      .replace('#include <normal_fragment_maps>', mustReplace(THREE.ShaderChunk.normal_fragment_maps, 'mapN.xy *= normalScale;', 'mapN.xy *= normalScale * (1.0 - 0.85 * vFacade);', 'the smooth render on a facade'));
     snowOn(shader); // snow on the flat tops of the blocks and garden walls (world/snowCover.ts); the walls face sideways
   };
   m.customProgramCacheKey = () => `${key()}|render`;

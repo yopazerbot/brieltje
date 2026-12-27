@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { groundNoise } from './groundNoise';
 import { LAMP_TONE } from './lampTone';
 import { powerLeft, roomLight } from './power';
+import { mustReplace, textGone } from './shaderText';
 import { softCut } from './softCut';
 import { sunIn } from './sunIn';
 import { OWN_GLASS, OWN_GLASS_OUT, OWN_THINGS, TILE_PARS, TILE_SHELL } from './cafeTiles';
@@ -446,7 +447,7 @@ const RELIEF = /* glsl */ `
 }
 `;
 
-const facing = (chunk: string) => chunk.replace('varying vec3 vNormal', 'centroid varying vec3 vNormal');
+const facing = (chunk: string) => mustReplace(chunk, 'varying vec3 vNormal', 'centroid varying vec3 vNormal', "the way the rooms' surfaces face");
 
 /** The light that was worked out beforehand, as irradiance. */
 const LIT = /* glsl */ `
@@ -536,7 +537,10 @@ function direct(): string {
   const open = '#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )';
   const start = chunk.indexOf(open);
   const end = chunk.indexOf('#endif', chunk.indexOf('#pragma unroll_loop_end', start));
-  if (start < 0 || end < 0) return chunk;
+  if (start < 0 || end < 0) {
+    textGone('the sun in the rooms');
+    return chunk;
+  }
   const sun = chunk.slice(start + open.length, end).replaceAll('RE_Direct( directLight', `directLight.color *= spSun;
 if ( directLight.color.g > 0.001 ) {
   vec3 way = ( vec4( directLight.direction, 0.0 ) * viewMatrix ).xyz;
