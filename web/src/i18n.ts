@@ -467,7 +467,7 @@ const en = {
   'lan.today': 'Today',
   'lan.playing': 'Playing now',
   // On the computer you sit at (world/lanGame.ts): capitals of 3 by 5 dots, so short
-  'lan.gnomes': 'Find the gnomes',
+  'lan.hens': 'Catch the hens',
   'lan.press': 'Click to play',
   'lan.best': 'Best',
   'lan.yours': 'Score',
@@ -2668,7 +2668,7 @@ const nl = {
   'lan.today': 'Vandaag',
   'lan.playing': 'Nu aan het spelen',
   // On the computer you sit at (world/lanGame.ts): capitals of 3 by 5 dots, so short
-  'lan.gnomes': 'Zoek de kabouters',
+  'lan.hens': 'Vang de kippen',
   'lan.press': 'Klik om te spelen',
   'lan.best': 'Beste',
   'lan.yours': 'Score',

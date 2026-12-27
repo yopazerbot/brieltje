@@ -16,7 +16,7 @@ W, H = 480, 300                                # one of them; a screen shows fou
 PICTURES = [
     "things/race", "start/horse-1280", "things/zombies", "start/parachute-1280", "things/heli",
     "things/paintball", "start/market-night-1280", "start/party-1280", "start/sparrenhof-dusk-1280", "things/playground",
-    "things/roofs", "things/gnome", "start/town-1280", "things/pool", "start/street-rain-1280",
+    "things/roofs", "things/track", "start/town-1280", "things/pool", "start/street-rain-1280",
 ]
 
 

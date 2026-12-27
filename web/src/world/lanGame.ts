@@ -4,8 +4,8 @@ import { t } from '../i18n';
 
 /**
  * The little game on the computer you sit at, at the LAN party in the hall beside the school (world/lanParty.ts): Brieltje as it
- * might have been in 1986, seen from above in 160 by 100 dots. It is night, the gnomes are lost between the church and the houses,
- * and zombies shuffle after you: gather as many as you can in half a minute. A golden one counts for three; caught, you lose one.
+ * might have been in 1986, seen from above in 160 by 100 dots. It is night, the hens are out between the church and the houses,
+ * and zombies shuffle after you: catch as many as you can in half a minute. A golden one counts for three; caught, you lose one.
  *
  * All of it is drawn here, dot by dot, on a canvas of that size. The best score stays in this browser and nothing goes to the
  * server. The arrows or the walking keys run; the rest of the game's keys do nothing meanwhile.
@@ -46,7 +46,7 @@ const SOLID: readonly (readonly [number, number, number, number])[] = [CHURCH, [
 const free = (x: number, y: number): boolean => x > 3 && x < DOTS_W - 3 && y > 12 && y < DOTS_H - 3 && !SOLID.some(([a, b, w, h]) => x > a - 2 && x < a + w + 2 && y > b - 1 && y < b + h + 3);
 
 interface Walker { x: number; y: number; way: number; turn: number }
-interface Gnome { x: number; y: number; gold: boolean; age: number }
+interface Hen { x: number; y: number; gold: boolean; age: number }
 
 export class LanGame {
   readonly canvas = document.createElement('canvas');
@@ -59,7 +59,7 @@ export class LanGame {
   private readonly ground = document.createElement('canvas');
   private me: Walker = { x: 80, y: 56, way: 0, turn: 0 };
   private zombies: Walker[] = [];
-  private gnomes: Gnome[] = [];
+  private hens: Hen[] = [];
   private bits: { x: number; y: number; vx: number; vy: number; left: number; color: string }[] = [];
   private left = 0;
   private points = 0;
@@ -90,9 +90,9 @@ export class LanGame {
     this.safe = 1.2;
     this.me = { x: 80, y: 56, way: 0, turn: 0 };
     this.zombies = [];
-    this.gnomes = [];
+    this.hens = [];
     this.bits = [];
-    for (let i = 0; i < 4; i++) this.lose();
+    for (let i = 0; i < 4; i++) this.stray();
     for (let i = 0; i < 2; i++) this.rise();
     blip([[523, 0], [659, 0.07], [784, 0.14]]);
   }
@@ -138,17 +138,17 @@ export class LanGame {
         blip([[196, 0], [147, 0.09], [110, 0.18]], 'sawtooth');
       }
     });
-    for (const n of [...this.gnomes]) {
+    for (const n of [...this.hens]) {
       n.age += STEP;
-      if (n.gold && n.age > 6) this.gnomes.splice(this.gnomes.indexOf(n), 1);
+      if (n.gold && n.age > 6) this.hens.splice(this.hens.indexOf(n), 1);
       if (Math.hypot(n.x - me.x, n.y - me.y) > 6) continue;
-      this.gnomes.splice(this.gnomes.indexOf(n), 1);
+      this.hens.splice(this.hens.indexOf(n), 1);
       this.points += n.gold ? 30 : 10;
-      this.burst(n.x, n.y, n.gold ? '#ffd75e' : '#ff6a55', n.gold ? 14 : 7);
+      this.burst(n.x, n.y, n.gold ? '#ffd75e' : '#f4f1ea', n.gold ? 14 : 7);
       blip(n.gold ? [[784, 0], [988, 0.06], [1319, 0.12]] : [[880, 0], [1175, 0.05]]);
-      this.lose();
+      this.stray();
     }
-    if (this.gnomes.length < 6 && Math.random() < STEP * 0.5) this.lose(Math.random() < 0.3);
+    if (this.hens.length < 6 && Math.random() < STEP * 0.5) this.stray(Math.random() < 0.3);
     for (const b of this.bits) (b.x += b.vx * STEP), (b.y += b.vy * STEP), (b.vy += 60 * STEP), (b.left -= STEP);
     this.bits = this.bits.filter((b) => b.left > 0);
     if (this.left > 0) return;
@@ -171,11 +171,11 @@ export class LanGame {
     if (free(w.x, w.y + dy)) w.y += dy;
   }
 
-  /** A gnome somewhere, not right beside you. */
-  private lose(gold = false): void {
+  /** A hen somewhere, not right beside you. */
+  private stray(gold = false): void {
     for (let i = 0; i < 60; i++) {
       const [x, y] = [6 + Math.random() * (DOTS_W - 12), 16 + Math.random() * (DOTS_H - 22)];
-      if (free(x, y) && Math.hypot(x - this.me.x, y - this.me.y) > 26 && !this.gnomes.some((n) => Math.hypot(n.x - x, n.y - y) < 14)) return void this.gnomes.push({ x, y, gold, age: 0 });
+      if (free(x, y) && Math.hypot(x - this.me.x, y - this.me.y) > 26 && !this.hens.some((n) => Math.hypot(n.x - x, n.y - y) < 14)) return void this.hens.push({ x, y, gold, age: 0 });
     }
   }
 
@@ -222,11 +222,14 @@ export class LanGame {
     const { g } = this, s = this.clock;
     g.drawImage(this.ground, 0, 0);
     const dot = (x: number, y: number, w: number, h: number, c: string) => ((g.fillStyle = c), g.fillRect(Math.round(x), Math.round(y), w, h));
-    const gnome = (x: number, y: number, gold: boolean) => {
-      const up = Math.round(Math.abs(Math.sin(s * 4 + x)) * 1.2);
+    const hen = (x: number, y: number, gold: boolean) => {
+      const up = Math.round(Math.abs(Math.sin(s * 4 + x)) * 1.2), to = Math.sin(s * 0.7 + x) > 0 ? 1 : -1; // it hops, and looks one way, then the other
+      const part = (ahead: number, over: number, w: number, h: number, c: string) => dot(to > 0 ? x + ahead : x - ahead - w + 1, y + over - up, w, h, c);
+      const feathers = gold ? '#ffd75e' : '#f4f1ea', legs = gold ? '#c9932a' : '#f2a03d';
       dot(x - 2, y + 2, 5, 1, '#10211f');
-      dot(x - 1, y - 6 - up, 1, 1, gold ? '#fff2b0' : '#ff7a62'), dot(x - 1, y - 5 - up, 3, 2, gold ? '#ffd75e' : '#e2402e');
-      dot(x - 1, y - 3 - up, 3, 1, '#f3c9a5'), dot(x - 1, y - 2 - up, 3, 2, '#f4f1ea'), dot(x - 1, y - up, 3, 2, gold ? '#c9932a' : '#3f78c4');
+      part(-1, 1, 1, 1, legs), part(1, 1, 1, 1, legs);
+      part(-3, -3, 2, 2, feathers), part(-2, -2, 5, 3, feathers), part(1, -5, 2, 4, feathers); // its tail, its body, its neck
+      part(-1, -1, 2, 1, gold ? '#e0a93a' : '#cfc8ba'), part(1, -6, 2, 1, '#e2402e'), part(3, -4, 1, 1, legs); // a wing, its comb, its beak
     };
     const body = (w: Walker, skin: string, top: string, legs: string, hair: string, arms: boolean) => {
       const k = Math.sin(w.way * 1.6) > 0 ? 1 : 0;
@@ -238,7 +241,7 @@ export class LanGame {
     const [w2] = [DOTS_W / 2];
     if (this.playing) {
       const all: [number, () => void][] = [
-        ...this.gnomes.map((n): [number, () => void] => [n.y, () => (n.gold && n.age > 4.5 && Math.floor(s * 8) % 2 ? undefined : gnome(n.x, n.y, n.gold))]),
+        ...this.hens.map((n): [number, () => void] => [n.y, () => (n.gold && n.age > 4.5 && Math.floor(s * 8) % 2 ? undefined : hen(n.x, n.y, n.gold))]),
         ...this.zombies.map((z): [number, () => void] => [z.y, () => body(z, '#8fc27a', '#5a5f4a', '#3a3d46', '#3b4a34', true)]),
         [this.me.y, () => (this.safe && this.left < ROUND - 1.2 && Math.floor(s * 12) % 2 ? undefined : body(this.me, '#f3c9a5', '#f2b33d', '#3f5fa8', '#5b3a24', false))],
       ];
@@ -254,14 +257,14 @@ export class LanGame {
       dot(w2 - bar / 2 - 1, 2, bar + 2, 5, '#39426b');
       dot(w2 - bar / 2, 3, Math.ceil((bar * this.left) / ROUND), 3, this.left < 6 && Math.floor(s * 6) % 2 ? '#e8584a' : '#7fd08a');
     } else {
-      // Waiting for someone: the village, a gnome, zombies that go by, and what there is to do.
+      // Waiting for someone: the village, zombies that go by, and what there is to do.
       for (let i = 0; i < 3; i++) body({ x: ((s * 9 + i * 31) % 190) - 15, y: 57 + (i % 2) * 2, way: s * 3 + i, turn: 0 }, '#8fc27a', '#5a5f4a', '#3a3d46', '#3b4a34', true);
       body({ x: ((s * 9 + 96) % 190) - 15, y: 57, way: s * 6, turn: 0 }, '#f3c9a5', '#f2b33d', '#3f5fa8', '#5b3a24', false);
       g.fillStyle = 'rgba(16, 22, 47, 0.82)';
       g.fillRect(24, 12, 112, 30), g.fillRect(24, 66, 112, this.score >= 0 ? 28 : 18);
       write(g, 'Brieltje', w2 + 1, 17, '#7a4a12', 3, true);
       write(g, 'Brieltje', w2, 16, '#f2b33d', 3, true);
-      write(g, t('lan.gnomes'), w2, 34, '#c9d3f2', 1, true);
+      write(g, t('lan.hens'), w2, 34, '#c9d3f2', 1, true);
       if (Math.floor(s * 1.6) % 4) write(g, t('lan.press'), w2, 69, '#fff6e6', 1, true);
       write(g, `${t('lan.best')} ${this.best}`, w2, 77, '#7fd08a', 1, true);
       if (this.score >= 0) write(g, this.won ? `${t('lan.record')} ${this.score}!` : `${t('lan.yours')} ${this.score}`, w2, 86, this.won && Math.floor(s * 4) % 2 ? '#fff6e6' : '#ffd75e', 1, true);
