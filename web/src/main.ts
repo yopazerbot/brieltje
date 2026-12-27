@@ -4138,7 +4138,7 @@ net.onMessage = (m: ServerMsg) => {
       spawnPending = null;
       runSteps('welcome', [
         ['heli', () => helis.leaveNow()], // flying alone: out of it, the machine set down below (the server's machines follow below)
-        ['host', () => hostNotice.freeze(false)], // the server says so again if everyone is still frozen
+        ['host', () => (hostNotice.freeze(false), games.setFrozen(false))], // the server says so again if everyone is still frozen
         ['clock', () => netClock.reset()], // perhaps a restarted server, with a clock of its own
         ['spawn', () => {
           // The house's start by parachute: only while still near it (not after walking off alone first).
@@ -4784,6 +4784,7 @@ net.onMessage = (m: ServerMsg) => {
       break;
     case 'freeze':
       hostNotice.freeze(!!m.on, typeof m.text === 'string' ? m.text : '');
+      games.setFrozen(!!m.on);
       break;
     case 'eveningteams': { // the host's teams for the evening: told when yours changes
       const got = m.count && combat.me && m.teams && typeof m.teams === 'object' ? m.teams[combat.me] : null;

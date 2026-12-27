@@ -6,6 +6,7 @@ import type { Crew } from '../../shared/crews.mjs';
 import type { LootKind } from '../../shared/loot.mjs';
 import { PORTALS } from '../../shared/portals.mjs';
 import type { FlagGameView, FlagHud, FlagTeam } from './flagHud';
+import { GameClock } from './gameClock';
 import type { MatchNow } from './matchCalls';
 import type { AssaultView } from '../world/assaultCamp';
 
@@ -145,7 +146,7 @@ export class Games {
   onBeaten: (wave: number, mine: number, whole: boolean) => void = () => {};
   /** Your zombies beaten when this wave began */
   private mineBefore = 0;
-  private ends = 0;
+  private readonly clock = new GameClock();
   private zend = document.getElementById('zend')!;
   private zexplore = document.getElementById('zexplore')!;
   private zendKey = '';
@@ -157,9 +158,6 @@ export class Games {
   private spin = 0;
   /** Playing in Explore (no weapon): out of the teams game's fight (see setExploring) */
   private exploring = false;
-  /** The connection is down: the bar greyed, its clock stopped at `frozen` ms (see setOffline) */
-  private offline = false;
-  private frozen = 0;
 
   /** Steal the flag's bar and flags on screen (ui/flagHud.ts), set by main.ts */
   flagHud: FlagHud | null = null;
@@ -184,7 +182,7 @@ export class Games {
     if (this.view.kind === 'zombies' && this.view.phase === 'break' && z && before.kind === 'zombies' && before.phase === 'wave' && before.zombies?.wave === z.wave) {
       this.onBeaten(z.wave, Math.max(0, this.mineOf(z) - this.mineBefore), !!z.sort && z.sort !== 'plain');
     }
-    this.ends = performance.now() + (this.view.ms ?? 0);
+    this.clock.set(this.view.ms ?? 0);
     this.setOffline(false); // the server's word on the game, fresh
     const keep = new Set((this.view.coins ?? []).map((c) => c.i));
     for (const [i, mesh] of this.coins) {
@@ -215,9 +213,13 @@ export class Games {
    * have ended the game meanwhile (a restart). The welcome after reconnecting brings the game as it is.
    */
   setOffline(off: boolean): void {
-    if (off && !this.offline) this.frozen = this.ends - performance.now();
-    this.offline = off;
+    this.clock.stand('offline', off);
     this.bar.classList.toggle('stale', off);
+  }
+
+  /** The host has frozen everyone, or lets go: the game's clock waits, as the server's does. */
+  setFrozen(on: boolean): void {
+    this.clock.stand('freeze', on);
   }
 
   /** Playing in Explore or not: in the teams game an explorer is told how to take part (the menu's team picker). */
@@ -362,7 +364,7 @@ export class Games {
     const other = Object.keys(v.score ?? {}).find((k) => k !== team);
     return {
       kind: v.kind, round: a ? String(a.round) : '', playing: v.phase === 'playing' && (!a || a.phase === 'live') && !v.flag?.sudden,
-      left: this.offline ? this.frozen : this.ends - performance.now(),
+      left: this.clock.left,
       mine: v.score?.[team] ?? 0, theirs: other ? v.score?.[other] ?? 0 : 0, goal: v.kind === 'teams' ? v.goal ?? null : null,
     };
   }
@@ -434,7 +436,7 @@ export class Games {
   /** Every frame: the clock and your role at the top, the eyes shut, the coins turning and picked up. `use`: the key or button that tags, for the way you play. */
   update(dt: number, x: number, feet: number, z: number, use = 'E'): void {
     const v = this.view;
-    const left = this.offline ? this.frozen : this.ends - performance.now();
+    const left = this.clock.left;
     this.spin += dt * 2.4;
     glintMat.opacity = 0.55 + 0.45 * Math.sin(this.spin * 2.2); // the glints twinkle together
     for (const [i, mesh] of this.coins) {
