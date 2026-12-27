@@ -11,7 +11,7 @@ Then read:
 - [CONTRIBUTING.md](CONTRIBUTING.md). Its rules apply to every contributor, agents included.
 - [README.md](README.md) for what the game is.
 - [docs/DETAILS.md](docs/DETAILS.md) for running, hosting and the folders.
-- [DECISIONS.md](DECISIONS.md) for every choice and why. It has over 200 long rows, so search it for your topic instead of reading it whole. Before you change how something works, find the row that chose it. Don't undo a choice Yoshi made without asking.
+- [DECISIONS.md](DECISIONS.md) for every choice and why. It has over 1,250 long rows, so search it for your topic instead of reading it whole: `grep -i "<topic>" DECISIONS.md | cut -c1-200` gives the titles. Before you change how something works, find the row that chose it. Don't undo a choice Yoshi made without asking.
 
 ## Who does what
 
@@ -61,7 +61,7 @@ Most merge conflicts come from a few files. These changed most often since 31 Oc
 
 | File | What it holds |
 |---|---|
-| `web/src/main.ts` | The game's main file, about 3300 lines |
+| `web/src/main.ts` | The game's main file, over 7,500 lines: new logic goes in a module beside it |
 | `DECISIONS.md` | One row per choice |
 | `web/src/i18n.ts` | Every text a player sees |
 | `web/server/game.mjs` | The multiplayer server |
@@ -157,17 +157,18 @@ These come from CONTRIBUTING.md, plus a few that only agents need. A change that
 Everywhere:
 
 1. `npm run build` in `web/` passes. It runs `tsc` first.
-2. `git diff main...HEAD --stat` shows only the files of your task. No debug code, test data or CRLF is left in.
+2. `npm test` in `web/` passes: every test, about two minutes. A few measure time and fail on a busy PC; run such a file again by itself before you call it a fault. A change to `web/server/store.mjs` also needs `node tools/dev/store_pg.mjs`: the live site runs on Postgres, a local server on a file.
+3. `git diff main...HEAD --stat` shows only the files of your task. No debug code, test data or CRLF is left in.
 
 On this PC as well:
 
-3. You saw the change work. Without a screen, use a headless browser: a Playwright Chromium is installed under `%LOCALAPPDATA%\ms-playwright\`. Drive it from a small Node script over the DevTools protocol. The dev build has `window.briel` (teleport, walk, fire, bench and more) once the start screen is clicked through (`#choose-kbm`).
-4. You tried the Low preset. If players see the change, you also tried a phone (touch emulation).
-5. A change to multiplayer was tested with a local server on your own port and two clients.
-6. For "black on iPhone or Mac" bugs, run Chromium with SwiftShader (`--use-angle=swiftshader --enable-unsafe-swiftshader`). It stores half-float overflow as infinity, as Apple's chips do.
-7. A change that adds geometry, textures, render targets or pictures made on the CPU: compare a phone start before and after with `node tools/dev/startmem.mjs --phone --quality low` (`--compare` fails above 40 MB of growth). Give the numbers. Growth needs a reason in your report. This check guards Low on a phone; a higher preset on a PC may grow, with the growth named in your report.
+4. You saw the change work. Without a screen, use a headless browser: a Playwright Chromium is installed under `%LOCALAPPDATA%\ms-playwright\`. Drive it from a small Node script over the DevTools protocol. The dev build has `window.briel` (teleport, walk, fire, bench and more) once the start screen is clicked through (`#choose-kbm`).
+5. You tried the Low preset. If players see the change, you also tried a phone (touch emulation).
+6. A change to multiplayer was tested with a local server on your own port and two clients.
+7. For "black on iPhone or Mac" bugs, run Chromium with SwiftShader (`--use-angle=swiftshader --enable-unsafe-swiftshader`). It stores half-float overflow as infinity, as Apple's chips do.
+8. A change that adds geometry, textures, render targets or pictures made on the CPU: compare a phone start before and after with `node tools/dev/startmem.mjs --phone --quality low` (`--compare` fails above 40 MB of growth). Give the numbers. Growth needs a reason in your report. This check guards Low on a phone; a higher preset on a PC may grow, with the growth named in your report.
 
-A cloud worker that can't run 3 to 7 says so in its pull request.
+A cloud worker that can't run 4 to 8 says so in its pull request.
 
 ## Commits
 
@@ -203,7 +204,7 @@ Don't report a check as passed unless you ran it. If it failed, give the output.
 - A pushed branch or pull request that breaks a privacy rule: tell Yoshi at once. A fixing commit doesn't help, because the old commit stays public. The branch has to go.
 - Where two branches both added rows to `DECISIONS.md`, keep both rows, in commit order.
 - On the merged result: run `npm run build`, run again any tool that two branches both used, and test again where two branches meet.
-- Check the diff for the words that give the source away, for house numbers, names and secrets, and for CRLF.
+- Run `node tools/dev/before_push.mjs` on what you will push. It reads every commit for the words that give the source away, private folders, secrets and CRLF, then runs the types and every test. `node tools/dev/before_push.mjs --install`, once per clone, makes git run it at every push. It doesn't know house numbers or new names: look for those yourself.
 - After the push, check that the Railway deploy finished and that brieltje.be answers.
 - Once a feature is in, update `README.md`, `PROGRESS.md` and `docs/DETAILS.md` in a commit of its own.
 - Remove a worker's worktree once its work is on `main`. Before you remove an older one, check `git log main..<branch>` for commits that never landed. Leave locked worktrees alone.
