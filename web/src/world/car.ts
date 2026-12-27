@@ -20,6 +20,7 @@ import { CarLamps } from './carLights';
 import { mirrorStreet } from './carPaint';
 import { CarSound } from './carSound';
 import type { Brush, Point, World } from './collision';
+import { keptFile, type KeptFile } from './keptFile';
 import { mood } from './mood';
 import { leap, QUAD, QuadRig, shy, type Free, type Tune } from './quad';
 import { Joints, laid, rattle, rush, type Tread, treadOf } from './roadFeel';
@@ -212,14 +213,14 @@ const JIGGLE = { asphalt: 0.02, concrete: 0.028, pavers: 0.045, clinker: 0.06, g
 /** m from the eye: further off the street under a car's axles isn't looked up, nor its joints heard. */
 const HEARD = 30;
 
-/** A model's scene, fetched and parsed once however many cars use it; each car gets its own copy (sharing the geometry). */
-const models = new Map<string, Promise<THREE.Group>>();
+/** A model's scene, fetched and parsed once however many cars use it, again later when that fails (world/keptFile.ts); each car gets its own copy (sharing the geometry). */
+const models = new Map<string, KeptFile<THREE.Group>>();
 function modelCopy(url: string): Promise<THREE.Group> {
   if (url === 'proc:truck') return truckModel(); // in the camp's models (world/truck.ts), a fresh copy each time
   if (url.startsWith('proc:street-')) return streetModel(url); // the traffic's own models (world/streetCar.ts)
   let scene = models.get(url);
-  if (!scene) models.set(url, (scene = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url).then((gltf) => gltf.scene)));
-  return scene.then((s) => s.clone()); // the original keeps the model's material names (prepare reads them)
+  if (!scene) models.set(url, (scene = keptFile(() => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url).then((gltf) => gltf.scene))));
+  return scene.when().then((s) => s.clone()); // the original keeps the model's material names (prepare reads them)
 }
 
 // The paint is each car's own (see prepare); the light bars glow; the windshield and front side windows

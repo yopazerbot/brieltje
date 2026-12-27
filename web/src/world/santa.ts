@@ -7,6 +7,7 @@ import { t, type PlainKey } from '../i18n';
 import { sound } from '../sound';
 import type { World } from './collision';
 import { asFloats } from './drawAhead';
+import { TRY_AGAIN } from './keptFile';
 import { mood } from './mood';
 import { dayNow } from './season';
 import { along, buildPath, FLIGHT, flightNow, flightPhase, PARK, pointAt, type FlightPoint } from './santaFlight';
@@ -138,7 +139,7 @@ export class Santa {
 
   /** During his days, in Explore and in a fight with guns or paintballs (main.ts): there, else gone (and out of the way). */
   setActive(on: boolean): void {
-    if (on && this.loaded === 'no' && performance.now() - this.failedAt > 30_000) this.load(); // after a failed fetch, not again at once
+    if (on && this.loaded === 'no' && performance.now() - this.failedAt > TRY_AGAIN) this.load(); // after a failed fetch, not again at once
     this.active = on;
   }
 

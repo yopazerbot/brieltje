@@ -6,7 +6,7 @@ import { netClock, Track } from '../net/track';
 import { sound } from '../sound';
 import type { World } from './collision';
 import { helmet, type Helmet } from './helmet';
-import { horseModel } from './horseModel';
+import { horseInTime } from './horseModel';
 import { paintJoints } from './paint';
 import type { FineHorse } from './horseFine';
 import type { HorseWay } from './horseGait';
@@ -267,7 +267,7 @@ export class Horses {
 
   constructor(private world: World) {
     for (const h of this.horses) this.group.add(h.group);
-    void horseModel().then((scene) => {
+    void horseInTime().then((scene) => {
       this.horses.forEach((h, i) => {
         const model = scene.clone(true);
         const coat = HORSES.herd[i].coat;
@@ -277,7 +277,7 @@ export class Horses {
         h.group.add((h.plain = model));
         h.joints = Object.fromEntries(JOINTS.map((n) => [n, model.getObjectByName(n)]));
       });
-    }, () => {});
+    });
   }
 
   private get now(): number {

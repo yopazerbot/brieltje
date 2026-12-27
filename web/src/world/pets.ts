@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import { keptFile } from './keptFile';
 
 /**
  * Pets in a home's inside: a small dog (web/public/models/dog.glb, tools/dog.py, from the "Shiba Inu" by
@@ -58,8 +59,7 @@ const NEAR = 4; // m: it notices a player this close
 const FADE = 0.35; // s between two clips
 const NECK = 1.2; // radians its head turns at most to look at someone (about 70 degrees)
 
-let model: Promise<GLTF> | null = null;
-const load = () => (model ??= new GLTFLoader().loadAsync(URL));
+const model = keptFile(() => new GLTFLoader().loadAsync(URL));
 
 type State = 'Lie' | 'Sit' | 'Idle' | 'Walk';
 
@@ -158,7 +158,7 @@ export function addPets(parent: THREE.Object3D, pets: PetSpec[], clock: () => nu
   let gone = false;
   const dogs = pets.filter((s) => s.kind === 'dog' && s.loop.every((p) => p.length === 2) && s.rest.length === 4);
   if (dogs.length) {
-    void load().then(async (gltf) => {
+    void model.when().then(async (gltf) => {
       if (gone) return;
       const clips = new Map(gltf.animations.map((c) => [c.name.split('|').pop()!, c]));
       const pace = (gltf.scene.getObjectByName('Dog')?.userData.walkSpeed as number | undefined) ?? 0.22; // m/s of the walk clip at the model's size
@@ -192,7 +192,7 @@ export function addPets(parent: THREE.Object3D, pets: PetSpec[], clock: () => nu
       update(0);
       if (options.prepare) await options.prepare(holder).catch(() => undefined);
       if (!gone) parent.add(holder);
-    }, () => {}); // no model: no dog
+    });
   }
 
   const p = new THREE.Vector3();

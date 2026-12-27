@@ -230,7 +230,7 @@ export class AssaultCamp {
     void campModels().then((m) => {
       this.models = m;
       if (this.view && this.key) this.build(this.view.field, this.view.def);
-    }, () => {});
+    });
   }
 
   /** The game's view (`field`, the round's `assault` part), or null: no Attack and defend on. */

@@ -4,6 +4,7 @@ import { t, type PlainKey } from '../i18n';
 import { sound } from '../sound';
 import type { World } from './collision';
 import { horseModel } from './horseModel';
+import { TRY_AGAIN } from './keptFile';
 import { paintJoints } from './paint';
 
 /**
@@ -140,7 +141,7 @@ export class Sinterklaas {
 
   /** In Explore during his days (main.ts): there, else gone (and out of the way). */
   setActive(on: boolean): void {
-    if (on && this.loaded === 'no') this.load();
+    if (on && this.loaded === 'no' && performance.now() - this.failedAt > TRY_AGAIN) this.load(); // after a failed fetch, not again at once
     this.active = on;
   }
 
@@ -151,6 +152,7 @@ export class Sinterklaas {
   }
 
   private job: Promise<boolean> = Promise.resolve(false);
+  private failedAt = -Infinity;
 
   private load(): void {
     this.loaded = 'loading';
@@ -178,6 +180,7 @@ export class Sinterklaas {
         });
     }, () => {
       this.loaded = 'no';
+      this.failedAt = performance.now();
       return false;
     });
   }

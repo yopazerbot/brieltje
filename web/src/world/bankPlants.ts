@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { World } from './collision';
 import type { DipSpec } from './houseData';
+import { keptFile } from './keptFile';
 import { leafLight } from './leaves';
 import { reflectionSkips } from './reflections';
 import type { GroundShadeUniforms } from './undergrowth';
@@ -63,25 +64,19 @@ interface Slot {
   capacity: number;
 }
 
-let job: Promise<Map<string, THREE.BufferGeometry> | null> | null = null;
-
-/** The models, one geometry each by name, fetched once; null if they can't be. */
-function loadModels(): Promise<Map<string, THREE.BufferGeometry> | null> {
-  return (job ??= new GLTFLoader().loadAsync('/models/bank-plants.glb').then(
-    (gltf) => {
-      const out = new Map<string, THREE.BufferGeometry>();
-      gltf.scene.updateMatrixWorld(true);
-      gltf.scene.traverse((o) => {
-        if (!(o as THREE.Mesh).isMesh) return;
-        const g = (o as THREE.Mesh).geometry.clone().applyMatrix4(o.matrixWorld);
-        lightAsClump(g);
-        out.set(o.name, g);
-      });
-      return out;
-    },
-    () => null,
-  ));
-}
+/** The models, one geometry each by name. */
+const plantModels = keptFile(async () => {
+  const { scene } = await new GLTFLoader().loadAsync('/models/bank-plants.glb');
+  const out = new Map<string, THREE.BufferGeometry>();
+  scene.updateMatrixWorld(true);
+  scene.traverse((o) => {
+    if (!(o as THREE.Mesh).isMesh) return;
+    const g = (o as THREE.Mesh).geometry.clone().applyMatrix4(o.matrixWorld);
+    lightAsClump(g);
+    out.set(o.name, g);
+  });
+  return out;
+});
 
 /**
  * Normals that light a plant as the clump it is, not as a heap of slivers: up, and outwards from its middle the
@@ -129,8 +124,7 @@ export class BankPlants {
     this.group.userData.drawn = this.drawn; // for the dev tools (tools/dev)
     reflectionSkips.objects.add(this.group); // not in the water's mirror (world/reflections.ts)
     this.materials = KINDS.map((_, k) => this.material(k));
-    void loadModels().then((models) => {
-      if (!models) return;
+    void plantModels.when().then((models) => {
       this.models = models;
       this.slots = KINDS.map((kind, k) => Array.from({ length: VARIANTS[k] }, (_, v) => [`${kind}${v + 1}`, `${kind}${v + 1}Far`].map((name) => this.slot(models.get(name), k, name, 64))));
       this.last.set(Infinity, 0, 0);

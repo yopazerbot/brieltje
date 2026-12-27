@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { keptFile } from './keptFile';
 
 /**
  * Attack and defend's field camp models (tools/camp.py, one GLB fetched once): the canvas tent and the camp's supply
@@ -46,17 +47,15 @@ function prop(scene: THREE.Object3D, name: string): CampProp {
   return { parts };
 }
 
-let job: Promise<CampModels> | null = null;
+const camp = keptFile(async (): Promise<CampModels> => {
+  const { scene } = await new GLTFLoader().loadAsync('/models/camp.glb');
+  scene.updateMatrixWorld(true);
+  const spawnTruck = scene.getObjectByName('SpawnTruck') as THREE.Group | undefined;
+  if (!spawnTruck) throw new Error('camp.glb: no SpawnTruck');
+  const models = { tent: prop(scene, 'Tent'), tentFar: prop(scene, 'TentFar'), supply: prop(scene, 'SupplyTruck'), supplyFar: prop(scene, 'SupplyTruckFar'), spawnTruck };
+  spawnTruck.removeFromParent();
+  return models;
+});
 
-/** The camp's models, fetched and parsed the first time they are asked for. */
-export function campModels(): Promise<CampModels> {
-  return (job ??= new GLTFLoader().loadAsync('/models/camp.glb').then((gltf) => {
-    const scene = gltf.scene;
-    scene.updateMatrixWorld(true);
-    const spawnTruck = scene.getObjectByName('SpawnTruck') as THREE.Group | undefined;
-    if (!spawnTruck) throw new Error('camp.glb: no SpawnTruck');
-    const models = { tent: prop(scene, 'Tent'), tentFar: prop(scene, 'TentFar'), supply: prop(scene, 'SupplyTruck'), supplyFar: prop(scene, 'SupplyTruckFar'), spawnTruck };
-    spawnTruck.removeFromParent();
-    return models;
-  }));
-}
+/** The camp's models, fetched and parsed the first time they are asked for; when that fails, once they can be had (world/keptFile.ts). */
+export const campModels = (): Promise<CampModels> => camp.when();
