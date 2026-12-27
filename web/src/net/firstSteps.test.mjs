@@ -88,6 +88,28 @@ test('a figure just made, its first steps beside a kerb or a stair: every bone h
   }
 });
 
+test('a picture without a time step, on a stair or on the flat: every bone keeps its place', () => {
+  // (27 Dec 2026: two pictures at one moment and 0 / 0 stayed in the pose. On a stair 49 of the 54 bones had no place from then on.)
+  const box = new THREE.BoxGeometry(0.1, 0.1, 0.1);
+  for (const [name, height] of [['flat', () => 0], ['stair', GROUNDS.stair]]) for (const still of [0, 60, 70, 75, 80, 90, 100]) {
+    const body = buildSwat('', '#888', { main: '#444', dark: '#222' }, new THREE.MeshBasicMaterial(), box, box, null, undefined, still % 4 ? 1 : 0);
+    const holder = new THREE.Group().add(body.root), bones = [];
+    body.root.traverse((o) => o.isBone && bones.push(o));
+    for (let f = 0, z = 0.5, y = 0; f < 200; f++) {
+      const step = f === still ? 0 : dt, pace = f < 160 ? 2.45 : 0; // up it, and then they stand
+      z -= pace * step;
+      y += (height(0, z) - y) * (step ? 0.3 : 0);
+      holder.position.set(0, y, z);
+      holder.updateMatrixWorld(true);
+      body.animate(step, { speed: pace, forward: pace, side: 0, armed: false, aim: false, alive: true, crouch: false, flying: false, pitch: 0, weapon: 'pistol', yaw: 0, air: 0, vy: 0, look: { yaw: 0, pitch: 0 }, ground: height, rest: pace ? null : { x: 0, z }, seat: null, far: 3 });
+      holder.updateMatrixWorld(true);
+      const gone = bones.filter((b) => !b.matrixWorld.elements.every(Number.isFinite));
+      assert.equal(gone.length, 0, `${name}, no time in frame ${still}: ${gone.length} bones have no place in frame ${f} (${gone[0]?.name} ...)`);
+    }
+    body.dispose?.();
+  }
+});
+
 test('up and down the winding stair no foot leaps, walking or jogging', () => {
   for (const kind of [0, 1]) for (const [way, pace, most] of [[1, 1.4, 10.5], [-1, 1.4, 8.5], [1, 2.45, 11.5], [-1, 2.45, 11.5]]) {
     const height = winding(0.148 * way);

@@ -1946,8 +1946,11 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     animate(dtFrame, p) {
       body.footfall = false;
       // Far away, or out of the picture: not for every picture (net/poseTurns.ts).
-      const dt = turns.next(dtFrame, p.far, !!p.waits, p.alive === wasDead || flashTime > 0);
-      if (dt < 0) return;
+      const passed = turns.next(dtFrame, p.far, !!p.waits, p.alive === wasDead || flashTime > 0);
+      if (passed < 0) return;
+      // Two pictures at one moment: as good as no time. (Never none: 0 / 0 is no number, and each pose goes on from the last.
+      // One such picture on a stair and 49 of the 54 bones had no place for as long as the figure was there.)
+      const dt = passed || 1e-3;
       const near = p.far <= FAR;
       clock += dt;
       const k = (rate: number) => 1 - Math.exp(-dt * rate);

@@ -8,6 +8,7 @@ import { compare, order, scenes, STATES, told, version } from '../../../tools/de
 
 const text = fs.readFileSync(new URL('./swat.ts', import.meta.url), 'utf8');
 const walks = scenes().filter((s) => s.name.startsWith('walk'));
+const zero = scenes().filter((s) => s.name.startsWith('zero step'));
 
 test('every state comes after every other one, each change once', () => {
   const n = Object.keys(STATES).length, row = order(n), seen = new Set(row.map((a, i) => `${a} ${row[(i + 1) % row.length]}`));
@@ -30,4 +31,10 @@ test('the figures of one and the same swat.ts are identical, and a line that com
   assert.notEqual(swapped, text, 'the two lines are still there one after the other (else: choose two others)');
   const r = compare(mine, await version(swapped), walks[0]);
   assert.ok(r.first, 'the swapped line is found');
+});
+
+test('pictures without a time step in the middle of any state: every bone keeps a place', async () => {
+  const mine = await version(text);
+  assert.ok(new Set(zero.flatMap((s) => s.plan)).size > 28, 'nearly every state is in it');
+  for (const scene of zero) assert.deepEqual(compare(mine, mine, scene).lost, [null, null], scene.name);
 });
