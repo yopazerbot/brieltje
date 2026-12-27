@@ -190,14 +190,20 @@
     const headers = { 'X-Interest-Token': token };
     ownId = +id;
     ownHeaders = headers;
-    fetch(`/api/interest/${id}`, { headers }).then(async (r) => {
-      if (!r.ok) throw new Error('gone');
-      ownEntry = await r.json();
-      drawOwn(ownEntry);
-    }).catch(() => {
-      error('own-err', t('gone'));
-      show($('own-withdraw'), false);
-    });
+    const open = async () => {
+      show($('own-again'), false);
+      error('own-err');
+      const r = await fetch(`/api/interest/${id}`, { headers }).catch(() => null);
+      ownEntry = r?.ok ? await r.json().catch(() => null) : null;
+      show($('own-withdraw'), !!ownEntry);
+      if (ownEntry) return drawOwn(ownEntry);
+      // Only the server's own word says that it is gone; without an answer (no network, a busy server) it is still there.
+      const gone = r?.status === 404 || r?.status === 403;
+      error('own-err', t(gone ? 'gone' : 'failed'));
+      show($('own-again'), !gone);
+    };
+    $('own-again').addEventListener('click', open);
+    open();
     let armed = false;
     $('withdraw').addEventListener('click', async () => {
       if (!armed) {

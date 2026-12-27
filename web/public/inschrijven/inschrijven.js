@@ -287,13 +287,19 @@
       show($('own-list'));
       drawOwn();
     };
-    Promise.all(mine[1].split(',').map(async (pair) => {
+    const openOwn = () => Promise.all(mine[1].split(',').map(async (pair) => {
       const [id, token] = pair.split('.');
       const o = { id, token };
       const r = await call(o, '', 'GET');
-      return r?.ok ? { ...o, data: await r.json() } : null;
+      return { ...o, data: r?.ok ? await r.json().catch(() => null) : null, gone: r?.status === 404 || r?.status === 403 };
     })).then(async (all) => {
-      own = all.filter(Boolean).sort((a, b) => a.data.part - b.data.part);
+      // Only the server's own word says that one is gone. Without an answer (no network, a busy server) it is still there,
+      // and so is the answer from the mail: both wait for the next try.
+      const failed = all.some((o) => !o.data && !o.gone);
+      show($('own-again'), failed);
+      error('own-err', failed ? t('failed') : '');
+      if (failed) return loadNight();
+      own = all.filter((o) => o.data).sort((a, b) => a.data.part - b.data.part);
       if (!own.length) {
         error('own-err', t('gone'));
         return loadNight();
@@ -332,6 +338,8 @@
       }
       drawOwn();
     });
+    $('own-again').addEventListener('click', () => { show($('own-again'), false); openOwn(); });
+    openOwn();
     return;
   }
   loadNight();
