@@ -994,11 +994,12 @@ const autoGuess = (): Quality => ORDER[Math.min(ORDER.indexOf(guessFromName(gpu)
 let quality: Quality = startQuality(gpu, phone);
 /**
  * High's and Ultra's sun shadow (world/sunShadow.ts CONTACT) is a ninth of every lit shader, and a browser keeps only so many
- * finished ones (web/leanThree.ts). So a computer that starts lower, and whose chip isn't taken for High, has them without. By
- * the chip's name, not by the test's outcome: the same shaders at every visit. A page that goes up to High keeps them so, its
- * shadow's edges evenly soft, until the next start: made in play they were 220 shaders at once, and stops of 10 s.
+ * finished ones (web/leanThree.ts). So a computer that starts lower has them without. On Auto the first visit goes by the
+ * chip's name and the next ones by what the test chose (graphics.ts lastAuto): a chip taken for High that lands on Medium
+ * makes them once more, and then finds them again. A page that goes up to High keeps them so, its shadow's edges evenly
+ * soft, until the next start: made in play they were 220 shaders at once, and stops of 10 s.
  */
-const plainSun = phone || !(PRESETS[quality].shadowContact || (mode === 'auto' && PRESETS[autoGuess()].shadowContact));
+const plainSun = phone || !PRESETS[quality].shadowContact;
 sun.userData.plainShadow = plainSun;
 // The houses' sashes, door mouldings, lamps and pipes near the eye (world/houseDetail.ts): fetched the first time Medium or up is on, never on a phone.
 let houseDetail: import('./world/houseDetail').HouseDetail | null = null;
