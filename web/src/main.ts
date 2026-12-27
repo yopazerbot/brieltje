@@ -3146,7 +3146,7 @@ async function startSolo(id: string): Promise<void> {
     soloStarting = true;
     try {
       if (village !== 'ready') hud.announce('Smetlede', t('travel.village'));
-      await loadVillage();
+      if (!(await loadVillage(true).then(() => true, () => false))) return; // it says so itself
       data = (await import('./data/village.json')).default as unknown as VillageData;
       // The café's stairs and the trees' trunks too, from the trees as the server has them (before the models thin them out);
       // at the church the café there, its rooms and doors (world/keet.ts).
@@ -3185,6 +3185,13 @@ async function startSolo(id: string): Promise<void> {
   if (arena.woods) chat.system(() => t('z.woods'));
   soloView(true);
   showSoloButton();
+}
+
+/** It didn't start: said and told as a fault, and what had begun of it ends. A village that won't load says so itself (startSolo). */
+function soloFailed(e: unknown): void {
+  tellFault('Zombies alone failed', e);
+  if (!me) chat.system(() => t('z.soloFailed')); // together by now: nothing to say
+  stopSolo();
 }
 
 /** Stop it (the button again, the end screen over, or playing together): the zombies go, you're back up. */
@@ -3378,7 +3385,7 @@ zombiesPlace.addEventListener('change', () => {
 $('zombies-btn').addEventListener('click', () => {
   if (solo) stopSolo();
   else {
-    startSolo(zombiesPlace.value).catch(() => {}); // a village that won't load says so itself (loadVillage)
+    startSolo(zombiesPlace.value).catch(soloFailed);
     menu.resume(menu.mode ?? 'kbm');
   }
 });
@@ -6440,7 +6447,7 @@ void playing.then(() => {
   const landed = setInterval(() => {
     if (player.chute !== null) return;
     clearInterval(landed);
-    if (!me) startSolo(place).catch(() => {}); // a village that won't load says so itself (loadVillage)
+    if (!me) startSolo(place).catch(soloFailed);
   }, 250);
 });
 void playing.then(() => {
