@@ -13,8 +13,8 @@ goes in a list of its own beside `prisms`: `walls`, each with its model's name (
 
 Every model that stands on the map is cut at a few heights over the ground. What those lines close off under a roof is
 the house as drawn; a gap under half a metre (a body's width) counts as closed, and a wider one where a house's walls, as
-drawn, stop short of a neighbour's. Then, for every block a model stands for (by the page's own rules: main.ts
-withoutLandmarks, world/streetModel.ts, world/homeStreet.ts):
+drawn, stop short of a neighbour's. Then, for every block a model stands for (by the page's own rules: world/
+withoutLandmarks.ts, world/streetModel.ts, world/homeStreet.ts):
 
 - CUT: what of it lies in the open by more than SLACK goes, with the lid and the eaves over it. A walled yard without a
   roof stays as solid as it was: whoever landed in it could not get out;

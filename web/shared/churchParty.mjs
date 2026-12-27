@@ -119,7 +119,6 @@ export function jesusAt(ms, out) {
   out.speed = l.clip ? 0 : (Math.hypot(l.to[0] - l.from[0], l.to[1] - l.from[1]) / ((l.bars * BAR_MS) / 1000)) * (k < e ? k / e : k > 1 - e ? (1 - k) / e : 1) * v;
   return out;
 }
-export { ease as churchEase };
 
 /** ms after the lever at which he greets somebody on stretch `leg`; -1: he doesn't there. */
 export function greetsAt(leg) {

@@ -67,7 +67,6 @@ export const BIRD_FORMS = {
         : a > 0.76 && a < 0.86 && b > -0.4 && b < 0.3 ? '#57524f' : a < 0.62 && b > 0.8 ? '#a5acb2' : '#e9e8e4'),
   },
 } satisfies Record<string, Form>;
-export type BirdForm = keyof typeof BIRD_FORMS;
 
 /** Mallards on the water, the drake and the duck: one shape, two coats. */
 const mallard: Omit<Form, 'paint'> = {

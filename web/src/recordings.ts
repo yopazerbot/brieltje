@@ -127,16 +127,3 @@ export function recordedStep(ctx: AudioContext, dest: AudioNode, t: number, surf
   play(ctx, 'steps', f.key, another(`${f.key}${foot}`, 3) * 2 + foot, tone, t, f.gain * volume, 0.93 + Math.random() * 0.14);
   return true;
 }
-
-/** Dev build: play as if nothing were fetched, to measure the sounds made in code beside the recorded ones. */
-let away: typeof held | null = null;
-export function pretendNone(on: boolean): void {
-  if (!import.meta.env.DEV) return;
-  if (on && !away) {
-    away = { ...held };
-    held.steps = held.shots = 'none';
-  } else if (!on && away) {
-    Object.assign(held, away);
-    away = null;
-  }
-}

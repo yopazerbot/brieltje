@@ -48,7 +48,6 @@ export const GREET_BAR: number;
 export const GREET_BARS: number;
 export function jesusAt(ms: number, out: Leads): Leads;
 export function greetsAt(leg: number): number;
-export function churchEase(k: number): number;
 export const CHURCH_FLOOR: { id: string; x: number; z: number; r: number; floor: number; guests: never[]; free(x: number, z: number, edge?: number): boolean; up(x: number, z: number): number };
 export class ChurchParty extends Party {
   open: boolean;

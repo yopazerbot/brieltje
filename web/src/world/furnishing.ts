@@ -42,7 +42,6 @@ export interface Item {
 }
 
 export const ITEMS = CATALOGUE.items as Item[];
-export const MAX_PIECES = CATALOGUE.max;
 
 const C = {
   oak: '#b88a5a', walnut: '#6b4a33', white: '#e9e6e0', black: '#2a2a2c', grey: '#7d8187', beige: '#c7bba5',

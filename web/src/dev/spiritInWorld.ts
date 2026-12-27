@@ -129,8 +129,3 @@ export async function standSpirit(ctx: Context, o: SpiritInWorld = {}): Promise<
   if (o.hurt) spirit.hurt(o.hurt);
   return { x: p.x, y: p.y, z: p.z };
 }
-
-/** The creature itself, to look into from the console. */
-export function spiritNow(): BrookSpirit | null {
-  return spirit;
-}

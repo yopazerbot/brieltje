@@ -47,7 +47,6 @@ export const ASSAULT: {
   readonly mineDamage: number;
   readonly rateMs: number;
 };
-export const CRATE_KINDS: readonly CrateKind[];
 export const WAIT_OF: Readonly<Record<CrateKind, 'ammo' | 'med' | 'heavy' | 'trap'>>;
 export const CAMP: Readonly<Record<string, unknown>>;
 export const BASE_CRATES: readonly CrateKind[];

@@ -83,7 +83,6 @@ const LEG = 18;
 const WORD = { blue: 'Blue', red: 'Red' };
 /** A guard's name: what every page shows (src/i18n.ts playerName puts it in the page's language). */
 export const guardName = (team, i) => `${WORD[team]} guard ${i}`;
-export const GUARD_NAME = /^(Blue|Red) guard [1-6]$/;
 
 /** A guard's socket: never open, so nothing is ever sent to it; nothing ever listens on it or closes it. */
 const STUB = Object.freeze({ readyState: 3, OPEN: 1, CLOSED: 3, send() {}, close() {}, terminate() {}, on() {} });

@@ -91,8 +91,6 @@ export const ASSAULT = Object.freeze({
   rateMs: 300,
 });
 
-/** What a crate gives, by its kind: ammo and grenades, a first-aid kit and a vest, a heavy weapon, a defender's trap. */
-export const CRATE_KINDS = Object.freeze(['ammo', 'med', 'bazooka', 'sniper', 'claymore', 'turret']);
 /** The wait (ASSAULT.wait) a kind counts against. */
 export const WAIT_OF = Object.freeze({ ammo: 'ammo', med: 'med', bazooka: 'heavy', sniper: 'heavy', claymore: 'trap', turret: 'trap' });
 

@@ -95,7 +95,6 @@ const JOINED_KEEP = 256; // browsers remembered per address for kicks (see noteJ
 const LOG_DAYS = 90; // the login log holds IP addresses: kept this long
 const LOG_ROWS = 20_000;
 const EPOCHS_KEPT = 10_000; // names with a revocation counter (revoke): the oldest go first
-export const ADMIN_NAME = ADMIN;
 /**
  * Names only the admin password logs in under (Yoshi, 7 Nov 2026: "reserve yoshi"): no guest takes one and no
  * account is made with one, so the admin always has them.

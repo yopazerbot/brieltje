@@ -153,11 +153,6 @@ const folded: Pose = { hub: SHUT, spread: CLOSED, pitch: 1.36, yaw: 0, look: 0, 
 export function foldedTurret(batch: GearBatch, root: THREE.Matrix4, level: number, l: Look): void {
   assemble(batch, root, folded, level, l, l, l);
 }
-/** One standing open and still (on the stall). */
-const still: Pose = { hub: OPEN, spread: SPREAD, pitch: 0.06, yaw: 0, look: 0, nose: 0, back: 0, box: 1, feet: null, rounds: ROUNDS, shift: 0 };
-export function openTurret(batch: GearBatch, root: THREE.Matrix4, level: number, l: Look): void {
-  assemble(batch, root, still, level, l, l, l);
-}
 
 export class TurretView {
   private readonly list = new Map<number, Turret>();
