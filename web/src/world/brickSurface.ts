@@ -167,10 +167,29 @@ const SURFACE = /* glsl */ `
     #endif
   }`;
 
+/**
+ * On Low the joints' share of the colour alone: a red house was one flat red there, up close and down the street. Half
+ * of what SURFACE mixes in from afar, since the texture's own pale joints are still in the colour here; with it a gable and
+ * a street of yellow brick have Medium's colour (measured in pictures of both). No noise, no texture read: a few sums a pixel.
+ */
+const PLAIN = /* glsl */ `
+  {
+    vec3 brWall = diffuse;
+    #ifdef USE_COLOR
+    brWall *= vColor.rgb;
+    #endif
+    float brMax = max(brWall.r, max(brWall.g, brWall.b));
+    float brMin = min(brWall.r, min(brWall.g, brWall.b));
+    float brClay = smoothstep(0.08, 0.4, (brMax - brMin) / max(brMax, 1e-3)) * (1.0 - BR_RENDER);
+    float brLum = dot(brWall, vec3(0.2126, 0.7152, 0.0722));
+    diffuseColor.rgb *= mix(vec3(1.0), vec3(0.96, 0.988, 0.985), brClay);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.40, 0.375, 0.335) * mix(0.45, 1.0, smoothstep(0.0, 0.3, brLum)), 0.095 * brClay * smoothstep(0.9, 0.6, brLum));
+  }`;
+
 const done = new Set<THREE.Material>();
 let detail = true;
 
-/** Medium and up (main.ts applyQuality); on Low the walls keep their texture and colour alone. */
+/** Medium and up (main.ts applyQuality); on Low the walls keep their texture, and their colour with the joints' share in it. */
 export function setBrickDetail(on: boolean): void {
   if (off || on === detail) return;
   detail = on;
@@ -206,12 +225,12 @@ export function brickSurface<T extends THREE.Material>(m: T, facade = false): T 
   if (detail) m.defines = { ...m.defines, BRICK_DETAIL: '' };
   const before = m.onBeforeCompile;
   const key = m.customProgramCacheKey.bind(m);
-  const surface = SURFACE.replaceAll('BR_RENDER', facade ? 'vFacade' : '0.0');
+  const [surface, plain] = [SURFACE, PLAIN].map((s) => s.replaceAll('BR_RENDER', facade ? 'vFacade' : '0.0'));
   m.onBeforeCompile = (shader, renderer) => {
     before.call(m, shader, renderer);
     shader.fragmentShader = shader.fragmentShader
       .replace('void main() {', `${FUNCTIONS}\nvoid main() {`)
-      .replace('#include <alphamap_fragment>', `#if defined( USE_MAP ) && defined( BRICK_DETAIL )\n${surface}\n#endif\n#include <alphamap_fragment>`);
+      .replace('#include <alphamap_fragment>', `#if defined( USE_MAP ) && defined( BRICK_DETAIL )\n${surface}\n#elif defined( USE_MAP )\n${plain}\n#endif\n#include <alphamap_fragment>`);
   };
   m.customProgramCacheKey = () => `${key()}|brick${facade ? 'F' : ''}`;
   m.needsUpdate = true;
