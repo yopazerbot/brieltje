@@ -2,6 +2,74 @@
 
 What changed in Brieltje, newest first. The game itself is described in the [README](README.md). Every choice and the reason for it is in [DECISIONS.md](DECISIONS.md).
 
+## 27 December 2026
+
+- **A quicker second visit.** The browser finds most of its finished shaders again, so on Medium a second start takes 24 to 32 seconds on our PC, where it took more than 50. A first start is a little shorter too, and the long stops just after landing are mostly gone.
+- **No long stop on a slow laptop.** A computer that can't keep up goes to the lightest graphics by itself. On a weak chip that step stopped the game for 51 seconds. Now the longest stop is under a second.
+- **The first press counts.** On a slow computer the first E at a car, a horse or a bike sometimes did nothing. Now that press counts too.
+
+## 26 December 2026
+
+- **A smoother game on ordinary laptops.** On a slow graphics chip with the processor held back to half its speed, the church square went from 19 to 47 pictures a second while walking. What isn't shown, stands still or is too small to see no longer costs anything.
+- **The café beside the church, rebuilt.** An old village pub now: green boards, a stove, a long bar with bottles and mirrors, lace at the windows, and lamps that light the room.
+- **Snow you leave prints in.** Feet, paws, hooves and wheels leave their print in lying snow, yours and everybody else's. Streets show where people drive and walk. A car that stood still has a blanket of snow on its roof, and falling snow has depth.
+- **A new minimap.** Calm evening blue, with the streets, the parked and driving cars, the market stalls and the big tree on it. It shows more of the streets the faster you go. Indoors it shows the floor you are on. Before, the hearts and weapon marks of the whole village stood on it, drawn faint.
+- **A second half for sixteen and older.** The host of a game night has a switch with four ticks: horror night, hardcore rules, dry awards and blood. All of it is off by default, and only the host can turn it on.
+- **The Brook Spirit, made anew.** An old pollard willow that wakes, stands up and walks. You see every blow coming. Its arms can be shot limp, and its light lies open when the bark does.
+- **Crews of zombies.** From wave 4 some waves are beach-goers or the night shift of a hospital.
+- **Turrets, stakes and rewards.** New models for everything you set down or pick up in Zombies, and your own hand sets it down.
+- **A horse with muscles, a mane and a gait for every speed,** and streets with gutters, lit windows, smoking chimneys and trees in their pits.
+- **A jumping course for horses.** Ten fences in the long meadow by the wood, at two heights. You get faults for a fallen pole, a lit pole shows when to jump, and nobody ever falls off. Whoever rides a horse wears a helmet now.
+- **A track in the woods.** A loop of 642 metres with banked turns, waves and jumps, and a narrow line beside it for bikes alone. Two quads and four mountain bikes stand ready, and both have a timed route. Riders wear a helmet.
+- **A LAN party in the hall beside the school.** Walk in, sit down at a free computer and play the small game on it. The big screen shows the game night of 20 February 2027. The inside is our own design.
+- **Pool and darts against a regular.** Alone in a café, someone comes over to play you.
+- **Fairer team games.** At the school a team starts where it can get out. An opponent's name shows only while you can see them. The host page sends every press.
+- **The local game server from one icon.** It fetches the newest version, starts the game and its dashboards, and warns when something on the computer is not ready.
+- **Stairs, ropes and rolls.** On the church's winding stair every foot lies on its tread. On a single rope the arms go out for balance, further as it swings. A roll goes round without a jolt. From your own eyes you see your own left hand throw the grenade.
+- **Help for beginners in team games.** Whoever goes down a few times in a row takes less damage for a while and comes back near a teammate, away from the opponents. The host can turn it off.
+- **A locked house asks for its code at every door.** Before, some front doors did nothing at all. Whoever has access keeps it when playing alone.
+- **Small cures.** A café door that is still swinging shut can be opened again. A sniper's scope that is on you glints from 12 metres on. No moss on the paving.
+
+## 25 December 2026
+
+- **The village church is open.** Chairs to sit on, candles to light, a bell to ring and stained glass that colours the floor when the sun is out. The tower's winding stair climbs to the walk along the roof.
+- **Three cafés to walk into.** Two by the church square, and the Sparrenhof at the edge of the wood. Darts, pool, table football, and in the Sparrenhof's hall a drum kit, a keyboard and a switch that starts a party.
+- **Over the roofs.** Ladders, scaffolding and iron rungs lead up on the roofs round the church square, with rope bridges, single ropes and a cable down to the square. You can fall or jump off, and it costs health by how far down it was. Crouch just before you land and you roll on.
+- **Hearts.** Red hearts hang all over the map, on the roofs too. Each gives 25 health.
+- **The Christmas market.** Wooden chalets with sellers and guests, hot chocolate, waffles and smoutebollen, until 4 January.
+- **Zombies that climb, and one that throws.** They follow you up on the roofs, over ladders and rope bridges. A road worker among them keeps its distance and throws cobblestones, and dust shows where one lands. Waves have a character of their own now.
+- **Zombies in rooms.** At a game night one button deals everyone over two to four rooms of at most eight players.
+- **A new start.** You choose your character first, and only then the village loads. You always arrive by parachute.
+- **People who look and move like people.** Players, villagers, police and zombies have new bodies, faces, hair and clothes on Medium and up. Their walk and run come from recordings of real people. Arms and guns have weight, hands close round what they hold, and feet stay where they stand.
+- **A rainy night,** as a seventh weather.
+
+## 24 December 2026
+
+- **Light that knows what stands round it.** Shade under eaves and between houses, a low winter sun, and eyes that adjust when you step inside.
+- **Houses measured again.** Every generated house stands on its real outline under the roof the laser scan saw.
+- **Trampolines, swings and places to sit.** By the Sparrenhof, in the school yard and in gardens. Benches, chairs, stools and low walls can be sat on.
+- **Dogs, cats and cattle in fur.** The night sky has its own stars and a moon with seas.
+
+## 23 December 2026
+
+- **More houses by hand.** Dozens of houses along the main street, in Oud-Smetlede, in Blekte and at the west side of the village are our own Blender models now.
+- **Recorded footsteps and gunshots** on a computer. A phone keeps the sounds made in code.
+- **Traffic in every street,** with drivers who see you in time.
+- **Front gardens, meadows, ponds and woods** with real plants, rough grass and lying wood.
+- **Your own keys.** Every key can be changed. Holding can become one press.
+
+## 18 December 2026
+
+- **You see yourself from behind.** Third person is the default on foot and on wheels. V switches to your own eyes.
+- **Climbing.** Pull yourself up on a ledge, vault a fence, and roll when you land.
+- **Your character.** A man or a woman, with outfit, colours, skin and hair of your choice.
+- **Accounts by mail.** A link confirms your address, and another one sets a new password.
+
+## 16 December 2026
+
+- **Every car in the village drives.** Take a parked one, or stop one that drives by. Cars dent when they run into each other.
+- **A village police.** Knock people over and you become wanted.
+
 ## 12 December 2026
 
 - **Christmas baubles.** The baubles on the Christmas tree on the church square can be shot to pieces, for everyone at once. Paintball breaks them too, with a little paint in the shards. They come back after three minutes.
