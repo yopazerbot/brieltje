@@ -26,3 +26,10 @@ test('the picture is drawn after the steps, not in one', () => {
   const run = loop.indexOf('  roundYou(dt, now, took, frame);');
   assert.ok(run > 0 && loop.indexOf('composer.render') > run && loop.indexOf('warm.draw(') > run);
 });
+
+test('no time went by: no picture, so nothing ever gets a step of 0 s', () => {
+  const top = loop.slice(loop.indexOf('\n'), loop.indexOf('  last = now;') + '  last = now;'.length);
+  const stubs = { menu: { onStartScreen: false }, warm: { on: false }, testing: false, input: {}, BEHIND_MS: 250, seatClock: { frame() {} } };
+  const step = new Function(...Object.keys(stubs), `let last = 1000; return (now) => {${top}\n return dt; };`)(...Object.values(stubs));
+  assert.deepEqual([1000, 990, 1016, 1016, 1010, 1026, 5000].map((now) => step(now)), [undefined, undefined, 0.016, undefined, undefined, 0.01, 0.05]);
+});

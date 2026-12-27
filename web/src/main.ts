@@ -5602,6 +5602,7 @@ const roundYou = (() => {
   };
 })();
 renderer.setAnimationLoop((now: number) => {
+  if (now <= last) return; // a second call for the same moment: no time went by, and a step of 0 s breaks what divides by it
   if (menu.onStartScreen && !warm.on && !testing && !input.padName && now - last < BEHIND_MS) return;
   const took = (now - last) / 1000, dt = Math.min(took, 0.05), began = performance.now();
   seatClock.frame(now - last);
