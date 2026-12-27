@@ -630,7 +630,7 @@ async function getEverythingReady(at: Portal | null, zombiesStart: boolean): Pro
     }
   }
   villagers.warming(true, new THREE.Vector3(x + Math.sin(yaw) * 3, feet, z + Math.cos(yaw) * 3)); // one of the people near the eye
-  goals.warming(true); // the routes' rings and the golden gnome drawn once too (world/goals.ts)
+  goals.warming(true); // the routes' rings drawn once too (world/goals.ts)
   carPeople.warming(true); // and your figure seated, with the lighter glass (world/carPeople.ts)
   heliPeople.warming(true); // and as the helicopter's pilot (world/heliPeople.ts)
   helis.warm(true); // and the helicopter with its blur, blades and far copy, its shadows' programs too (src/heliPilot.ts)
@@ -1809,8 +1809,8 @@ hidden.indoors = (x, y, z) => insides.outlook(x, y, z); // from a home's rooms o
 glassProbe.outside = () => insides.beforeSatin(camera.position); // indoors the street is drawn for the satin glass alone
 bigMap.setEdge(edges.map.ring);
 minimap.setGround((g, k, x, z, half) => bigMap.paintGroundGame(g, k, x, z, half), () => bigMap.groundVersion); // the ground under the minimap, everywhere
-// Garden gnomes to find and timed routes, kept in this browser (world/goals.ts).
-const goals = new Goals({ ground: groundY, floor: (x, z, y) => world.groundAt(x, z, y + 0.4, 0).y, particles: effects.particles, announce: (big, small) => hud.announce(big, small), count: (text) => bigMap.setGoals(text), low: () => quality === 'low' || phone });
+// The timed routes, their best times kept in this browser (world/goals.ts).
+const goals = new Goals({ ground: groundY, announce: (big, small) => hud.announce(big, small) });
 goals.enabled = !(import.meta.env.DEV && location.search.includes('nogoals'));
 if (goals.enabled) scene.add(goals.group);
 // The jumping course for horses, in the meadow past theirs (world/jumping.ts): the race key asks for a round at its way in.
@@ -4513,8 +4513,7 @@ net.onMessage = (m: ServerMsg) => {
       combat.setScores(m.list);
       if (watchView) watchView.scores = m.list;
       break;
-    case 'race': // the server timed a route you finished together, or counted a gnome: a moment in the route's line (world/goals.ts checks it)
-    case 'gnome':
+    case 'race': // the server timed a route you finished together: a moment in the route's line (world/goals.ts checks it)
       goals.server(m);
       break;
     case 'jumps': // a round over the jumping course: asked for, begun, a pole, a stop, its end (server/jumping.mjs)
@@ -5713,7 +5712,7 @@ renderer.setAnimationLoop((now: number) => {
   // rings look like odd logos.
   pickups.group.visible = (!menu.onStartScreen || warm.on) && weapon.enabled; // in the warm-up's frames too (src/startWarm.ts)
   portals.group.visible = !menu.onStartScreen || warm.on;
-  goals.group.visible = (!menu.onStartScreen || warm.on) && !games.active && !watching; // the gnomes and gates, in the warm-up's frames too
+  goals.group.visible = (!menu.onStartScreen || warm.on) && !games.active && !watching; // the gates, in the warm-up's frames too
   if (menu.onStartScreen) weapon.hidden = !(warm.on && warmGun); // nor the pistol in your hand: from the start view its barrel is a ring mid-screen
   games.setExploring(!weapon.enabled); // the teams game's and Zombies' hints follow a change of mode
   // The villagers in every mode, Action and Paintball too (Yoshi, 7 Nov 2026), but never during Zombies, its end
@@ -7078,7 +7077,7 @@ async function buildVillage(begun: () => void): Promise<void> {
   christmas.villageReady();
   for (const c of cars) c.ready = true; // the cars parked in the village (shared/car.json) with it
   bikes.villageReady(); // and the bikes in its racks (shared/bike.json)
-  goals.villageReady(); // the gnomes and gates of the village (world/goals.ts)
+  goals.villageReady(); // the gates of the village (world/goals.ts)
   // What comes with the village: a start waits for it too (getEverythingReady).
   // The street's letterboxes and bikes in home 4's plot, and in the rings a hand-made house names (its root's `boxesGone`): gone with the house they stood for.
   const boxesGone = models.flatMap((m) => (m.userData.boxesGone as [number, number][][] | undefined) ?? []);

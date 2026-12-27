@@ -1630,7 +1630,7 @@
     drawReserved();
   }
   /**
-   * Off the boards of the routes, the gnomes and the party games, all three at once (POST /api/admin/boards, one request,
+   * Off the boards of the routes and the party games, all of them at once (POST /api/admin/boards, one request,
    * logged): asked twice. `btn(text, fn, cls)` makes the button.
    */
   /** A small button that runs `fn(button)`. */
@@ -1642,7 +1642,7 @@
   };
   function clearScores(name) {
     return btn('Clear board scores', async (b) => {
-      if (!(await ask({ title: `Clear ${name}'s board scores?`, text: [`${name}'s route times, gnomes found and party games won go off every board, for good. The account itself stays.`], ok: 'Clear board scores', danger: true }))) return;
+      if (!(await ask({ title: `Clear ${name}'s board scores?`, text: [`${name}'s route times and party games won go off every board, for good. The account itself stays.`], ok: 'Clear board scores', danger: true }))) return;
       await busy(b, async () => {
         const r = await call('/api/admin/boards', { op: 'remove', name });
         if (!r.ok) return void (r.status && toast(`${name}: the board scores weren't cleared. Try again.`, 'bad'));

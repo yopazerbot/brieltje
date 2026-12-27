@@ -60,7 +60,7 @@ export class LanNear {
     this.party?.keys(dt, f, rest && rest.settled > 0 ? rest.place : null);
   }
 
-  /** In one of the hall's rooms: there the village's own lines wait (its gnomes, its timed routes). */
+  /** In one of the hall's rooms: there the village's own lines wait (its timed routes). */
   get inside(): boolean {
     return this.d.rooms.inside;
   }

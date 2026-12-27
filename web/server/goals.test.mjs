@@ -1,4 +1,4 @@
-// The server's own timing of the routes and noting of the gnomes (server/goals.mjs), on a fake clock and a fake store:
+// The server's own timing of the routes (server/goals.mjs), on a fake clock and a fake store:
 // every rule a page could try to get round. In the game with its real world, honest runs with lag and the cheats a
 // review tried: server/goals-honest.test.mjs. Run: node --test server/goals.test.mjs
 import test from 'node:test';
@@ -17,11 +17,6 @@ const SQUARE = { id: 'sq', rev: 1, by: 'foot', radius: 2, gate: [0, 0], checkpoi
 /** The same square ridden, 10 times the size. */
 const LOOP = { id: 'lp', rev: 1, by: 'bike', radius: 5, gate: [1000, 0], checkpoints: [[1300, 0], [1300, 300], [1000, 300]] };
 const CARRT = { id: 'cr', rev: 2, by: 'car', radius: 8, gate: [500, 0], checkpoints: [[800, 0], [800, 300], [500, 300]] };
-const GNOMES = [
-  { id: 'g1', x: 15, z: -6, y: null },
-  { id: 'roof', x: 15, z: 36, y: 6 },
-  { id: 'g3', x: -20, z: -20, y: null },
-];
 /** A wall 0.5 m thick across x = 15, from z 25 to 35 (the square's third leg crosses it), only while `wall.on`. */
 const wall = { on: false, x: 15, z0: 25, z1: 35 };
 const lineFree = (cx, cz, yaw, halfL) => {
@@ -48,31 +43,21 @@ function setup({ role = 'player', store: extra = {}, allTime } = {}) {
     async racePlace() {
       return 1;
     },
-    found: new Set(),
-    async saveGnome(name, id) {
-      writes.push(['gnome', name, id]);
-      if (this.found.has(`${name}|${id}`)) return false;
-      this.found.add(`${name}|${id}`);
-      return true;
-    },
-    async gnomesOf() {
-      return [];
-    },
     ...extra,
   };
   const g = new GoalTracker({
-    routes: [SQUARE, LOOP, CARRT], gnomes: GNOMES, reach: 1.5, ground: () => 0, lineFree, pace: PACE, avg: AVG, models: MODELS, allTime,
+    routes: [SQUARE, LOOP, CARRT], ground: () => 0, lineFree, pace: PACE, avg: AVG, models: MODELS, allTime,
     store, clock: () => clock.t, tell: (name, m) => told.push({ name, ...m }), changed: () => changed++, onBoard: (r) => r === 'player' || r === 'admin',
   });
   const me = { x: -6, y: 0, z: 0 };
   /** One state `ms` after the last, to (x, z) at height y: what the game passes on. */
-  const step = (x, z, { by = 'foot', ms = 50, y = 0, seek = true, name = 'anna' } = {}) => {
+  const step = (x, z, { by = 'foot', ms = 50, y = 0, name = 'anna' } = {}) => {
     const prev = { ...me };
     me.x = x;
     me.z = z;
     me.y = y;
     clock.t += ms;
-    g.moved(name, prev, { ...me }, by, { gapMs: ms, seek });
+    g.moved(name, prev, { ...me }, by, { gapMs: ms });
   };
   /** Straight to (x, z) at `speed` m/s, `hz` states a second. */
   const go = (x, z, speed = 3.5, opts = {}) => {
@@ -99,19 +84,12 @@ function setup({ role = 'player', store: extra = {}, allTime } = {}) {
 const races = (writes) => writes.filter((w) => w[0] === 'race');
 
 test('the game data loads whole and checked; the floors as built, from the tightest line through the rings', () => {
-  const { routes, gnomes, reach } = readGoals();
+  const { routes } = readGoals();
   const raw = JSON.parse(readFileSync(new URL('../shared/routes.json', import.meta.url), 'utf8'));
   assert.equal(routes.length, raw.routes.length);
-  assert.equal(gnomes.length, 30);
-  assert.equal(reach, 1.5);
   // Bad entries are left out, never trusted.
-  const bad = loadGoals(
-    { routes: [{ ...SQUARE, id: 'Bad Id' }, { ...SQUARE, by: 'horse' }, { ...SQUARE, radius: NaN }, { ...SQUARE, checkpoints: [] }, SQUARE, SQUARE] },
-    { gnomes: [{ id: '__proto__', x: 1, z: 1 }, { id: 'ok', x: 1, z: Infinity }, { id: 'g', x: 1, z: 2, y: '3' }, { id: 'g2', x: 1, z: 2 }], reach: 99 },
-  );
+  const bad = loadGoals({ routes: [{ ...SQUARE, id: 'Bad Id' }, { ...SQUARE, by: 'horse' }, { ...SQUARE, radius: NaN }, { ...SQUARE, checkpoints: [] }, { ...SQUARE, id: '__proto__' }, SQUARE, SQUARE] });
   assert.deepEqual(bad.routes.map((r) => r.id), ['sq']);
-  assert.deepEqual(bad.gnomes.map((g) => g.id), ['g2']);
-  assert.equal(bad.reach, 1.5);
   // The square: its tightest line at a run, 3 % under.
   const s = setup();
   assert.equal(s.g.floor.sq, Math.ceil((cutPath(SQUARE).length / 3.5) * 1000 * 0.97));
@@ -320,30 +298,19 @@ test('walls: steps under a centimetre are tested too: a bike creeping through a 
   }
 });
 
-test('the admin\'s removal reaches the live tracker: found gnomes in memory and tonight\'s rows go', async () => {
+test('the admin\'s removal reaches the live tracker: tonight\'s rows go', async () => {
   const s = setup();
   await s.joined();
   s.step(-5.9, 0);
   s.lap(3.5);
-  s.go(15, -7.5);
   await s.flush();
   assert.equal(s.g.tonight().races.sq.length, 1);
-  assert.equal(s.g.tonight().gnomes.length, 1);
-  assert.ok(s.g.players.get('anna').found.has('g1'));
-  s.g.forget('anna', 'gnomes');
-  assert.equal(s.g.players.get('anna').found.size, 0);
-  assert.deepEqual(s.g.tonight().gnomes, []);
-  assert.equal(s.g.tonight().races.sq.length, 1, 'times stay when only the gnomes are cleared');
+  s.g.forget('anna', 'games');
+  assert.equal(s.g.tonight().races.sq.length, 1, 'times stay when only the games are cleared');
   s.g.forget('anna', 'race', 'lp');
   assert.equal(s.g.tonight().races.sq.length, 1, 'another route\'s');
   s.g.forget('anna');
   assert.deepEqual(s.g.tonight().races.sq, []);
-  // Found again after the removal: written again (the store no longer has it).
-  s.store.found.clear();
-  s.go(15, -20);
-  s.go(15, -7.5);
-  await s.flush();
-  assert.equal(s.writes.filter((w) => w[0] === 'gnome').length, 2);
 });
 
 test('the start: a standing start and a hiccup at the ring count; a burst through the gate gains nothing on the average', async () => {
@@ -396,80 +363,21 @@ test(`${TIMEOUT_MS / 1000} s without a checkpoint stops the run`, async () => {
   assert.deepEqual(races(s.writes), []);
 });
 
-test('gnomes: none from 50 m, one in reach once, the same twice written once, the roof one not from below', async () => {
-  const s = setup();
-  await s.joined();
-  s.step(-5.9, 0);
-  s.go(15, -56);
-  await s.flush();
-  assert.deepEqual(s.writes, []);
-  s.go(15, -7.5);
-  s.go(15, -20);
-  s.go(15, -7);
-  await s.flush();
-  assert.deepEqual(s.writes, [['gnome', 'anna', 'g1']], 'written once');
-  assert.deepEqual(s.told.map(({ t, n, tonight }) => ({ t, n, tonight })), [{ t: 'gnome', n: 1, tonight: false }]);
-  s.go(15, 36);
-  await s.flush();
-  assert.equal(s.writes.length, 1);
-  s.go(15, 30);
-  s.step(15, 35.5, { y: 6 });
-  await s.flush();
-  assert.deepEqual(s.writes.at(-1), ['gnome', 'anna', 'roof']);
-  const t = setup();
-  await t.joined();
-  t.step(-5.9, 0);
-  t.go(15, -6, 3.5, { seek: false });
-  await t.flush();
-  assert.deepEqual(t.writes, []);
-  const u = setup({ store: { gnomesOf: async () => ['g1'] } });
-  await u.joined();
-  u.step(-5.9, 0);
-  u.go(15, -6);
-  await u.flush();
-  assert.deepEqual(u.writes, [], 'known from the store: not written again');
-});
-
-test('tonight\'s gnomes are kept per name: reconnects and a second socket count each gnome once, never past the total', async () => {
-  const s = setup({ role: 'guest' });
-  for (let round = 0; round < 3; round++) {
-    await s.joined(); // a new connection each round (the old one's record goes)
-    s.me.x = -5.9; s.me.z = 0;
-    s.step(-5.9, 0.05);
-    s.go(15, -7.5);
-    s.go(-5.9, 0);
-  }
-  await s.flush();
-  assert.deepEqual(s.g.tonight().gnomes, [{ name: 'anna', n: 1 }]);
-  assert.deepEqual(s.told.filter((m) => m.t === 'gnome').map((m) => m.n), [1], 'one message, n 1');
-  // Two sockets at once under one name (the second replaces the first's record): still once.
-  s.g.joined('anna', 'guest');
-  s.step(-5.9, 0.1);
-  s.go(15, -7.5);
-  assert.equal(s.g.tonight().gnomes[0].n, 1);
-  // Every gnome, many times over: at most the number of gnomes.
-  for (let i = 0; i < 5; i++) for (const g of GNOMES) s.g.tonightGnome('anna', g.id);
-  s.g.tonightGnome('anna', 'nope');
-  assert.equal(s.g.tonight().gnomes[0].n, GNOMES.length);
-});
-
 test('a guest reaches tonight\'s tables and never the store; the admin is stored; a way not on the all-time boards: tonight only', async () => {
   const s = setup({ role: 'guest' });
   await s.joined();
   s.step(-5.9, 0);
   s.lap(3.5);
-  s.go(15, -6);
   await s.flush();
   assert.deepEqual(s.writes, []);
   const night = s.g.tonight();
   assert.equal(night.races.sq.length, 1);
   assert.equal(night.races.sq[0].name, 'anna');
   assert.deepEqual(night.races.cr, []);
-  assert.deepEqual(night.gnomes, [{ name: 'anna', n: 1 }]);
-  assert.deepEqual(s.told.map((m) => [m.t, m.tonight]), [['race', true], ['gnome', true]]);
+  assert.deepEqual(s.told.map((m) => [m.t, m.tonight]), [['race', true]]);
   assert.equal(s.told[0].place, 1);
   s.g.resetTonight();
-  assert.deepEqual(s.g.tonight(), { races: { sq: [], lp: [], cr: [] }, gnomes: [] });
+  assert.deepEqual(s.g.tonight(), { races: { sq: [], lp: [], cr: [] } });
   const a = setup({ role: 'admin' });
   await a.joined();
   a.step(-5.9, 0);
@@ -490,10 +398,8 @@ test('a guest reaches tonight\'s tables and never the store; the admin is stored
 test(`tonight's tables stop at ${TONIGHT_MAX} names`, () => {
   const s = setup({ role: 'guest' });
   for (let i = 0; i < TONIGHT_MAX + 20; i++) s.g.tonightRace(`g${i}`, 'sq', 30_000 + i);
-  for (let i = 0; i < TONIGHT_MAX + 20; i++) s.g.tonightGnome(`h${i}`, 'g1');
   assert.equal(s.g.night.names.size, TONIGHT_MAX);
   assert.equal(s.g.night.races.sq.size, TONIGHT_MAX);
-  assert.equal(s.g.night.gnomes.size, 0, 'the names were taken by the races');
   assert.equal(s.g.tonight().races.sq.length, 5);
 });
 
@@ -504,7 +410,6 @@ function inGame(role = 'player', at = [0.5, -10]) {
   const writes = [];
   const store = {
     saveRaceTime: async (...a) => (writes.push(['race', ...a]), true), racePlace: async () => 1,
-    saveGnome: async (...a) => (writes.push(['gnome', ...a]), true), gnomesOf: async () => [],
     addGameWin: async (...a) => (writes.push(['win', ...a]), true), addStats: async () => {}, setMeta: async () => {},
   };
   const game = new Game({ session: () => null, sessions: new Map(), log() {}, addressOf: () => '192.0.2.1', store }, []);
@@ -575,81 +480,38 @@ test('in the game: through the real gate at running pace starts a run; the admin
   }
 });
 
-test('in the game: a page\'s own race and gnome messages are ignored', async () => {
+test('in the game: a page\'s own race messages are ignored', async () => {
   const s = inGame();
   try {
     s.send({ t: 'race', id: 'foot', ms: 5000, best: true });
     s.send({ t: 'race', route: 'foot@1', time: 25000 });
-    s.send({ t: 'gnome', id: 'g01' });
-    s.send({ t: 'gnome', n: 30 });
     await s.flush();
     assert.deepEqual(s.writes, []);
-    assert.deepEqual(s.game.goals.tonight().gnomes, []);
+    assert.ok(Object.values(s.game.goals.tonight().races).every((r) => !r.length));
     assert.deepEqual(s.told.filter((m) => m.t !== 'ping' && m.t !== 'ball'), []); // the game's own ping, or where a ball lies, may fall in a slow run
   } finally {
     s.game.close();
   }
 });
 
-test('in the game: a gnome walked up to is noted once; a thousand states in a second write at most once', async () => {
-  const s = inGame('player', [0.5, -11]);
-  try {
-    s.state(0.5, -11.05);
-    s.go(0.5, -15);
-    s.go(0.5, -11);
-    s.go(0.5, -15);
-    await s.flush();
-    assert.deepEqual(s.writes, [['gnome', 'anna', 'g01']]);
-    // A flood back and forth over it: the flood guard takes 30 states, and the gnome is written once all the same.
-    const t = inGame('player', [0.5, -14]);
-    try {
-      t.state(0.5, -14.05);
-      for (let i = 0; i < 1000; i++) t.state(0.5, i % 2 ? -14 : -16, 1, {}, { flood: true });
-      await t.flush();
-      assert.ok(t.writes.length <= 1, String(t.writes.length));
-    } finally {
-      t.game.close();
-    }
-  } finally {
-    s.game.close();
-  }
-});
-
-test('in the game: the roof gnome is not found from the ground under it', async () => {
-  const roof = readGoals().gnomes.find((g) => g.y !== null && g.y > 10);
-  const s = inGame('player', [roof.x - 4, roof.z]);
-  try {
-    s.state(roof.x - 3.95, roof.z);
-    s.go(roof.x + 4, roof.z);
-    await s.flush();
-    assert.deepEqual(s.writes, []);
-  } finally {
-    s.game.close();
-  }
-});
-
 test('in the game: a party game on, the host\'s freeze and a Zombies room count nothing', async () => {
-  const s = inGame('player', [0.5, -11]);
-  try {
-    s.state(0.5, -11.05);
-    s.game.modes.state = { kind: 'tag', phase: 'playing', until: Date.now() + 60_000 };
-    s.go(0.5, -15);
-    s.go(0.5, -11); // back out of reach before the game ends
-    await s.flush();
-    assert.deepEqual(s.writes, [], 'a party game');
-    s.game.modes.state = { kind: 'free' };
-    s.game.host.frozen = { text: '' };
-    s.go(0.5, -15); // held where they stand, and nothing found
-    await s.flush();
-    assert.deepEqual(s.writes, [], 'frozen');
-    s.game.host.frozen = null;
-    // Free again: found.
-    s.go(0.5, -11);
-    s.go(0.5, -15);
-    await s.flush();
-    assert.deepEqual(s.writes, [['gnome', 'anna', 'g01']]);
-  } finally {
-    s.game.close();
+  /** From 8 m before the walking route's gate through it, at a run: whether a run is on after it. */
+  const through = (s) => (s.go(...along(-8), 3.5), s.go(...along(3)), !!s.tracked().run);
+  for (const [what, on] of [
+    ['a party game', (game) => (game.modes.state = { kind: 'tag', phase: 'playing', until: Date.now() + 60_000 })],
+    ['frozen', (game) => (game.host.frozen = { text: '' })],
+    ['free', () => {}],
+  ]) {
+    const s = inGame('player', along(-8));
+    try {
+      s.state(...along(-7.9));
+      on(s.game);
+      assert.equal(through(s), what === 'free', what);
+      await s.flush();
+      assert.deepEqual(s.writes, [], what);
+    } finally {
+      s.game.close();
+    }
   }
   const room = new Game({ session: () => null, sessions: new Map(), log() {}, store: {} }, [], { id: 'r1', owner: 'anna', arena: { id: 'church' }, edge: null, max: 4 });
   try {
@@ -676,7 +538,7 @@ test('the tracker\'s cost per state: no run, near nothing', () => {
   const s = setup();
   s.g.joined('anna', 'guest');
   const prev = { x: 200, y: 0, z: 200 }, next = { x: 200, y: 0, z: 200 };
-  const opts = { gapMs: 50, cut: false, seek: true };
+  const opts = { gapMs: 50 };
   s.g.moved('anna', prev, next, 'foot', opts);
   const n = 200_000;
   const t0 = performance.now();

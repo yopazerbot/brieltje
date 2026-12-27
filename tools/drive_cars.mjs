@@ -108,7 +108,6 @@ const things = [
 ];
 const trunks = village.trees.map((t) => [t.x, t.z]);
 for (const file of ['spawns', 'pickups']) for (const q of read(`shared/${file}.json`)) things.push([q.x, q.z, 1.5]);
-for (const q of read('shared/gnomes.json').gnomes) things.push([q.x, q.z, 1]);
 for (const q of read('shared/places.json').places) things.push([q.x, q.z, 1.5], [q.car[0], q.car[1], 3.2]); // where /location sets one down, and one's car
 for (const [x, z, yaw] of read('src/data/seats.json').seats) things.push([x - Math.sin(yaw) * 0.5, z - Math.cos(yaw) * 0.5, 0.8]);
 for (const q of TOY_PLACES) things.push([q.x, q.z, 2.5]);

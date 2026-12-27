@@ -197,7 +197,7 @@ header .hall-sound { position: static; margin-top: 0.8vmin; }
 .tonight .cols.c4 .row, .tonight .cols.c5 .row { grid-template-columns: calc(var(--f) * 1.3) calc(var(--f) * 0.6) minmax(0, 1fr) max(calc(var(--f) * 2.4), 6.2vmin); }
 .tonight .cols.c4 .row > .num:nth-child(5), .tonight .cols.c5 .row > .num:nth-child(5) { display: none; }
 
-/* Tonight's route times and gnomes beside the points (under them on a narrow screen), and the all-time boards: small
+/* Tonight's route times beside the points (under them on a narrow screen), and the all-time boards: small
    cards with a title and a line per player, the top three's places in gold, silver and bronze. Only the cards with a
    line show (scores.js extras): empty, they give their room to the list. */
 .split { display: grid; gap: 3vmin; align-items: start; }

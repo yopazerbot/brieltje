@@ -371,30 +371,6 @@ test('a car standing inside a code-locked home: nobody without the right gets in
   }
 });
 
-test('the gnomes: a passenger carried over one finds nothing; the driver finds it as before', () => {
-  const s = setup();
-  const { game, car, state, put } = s;
-  const [dan, pam] = crew(s);
-  const finds = [];
-  game.goals.found = (name, p, id) => finds.push([name, id]);
-  for (const n of ['dan', 'pam']) game.goals.joined(n, 'player');
-  const g = game.goals.gnomes.find((q) => homeAt(q.x, q.z, 0) === null);
-  const gy = game.goals.gnomeY[game.goals.gnomes.indexOf(g)];
-  put({ x: g.x, y: gy, z: g.z + 4, yaw: 0 });
-  // Both send a state where they are (the tracker's first step is no step), then the driver drives over the gnome
-  // while the passenger sends states as the car carries them, and the car stands on it a while.
-  state('dan', dan);
-  state('pam', pam);
-  for (let i = 0; i < 8; i++) {
-    state('dan', dan, { x: g.x, y: gy, z: g.z + 4 - Math.min(i, 4) });
-    state('pam', pam);
-  }
-  for (let i = 0; i < 5; i++) state('pam', pam);
-  assert.ok(Math.hypot(car.x - g.x, car.z - g.z) < 1, 'the car stands on the gnome');
-  assert.deepEqual(finds.filter(([n]) => n === 'pam'), [], 'the passenger finds nothing');
-  assert.deepEqual([...new Set(finds.filter(([n]) => n === 'dan').map(([, id]) => id))], [g.id], 'the driver finds it (the rule unchanged)');
-});
-
 test('every type Game.handle reads is sorted: refused from a seat or let through', () => {
   const types = new Set(MESSAGE_TYPES); // the one list handle goes by (server/messages.mjs; its test holds it to what handle reads)
   assert.ok(types.size > 40, `${types.size} types`);

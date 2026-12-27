@@ -62,20 +62,17 @@ export interface GameWins {
 }
 
 /**
- * The boards of the timed routes, the gnomes and the party games (server/boards.mjs), the best ten of each: accounts and
+ * The boards of the timed routes and the party games (server/boards.mjs), the best ten of each: accounts and
  * the admin only. `races` by route id (match it to the page's own routes, never show it raw); `at`: the day.
  */
 export interface Boards {
   races: Record<string, { username: string; ms: number; at: string }[]>;
-  gnomes: { username: string; n: number; at: string }[];
   games: ({ username: string } & GameWins)[];
-  gnomeTotal: number;
 }
 
 /** Your own lines on those boards (your session's account); empty for a guest. */
 export interface BoardsMine {
   races?: Record<string, { ms: number; place: number }>;
-  gnomes?: number;
   games?: GameWins;
 }
 
@@ -237,12 +234,10 @@ export type ServerMsg =
   /**
    * The server timed a route you finished playing together (server/goals.mjs), to you alone: `ms` its time, `best` a new
    * best on the board, `place` its place then (else null); `tonight`: on tonight's board only (a guest's, or the car's).
-   * Before using `race` or `gnome`, check the types and ranges as for any server message (a known route id from the
+   * Before using it, check the types and ranges as for any server message (a known route id from the
    * page's own list, finite whole numbers in range, booleans), and put any of it on screen with textContent only.
    */
   | { t: 'race'; id: string; ms: number; best: boolean; place: number | null; tonight: boolean }
-  /** The server noted a gnome you walked up to: `n` found on the board (a guest's: tonight) */
-  | { t: 'gnome'; n: number; tonight: boolean }
   | ({ t: 'jumps' } & Record<string, unknown>) // a round over the jumping course (world/jumping.ts checks it)
   /** `x`: what is left of what hearts gave on top of a whole health (server/hearts.mjs) */
   | { t: 'hurt'; hp: number; x?: number; by: string; from?: { x: number; z: number } }
@@ -432,7 +427,7 @@ export const api = {
   openRoom: (place: string) => call<{ room: RoomEntry }>('POST', '/api/rooms', { place }),
   /** The board of best Zombies runs: at one place, or each account's best anywhere (''). */
   scores: (place = '') => call<{ rows: ZombieRun[] }>('GET', `/api/scores${place ? `?place=${encodeURIComponent(place)}` : ''}`),
-  /** The boards of the routes, the gnomes and the party games (public); asked only when a board opens. */
+  /** The boards of the routes and the party games (public); asked only when a board opens. */
   boards: () => call<Boards>('GET', '/api/boards'),
   /** Your own lines on them: playing together with an account or as the admin ({} for a guest). */
   boardsMine: () => call<BoardsMine>('GET', '/api/boards/mine'),

@@ -1,10 +1,10 @@
-// The boards of the routes and the gnomes against a throwaway game server (a build of this branch, server/goals.mjs):
+// The boards of the routes against a throwaway game server (a build of this branch, server/goals.mjs):
 // an account walks the walking route at running pace, twenty states a second, and is on GET /api/boards with the
 // server's time, within a tenth of a second of this script's own stopwatch (the same rules on the positions it sent,
 // its own clock); a guest walks it too and is on tonight's board only (GET /api/host). Then every forgery the boards
-// could be abused with must count nothing: a page's own race and gnome messages, a trip through the portals mid-run
+// could be abused with must count nothing: a page's own race messages, a trip through the portals mid-run
 // (chat travel), the route on a bike, flying, a skipped checkpoint, a straight line through the houses, running at twice
-// the pace. A gnome counts once. The Zombies board, the fights' totals and the host's board answer as before.
+// the pace. The Zombies board, the fights' totals and the host's board answer as before.
 // The account is deleted at the end.
 //
 //   ADMIN_PASSWORD=... node tools/dev/boards_ws_check.mjs --api http://localhost:8437
@@ -150,9 +150,8 @@ ok('both on tonight\'s board (the host\'s)', night?.races?.foot?.some((r) => r.n
 // ---- forgeries: none may give a time
 mark = acc.log.length;
 acc.send({ t: 'race', id: 'foot', ms: 4000, best: true });
-acc.send({ t: 'gnome', id: 'g10' });
-acc.send({ t: 'gnome', n: 30 });
 await sleep(400);
+const forged = acc.log.slice(mark).filter((m) => m.t === 'race');
 // A trip mid-run: through the gate, two checkpoints, then the chat's trip to the church, then on round the rest.
 await acc.church();
 await acc.walk(LAP.slice(0, 4), RUN);
@@ -179,7 +178,7 @@ at = acc.log.length;
 await acc.walk(LAP, RUN * 2);
 await sleep(2500); // the server's place catches up with ours
 const fast = await acc.races(at, 800);
-ok('a page\'s own race and gnome messages count nothing', !acc.log.slice(mark).some((m) => m.t === 'gnome'));
+ok('a page\'s own race message counts nothing', forged.length === 0, JSON.stringify(forged));
 ok('a trip mid-run: no time', travelled.length === 0, JSON.stringify(travelled));
 ok('flying: no time', flew.length === 0, JSON.stringify(flew));
 ok('a skipped checkpoint: no time', skipped.length === 0, JSON.stringify(skipped));
@@ -203,33 +202,23 @@ ok('on a bike round the walking route: no time', onBike && biked.length === 0, `
 acc.send({ t: 'bike', op: 'off', id: 'church1' });
 await sleep(400);
 
-// ---- a gnome counts once (g10, by the walking route's gate)
-await acc.church();
-mark = acc.log.length;
-await acc.walk([[542, -764], [548.5, -761], [542, -764], [548.5, -761]], RUN);
-await sleep(800);
-const gnomes = acc.log.slice(mark).filter((m) => m.t === 'gnome');
-ok('a gnome walked up to counts once', gnomes.length === 1 && gnomes[0].n === 1 && gnomes[0].tonight === false, JSON.stringify(gnomes));
-boards = (await call('GET', '/api/boards')).data;
-ok('and is on the gnome board', boards?.gnomes?.some((r) => r.username === acc.name && r.n === 1) && boards.gnomeTotal === 30, JSON.stringify(boards?.gnomes));
-
 // ---- the other boards as before
 const scores = await call('GET', '/api/scores');
 ok('the Zombies board answers', scores.r.ok && Array.isArray(scores.data?.rows));
 const fights = await call('GET', '/api/leaderboard', null, accountCookie);
 ok('the fights\' totals answer', fights.r.ok && Array.isArray(fights.data?.rows));
 night = (await call('GET', '/api/host', null, admin)).data?.board;
-ok('the host\'s board keeps its points, teams and games', Array.isArray(night?.players) && Array.isArray(night?.teams) && typeof night?.games === 'number' && Array.isArray(night?.gnomes));
+ok('the host\'s board keeps its points, teams and games', Array.isArray(night?.players) && Array.isArray(night?.teams) && typeof night?.games === 'number');
 const big = await fetch(`${o.api}/admin/scores/`);
 ok('/admin/scores is served', big.ok);
-// The host's Reset empties tonight's races and gnomes.
+// The host's Reset empties tonight's races.
 await call('POST', '/api/host', { op: 'reset' }, admin);
 night = (await call('GET', '/api/host', null, admin)).data?.board;
-ok('the host\'s Reset empties tonight\'s races and gnomes', night?.races?.foot?.length === 0 && night?.gnomes?.length === 0, JSON.stringify({ races: night?.races, gnomes: night?.gnomes }));
+ok('the host\'s Reset empties tonight\'s races', night?.races?.foot?.length === 0, JSON.stringify(night?.races));
 
 // ---- the admin's removal, then the account goes (and its rows with it)
-const removed = await call('POST', '/api/admin/boards', { op: 'remove', name: acc.name, board: 'gnomes' }, admin);
-ok('the admin removes the account\'s gnomes', removed.r.ok && removed.data?.removed === 1, JSON.stringify(removed.data));
+const removed = await call('POST', '/api/admin/boards', { op: 'remove', name: acc.name, board: 'race' }, admin);
+ok('the admin removes the account\'s times', removed.r.ok && removed.data?.removed === 1, JSON.stringify(removed.data));
 const cross = await fetch(`${o.api}/api/admin/boards`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example', Cookie: admin }, body: JSON.stringify({ op: 'remove', name: acc.name, board: 'race' }) });
 ok('from another origin: refused', cross.status === 403);
 const asForm = await fetch(`${o.api}/api/admin/boards`, { method: 'POST', headers: { 'Content-Type': 'text/plain', Origin: o.api, Cookie: admin }, body: JSON.stringify({ op: 'remove', name: acc.name, board: 'race' }) });

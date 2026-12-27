@@ -147,10 +147,9 @@ test("nothing on a street, a path, a drive or a pond, nor across a villager's wa
   }
 });
 
-test('nothing over what the game has lying, standing or walking about: portals, gnomes, weapons, clowns, horses, helicopters, bikes, cars', () => {
+test('nothing over what the game has lying, standing or walking about: portals, weapons, clowns, horses, helicopters, bikes, cars', () => {
   const spots = [
     ...PORTALS.map((p) => [p.x, p.z, 2]),
-    ...read('../../shared/gnomes.json').gnomes.map((g) => [g.x, g.z, 0.6]),
     ...read('../../shared/pickups.json').map((p) => [p.x, p.z, 0.6]),
     ...read('../../shared/spawns.json').map((p) => [p.x, p.z, 0.6]),
     ...read('../../shared/clowns.json').spots.map(([x, , z]) => [x, z, 0.6]),
@@ -159,6 +158,6 @@ test('nothing over what the game has lying, standing or walking about: portals, 
     ...read('../../shared/heli.json').machines.map((m) => [m.park.x, m.park.z, 6]),
     ...input.cars.map(([x, z]) => [x, z, 1.2]),
   ].filter((s) => Number.isFinite(s[0]) && Number.isFinite(s[1]));
-  assert.ok(spots.length > 100);
+  assert.ok(spots.length > 70, String(spots.length));
   for (const [x, z, r] of spots) for (const i of upright) if (Math.abs(i.ring[0][0] - x) < 40 && Math.abs(i.ring[0][1] - z) < 40) assert.ok(!inside(i.ring, x, z) && toRing(i.ring, x, z) > r, `${at(i)} over something at ${x}, ${z}`);
 });

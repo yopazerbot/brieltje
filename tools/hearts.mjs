@@ -52,7 +52,7 @@ export const HOW = {
 const BUILT = 25;
 
 /** m that stay free round what else one comes for or appears at */
-const CLEAR = { gnome: 4, weapon: 3, portal: 3.2, arrival: 5, stall: 4, spawn: 8, market: 2.5, home: 14, school: 2, edge: 4 };
+const CLEAR = { weapon: 3, portal: 3.2, arrival: 5, stall: 4, spawn: 8, market: 2.5, home: 14, school: 2, edge: 4 };
 
 /** `at`: [x, z] or [x, z, y] (up on something). `by`: a start it is near, for whoever comes in there (HEARTS.easy). */
 export const WANTS = [
@@ -195,9 +195,7 @@ export function rules() {
   const lanes = read('src/data/roads.json').routes.flatMap((r) => r.legs.flatMap((l) => Array.from({ length: l.p.length / 2 - 1 }, (_, i) => l.p.slice(2 * i, 2 * i + 4))));
   const lanesAt = grid(lanes.map((a) => ({ a, box: [Math.min(a[0], a[2]), Math.min(a[1], a[3]), Math.max(a[0], a[2]), Math.max(a[1], a[3])] })), 8);
   const edge = makeBounds(read('shared/bounds.json').map);
-  const gnomes = read('shared/gnomes.json');
   const near = [
-    ...[gnomes.golden, ...gnomes.gnomes].map((g) => [g.x, g.z, CLEAR.gnome, 'a gnome']),
     ...read('shared/pickups.json').map((p) => [p.x, p.z, CLEAR.weapon, 'a weapon']),
     ...read('shared/spawns.json').map((p) => [p.x, p.z, CLEAR.spawn, 'a start']),
     ...PORTALS.flatMap((p) => [[p.x, p.z, CLEAR.portal, 'a portal'], [p.out[0], p.out[1], CLEAR.arrival, 'where a portal lets you out']]),

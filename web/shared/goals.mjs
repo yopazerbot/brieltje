@@ -1,6 +1,5 @@
-// Something to do alone in the open world (src/world/goals.ts): garden gnomes to find (shared/gnomes.json) and timed
-// routes (shared/routes.json). The rules in plain numbers and strings, without the page, so node tests them and a later
-// server can use them: what this browser keeps (found gnomes, best times) read back safely, and a run along a route.
+// Something to do alone in the open world (src/world/goals.ts): timed routes (shared/routes.json). The rules in plain numbers and strings, without the page, so node tests them and a later
+// server can use them: what this browser keeps (the best times) read back safely, and a run along a route.
 
 /** A best time is kept only from 3 s to an hour, in whole milliseconds. */
 export const TIME_MIN = 3000;
@@ -9,8 +8,6 @@ export const TIME_MAX = 3600000;
 export const TIMEOUT_MS = 120000;
 /** The longest step of one frame that keeps a run going (longer: a teleport, a portal, a respawn). */
 export const STEP_MAX = { foot: 5, bike: 8, car: 20, mtb: 9, quad: 14 };
-/** The most items of a stored list that are looked at. */
-const LIST_MAX = 200;
 
 /** JSON from storage as a plain object of version 1, else null. */
 function parse(text) {
@@ -23,29 +20,6 @@ function parse(text) {
   }
   if (!v || typeof v !== 'object' || Array.isArray(v) || v.v !== 1) return null;
   return v;
-}
-
-/** The found gnomes from storage text: only ids in `ids`, each once; `told`: the intro was shown. */
-export function readFound(text, ids) {
-  const out = { found: [], told: false };
-  const v = parse(text);
-  if (!v) return out;
-  const known = new Set(ids);
-  if (Array.isArray(v.found)) {
-    const seen = new Set();
-    for (const id of v.found.slice(0, LIST_MAX)) {
-      if (typeof id === 'string' && known.has(id) && !seen.has(id)) {
-        seen.add(id);
-        out.found.push(id);
-      }
-    }
-  }
-  out.told = v.told === true;
-  return out;
-}
-
-export function writeFound(found, told) {
-  return JSON.stringify({ v: 1, found: [...found], told: told === true });
 }
 
 /** A time that may be kept: a finite number of ms from TIME_MIN to TIME_MAX, rounded; else null. */

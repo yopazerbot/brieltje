@@ -7,7 +7,7 @@
 // - every front door one can see: a door with a drawn wall right before it (an annex's or a neighbour's: the map's data
 //   and the street models have some) is only counted, `--all` lists those too;
 // - the places the game sends or draws people to: benches, toys, the darts, every door one opens (homes, cafés, church:
-//   one side of it), the start places, the racks' weapons, the gnomes, the spots of /location, the Zombies stall, the
+//   one side of it), the start places, the racks' weapons, the spots of /location, the Zombies stall, the
 //   roofs and tree huts with stairs, the bases and starts of the flag games.
 // From 0.6 m before a door, or from a place, it walks outwards in steps of 0.3 m (0.1 where that finds no way) until it
 // stands on a street (world/roadDetail.ts: the carriageway or what lies beside its kerb), or out in the open. Doors one
@@ -96,7 +96,6 @@ try {
     }
     for (const s of await json('/shared/spawns.json')) place('start', s.name, s.x, s.z, s.y);
     for (const s of await json('/shared/pickups.json')) place('weapon', s.w + ' ' + s.where, s.x, s.z, s.y);
-    for (const s of (await json('/shared/gnomes.json')).gnomes) place('gnome', s.id, s.x, s.z, s.y);
     for (const s of briel.places) place('/location', s.id, s.out[0], s.out[1]);
     for (const [id, x, z, yaw] of (await running('/shared/stall.mjs')).STALL_SPOTS) place('stall', id, ...before(x, z, yaw, 1.5));
     const cafe = briel.sparrenhof()?.cafe ?? briel.sparrenhof()?.data;

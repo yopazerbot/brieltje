@@ -1,8 +1,6 @@
-// Check the garden gnomes and the timed routes (web/src/world/goals.ts) in the real game, on a running dev server, in
-// one page load: every gnome, gate and checkpoint dropped onto (on the ground, not in a hedge, a wall or a pond) and
-// walked from to a road (a search over 0.5 m cells); a picture of every gnome and gate; finding g01 and g10, kept after a
-// reload; the walking route walked; a run stopped by a teleport; the two gnomes on a floor climbed to; solo Zombies
-// hiding it all. A route's rings show only once its race is asked for (the race key K, the D-pad's right, a tap on the
+// Check the timed routes (web/src/world/goals.ts) in the real game, on a running dev server, in one page load: every gate
+// and checkpoint dropped onto (on the ground, not in a hedge, a wall or a pond) and walked from to a road (a search over
+// 0.5 m cells); a picture of every gate; the walking route walked; a run stopped by a teleport; solo Zombies hiding it all. A route's rings show only once its race is asked for (the race key K, the D-pad's right, a tap on the
 // line at the top): `race` checks no ring before, the offer on getting in a car or on a bike, the key starting and
 // stopping it, getting out, a passenger, the controller and (--phone) the tap, and the Controls tab's row.
 // --ride: also the bike route ridden and the car route driven, by a simple autopilot along the roads
@@ -14,15 +12,13 @@
 // --target <m/s>: the bike's or the car's autopilot aims at this speed instead of its calm 5.5 or 10 (a fast lap).
 //
 //   node tools/dev/goals.mjs --url http://localhost:5200/ --port 9920 [--quality high] [--phone] [--shots <folder>]
-//                            [--only spots,reach,shots,find,foot,line,race,climb,warm,zombies,bike,car] [--ride] [--trace]
+//                            [--only spots,reach,shots,foot,line,race,gps,warm,zombies,bike,car] [--ride] [--trace]
 //                            [--size 667x375]
 //
 // Prints one line per check and a summary; exits 1 when any check failed.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { makeChurch } from '../../web/shared/church.mjs';
 import { lengthOf, makeRoads } from '../../web/shared/roadPath.mjs';
-import { makeTerrain } from '../../web/shared/terrain.mjs';
 import { launch, options, startGame } from './cdp.mjs';
 
 const o = options({ url: 'http://localhost:5200/', port: '9920', quality: 'high', phone: false, shots: '', only: '', ride: false, trace: false, size: '', together: '', target: '' });
@@ -34,7 +30,7 @@ const ROUTES = JSON.parse(readFileSync(new URL('../../web/shared/routes.json', i
 const ROADS = JSON.parse(readFileSync(new URL('../../web/src/data/roads.json', import.meta.url)));
 /** The road register's network, as the game's sat-nav line uses it (web/shared/roadPath.mjs) */
 const NET = makeRoads(JSON.parse(readFileSync(new URL('../../web/src/data/streets.json', import.meta.url))).graph);
-const all = ['spots', 'reach', 'shots', 'find', 'foot', 'line', 'race', 'gps', 'climb', 'warm', 'zombies', ...(o.ride ? ['bike', 'car'] : [])];
+const all = ['spots', 'reach', 'shots', 'foot', 'line', 'race', 'gps', 'warm', 'zombies', ...(o.ride ? ['bike', 'car'] : [])];
 const only = new Set(o.only ? o.only.split(',') : all);
 if (o.shots) mkdirSync(o.shots, { recursive: true });
 
@@ -102,11 +98,11 @@ async function helpers() {
     const free = (x, z, g, r = 0.3) => W.touching(x, z, g + 0.5, g + 1.7, r) === null;
     window.__g = {
       frame,
-      /** Dropped onto (x, z): from 40 m up, or onto a floor from just above it. */
-      async drop(x, z, y, floor) {
+      /** Dropped onto (x, z) from 40 m up. */
+      async drop(x, z) {
         briel.player.flying = false;
-        if (floor) { briel.teleport(x, z, y + 0.1); briel.walk(0.5, 0, 0); }
-        else { briel.teleport(x, z, 40); briel.walk(4, 0, 0); }
+        briel.teleport(x, z, 40);
+        briel.walk(4, 0, 0);
         await frame();
         const p = briel.player;
         return { d: Math.hypot(p.x - x, p.z - z), feet: p.feet, mat: p.ground.mat ?? null, name: p.ground.name ?? null, wet: !!p.wetHere };
@@ -142,18 +138,6 @@ async function helpers() {
           }
         }
         return { ok: false, why: seen.size >= CAP ? 'too many cells' : 'no road within 250 m', cells: seen.size };
-      },
-      /** A free spot d m from (x, z) at height g, facing it: [x, z, feet, yaw], or null. */
-      viewpoint(x, z, g, d) {
-        for (let k = 0; k < 16; k++) {
-          const a = (k / 16) * Math.PI * 2 + 0.3;
-          const px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d;
-          const gg = W.groundAt(px, pz, g + 1, 0.6).y;
-          if (Math.abs(gg - g) > 1 || !free(px, pz, gg)) continue;
-          if (W.clearance({ x: px, y: gg + 1.6, z: pz }, { x, y: g + 0.3, z }) < 0.97) continue;
-          return [px, pz, gg, Math.atan2(-(x - px), -(z - pz))];
-        }
-        return null;
       },
       /** A way on foot from where you stand to within r of (tx, tz) over 0.5 m cells, as points, or null. */
       way(tx, tz, r, start = null, rad = 0.3) {
@@ -229,9 +213,9 @@ async function start() {
     source: `localStorage.setItem('briel.look','b0s3o0c4');localStorage.setItem('briel.graphics','${o.quality}');localStorage.setItem('briel.lang','en');localStorage.setItem('briel.spawn','house');localStorage.setItem('briel.playMode','explore');localStorage.setItem('briel.feedback','later');`,
   });
   if (o.together) {
-    // The server's race and gnome messages to this page, kept for the checks (server/goals.mjs).
+    // The server's race messages to this page, kept for the checks (server/goals.mjs).
     await b.send('Page.addScriptToEvaluateOnNewDocument', {
-      source: "window.__together = true; window.__boardMsgs = []; { const W = window.WebSocket; window.WebSocket = class extends W { constructor(...a) { super(...a); this.addEventListener('message', (e) => { try { const m = JSON.parse(e.data); if (m.t === 'race' || m.t === 'gnome') window.__boardMsgs.push(m); } catch {} }); } send(d) { try { const m = JSON.parse(d); if (m.t === 'state') { window.__sent.push([Math.round(performance.now()), m.x, m.y, m.z, m.flying ? 1 : 0]); if (window.__sent.length > 20000) window.__sent.splice(0, 5000); } } catch {} return super.send(d); } }; window.__sent = []; }",
+      source: "window.__together = true; window.__boardMsgs = []; { const W = window.WebSocket; window.WebSocket = class extends W { constructor(...a) { super(...a); this.addEventListener('message', (e) => { try { const m = JSON.parse(e.data); if (m.t === 'race') window.__boardMsgs.push(m); } catch {} }); } send(d) { try { const m = JSON.parse(d); if (m.t === 'state') { window.__sent.push([Math.round(performance.now()), m.x, m.y, m.z, m.flying ? 1 : 0]); if (window.__sent.length > 20000) window.__sent.splice(0, 5000); } } catch {} return super.send(d); } }; window.__sent = []; }",
     });
     await b.send('Page.navigate', { url: o.url });
     await b.waitFor("!!document.querySelector('#choose-kbm')");
@@ -258,34 +242,20 @@ async function start() {
   await helpers();
 }
 
-/** The player at a spot d m from (x, z, g), looking at it from above. */
-async function lookAt(x, z, g, d, pitch = -0.5) {
-  const v = await b.evaluate(`JSON.stringify(__g.viewpoint(${x}, ${z}, ${g}, ${d}))`, false).then(JSON.parse);
-  const [px, pz, pg, yaw] = v ?? [x + d, z, g, Math.atan2(-(x - (x + d)), 0)];
-  await b.evaluate(`briel.player.flying = false; briel.teleport(${px}, ${pz}, ${pg}, ${yaw}, ${pitch})`, false);
-  return !!v;
-}
-
 try {
   await start();
-  const spots = JSON.parse(await b.evaluate('JSON.stringify(briel.goals.spots())', false));
-  check('30 gnomes, all shown with the village in', spots.length === 30 && spots.every((s) => s.shown), `${spots.filter((s) => s.shown).length} shown`);
-  const points = ROUTES.flatMap((r) => [r.gate, ...r.checkpoints].map(([x, z], i) => ({ id: `${r.id}${i ? `#${i}` : ' gate'}`, x, z, floor: false })));
+  const points = ROUTES.flatMap((r) => [r.gate, ...r.checkpoints].map(([x, z], i) => ({ id: `${r.id}${i ? `#${i}` : ' gate'}`, x, z })));
   for (const p of points) p.y = await b.evaluate(`briel.world.groundAt(${p.x}, ${p.z}, briel.world.groundAt(${p.x}, ${p.z}, 60, 0).y + 0.6, 0).y`, false);
 
   if (only.has('spots')) {
-    for (const s of [...spots, ...points]) {
-      const r = await b.evaluate(`__g.drop(${s.x}, ${s.z}, ${s.y}, ${s.floor})`);
+    for (const s of points) {
+      const r = await b.evaluate(`__g.drop(${s.x}, ${s.z})`);
       const ok = r.d < 0.5 && Math.abs(r.feet - s.y) < 0.3 && !r.wet && r.mat !== 'water' && r.mat !== 'swim';
       check(`drop ${s.id}`, ok, `${r.d.toFixed(2)} m off, feet ${r.feet.toFixed(2)} vs ${s.y.toFixed(2)}, on ${r.name ?? '-'}/${r.mat ?? '-'}${r.wet ? ', wet' : ''}`);
     }
   }
   if (only.has('reach')) {
-    for (const s of [...spots, ...points]) {
-      if (s.floor) {
-        console.log(`--   reach ${s.id}: on a floor, climbed by hand`);
-        continue;
-      }
+    for (const s of points) {
       const r = await b.evaluate(`__g.reach(${s.x}, ${s.z}, ${s.y})`);
       check(`reach ${s.id}`, r.ok, r.ok ? `${r.metres} m to ${r.mat ?? 'a place'} at ${r.at}` : `${r.why} (${r.cells ?? 0} cells)`);
     }
@@ -293,12 +263,6 @@ try {
   await b.evaluate('briel.goals.reset()', false);
 
   if (only.has('shots') && o.shots) {
-    for (const s of spots) {
-      const seen = await lookAt(s.x, s.z, s.y, 2.1, -0.5);
-      await b.sleep(2200);
-      await shot(`gnome_${s.id}`);
-      console.log(`shot gnome_${s.id}${seen ? '' : ' (no clear viewpoint: from the east)'}`);
-    }
     // The gates show only with a race asked for: here the warm-up's way of drawing them all (it stops nothing).
     await b.evaluate('briel.goals.warming(true)', false);
     for (const r of ROUTES) {
@@ -313,51 +277,6 @@ try {
     }
     await b.evaluate('briel.goals.warming(false)', false);
     await b.evaluate('briel.goals.reset()', false);
-  }
-
-  if (only.has('find')) {
-    for (const [id, travel] of [['g01', ''], ['g10', 'church']]) {
-      if (travel) {
-        await b.evaluate(`briel.travel(${js(travel)})`, false);
-        await b.sleep(4000);
-      }
-      const s = spots.find((g) => g.id === id);
-      await lookAt(s.x, s.z, s.y, 3, -0.4);
-      await b.sleep(2000);
-      await shot(`find_${id}_before`);
-      let found = false;
-      for (let n = 0; n < 40 && !found; n++) {
-        await b.evaluate(`(async () => { const p = briel.player; briel.teleport(p.x, p.z, p.feet, Math.atan2(-(${s.x} - p.x), -(${s.z} - p.z)), -0.4); briel.walk(0.1, 0, 0.6); await __g.frame(); })()`);
-        found = await b.evaluate(`briel.goals.found().includes(${js(id)})`, false);
-        const d = await b.evaluate(`Math.hypot(briel.player.x - ${s.x}, briel.player.z - ${s.z})`, false);
-        if (d < 1) break;
-      }
-      const text = await toast();
-      const stored = await b.evaluate("localStorage.getItem('briel.gnomes') ?? ''", false);
-      check(`find ${id}`, found && stored.includes(id), `toast "${text}", stored ${stored}`);
-      await b.sleep(400);
-      await shot(`find_${id}_after`);
-    }
-    check('toast for the second gnome', (await toast()).includes('Gnome 2 of 30'), await toast());
-    // After a reload: still found, and drawn pale.
-    await start();
-    const kept = await b.evaluate('JSON.stringify(briel.goals.found())', false);
-    const pale = await b.evaluate('briel.goals.gnomes.mesh.instanceColor.getX(0)', false);
-    const legend = await b.evaluate("document.querySelector('#bigmap .lg-gnome')?.parentElement?.textContent ?? ''", false);
-    check('kept after a reload', kept.includes('g01') && kept.includes('g10'), kept);
-    check('g01 drawn pale', pale < 0.5, `instance colour ${pale}`);
-    check('the big map counts them', legend.includes('2 of 30'), legend);
-    const s = spots[0];
-    await lookAt(s.x, s.z, s.y, 3, -0.4);
-    await b.sleep(2000);
-    await shot('find_g01_reloaded');
-    // A found gnome next to one not found: g02 drawn for a moment 0.8 m beside g01.
-    const [ax, az] = [s.x + 0.55, s.z + 0.55];
-    await b.evaluate(`(() => { const m = briel.goals.gnomes.mesh, M = new briel.three.scene.matrix.constructor(); m.getMatrixAt(1, M); M.setPosition(${ax}, ${s.y}, ${az}); m.setMatrixAt(1, M); m.instanceMatrix.needsUpdate = true; })()`, false);
-    await lookAt(s.x + 0.3, s.z + 0.3, s.y, 2.2, -0.45);
-    await b.sleep(1500);
-    await shot('pale_compare');
-    await b.evaluate('briel.goals.gnomes.setFound(briel.goals.found())', false);
   }
 
   if (only.has('foot')) {
@@ -662,46 +581,10 @@ try {
     check('the key stops it and the line goes', gone.nav === null && (await magenta()) === 0, js(gone.nav));
   }
 
-  if (only.has('climb')) {
-    // The two gnomes on a floor, climbed to as a player does: in by the church's doors, through the
-    // small door at the nave's west end and up the tower's stair to its roof walk (g12, by the sniper),
-    // the tree hut's stair (g30).
-    const house = JSON.parse(readFileSync(new URL('../../web/src/data/house_shell.json', import.meta.url)));
-    const terrain = makeTerrain(JSON.parse(readFileSync(new URL('../../web/shared/terrain.json', import.meta.url))));
-    const cd = JSON.parse(readFileSync(new URL('../../web/shared/church.json', import.meta.url)));
-    const church = makeChurch(cd, house.ground + terrain.height(...cd.origin));
-    const huts = JSON.parse(readFileSync(new URL('../../web/shared/tree_huts.json', import.meta.url)));
-    const climbs = [
-      ['g12', 'church', [church.anchors.entry, church.anchors.nave, church.point([-12.8, -1.55]), ...church.anchors.stairs, church.anchors.roof].map((p) => [p.x, p.z])],
-      ['g30', 'sparrenhof', huts.huts.find((h) => h.id === 'pair').stairs[0].path.map(([x, z]) => [x, z])],
-    ];
-    for (const [id, travel, way] of climbs) {
-      await b.evaluate(`briel.travel(${js(travel)})`, false);
-      await b.sleep(3000);
-      const s = spots.find((g) => g.id === id);
-      const [x0, z0] = way[0];
-      await b.evaluate(`briel.teleport(${x0}, ${z0}, briel.world.groundAt(${x0}, ${z0}, 60, 0).y + 0.05)`, false);
-        let ok = true, at = 0;
-      for (const [x, z] of [...way.slice(1), [s.x, s.z]]) {
-        at++;
-        const w = await b.evaluate(`__g.walkTo(${x}, ${z}, ${at === way.length ? 1.2 : 0.35}, 80)`);
-        if (!w.ok) {
-          ok = false;
-          break;
-        }
-      }
-      const p = JSON.parse(await b.evaluate('JSON.stringify({ x: briel.player.x, z: briel.player.z, feet: briel.player.feet, found: briel.goals.found() })', false));
-      check(`climb to ${id}`, ok && Math.abs(p.feet - s.y) < 0.4, `${ok ? 'reached' : `stuck before point ${at} of ${way.length}`}, at ${p.x.toFixed(1)}, ${p.z.toFixed(1)}, feet ${p.feet.toFixed(2)} (gnome ${s.y.toFixed(2)}), found ${p.found.includes(id)}`);
-      await b.evaluate(`briel.teleport(briel.player.x, briel.player.z, briel.player.feet, Math.atan2(-(${s.x} - briel.player.x), -(${s.z} - briel.player.z)), -0.5)`, false);
-      await b.sleep(1500);
-      await shot(`climb_${id}`);
-    }
-  }
-
   if (only.has('warm')) {
-    // The warm-up frames behind the start screen (main.ts calls goals.warming): every ring and the golden gnome drawn,
-    // and all back as it was after.
-    const seen = `JSON.stringify((() => { const r = briel.goals.routes, g = briel.goals.gnomes; return { next: r.next.visible, after: r.after.visible, gates: r.gates.map((o) => o.visible), golden: g.golden.visible }; })())`;
+    // The warm-up frames behind the start screen (main.ts calls goals.warming): every ring drawn, and all back as
+    // it was after.
+    const seen = `JSON.stringify((() => { const r = briel.goals.routes; return { next: r.next.visible, after: r.after.visible, gates: r.gates.map((o) => o.visible) }; })())`;
     await b.evaluate("briel.travel('house')", false);
     await b.sleep(2000);
     const before = await b.evaluate(seen, false);
@@ -711,7 +594,7 @@ try {
     await b.evaluate('briel.goals.warming(false)', false);
     await b.evaluate('__g.frame()');
     const off = await b.evaluate(seen, false);
-    check('warming shows every ring and the golden gnome, then puts them back', on.next && on.after && on.gates.every(Boolean) && on.golden && off === before, `${before} then ${js(on)} then ${off}`);
+    check('warming shows every ring, then puts them back', on.next && on.after && on.gates.every(Boolean) && off === before, `${before} then ${js(on)} then ${off}`);
   }
 
   if (only.has('zombies')) {

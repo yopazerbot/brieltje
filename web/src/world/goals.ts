@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { bestKey, cleanTime, dropRace, finishRace, formatTime, newRace, pointsOf, readBest, readFound, readSplits, stepRace, writeBest, writeFound, type By, type Race, type Route } from '../../shared/goals.mjs';
+import { bestKey, cleanTime, dropRace, finishRace, formatTime, newRace, pointsOf, readBest, readSplits, stepRace, writeBest, type By, type Race, type Route } from '../../shared/goals.mjs';
 import { lengthOf, onLine } from '../../shared/roadPath.mjs';
-import { dist, lang, onLang, plural, t } from '../i18n';
+import { dist, lang, onLang, t } from '../i18n';
 import { typing } from '../keys';
 import { seat } from '../seat';
 import { me as together } from '../start';
@@ -9,30 +9,24 @@ import { key, type Control } from '../shortcuts';
 import { GoalsHud } from '../ui/goalsHud';
 import type { RaceWay } from '../ui/minimap';
 import { ROADS } from '../ui/route';
-import { GNOME_IDS, Gnomes, SPOTS } from './gnomes';
-import type { Particles } from './particles';
 import { alongTrail, trailAt } from '../../shared/trail.mjs';
 import { byName, ROUTE_LIST, routeName, Routes, type RunResult } from './routes';
 
 /**
- * Something to do alone in the open world (Yoshi, 14 Nov 2026): garden gnomes to find (world/gnomes.ts) and timed routes
- * (world/routes.ts), with what was found and the best times kept in this browser only (nothing is sent). The one class
- * main.ts talks to: it owns both, the storage and the line at the top (ui/goalsHud.ts). Shown in Explore, Action and
- * Paintball, never during a game or on the start screen (main.ts hides `group`). Playing together, the server times the
- * routes and counts the gnomes itself, for the leaderboards (server/goals.mjs); its word on a result shows for a moment
- * in the same line (`server`).
+ * Something to do alone in the open world (Yoshi, 14 Nov 2026): timed routes (world/routes.ts), with the best times kept
+ * in this browser only (nothing is sent). The one class main.ts talks to: it owns the routes, the storage and the line at
+ * the top (ui/goalsHud.ts). Shown in Explore, Action and Paintball, never during a game or on the start screen (main.ts
+ * hides `group`). Playing together, the server times the routes itself, for the leaderboards (server/goals.mjs); its word
+ * on a result shows for a moment in the same line (`server`).
  */
 
-const FOUND_KEY = 'briel.gnomes';
 const BEST_KEY = 'briel.routes';
-/** The first-time toast, this long after play begins (s) */
-const INTRO_AFTER = 8;
 const BEST_KEYS = ROUTE_LIST.map(bestKey);
 /** The line says the race stopped this long (ms) */
 const NOTICE_MS = 3000;
 /** The time so far stays in the line this long after a split (ms) */
 const SPLIT_MS = 4000;
-/** The server's word on a result (a time or a gnome on the board) stays in the line this long (ms) */
+/** The server's word on a result (a time on the board) stays in the line this long (ms) */
 const BOARD_MS = 4000;
 /** A finish while playing together with no word from the server this long after it (ms): not counted for the board */
 const BOARD_WAIT_MS = 2000;
@@ -56,19 +50,15 @@ export interface Me {
   z: number;
   feet: number;
   yaw: number;
-  /** How you move: null as a passenger, on a horse, flying or down (gnomes yes, routes no) */
+  /** How you move: null as a passenger, on a horse, flying or down */
   by: By | null;
-  /** Playing now: no menu, no trip, not down; false hides the line and finds nothing */
+  /** Playing now: no menu, no trip, not down; false hides the line */
   on: boolean;
 }
 
 export interface GoalsOptions {
   ground: (x: number, z: number) => number;
-  floor: (x: number, z: number, y: number) => number;
-  particles: Particles;
   announce: (big: string, small: string) => void;
-  count: (text: string) => void;
-  low: () => boolean;
 }
 
 function load(key: string): string | null {
@@ -89,13 +79,13 @@ function save(key: string, value: string): void {
 
 /**
  * What this browser keeps (the menu's leaderboard shows it beside the boards, as "on this device": ui/leaderboard.ts):
- * the best time per route id, and how many gnomes were found. Read from storage, as checked as on loading.
+ * the best time per route id. Read from storage, as checked as on loading.
  */
-export function onDevice(): { best: Record<string, number>; found: number; total: number } {
+export function onDevice(): { best: Record<string, number> } {
   const kept = readBest(load(BEST_KEY), BEST_KEYS);
   const best: Record<string, number> = {};
   for (const r of ROUTE_LIST) if (kept[bestKey(r)] !== undefined) best[r.id] = kept[bestKey(r)];
-  return { best, found: readFound(load(FOUND_KEY), GNOME_IDS).found.length, total: SPOTS.length };
+  return { best };
 }
 
 /** A whole number from `min` to `max`, else null (a value from the server, checked before use). */
@@ -116,17 +106,11 @@ export class Goals {
   readonly group = new THREE.Group();
   /** False with ?nogoals on the dev server (for the bench): update returns at once */
   enabled = true;
-  readonly gnomes: Gnomes;
   readonly routes: Routes;
   private hud: GoalsHud;
-  private list: string[] = [];
-  private told = false;
-  private played = 0;
   private villageIn = false;
   private look = new THREE.Vector3();
-  /** The big map's count shown (the group was visible last frame) */
-  private counted = true;
-  /** Warm-up frames behind the start screen: drawn, but nothing is found, run or shown in the line */
+  /** Warm-up frames behind the start screen: drawn, but nothing is run or shown in the line */
   private warm = false;
   /** The race asked for, and the offer (shared/goals.mjs stepRace): no ring shows before the race key */
   race: Race = newRace();
@@ -159,48 +143,17 @@ export class Goals {
   ways = 0;
 
   constructor(private o: GoalsOptions) {
-    this.gnomes = new Gnomes(o.ground, o.floor, o.particles, o.low);
     this.routes = new Routes(o.ground);
-    this.group.add(this.gnomes.group, this.routes.group);
+    this.group.add(this.routes.group);
     this.hud = new GoalsHud(document.getElementById('hud')!, () => this.press());
     // The race key, as the ping's V (ui/tactics.ts): not while typing, nor in a split-screen seat with its own controller.
     window.addEventListener('keydown', (e) => {
       if (e.code !== RACE_KEY || e.repeat || e.ctrlKey || e.altKey || e.metaKey || typing(e) || (seat && seat.pad >= 0)) return;
       this.hit = true;
     });
-    const kept = readFound(load(FOUND_KEY), GNOME_IDS);
-    this.list = kept.found;
-    this.told = kept.told;
     this.routes.best = readBest(load(BEST_KEY), BEST_KEYS);
     this.routes.splits = readSplits(load(BEST_KEY), BEST_KEYS);
-    this.gnomes.setFound(this.list);
-    this.gnomes.setGolden(this.allFound());
-    this.showCount();
-    onLang(() => {
-      this.showCount();
-      this.hud.set('', '', null);
-    });
-  }
-
-  private allFound(): boolean {
-    return this.list.length >= SPOTS.length;
-  }
-
-  private showCount(): void {
-    this.o.count(this.counted ? t('map.gnomes', { n: this.list.length, total: SPOTS.length }) : '');
-  }
-
-  /** Save what was found, merged with what another tab of this browser saved meanwhile. */
-  private saveFound(): void {
-    const kept = readFound(load(FOUND_KEY), GNOME_IDS);
-    const more = kept.found.filter((id) => !this.list.includes(id));
-    if (more.length) {
-      this.list.push(...more);
-      this.gnomes.setFound(this.list);
-      this.gnomes.setGolden(this.allFound());
-    }
-    this.told ||= kept.told;
-    save(FOUND_KEY, writeFound(this.list, this.told));
+    onLang(() => this.hud.set('', '', null));
   }
 
   /** Save the best times, keeping a better one another tab saved meanwhile. */
@@ -215,24 +168,20 @@ export class Goals {
   }
 
   /**
-   * The warm-up frames behind the start screen (main.ts): while on, the rings and the golden gnome are drawn too, each
+   * The warm-up frames behind the start screen (main.ts): while on, the rings are drawn too, each
    * material once, so nothing is drawn for the first time in play; off puts everything back as it was.
    */
   warming(on: boolean): void {
     this.warm = on;
-    this.gnomes.warming(on);
     this.routes.warming(on);
   }
 
   settle(): void {
-    this.gnomes.settle();
     this.routes.settle();
   }
 
   villageReady(): void {
     this.villageIn = true;
-    this.gnomes.villageReady();
-    this.gnomes.setGolden(this.allFound());
     this.routes.villageReady();
   }
 
@@ -242,12 +191,6 @@ export class Goals {
       // Finished together, and the server timed nothing: a rule of its refused the run (server/goals.mjs).
       this.boardWait = 0;
       this.say(() => t('board.line.not'));
-    }
-    this.gnomes.update(dt, camera);
-    // The big map's count goes with the rest: not during a game nor for a watcher.
-    if (this.group.visible !== this.counted) {
-      this.counted = this.group.visible;
-      this.showCount();
     }
     const pressed = this.hit && me.on && !this.warm && !this.first?.press();
     const shownMs = this.shown ? dt * 1000 : 0;
@@ -287,14 +230,6 @@ export class Goals {
       this.hud.set('', '', null);
       return;
     }
-    this.played += dt;
-    if (!this.told && this.played > INTRO_AFTER) {
-      this.told = true;
-      this.saveFound();
-      if (!this.list.length) this.o.announce(t('goals.intro', { total: SPOTS.length }), t('goals.introSub'));
-    }
-    const i = this.gnomes.near(me.x, me.z, me.feet);
-    if (i >= 0) this.find(i, me);
     const run = this.routes.update(me, now);
     // A finish: the gate stays a while with the result; a run stopped on its own (the wrong way, two minutes without a
     // checkpoint) ends the race too.
@@ -396,25 +331,6 @@ export class Goals {
     return mode === 'touch' ? t('route.offerTouch', { route: name }) : t('route.offer', { key: key('race', mode), route: name });
   }
 
-  private find(i: number, me: Me): void {
-    const id = SPOTS[i].id;
-    if (this.list.includes(id)) return;
-    this.list.push(id);
-    this.told = true;
-    this.saveFound();
-    this.gnomes.mark(i);
-    this.gnomes.pop(i);
-    this.showCount();
-    const n = this.list.length, total = SPOTS.length, left = total - n;
-    if (left > 0) {
-      this.o.announce(t('gnome.found', { n, total }), plural(left, 'gnome.left.one', 'gnome.left.other', { n: left }));
-      return;
-    }
-    this.o.announce(t('gnome.all', { total }), t('gnome.allSub'));
-    this.gnomes.fireworks(me.x, me.feet, me.z);
-    this.gnomes.setGolden(true);
-  }
-
   private report(r: RunResult | null): void {
     if (!r) return;
     const comma = lang() === 'nl';
@@ -430,9 +346,9 @@ export class Goals {
   }
 
   /**
-   * The server's word on a result while playing together (main.ts: its `race` and `gnome` messages, to you alone;
+   * The server's word on a result while playing together (main.ts: its `race` messages, to you alone;
    * server/goals.mjs). Checked as anything from the wire: a route id of the page's own list, a time the game keeps,
-   * whole numbers in range, booleans; anything else changes nothing. A new best on a board, or a gnome counted, shows
+   * whole numbers in range, booleans; anything else changes nothing. A new best on a board shows
    * for a while in the line at the top; nothing else appears. Its text is the page's own, with numbers only.
    */
   server(m: unknown): void {
@@ -448,10 +364,6 @@ export class Goals {
       this.boardWait = 0; // counted: no "not counted"
       if (!o.best || place === null) return;
       this.say(() => t(tonight ? 'board.line.raceTonight' : 'board.line.race', { time: formatTime(ms, lang() === 'nl'), n: place }));
-    } else if (o.t === 'gnome') {
-      const n = whole(o.n, 1, SPOTS.length);
-      if (n === null) return;
-      this.say(() => t(tonight ? 'board.line.gnomeTonight' : 'board.line.gnome', { n, total: SPOTS.length }));
     }
   }
 
@@ -526,40 +438,22 @@ export class Goals {
     this.hud.set('', parts.join(' · '), null, true);
   }
 
-  /** For the big map: found gnomes and, once the village is in, the routes' start gates. Empty while hidden. */
+  /** For the big map, once the village is in: the routes' start gates. Empty while hidden. */
   marks(): { x: number; z: number; color: string; name?: string; kind: 'coin' }[] {
-    if (!this.enabled || !this.group.visible) return [];
-    const out: { x: number; z: number; color: string; name?: string; kind: 'coin' }[] = SPOTS.filter((s) => this.list.includes(s.id)).map((s) => ({ x: s.x, z: s.z, color: '#d6453d', kind: 'coin' }));
-    if (this.villageIn) for (const r of ROUTE_LIST) out.push({ x: r.gate[0], z: r.gate[1], color: r.colour, name: routeName(r.id), kind: 'coin' });
-    return out;
+    if (!this.enabled || !this.group.visible || !this.villageIn) return [];
+    return ROUTE_LIST.map((r) => ({ x: r.gate[0], z: r.gate[1], color: r.colour, name: routeName(r.id), kind: 'coin' }));
   }
 
   // Development helpers for the checks (tools/dev/goals.mjs).
-  /** The ids found */
-  found(): string[] {
-    return [...this.list];
-  }
-
-  /** Forget what was found and the best times (this browser too). */
+  /** Forget the best times (this browser too). */
   reset(): void {
-    this.list = [];
-    this.told = false;
     this.routes.best = {};
     this.routes.splits = {};
     this.routes.stop();
     this.race = newRace();
     this.routes.armed = null;
     this.way = null;
-    save(FOUND_KEY, writeFound([], false));
     save(BEST_KEY, writeBest({}));
-    this.gnomes.setFound([]);
-    this.gnomes.setGolden(false);
-    this.showCount();
-  }
-
-  /** Every gnome with its height as settled and whether it is drawn now. */
-  spots(): { id: string; x: number; z: number; y: number; floor: boolean; village: boolean; shown: boolean }[] {
-    return SPOTS.map((s, i) => ({ id: s.id, x: s.x, z: s.z, y: this.gnomes.heights[i], floor: s.y !== undefined, village: s.village, shown: this.gnomes.isShown(i) }));
   }
 
   /** The run on now, and the next point. */

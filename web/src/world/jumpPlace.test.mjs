@@ -37,7 +37,7 @@ test('each fence is open between its stands, for the whole width between the fla
   }
 });
 
-test('hearts and gnomes near by stay free to walk to', () => {
+test('hearts near by stay free to walk to', () => {
   const { places } = JSON.parse(readFileSync(new URL('../../shared/hearts.json', import.meta.url), 'utf8'));
   const by = places.filter((p) => Math.hypot(p.x - COURSE.ring.x, p.z - COURSE.ring.z) < 90);
   assert.ok(by.length >= 2);

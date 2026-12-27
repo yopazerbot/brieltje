@@ -136,8 +136,8 @@ const store = await openStore();
 // under each of its reserved names, which only the admin password logs in under (server/auth.mjs RESERVED).
 store.boardNames = [...RESERVED];
 await store.zombieBestForAccountsOnly(); // a run saved as its account was deleted (no foreign key any more) goes
-// The boards of the routes, the gnomes and the party games (server/goals.mjs): rows of a name that is no account any more go
-// (never by route or gnome: a route that didn't load or a layout rolled back keeps its rows).
+// The boards of the routes and the party games (server/goals.mjs): rows of a name that is no account any more go
+// (never by route: one that didn't load or a layout rolled back keeps its rows).
 const GOALS = readGoals();
 const goalRoutes = [...GOALS.routes.map((r) => ({ id: r.id, key: bestKey(r) })), ...jumpBoards(readCourse())]; // and the jumping course's (server/jumping.mjs)
 await store.boardsForAccountsOnly();
@@ -187,9 +187,9 @@ async function board(place) {
   boards.set(place, { at: Date.now(), rows });
   return rows;
 }
-// The boards of the timed routes, the gnomes and the party games (server/boards.mjs): public, your own lines, the admin's removal.
+// The boards of the timed routes and the party games (server/boards.mjs): public, your own lines, the admin's removal.
 const goalBoards = new Boards(store, {
-  routes: goalRoutes, gnomeTotal: GOALS.gnomes.length, json: (...a) => json(...a), readJson: (req) => body(req),
+  routes: goalRoutes, json: (...a) => json(...a), readJson: (req) => body(req),
   known: async (name) => RESERVED.has(name) || !!(await store.getAccount(name)), log: (event, req, extra) => auth.log(event, req, extra),
   reserved: [...RESERVED], forget: (name, board, route) => game.goals?.forget(name, board, route),
 });
@@ -325,7 +325,7 @@ async function api(req, res, url) {
   // How much the game is played (server/stats.mjs): the page's beacon, and the admin's numbers and log.
   if ((path === '/api/stats/beacon' || path === '/api/admin/stats' || path === '/api/admin/audit' || path === '/api/admin/live')
     && await stats.handle(req, res, url, auth.panelAdmin(req))) return;
-  // The boards of the routes, the gnomes and the party games (server/boards.mjs): public, the session's own lines, the panel's removal.
+  // The boards of the routes and the party games (server/boards.mjs): public, the session's own lines, the panel's removal.
   if ((path === '/api/boards' || path === '/api/boards/mine' || path === '/api/admin/boards')
     && await goalBoards.handle(req, res, url, path === '/api/admin/boards' ? auth.panelSession(req) : null, auth.session(req))) return;
 

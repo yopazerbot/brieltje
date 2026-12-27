@@ -31,7 +31,7 @@
 // - inside: every 0.5 m of those blocks (not those switched off) under a drawn roof: a metre or more of room between
 //   the floor there and the roof's solid (or its slab) is room for a body inside the drawn building.
 // - ground: a ray down every 4 m of the walkable map: drawn ground more than 0.75 m off the floor, and holes.
-// - spots: spawns, portals and their pads, places, gnomes, route gates and checkpoints, the Zombies places' homes and
+// - spots: spawns, portals and their pads, places, route gates and checkpoints, the Zombies places' homes and
 //   stalls, pick-ups, bikes and parked cars: free for a body (or a car), no trunk within 0.3 m; with --compare, the
 //   floor under each as in that earlier run.
 // - drops: 60 real parachute drops over the church square and Molenhoek, hands off: the feet within 0.5 m of the
@@ -1015,7 +1015,6 @@ function spotList() {
     add(`portal-out:${p.id}`, p.out[0], p.out[1], { body: true });
     if (p.car) add(`portal-car:${p.id}`, p.car[0], p.car[1], { yaw: p.car[2], car: true });
   }
-  for (const g of read('shared/gnomes.json').gnomes) add(`gnome:${g.id}`, g.x, g.z, g.y !== undefined ? { y: g.y } : {});
   for (const r of read('shared/routes.json').routes) {
     add(`gate:${r.id}`, r.gate[0], r.gate[1]);
     r.checkpoints.forEach((c, i) => add(`checkpoint:${r.id}:${i}`, c[0], c[1]));

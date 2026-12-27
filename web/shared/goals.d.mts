@@ -32,8 +32,6 @@ export const TIME_MIN: number;
 export const TIME_MAX: number;
 export const TIMEOUT_MS: number;
 export const STEP_MAX: Record<By, number>;
-export function readFound(text: unknown, ids: readonly string[]): { found: string[]; told: boolean };
-export function writeFound(found: Iterable<string>, told: boolean): string;
 export function cleanTime(ms: unknown): number | null;
 export function readBest(text: unknown, keys: readonly string[]): Record<string, number>;
 export function readSplits(text: unknown, keys: readonly string[]): Record<string, number[]>;

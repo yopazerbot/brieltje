@@ -443,7 +443,7 @@ export class Host {
     const players = Object.entries(this.scores).map(([name, s]) => ({ name, ...s, team: this.teamIdOf(name), here: this.game.players.has(name) })).sort((a, b) => b.points - a.points || b.wins - a.wins);
     const teams = EVENING_TEAMS.slice(0, this.teamCount).map((t, i) => ({ ...t, points: this.teamPoints[i], players: Object.keys(this.teams).filter((n) => this.teams[n] === i) }));
     const awards = this.awards.map((g) => ({ game: g.game, n: g.n, list: g.list.map((a) => ({ ...a })) })); // tonight's awards, newest last
-    return { players, teams, games: this.history.length, awards, ...this.game.goals?.tonight() }; // tonight's route times and gnomes (server/goals.mjs)
+    return { players, teams, games: this.history.length, awards, ...this.game.goals?.tonight() }; // tonight's route times (server/goals.mjs)
   }
 
   teamIdOf(name) {

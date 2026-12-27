@@ -61,12 +61,11 @@ test('never a floor or a ceiling: world/collision.ts skips a trunk\'s block in g
   for (const f of ['resolve', 'boxFree', 'collide', 'touching']) assert.doesNotMatch(body(f), /noFloor/, `${f} meets trunks`);
 });
 
-test('no spawn, portal, place, gnome, route gate, stall or pick-up is taken by a trunk', () => {
+test('no spawn, portal, place, route gate, stall or pick-up is taken by a trunk', () => {
   const spots = [
     ...read('./spawns.json').map((s) => ['spawn', s.x, s.z]),
     ...PORTALS.flatMap((p) => [['portal', p.x, p.z], ['portal out', p.out[0], p.out[1]]]),
     ...read('./places.json').places.map((p) => ['place', p.x, p.z]),
-    ...read('./gnomes.json').gnomes.map((g) => [`gnome ${g.id}`, g.x, g.z]),
     ...read('./routes.json').routes.flatMap((r) => [[`gate ${r.id}`, ...r.gate], ...r.checkpoints.map((c) => [`checkpoint ${r.id}`, ...c])]),
     ...STALL_SPOTS.map(([id, x, z]) => [`stall ${id}`, x, z]),
     ...read('./pickups.json').map((p) => [`pickup ${p.w}`, p.x, p.z]),

@@ -194,8 +194,8 @@ test('a hop, another mount or leaving ends the round; a round in too little time
 
 test('the boards show a round as points and a time, and a route as its time alone', async () => {
   const [small] = jumpBoards(course), rows = { [small.key]: [{ username: 'ann', ms: 4_061_250, at: '2026-12-26T10:00:00Z' }], 'foot@1': [{ username: 'bob', ms: 90_000, at: '2026-12-26T10:00:00Z' }] };
-  const store = { raceBoard: async (key) => rows[key] ?? [], gnomeBoard: async () => [], gameBoard: async () => [], gnomesOf: async () => [], gamesOf: async () => ({ wins: 0 }), racesOf: async () => [{ route: small.key, ms: 4_061_250 }], racePlace: async () => 3 };
-  const b = new Boards(store, { routes: [{ id: 'foot', key: 'foot@1' }, small], gnomeTotal: 0, json: () => {}, readJson: () => {}, known: () => true, log: () => {} });
+  const store = { raceBoard: async (key) => rows[key] ?? [], gameBoard: async () => [], gamesOf: async () => ({ wins: 0 }), racesOf: async () => [{ route: small.key, ms: 4_061_250 }], racePlace: async () => 3 };
+  const b = new Boards(store, { routes: [{ id: 'foot', key: 'foot@1' }, small], json: () => {}, readJson: () => {}, known: () => true, log: () => {} });
   const { races } = await b.boards();
   assert.deepEqual(races, { foot: [{ username: 'bob', ms: 90_000, at: '2026-12-26' }], jumps0: [{ username: 'ann', points: 4, ms: 61_250, at: '2026-12-26' }] });
   assert.deepEqual((await b.mineOf('ann')).races, { jumps0: { points: 4, ms: 61_250, place: 3 } });

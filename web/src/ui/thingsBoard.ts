@@ -16,7 +16,6 @@ import { onPadLabels } from '../controls/padFamily';
 import { onLang, t, type Key } from '../i18n';
 import { key, type Action, type Control } from '../shortcuts';
 import { marketNow, seasonNow } from '../world/season';
-import { onDevice } from '../world/goals';
 import { COURSE } from '../world/jumpPlace';
 import { PadNav } from './padNav';
 
@@ -55,7 +54,7 @@ const TILES: Tile[] = [
   },
   {
     id: 'roofs', title: 'todo.roofs.title', where: 'todo.roofs.where', lead: () => t('todo.roofs.lead'),
-    tips: () => [{ text: t('todo.roofs.single') }, { text: t('todo.roofs.slide') }],
+    tips: () => [{ text: t('todo.roofs.single') }, { text: t('todo.roofs.slide') }, { text: t('todo.roofs.hearts') }], // the hearts (src/hearts.ts): all over the map as well
     way: { x: 507.3, z: -774.2 }, // the foot of the long house's ladder (shared/roofways.json)
   },
   {
@@ -91,17 +90,6 @@ const TILES: Tile[] = [
       c === 'touch' ? { text: t('todo.race.startTouch') } : { key: k('race', c), text: t('todo.track.race') },
     ],
     way: { x: -323.6, z: -113.9 }, // between the bikes' deck and the quads (shared/trail.mjs)
-  },
-  {
-    id: 'gnome', title: 'todo.gnomes.title', where: 'todo.gnomes.where',
-    lead: () => t('todo.gnomes.lead', { total: onDevice().total }),
-    tips: () => {
-      const { found, total } = onDevice();
-      const tips: Tip[] = [{ text: t('todo.gnomes.walk') }, { text: t('todo.gnomes.gold') }];
-      if (found > 0) tips.push({ text: t('todo.gnomes.found', { n: found, total }) });
-      tips.push({ text: t('todo.gnomes.hearts') }); // the hearts to find (src/hearts.ts): all over the map as well
-      return tips;
-    },
   },
   {
     id: 'heli', title: 'todo.heli.title', where: 'todo.heli.where', lead: () => t('todo.heli.lead'),

@@ -22,7 +22,7 @@ import { menu } from '../start';
  * open porch, turned to the square and the church's portal.
  *
  * Since 15 Nov 2026 (Yoshi: "klassement moet alles tonen, ook de races enzo") it pages through the boards in turn, a
- * page every PAGE_MS while someone is within NEAR m: Zombies, the best times of each timed route, the gnomes found, the
+ * page every PAGE_MS while someone is within NEAR m: Zombies, the best times of each timed route, the
  * party games won (GET /api/boards); a board with no rows yet is left out, Zombies never. From afar it rests on Zombies.
  * The title band names the page and says which of how many it is. The fights' totals stay off it (together only).
  *
@@ -91,9 +91,7 @@ const listOf = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.
 /** The boards of GET /api/boards as the board draws them: checked, each row a name and its numbers. */
 interface Lists {
   races: Map<string, { name: string; ms: number; at: string }[]>;
-  gnomes: { name: string; n: number; at: string }[];
   games: { name: string; wins: number }[];
-  total: number;
 }
 
 /** GET /api/boards checked: only the page's own routes, only rows with a drawable name and numbers in range. */
@@ -109,18 +107,12 @@ function readLists(raw: unknown): Lists {
       return name && ms !== null ? [{ name, ms, at: day(v.at) }] : [];
     }));
   }
-  const total = Math.min(count(o.gnomeTotal), 200);
-  const gnomes = listOf(o.gnomes).flatMap((v) => {
-    const name = drawableName(typeof v.username === 'string' ? v.username : '');
-    const n = count(v.n);
-    return name && n > 0 && (!total || n <= total) ? [{ name, n, at: day(v.at) }] : [];
-  });
   const games = listOf(o.games).flatMap((v) => {
     const name = drawableName(typeof v.username === 'string' ? v.username : '');
     const wins = count(v.wins);
     return name && wins > 0 ? [{ name, wins }] : [];
   });
-  return { races, gnomes, games, total };
+  return { races, games };
 }
 
 /** A column of a page: where, how aligned, its head, and the font and colour of its cells. */
@@ -132,8 +124,8 @@ interface Col {
   color: string;
 }
 
-/** A page of the board: Zombies, a route's times (by its id in the page's own list), the gnomes, the party games. */
-type Page = 'zombies' | 'gnomes' | 'games' | `race:${string}`;
+/** A page of the board: Zombies, a route's times (by its id in the page's own list), the party games. */
+type Page = 'zombies' | 'games' | `race:${string}`;
 
 const FONT = '"Alegreya Sans", system-ui, sans-serif';
 /** The brand's heading face (src/brand.css) for the title and the column heads. */
@@ -268,7 +260,6 @@ export class TownBoard {
     const l = this.lists;
     if (!l) return out;
     for (const r of ROUTE_LIST) if (l.races.get(r.id)?.length) out.push(`race:${r.id}`);
-    if (l.gnomes.length) out.push('gnomes');
     if (l.games.length) out.push('games');
     return out;
   }
@@ -294,7 +285,7 @@ export class TownBoard {
     if (withScores) this.fetchedAt = now;
     if (withBoards) this.boardsAt = now;
     // Drawn again (and sent to the graphics chip again) only when what it shows changed: the list, or whether it came.
-    const shown = () => `${this.failed}|${JSON.stringify(this.rows)}|${JSON.stringify(this.lists && [...this.lists.races, this.lists.gnomes, this.lists.games])}`;
+    const shown = () => `${this.failed}|${JSON.stringify(this.rows)}|${JSON.stringify(this.lists && [...this.lists.races, this.lists.games])}`;
     const was = shown();
     // The lists due, together; each keeps its last answer when its fetch fails.
     const [scores, boards] = await Promise.allSettled([withScores ? api.scores() : null, withBoards ? api.boards() : null]);
@@ -336,13 +327,6 @@ export class TownBoard {
         title: t('board.page.race', { route: routeName(id) }), sub: t('board.sub.race'), nameEnd: 600,
         cols: [{ x: 760, align: 'right', head: t('lb.time'), font: `800 40px ${FONT}`, color: red }, { x: 800, align: 'left', head: t('lb.date'), font: `500 30px ${FONT}`, color: grey }],
         rows: (l.races.get(id) ?? []).map((r) => ({ name: r.name, cells: [formatTime(r.ms, comma), r.at] })), empty: '',
-      };
-    }
-    if (page === 'gnomes' && l) {
-      return {
-        title: t('board.page.gnomes'), sub: t('board.sub.gnomes'), nameEnd: 560,
-        cols: [{ x: 760, align: 'right', head: t('lb.found'), font: `800 40px ${FONT}`, color: red }, { x: 800, align: 'left', head: t('lb.date'), font: `500 30px ${FONT}`, color: grey }],
-        rows: l.gnomes.map((r) => ({ name: r.name, cells: [l.total ? t('lb.count', { n: r.n, total: l.total }) : String(r.n), r.at] })), empty: '',
       };
     }
     if (page === 'games' && l) {

@@ -3,8 +3,8 @@
 // "board"), in Dutch or English. Admin only: the stream needs the admin's session. Names are what
 // players typed, so everything is put on the page as text, never as HTML. At a LAN night (server/host.mjs) the
 // "Tonight" button shows the evening's scoreboard instead: the teams' totals and everyone's points, with tonight's best
-// route times and gnomes found beside them (guests too); pressed again, "All-time": the six all-time boards (Zombies,
-// the three routes, the gnomes, the party games; accounts only) from the public GET /api/boards and /api/scores,
+// route times beside them (guests too); pressed again, "All-time": the five all-time boards (Zombies,
+// the three routes, the party games; accounts only) from the public GET /api/boards and /api/scores,
 // fetched when shown and each minute. Everything from the server is checked (route ids looked up in this page's own
 // list, times and counts in range) and goes in as text. The footer shows the address this screen was opened on, which
 // is the one players type on a local server.
@@ -23,9 +23,9 @@
       zombies: 'Zombies', duel: 'Zombieduel', rooms: 'Zombies in kamers', wave: 'golf {n}', break: 'pauze', zleft: 'nog {n} zombies', zbeaten: 'Zombies verslagen', zbest: 'Beste ooit: golf {n}', down: 'neer', guard: 'bewaker',
       tonight: 'Vanavond', game: 'Het spel', games: '{n} spellen gespeeld', games1: '1 spel gespeeld', won: 'Winst', played: 'Spellen', noGames: 'Nog geen spellen gespeeld vanavond',
       blue: 'Blauw', red: 'Rood', green: 'Groen', purple: 'Paars',
-      allTime: 'Aller tijden', racesTonight: 'Races vanavond', gnomesTonight: 'Kabouters vanavond', gamesWon: 'Gewonnen groepsspelletjes',
+      allTime: 'Aller tijden', racesTonight: 'Races vanavond', gamesWon: 'Gewonnen groepsspelletjes',
       nobody: 'Nog niemand', foot: 'Het kerkplein te voet', bike: 'Dorpsronde met de fiets', car: 'Toertje Briel met de auto',
-      bestRuns: 'Zombies: beste rondes', gnomesFound: 'Gevonden kabouters', carTonight: 'Telt alleen voor vanavond',
+      bestRuns: 'Zombies: beste rondes', carTonight: 'Telt alleen voor vanavond',
       accounts: 'Spelers met een account · bijgewerkt om {time}', offline: 'Nu even niet op te halen',
       awardsTonight: 'Prijzen vanavond', gameN: 'spel {n}',
     },
@@ -41,9 +41,9 @@
       zombies: 'Zombies', duel: 'Zombies duel', rooms: 'Zombies in rooms', wave: 'wave {n}', break: 'break', zleft: '{n} zombies left', zbeaten: 'Zombies beaten', zbest: 'Best ever: wave {n}', down: 'down', guard: 'guard',
       tonight: 'Tonight', game: 'The game', games: '{n} games played', games1: '1 game played', won: 'Wins', played: 'Games', noGames: 'No games played yet tonight',
       blue: 'Blue', red: 'Red', green: 'Green', purple: 'Purple',
-      allTime: 'All-time', racesTonight: 'Races tonight', gnomesTonight: 'Gnomes tonight', gamesWon: 'Party games won',
+      allTime: 'All-time', racesTonight: 'Races tonight', gamesWon: 'Party games won',
       nobody: 'Nobody yet', foot: 'Church square on foot', bike: 'Village loop by bike', car: 'Round Briel by car',
-      bestRuns: 'Zombies: best runs', gnomesFound: 'Gnomes found', carTonight: 'Counts for tonight only',
+      bestRuns: 'Zombies: best runs', carTonight: 'Counts for tonight only',
       accounts: 'Players with an account · updated {time}', offline: "Can't be fetched just now",
       awardsTonight: 'Awards tonight', gameN: 'game {n}',
     },
@@ -161,7 +161,7 @@
 
   // ---- the board fitted to the screen
   /**
-   * What fitted, per layout: the lines a card of tonight's route times and gnomes keeps (5 to 0: none) and the rows'
+   * What fitted, per layout: the lines a card of tonight's route times keeps (5 to 0: none) and the rows'
    * size (--fit, px; null: the length's own). Kept until the layout changes (who is on it, their names, the cards, the
    * window), so the board is measured once, not each second.
    */
@@ -349,7 +349,7 @@
     }
     const won = awardsRow(ev);
     if (won) box.append(won);
-    // The points on the left, tonight's route times and gnomes beside them (under them on a narrow screen).
+    // The points on the left, tonight's route times beside them (under them on a narrow screen).
     const split = el('div', 'split');
     if (!ev.players.length) {
       const empty = el('div', 'empty');
@@ -373,7 +373,7 @@
       for (const p of list) col.append(row(++rank, { name: p.name, color: TEAM_COLOURS[p.team] ?? '#9aa5b1' }, [p.points, p.wins, p.played], { lead: p.points > 0, out: !p.here, note: named && p.team ? t(p.team) : '' }));
       grid.append(col);
     }
-    // Tonight's route times and gnomes beside the names: those with a line only; in a narrow column beside two columns
+    // Tonight's route times beside the names: those with a line only; in a narrow column beside two columns
     // of names; past 40 players never (the whole width for the names). fitBoard takes them away when there is no room.
     const side = colsOf(shown.length) > 2 ? null : extras(ev);
     split.append(grid);
@@ -427,7 +427,7 @@
     H.hear(m ? { ...m, ms: left } : null);
   }
 
-  // ---- the boards of the routes, the gnomes and the party games (server/goals.mjs, server/boards.mjs)
+  // ---- the boards of the routes and the party games (server/goals.mjs, server/boards.mjs)
   /** The routes, by the ids this page knows: a route id from the server is only ever looked up here, never shown. */
   const ROUTES = ['foot', 'bike', 'car'];
   /** A name as it may be shown (as text only): a string of 1 to 40 characters, else null. */
@@ -457,7 +457,7 @@
   }
 
   /**
-   * Tonight's best route times (top 5 per route) and gnomes found (top 5), from the host's board: guests too. Only the
+   * Tonight's best route times (top 5 per route), from the host's board: guests too. Only the
    * cards with a line (an empty one gives its room to the list); null when none has one.
    */
   function extras(ev) {
@@ -474,17 +474,7 @@
     }
     cards.style.setProperty('--n', String(Math.max(1, cards.children.length)));
     races.append(cards);
-    const gnomes = el('section', 'block');
-    gnomes.append(el('h2', '', t('gnomesTonight')));
-    const lines = rowsOf(ev.gnomes, 5).flatMap((r) => {
-      const n = nameOf(r?.name), v = whole(r?.n, 1, 200);
-      return n && v ? [[n, String(v)]] : [];
-    });
-    const one = el('div', 'cards');
-    one.append(card(t('gnomesFound'), lines));
-    gnomes.append(one);
     if (cards.children.length) box.append(races);
-    if (lines.length) box.append(gnomes);
     return box.children.length ? box : null;
   }
 
@@ -506,7 +496,7 @@
     if (view === 'alltime') draw();
   }
 
-  /** The six all-time boards in a grid: Zombies, the three routes, the gnomes, the party games; ten rows each at most. */
+  /** The five all-time boards in a grid: Zombies, the three routes, the party games; ten rows each at most. */
   function allTime() {
     const box = el('div', 'alltime');
     if (!allTimeData) {
@@ -529,12 +519,6 @@
       });
       grid.append(card(t(id), lines, id === 'car' ? t('carTonight') : t('nobody')));
     }
-    const total = whole(own(b, 'gnomeTotal'), 1, 200);
-    const gnomes = rowsOf(own(b, 'gnomes'), 10).flatMap((r) => {
-      const n = nameOf(r?.username), v = whole(r?.n, 1, total ?? 200);
-      return n && v ? [[n, total ? `${v} / ${total}` : String(v)]] : [];
-    });
-    grid.append(card(t('gnomesFound'), gnomes));
     const games = rowsOf(own(b, 'games'), 10).flatMap((r) => {
       const n = nameOf(r?.username), v = whole(r?.wins, 1, 9999);
       return n && v ? [[n, String(v)]] : [];

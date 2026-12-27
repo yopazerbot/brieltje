@@ -1,4 +1,4 @@
-// The scores in the pause menu (src/ui/leaderboard.ts): the boards of Zombies, the timed routes, the gnomes and the party
+// The scores in the pause menu (src/ui/leaderboard.ts): the boards of Zombies, the timed routes and the party
 // games for everyone, and the fights' totals together.
 import { api, errorText, type ZombieRun } from '../net/client';
 import { lang, num, onLang, t, type PlainKey } from '../i18n';
@@ -17,8 +17,8 @@ const placeName = (id: string) => (PLACES.includes(id) ? t(`portal.${id}` as Pla
 const JUMPS = ['jumps0', 'jumps1'];
 const ROUTE_IDS = [...ROUTE_LIST.map((r) => r.id), ...JUMPS];
 
-type Tab = 'zombies' | 'races' | 'gnomes' | 'games' | 'fights';
-const TABS: Tab[] = ['zombies', 'races', 'gnomes', 'games', 'fights'];
+type Tab = 'zombies' | 'races' | 'games' | 'fights';
+const TABS: Tab[] = ['zombies', 'races', 'games', 'fights'];
 /** The party games on their board, each a column (server/store.mjs GAME_KINDS), headed by the game's own name. */
 const GAMES = ['hide', 'tag', 'treasure', 'teams', 'flag'] as const;
 /** The routes' boards answer and your own lines are kept this long (ms): the server builds the boards every 15 s too. */
@@ -30,16 +30,13 @@ const BIG = 9999;
 
 interface Boards {
   races: Map<string, { name: string; ms: number; points: number; at: string }[]>;
-  gnomes: { name: string; n: number; at: string }[];
   games: ({ name: string; wins: number } & Record<(typeof GAMES)[number], number>)[];
-  total: number;
 }
 
 interface Mine {
   /** False for a guest (the server's `{}`): no own lines */
   account: boolean;
   races: Map<string, { ms: number; points: number; place: number }>;
-  gnomes: number | null;
   wins: number | null;
 }
 
@@ -78,13 +75,6 @@ function readBoards(raw: unknown): Boards {
     }
     races.set(id, rows);
   }
-  const total = whole(o.gnomeTotal, 1, 200) ?? onDevice().total;
-  const gnomes: Boards['gnomes'] = [];
-  for (const x of list(o.gnomes)) {
-    const v = rec(x);
-    const n = name(v.username), found = whole(v.n, 1, total);
-    if (n !== null && found !== null) gnomes.push({ name: n, n: found, at: day(v.at) });
-  }
   const games: Boards['games'] = [];
   for (const x of list(o.games)) {
     const v = rec(x);
@@ -93,7 +83,7 @@ function readBoards(raw: unknown): Boards {
     if (n === null || wins === null || each.some((w) => w === null)) continue;
     games.push({ name: n, wins, hide: each[0]!, tag: each[1]!, treasure: each[2]!, teams: each[3]!, flag: each[4]! });
   }
-  return { races, gnomes, games, total };
+  return { races, games };
 }
 
 /** GET /api/boards/mine, checked as the boards: `{}` (a guest) has no own lines. */
@@ -106,13 +96,13 @@ function readMine(raw: unknown): Mine {
     const ms = cleanTime(v.ms), place = whole(v.place, 1, BIG), points = JUMPS.includes(id) ? whole(v.points, 0, BIG) : 0;
     if (ms !== null && ms === v.ms && place !== null && points !== null) races.set(id, { ms, points, place });
   }
-  return { account: o.races !== undefined, races, gnomes: whole(o.gnomes, 0, BIG), wins: whole(rec(o.games).wins, 0, BIG) };
+  return { account: o.races !== undefined, races, wins: whole(rec(o.games).wins, 0, BIG) };
 }
 
 /**
  * The scores in the pause menu (Yoshi, 7 Nov 2026: accounts only on the board; 15 Nov: "klassement moet alles tonen,
  * ook de races enzo"). One board at a time, picked with the buttons above it: the best Zombies runs (each account's
- * best anywhere, or the best at one place), the best time on each timed route, the gnomes found, the party games won;
+ * best anywhere, or the best at one place), the best time on each timed route, the party games won;
  * together only, the fights' all-time totals per account (kills, deaths, headshots, round wins), in paintball's words
  * while you play it. Under a board, your own line on it (together) and what this browser keeps ("on this device":
  * results set alone never go on a board). Fetched when the board opens, kept briefly; nothing before. Everything from
@@ -241,7 +231,6 @@ export class Leaderboard {
     else {
       await this.fetchBoards();
       if (this.tab === 'races') parts.push(...this.races());
-      else if (this.tab === 'gnomes') parts.push(...this.gnomes());
       else parts.push(...this.games());
     }
     if (this.open && n === this.loads) this.box.replaceChildren(...parts);
@@ -316,24 +305,6 @@ export class Leaderboard {
     const best = onDevice().best[route.id], device = jumps ? bestRound(route.id === 'jumps1' ? 1 : 0) : best === undefined ? null : { ms: best, points: 0 };
     if (device) parts.push(this.el('p', 'lb-mine', t('lb.device', { time: result(device) })));
     parts.push(this.note(t(tonightOnly ? 'lb.rTonight' : 'lb.rNote')));
-    return parts;
-  }
-
-  private gnomes(): HTMLElement[] {
-    const parts: HTMLElement[] = [this.el('h3', 'lb-title', t('lb.gnomes'))];
-    const device = onDevice();
-    const total = this.boards?.total ?? device.total;
-    if (!this.boards) parts.push(...this.unavailable());
-    else {
-      const rows = this.boards.gnomes;
-      if (rows.length) parts.push(this.table([t('lb.player'), t('lb.found'), t('lb.date')], rows.map((r, i) => [`${i + 1}. ${r.name}`, t('lb.count', { n: r.n, total }), r.at])));
-      else parts.push(this.note(t('lb.gEmpty')));
-      if (this.boardsFailed) parts.push(this.note(t('board.offline')));
-    }
-    const own = this.mineLines();
-    if (own) parts.push(this.el('p', 'lb-mine', own.gnomes ? t('lb.gMine', { n: own.gnomes, total }) : t('lb.mineNone')));
-    if (device.found > 0) parts.push(this.el('p', 'lb-mine', t('lb.gDevice', { n: device.found, total: device.total })));
-    parts.push(this.note(t('lb.gNote')));
     return parts;
   }
 

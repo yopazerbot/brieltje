@@ -1,11 +1,11 @@
-// The boards of the timed routes, the gnomes and the party games over HTTP (server/goals.mjs decides what goes on them,
+// The boards of the timed routes and the party games over HTTP (server/goals.mjs decides what goes on them,
 // server/store.mjs keeps them): the public boards, a player's own lines, and the admin's removal of a row.
 //
 // - GET /api/boards, public, read only: the best ten of each board (names of accounts and the admin's reserved names, a
 //   time or a count, a day). Built at most once in CACHE_MS, and again after a board changed. No input is read.
 // - GET /api/boards/mine, for the session's own name only (there is no name parameter anywhere): where you stand on
 //   each board; a guest gets {}. Kept MINE_MS per name.
-// - POST /api/admin/boards, the panel's admin only: { op: 'remove', name, board?, route? } (no board: all three). Behind
+// - POST /api/admin/boards, the panel's admin only: { op: 'remove', name, board?, route? } (no board: all of them). Behind
 //   the panel's session, through the same-origin JSON check (server.mjs body: no cross-site form posts), at most
 //   REMOVE_MAX a minute, logged once as board_removed with the admin's name and the account's. GET gives the panel the
 //   admin's reserved names (they have no account row to clear them from).
@@ -22,7 +22,9 @@ const MINE_MS = 10_000;
 const MINE_MAX = 1000; // names kept at once in the cache of own lines
 const TOP = 10;
 const REMOVE_MAX = 10; // the admin's removals a minute
-const BOARDS = ['race', 'gnomes', 'games'];
+const BOARDS = ['race', 'games'];
+/** Shown nowhere since the gnome hunt left the game (27 Dec 2026), but still a name's own rows: all of them, those too. */
+const OLD = ['gnomes'];
 
 /** A stored time as its day, YYYY-MM-DD. */
 const day = (at) => {
@@ -33,16 +35,15 @@ const day = (at) => {
 export class Boards {
   /**
    * `routes`: the game's routes ({ id, key }, and the jumping course's two with `points`: their rows hold the points and the
-   * time in one number, shared/jumping.mjs packScore); `gnomeTotal`: how many gnomes there are; `json(res, status, data)`,
+   * time in one number, shared/jumping.mjs packScore); `json(res, status, data)`,
    * `readJson(req)`: server.mjs's; `known(name)`: an account or a reserved name; `log(event, req, extra)`: the login log.
    */
   /** `forget(name, board, routeId)`: the live tracker forgets what it holds for a removed name (server/goals.mjs). */
-  constructor(store, { routes, gnomeTotal, json, readJson, known, log, reserved = [], forget = () => {}, now = () => Date.now() }) {
+  constructor(store, { routes, json, readJson, known, log, reserved = [], forget = () => {}, now = () => Date.now() }) {
     this.store = store;
     this.reserved = [...reserved];
     this.forget = forget;
     this.routes = routes;
-    this.gnomeTotal = gnomeTotal;
     this.json = json;
     this.readJson = readJson;
     this.known = known;
@@ -100,9 +101,8 @@ export class Boards {
     for (const route of this.routes) {
       races[route.id] = top(await this.store.raceBoard(route.key, TOP + 5)).map((r) => ({ username: r.username, ...(route.points ? readScore(r.ms) : { ms: r.ms }), at: day(r.at) }));
     }
-    const gnomes = top(await this.store.gnomeBoard(TOP + 5)).map((r) => ({ username: r.username, n: r.n, at: day(r.at) }));
     const games = top(await this.store.gameBoard(TOP + 5)).map((r) => ({ username: r.username, wins: r.wins, ...Object.fromEntries(GAME_KINDS.map((k) => [k, r[k]])) }));
-    return { races, gnomes, games, gnomeTotal: this.gnomeTotal };
+    return { races, games };
   }
 
   /** One name's own lines (a session's own, never asked for by name): kept MINE_MS. */
@@ -126,12 +126,11 @@ export class Boards {
       const ms = times.get(route.key);
       if (ms !== undefined) races[route.id] = { ...(route.points ? readScore(ms) : { ms }), place: await this.store.racePlace(route.key, ms) };
     }
-    const gnomes = (await this.store.gnomesOf(name)).length;
-    return { races, gnomes, games: await this.store.gamesOf(name) };
+    return { races, games: await this.store.gamesOf(name) };
   }
 
   /**
-   * The admin removes a name's rows: from one board, or (no `board`) from all three at once; checked, rate-limited,
+   * The admin removes a name's rows: from one board, or (no `board`) from all of them at once; checked, rate-limited,
    * logged once. The answer's `status` is the HTTP status, never part of its body.
    */
   async remove(req, by, b) {
@@ -151,7 +150,7 @@ export class Boards {
     if (!(await this.known(name))) return { error: 'No such account', code: 'noAccount', status: 404 };
     this.removals.push(t);
     let removed = 0;
-    for (const board of all ? BOARDS : [b.board]) removed += await this.store.removeScores(name, board, route?.key ?? null);
+    for (const board of all ? [...BOARDS, ...OLD] : [b.board]) removed += await this.store.removeScores(name, board, route?.key ?? null);
     this.forget(name, all ? null : b.board, route?.id ?? null); // the live tracker's memory and tonight's tables too
     this.clear();
     this.log('board_removed', req, { username: by, detail: `${name}: ${all ? 'all boards' : b.board}${route ? ` ${route.id}` : ''}` });

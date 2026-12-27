@@ -1,4 +1,4 @@
-// Tests for the gnomes and the timed routes (shared/goals.mjs, shared/gnomes.json, shared/routes.json): where the data
+// Tests for the timed routes (shared/goals.mjs, shared/routes.json): where the data
 // stands, what is read back from storage, and a run along a route.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,33 +7,17 @@ import { loadBounds } from './bounds.mjs';
 import { homeAt, inEndGarden } from './homes.mjs';
 import { PORTALS } from './portals.mjs';
 import { noShoot } from './zones.mjs';
-import { DONE_MS, dropRace, finishRace, formatTime, newRace, OFFER_AWAY, OFFER_MS, passes, pointsOf, readBest, readFound, readSplits, startable, stepRace, stepRun, TIMEOUT_MS, writeBest, writeFound } from './goals.mjs';
+import { DONE_MS, dropRace, finishRace, formatTime, newRace, OFFER_AWAY, OFFER_MS, passes, pointsOf, readBest, readSplits, startable, stepRace, stepRun, TIMEOUT_MS, writeBest } from './goals.mjs';
 import { alongTrail, trailAt } from './trail.mjs';
 
 const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url)));
-const GNOMES = read('./gnomes.json');
 const { routes: ROUTES } = read('./routes.json');
 const map = loadBounds(read('./bounds.json')).map;
-const ids = GNOMES.gnomes.map((g) => g.id);
 
-/** Every spot of the data: the gnomes, the golden one, each gate and checkpoint. */
-const spots = [
-  ...GNOMES.gnomes.map((g) => ({ name: g.id, x: g.x, z: g.z, gnome: true })),
-  { name: 'golden', x: GNOMES.golden.x, z: GNOMES.golden.z, gnome: true },
-  ...ROUTES.flatMap((r) => pointsOf(r).map(([x, z], i) => ({ name: `${r.id}#${i}`, x, z, gnome: false }))),
-];
+/** Every spot of the data: each gate and checkpoint. */
+const spots = ROUTES.flatMap((r) => pointsOf(r).map(([x, z], i) => ({ name: `${r.id}#${i}`, x, z })));
 
-test('30 gnomes, g01 to g30, each once, with a reach of 1.5 m', () => {
-  assert.equal(GNOMES.reach, 1.5);
-  assert.deepEqual(ids, Array.from({ length: 30 }, (_, i) => `g${String(i + 1).padStart(2, '0')}`));
-  assert.equal(new Set(ids).size, 30);
-  for (const g of GNOMES.gnomes) {
-    assert.equal(typeof g.village, 'boolean', g.id);
-    assert.ok(g.y === undefined || Number.isFinite(g.y), g.id);
-  }
-});
-
-test('every gnome, the golden one, every gate and checkpoint is at least 5 m inside the map', () => {
+test('every gate and checkpoint is at least 5 m inside the map', () => {
   for (const s of spots) assert.ok(map.depth(s.x, s.z) >= 5, `${s.name} is ${map.depth(s.x, s.z).toFixed(1)} m inside`);
 });
 
@@ -46,19 +30,12 @@ test('none in a home at any height, nor in the end house garden', () => {
   }
 });
 
-test('gnomes stand at least 15 m apart', () => {
-  const g = spots.filter((s) => s.gnome && s.name !== 'golden');
-  for (let i = 0; i < g.length; i++) {
-    for (let j = i + 1; j < g.length; j++) assert.ok(Math.hypot(g[i].x - g[j].x, g[i].z - g[j].z) >= 15, `${g[i].name} and ${g[j].name}`);
-  }
-});
-
 test('none within 4 m of a portal', () => {
   for (const s of spots) for (const p of PORTALS) assert.ok(Math.hypot(s.x - p.x, s.z - p.z) >= 4, `${s.name} at portal ${p.id}`);
 });
 
 test('no route point on the school grounds', () => {
-  for (const s of spots) if (!s.gnome) assert.equal(noShoot(s.x, s.z), null, s.name);
+  for (const s of spots) assert.equal(noShoot(s.x, s.z), null, s.name);
 });
 
 test('routes: one for each way of going, each leg from 8 to 260 m', () => {
@@ -104,19 +81,6 @@ test('the times so far are read back only as rising whole numbers of a route the
   assert.deepEqual(readBest(writeBest({ 'mtb@1': 90000 }, { 'mtb@1': [20000] }), keys), { 'mtb@1': 90000 });
   for (const bad of [[2, 1], [1.5], ['1'], [0], [-1], [4000000], 'x', {}, null, Array(10).fill(0).map((_, i) => i + 1)]) assert.deepEqual(readSplits(JSON.stringify({ v: 1, best: {}, splits: { 'mtb@1': bad } }), keys), {}, JSON.stringify(bad));
   for (const text of [null, 'x', '{"v":1}', '{"v":1,"splits":[]}', '{"v":1,"splits":{"__proto__":[1]}}']) assert.deepEqual(readSplits(text, keys), {});
-});
-
-test('readFound keeps known ids only, once each, and nothing from junk', () => {
-  assert.deepEqual(readFound(writeFound(['g01', 'g07'], true), ids), { found: ['g01', 'g07'], told: true });
-  for (const junk of [null, undefined, '', 'x', '[]', '{}', '{"v":2,"found":["g01"]}', '{"v":1,"found":"x"}', '{"found":"x"}', '{"v":1,"found":{"0":"g01"}}', 'null', '42']) {
-    assert.deepEqual(readFound(junk, ids), { found: [], told: false }, String(junk));
-  }
-  assert.deepEqual(readFound('{"v":1,"found":["g01","g01","zz","__proto__",5,null,{"id":"g02"}],"told":"yes"}', ids), { found: ['g01'], told: false });
-  const many = JSON.stringify({ v: 1, found: Array.from({ length: 10000 }, (_, i) => (i % 2 ? 'g03' : 'nope')), told: true });
-  assert.deepEqual(readFound(many, ids), { found: ['g03'], told: true });
-  const proto = readFound('{"v":1,"__proto__":{"found":["g01"]},"found":[]}', ids);
-  assert.deepEqual(proto.found, []);
-  assert.equal(({}).found, undefined);
 });
 
 test('readBest keeps known keys with times from 3 s to an hour', () => {

@@ -79,7 +79,7 @@ function session(by = 'foot', role = 'player', start = LAP[0]) {
   const told = [];
   const store = {
     saveRaceTime: async (...a) => (writes.push(['race', ...a]), true), racePlace: async () => 1,
-    saveGnome: async () => false, gnomesOf: async () => [], addStats: async () => {}, setMeta: async () => {},
+    addStats: async () => {}, setMeta: async () => {},
   };
   const game = new Game({ session: () => null, sessions: new Map(), log() {}, addressOf: () => '192.0.2.1', store }, []);
   game.send = (ws, m) => told.push(m);
@@ -335,7 +335,7 @@ test('the tracker\'s cost per state with a run on, through the game\'s whole sta
       next.z = az + (bz - az) * f;
       q.x = prev.x;
       q.z = prev.z;
-      t.moved('anna', prev, next, 'foot', { gapMs: 50, seek: true });
+      t.moved('anna', prev, next, 'foot', { gapMs: 50 });
       if (!q.run) assert.fail(`stopped at ${i}: ${JSON.stringify({ prev, next, f, ground: t.ground(next.x, next.z), clear: t.clear(prev, next, Math.hypot(next.x - prev.x, next.z - prev.z)) })}`);
     }
     const us = ((performance.now() - t0) * 1000) / n;
