@@ -724,7 +724,8 @@ export function makePool(pg, url) {
   return pool;
 }
 
-class PgStore {
+/** Exported for the tests (server/store.test.mjs), on a throwaway database. */
+export class PgStore {
   constructor(url) {
     this.url = url;
   }
