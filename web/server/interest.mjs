@@ -162,13 +162,27 @@ export class Interest {
     const failed = keys.filter((_, i) => results[i].status === 'rejected');
     if (!failed.length) return;
     console.error(JSON.stringify({ event: 'plan_delete_failed', count: failed.length }));
-    const list = JSON.parse((await this.store.getMeta('plans_to_delete')) || '[]');
+    const list = await this.toDelete();
     await this.store.setMeta('plans_to_delete', JSON.stringify([...new Set([...list, ...failed])]));
+  }
+
+  /** The files still to be deleted. A list that can't be read is said and begun afresh: it threw, and whoever withdrew their sign-up got an error. */
+  async toDelete() {
+    const text = await this.store.getMeta('plans_to_delete');
+    if (!text) return [];
+    try {
+      const list = JSON.parse(text);
+      if (Array.isArray(list)) return list.filter((k) => typeof k === 'string');
+    } catch {
+      // said below
+    }
+    console.error(JSON.stringify({ event: 'plan_delete_list_unreadable', length: text.length }));
+    return [];
   }
 
   async retryDeletes() {
     try {
-      const list = JSON.parse((await this.store.getMeta('plans_to_delete')) || '[]');
+      const list = await this.toDelete();
       if (!list.length) return;
       const results = await Promise.allSettled(list.map((k) => this.deleteFile(k)));
       const left = list.filter((_, i) => results[i].status === 'rejected');

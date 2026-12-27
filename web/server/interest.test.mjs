@@ -48,7 +48,7 @@ function setup() {
     const r = await call('POST', '/api/interest', { ...base, ...extra }, opts);
     return r;
   };
-  return { rows, call, signUp };
+  return { rows, call, signUp, interest, meta };
 }
 
 test('a sign-up with a house is private by default, also when the field is missing', async () => {
@@ -153,4 +153,27 @@ test('the admin deletes a sign-up only from the site itself: no cross-site delet
   assert.equal(rows.length, 1, 'still there');
   assert.equal((await call('DELETE', '/api/admin/interest/1', undefined, { admin: true })).status, 200);
   assert.equal(rows.length, 0);
+});
+
+test('files that could not be deleted are kept for later, also when the list of them is damaged', async (t) => {
+  const said = t.mock.method(console, 'error', () => {});
+  t.mock.method(console, 'log', () => {});
+  const { interest, meta } = setup();
+  let down = true;
+  const gone = [];
+  interest.deleteFile = async (key) => {
+    if (down) throw new Error('no bucket');
+    gone.push(key);
+  };
+  for (const [was, kept] of [[undefined, []], ['["local/old"]', ['local/old']], ['["local/ol', []], ['{"a":1}', []], ['[1,null,"local/old"]', ['local/old']]]) {
+    if (was === undefined) meta.delete('plans_to_delete');
+    else meta.set('plans_to_delete', was);
+    await interest.deleteFiles(['local/new']);
+    assert.deepEqual(JSON.parse(meta.get('plans_to_delete')), [...kept, 'local/new'], String(was));
+  }
+  assert.equal(said.mock.calls.filter((c) => /unreadable/.test(String(c.arguments[0]))).length, 2); // the one that is no JSON, and the one that is no list
+  down = false;
+  await interest.retryDeletes();
+  assert.deepEqual(gone, ['local/old', 'local/new']);
+  assert.equal(meta.get('plans_to_delete'), '[]');
 });
