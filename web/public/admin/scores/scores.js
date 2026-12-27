@@ -617,7 +617,13 @@
   }
   async function check() {
     const r = await fetch('/api/admin/audit?limit=1').catch(() => null);
-    if (!r || !r.ok) {
+    if (!r?.ok && r?.status !== 401 && r?.status !== 403) {
+      // No network for a moment, or the server restarts: the hall keeps its screen, and it goes on by itself.
+      $('live-text').textContent = t('retry');
+      setTimeout(check, 3000);
+      return;
+    }
+    if (!r.ok) {
       $('gate-text').textContent = t('gate');
       $('gate-link').textContent = t('gateLink');
       $('gate').hidden = false;
