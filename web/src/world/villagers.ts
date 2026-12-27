@@ -4,6 +4,7 @@ import { mood } from './mood';
 import type { World } from './collision';
 import type { Obstacle } from './traffic';
 import { nextFrame } from '../pause';
+import { TRY_AGAIN } from './keptFile';
 import { sound } from '../sound';
 import { figureShadowMesh } from './figureShadows';
 import type { CrowdBase, Look } from './crowd';
@@ -76,9 +77,8 @@ const EXTRA = [16, 16, 8, 6, 16, 0, 0];
 const ALL = MAX.map((n, k) => n + EXTRA[k]);
 /** The kinds' numbers, for `addExtras` and `dressRow`. */
 export const VILLAGER_KIND = { man: 0, woman: 1, elder: 2, teen: 3, child: 4, cyclist: 5, dog: 6 } as const;
-/** Bits of a figure's extras (`flags`): its umbrella up, a cap. */
+/** A bit of a figure's extras (`flags`): its umbrella up. */
 export const VILLAGER_UMBRELLA = 1;
-export const VILLAGER_CAP = 4;
 
 /**
  * A figure someone else moves: drawn with the villagers (the same instanced meshes), but not one of them: where it
@@ -643,10 +643,10 @@ export class Villagers {
     this.group.add(this.leads.mesh);
   }
 
-  /** Out (true) or not: they fade in or out. The first `true` loads the model and the paths. */
+  /** Out (true) or not: they fade in or out. The first `true` loads the model and the paths; one that couldn't fetch them is tried again a while later. */
   setActive(on: boolean): void {
     this.want = on;
-    if (on && !this.ready) this.ready = this.load();
+    if (on && !this.ready && performance.now() - this.failedAt > TRY_AGAIN) this.ready = this.load();
   }
 
   /** The model and the paths loaded, the figures built and their shaders compiled, without bringing them out (before play: main.ts). */
@@ -693,12 +693,16 @@ export class Villagers {
     this.offset = serverMs / 1000 - performance.now() / 1000;
   }
 
+  /** When fetching them last failed (ms): nothing of them is there yet, so a next try begins at the beginning. A failure further on is for good. */
+  private failedAt = -Infinity;
   private async load(): Promise<boolean> {
+    let fetched = false;
     try {
       // A frame between the steps: the model unpacked, the paths, the figures and the shaders in one go
       // stopped the game for 80 ms.
       const frame = nextFrame; // in a hidden tab, where no frame comes, at once (src/pause.ts)
       const [gltf, data, dog] = await Promise.all([new GLTFLoader().loadAsync(URL_GLB), import('../data/villagers.json'), new GLTFLoader().loadAsync(URL_DOG).catch(() => null)]);
+      fetched = true;
       await frame();
       this.data = (data.default ?? data) as unknown as VillagerPaths;
       this.set = buildVillagers(this.data);
@@ -729,6 +733,7 @@ export class Villagers {
       return true;
     } catch (e) {
       console.warn('villagers: not loaded', e);
+      if (!fetched) (this.failedAt = performance.now()), (this.ready = null);
       return false;
     }
   }

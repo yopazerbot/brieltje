@@ -97,3 +97,29 @@ test('further off everyone meets what stands in their way in every third picture
     assert.ok(turns.every((n) => n === 30), `${rate} pictures a second: ${turns} times in 90 pictures`);
   }
 });
+
+test('villagers whose model did not come are fetched again half a minute later, and not before', async (t) => {
+  let at = 1e6, asked = 0;
+  t.mock.method(performance, 'now', () => at);
+  t.mock.method(console, 'warn', () => {});
+  t.mock.method(GLTFLoader.prototype, 'loadAsync', async (url) => {
+    if (String(url).includes('villagers')) asked++;
+    throw new Error('no connection');
+  });
+  const v = Object.assign(Object.create(Villagers.prototype), { want: false, ready: null, failedAt: -Infinity });
+  assert.equal(await v.preload(), false, 'the start goes on without them');
+  const pictures = async (n) => {
+    for (let i = 0; i < n; i++) {
+      v.setActive(true);
+      await new Promise((r) => setImmediate(r));
+    }
+  };
+  await pictures(20);
+  assert.equal(asked, 1, 'not every picture again');
+  at += 31_000;
+  await pictures(20);
+  assert.equal(asked, 2);
+  at += 31_000;
+  v.setActive(false);
+  assert.equal(asked, 2, 'nor while they stay away');
+});
