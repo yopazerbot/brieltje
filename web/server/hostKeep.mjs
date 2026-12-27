@@ -21,6 +21,7 @@
 import { CLOTHES } from '../shared/crews.mjs';
 import { EVENING_TEAMS } from './host.mjs';
 import { Form } from './evenTeams.mjs';
+import { storedJson } from './storedJson.mjs';
 
 export const EVENING_KEY = 'host_evening';
 export const SAVE_MS = 3000;
@@ -118,12 +119,7 @@ export class EveningKeeper {
 
   /** At start: the saved evening taken back, however old (a damaged one: a clean evening). Then looked at every SAVE_MS. */
   async load() {
-    let row = null;
-    try {
-      row = JSON.parse((await this.store.getMeta(EVENING_KEY)) || 'null');
-    } catch {
-      row = null; // a damaged row: a clean evening
-    }
+    const row = await storedJson(this.store, EVENING_KEY, null); // a damaged row: a clean evening; an error of the store stops the start
     if (row && typeof row.evening === 'object' && row.evening) {
       restore(this.h, row.evening, !(Number.isFinite(row.at) && this.now() - row.at <= GUEST_STALE_MS), Number.isFinite(row.at) ? row.at : 0);
       if (this.h.hosted && !this.h.hostedAt) this.h.hostedAt = Number.isFinite(row.at) ? row.at : this.now();

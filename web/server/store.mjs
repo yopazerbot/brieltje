@@ -29,17 +29,19 @@ const winsOf = (rows) => {
   return out;
 };
 
-/** Replace a file. On Windows a virus scanner can hold a file it just saw written for a moment: try again for up to a second. */
-async function replace(from, to) {
+/** `fn` on a file. On Windows a virus scanner can hold a file it just saw written for a moment: try again for up to a second. */
+async function patient(fn) {
   for (let i = 0; ; i++) {
     try {
-      return await rename(from, to);
+      return await fn();
     } catch (e) {
       if (i >= 20 || !['EPERM', 'EBUSY', 'EACCES'].includes(e.code)) throw e;
       await new Promise((r) => setTimeout(r, 50));
     }
   }
 }
+/** Replace a file. */
+const replace = (from, to) => patient(() => rename(from, to));
 
 /** Exported for the tests (server/board-names.test.mjs), on a file of their own. */
 export class FileStore {
@@ -47,10 +49,34 @@ export class FileStore {
     this.file = file;
     this.data = { audit: [], sessions: [], stats: {}, meta: {}, furniture: [], cars: [], interest: [], interestId: 0, daily: {}, sketches: {}, feedback: [], feedbackId: 0, mailTokens: [], reports: [], reportId: 0, gamenight: [], gamenightId: 0, visits: null, accounts: [], zombieBest: [], homeGrants: [], raceBest: [], gnomeFound: [], gameWins: [], passkeys: [] };
   }
+  /**
+   * Only a file that isn't there is an empty store. One that can't be read stops the start: taken for empty, the first save
+   * wrote an empty store over tonight's players, accounts and rules (data loss). A damaged one is kept under another name,
+   * for a look at it later, and the server starts empty.
+   */
   async init() {
     await mkdir(resolve(this.file, '..'), { recursive: true });
-    this.data = { ...this.data, ...JSON.parse(await readFile(this.file, 'utf8').catch(() => '{}')) };
+    this.data = { ...this.data, ...(await this.read()) };
     delete this.data.users; // the old player accounts (Yoshi, 7 Nov 2026: removed)
+  }
+  async read() {
+    let text;
+    try {
+      text = await patient(() => readFile(this.file, 'utf8'));
+    } catch (e) {
+      if (e.code === 'ENOENT') return {};
+      throw new Error(`the saved data can't be read (${this.file}: ${e.message}). Nothing in it was changed.`, { cause: e });
+    }
+    try {
+      const saved = JSON.parse(text);
+      if (saved && typeof saved === 'object' && !Array.isArray(saved)) return saved;
+    } catch {
+      // damaged: kept aside below
+    }
+    const aside = `${this.file.replace(/\.json$/, '')}.damaged-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
+    await replace(this.file, aside);
+    console.error(`The saved data was damaged: kept as ${aside}. The server starts without it: no accounts, scores or rules from before.`);
+    return {};
   }
   // ---- Accounts (server/accounts.mjs): lists, not objects keyed by name, so a name like "__proto__" is only a name.
   async createAccount(a) {

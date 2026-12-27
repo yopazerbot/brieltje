@@ -60,7 +60,9 @@ import { ttlCache } from './server/ttlCache.mjs';
 let listening = false;
 const lastNet = (what) => (e) => {
   fault(what, e);
-  if (!listening) process.exit(1);
+  if (listening) return;
+  console.error(`The server did not start: ${e?.message ?? e}`); // in plain words, for whoever hosts a LAN night (lan.mjs shows it)
+  process.exit(1);
 };
 process.on('uncaughtException', lastNet('uncaught'));
 process.on('unhandledRejection', lastNet('unhandledRejection'));

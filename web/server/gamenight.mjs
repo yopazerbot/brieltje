@@ -34,6 +34,7 @@
 
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Window } from './feedback.mjs';
+import { storedJson } from './storedJson.mjs';
 import { calendarFile, cancelledNotice, inviteMail, receivedMail, remindMail, statusMail, suspectNotice } from './gamenightMail.mjs';
 
 // An address a mail can reach: no spaces, brackets, commas or " marks; a domain of letters, digits and hyphens that
@@ -179,12 +180,7 @@ export class GameNight {
   /** The place, the date ('YYYY-MM-DD'), the doors and the parts' times ('HH:MM'), the PCs per part, open or not. */
   async event() {
     if (!this.details) {
-      let saved = {};
-      try {
-        saved = JSON.parse((await this.store.getMeta('gamenight_event')) || '{}');
-      } catch {
-        // unreadable: the defaults
-      }
+      let saved = await storedJson(this.store, 'gamenight_event', {}); // damaged: the defaults; an error of the store fails this request alone, the next one reads again
       // Saved before the parts: its single time no longer fits, so the date and the place stay and the rest is the default.
       if (!Array.isArray(saved.parts)) saved = { open: saved.open, ...(saved.place ? { place: saved.place } : {}), ...(isDate(saved.date) ? { date: saved.date } : {}) };
       this.details = GameNight.read(saved);

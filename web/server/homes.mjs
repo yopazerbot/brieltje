@@ -61,6 +61,7 @@ import { Attempts, hashPassword, Turns, verifyHash } from './auth.mjs';
 import { Window } from './feedback.mjs';
 import { findHome } from '../shared/homes.mjs';
 import { PORTALS } from '../shared/portals.mjs';
+import { storedJson } from './storedJson.mjs';
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no I, O, 0, 1
 const CODE_LENGTH = 10;
@@ -137,18 +138,8 @@ export class Homes {
   /** The homes' records and the accounts' lasting access, from the store once (server.mjs calls it at start). */
   async load() {
     if (!this.state) {
-      let s;
-      try {
-        s = JSON.parse((await this.store.getMeta(META)) || '{}');
-      } catch {
-        s = {};
-      }
-      let rows = [];
-      try {
-        rows = await this.store.listHomeGrants();
-      } catch (e) {
-        console.error('home access not read', String(e)); // nobody has lasting access until a restart: shut, not open
-      }
+      const s = await storedJson(this.store, META, {}); // an error of the store stops the start (server/storedJson.mjs)
+      const rows = await this.store.listHomeGrants();
       if (!this.state) {
         this.state = s;
         // Only rows made with the home's current code count (an older one is left from a change made while it was written).

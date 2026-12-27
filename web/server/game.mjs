@@ -109,6 +109,7 @@ import { treatCode } from '../shared/treats.mjs';
 import { Baubles } from './baubles.mjs';
 import { ChurchLife } from './churchLife.mjs';
 import { StreetCars } from './streetCars.mjs';
+import { storedJson } from './storedJson.mjs';
 import { streetOf, streetSpec } from '../shared/streetCars.mjs';
 import { fireClock, HitCheck, makeSight, note, notedAt, WAIT } from './hitCheck.mjs';
 import { ASSIST, MEND, mend, Wounds } from './wounds.mjs';
@@ -2368,21 +2369,12 @@ export class Game {
 
   /** House rules (flying, players spawning things with /name, names, how many may play, portals, travelling from the chat, child-friendly), kept across restarts. */
   async loadRules() {
-    let saved = {};
-    try {
-      saved = JSON.parse((await this.auth.store.getMeta('rules')) || '{}');
-    } catch {
-      // unreadable: the defaults
-    }
+    const saved = await storedJson(this.auth.store, 'rules', {}); // damaged: the defaults; an error of the store stops the start (server/storedJson.mjs)
     // The best wave ever in the Zombies game at each place (saveZombieBest): only a whole number and a short list of names.
     for (const { id } of ARENAS) {
-      try {
-        const best = JSON.parse((await this.auth.store.getMeta(bestKey(id))) || 'null');
-        if (best && Number.isInteger(best.wave) && best.wave > 0) {
-          this.zombieBests[id] = { wave: best.wave, names: (Array.isArray(best.names) ? best.names : []).filter((n) => typeof n === 'string').slice(0, 16), at: String(best.at ?? '').slice(0, 10) };
-        }
-      } catch {
-        // unreadable: none yet
+      const best = await storedJson(this.auth.store, bestKey(id), null);
+      if (best && Number.isInteger(best.wave) && best.wave > 0) {
+        this.zombieBests[id] = { wave: best.wave, names: (Array.isArray(best.names) ? best.names : []).filter((n) => typeof n === 'string').slice(0, 16), at: String(best.at ?? '').slice(0, 10) };
       }
     }
     for (const k of Object.keys(RULES)) if (ruleOk(k, saved[k])) this.rules[k] = saved[k];
