@@ -3,6 +3,16 @@
 /** ms after a download that failed before the next try (as Santa's: world/santa.ts). */
 export const TRY_AGAIN = 30_000;
 
+/** `get`, and once more a moment later when it fails: for what is built one time at the start, where a later try has no place to go. */
+export async function twice<T>(get: () => Promise<T>, wait = 1000): Promise<T> {
+  try {
+    return await get();
+  } catch {
+    await new Promise((r) => setTimeout(r, wait));
+    return get();
+  }
+}
+
 /** A file fetched once for everyone who asks for it (keptFile). */
 export interface KeptFile<T> {
   /** As it stands: the file or its failure, for who goes on without it. A failure isn't kept: who asks `TRY_AGAIN` later gets a new try. */

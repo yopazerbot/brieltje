@@ -16,7 +16,7 @@ const nothing = () => new Proxy(function () {}, {
   get: (_, k) => (k === Symbol.toPrimitive ? () => 0 : k === 'then' ? undefined : k === 'width' || k === 'height' ? 1 : nothing()), set: () => true, apply: nothing, construct: nothing,
 });
 Object.assign(globalThis, { window: globalThis, document: nothing(), location: { search: '', pathname: '/', href: 'http://game/' }, addEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }), localStorage: { getItem: () => null, setItem() {} } });
-const { keptFile, TRY_AGAIN } = await import('./keptFile.ts');
+const { keptFile, TRY_AGAIN, twice } = await import('./keptFile.ts');
 const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
 const { Sinterklaas } = await import('./sinterklaas.ts');
 const { SintMaarten } = await import('./sintmaarten.ts');
@@ -91,3 +91,13 @@ for (const [name, make] of [['Sinterklaas', () => new Sinterklaas({}, () => 0)],
     assert.equal(his(), 2);
   });
 }
+
+test('what is built one time at the start is asked for once more, and no more than that', async () => {
+  let asked = 0;
+  assert.equal(await twice(async () => (++asked < 2 ? Promise.reject(new Error('lost')) : 'the model'), 1), 'the model');
+  assert.equal(asked, 2);
+  asked = 0;
+  await assert.rejects(twice(async () => { throw new Error(`lost ${++asked}`); }, 1), /lost 2/);
+  asked = 0;
+  assert.equal(await twice(async () => ++asked, 1), 1);
+});

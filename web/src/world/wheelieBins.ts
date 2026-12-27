@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { twice } from './keptFile';
 import { looseProps, type Place } from './looseProps';
 import type { V3 } from './rigid';
 import { painted } from './yard';
@@ -78,7 +79,7 @@ let job: Promise<Map<string, THREE.BufferGeometry> | null> | null = null;
 
 /** The three models as one geometry each (vertex colours), fetched once; null if they can't be. */
 export function loadWheelieBins(): Promise<Map<string, THREE.BufferGeometry> | null> {
-  return (job ??= new GLTFLoader().loadAsync('/models/wheelie-bins.glb').then(
+  return (job ??= twice(() => new GLTFLoader().loadAsync('/models/wheelie-bins.glb')).then(
     (gltf) => new Map(Object.values(SIZES).flatMap((s) => {
       const o = gltf.scene.getObjectByName(s.model);
       return o ? [[s.model, painted(o)] as [string, THREE.BufferGeometry]] : [];

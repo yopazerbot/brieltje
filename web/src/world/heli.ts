@@ -11,6 +11,7 @@ import { homeAt, inEndGarden } from '../../shared/homes.mjs';
 import { findLamps, HeliLights } from './heliLights';
 import { HeliSound } from './heliSound';
 import { padNear } from './heliPads';
+import { twice } from './keptFile';
 import { mood } from './mood';
 import { mustReplace } from './shaderText';
 import { waterLevel } from './water';
@@ -348,11 +349,15 @@ export function heliShape(): THREE.Group {
 /** The model, fetched once: the real one (a binary glTF), else null (the stand-in is used). */
 let model: Promise<THREE.Group | null> | null = null;
 export function heliModel(): Promise<THREE.Group | null> {
-  model ??= fetch(MODEL)
-    .then((r) => (r.ok ? r.arrayBuffer() : null))
+  // (An answer that failed is asked for once more: with everyone at a game night starting at once, one lost download gave a machine of plain boxes.)
+  model ??= twice(async () => {
+    const r = await fetch(MODEL);
+    if (!r.ok) throw new Error(`${MODEL}: ${r.status}`);
+    return r.arrayBuffer();
+  })
     .then((buf) => {
       // A dev server answers a missing file with the page: only a binary glTF ("glTF") is the model.
-      if (!buf || buf.byteLength < 12 || new TextDecoder().decode(new Uint8Array(buf, 0, 4)) !== 'glTF') return null;
+      if (buf.byteLength < 12 || new TextDecoder().decode(new Uint8Array(buf, 0, 4)) !== 'glTF') return null;
       return new GLTFLoader().parseAsync(buf, '/models/').then((g) => g.scene);
     })
     .catch(() => null);
