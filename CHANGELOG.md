@@ -13,6 +13,7 @@ What changed in Brieltje, newest first. The game itself is described in the [REA
 - **Clear words when something fails.** A Zombies game that can't start says so. A server that says no tells you why, and your own game goes on. The sign-up pages offer another try when the connection fails.
 - **What didn't load comes later.** After a lost connection the cars, horses, dogs and villagers are fetched again by themselves.
 - **No surprise throws.** A grenade you were about to throw when you opened the menu stays in your hand.
+- **A parked car you hit slides away.** With a wall or a hedge behind it, it could hop to your side for a moment.
 
 ## 26 December 2026
 
