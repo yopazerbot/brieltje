@@ -336,7 +336,7 @@ class Side {
   /** What the figure tells the rest of the game. */
   says(all) {
     const { body, life, told } = this, v = (p) => (p ? [p.x, p.y, p.z] : [null]);
-    const out = [body.footfall, body.crouched, ...v(body.lies), ...told.flatMap((t) => v(t?.isVector3 ? t : null)), ...life.held.elements, ...life.reins.at.flatMap(v), ...life.reins.up.flatMap(v), life.reins.one, life.reins.said, body.gun()?.id === undefined];
+    const out = [body.footfall, body.crouched, ...v(body.lies), ...told.flatMap((t) => v(t?.isVector3 ? t : null)), ...life.held.elements, ...life.prop.matrixWorld.elements, ...life.reins.at.flatMap(v), ...life.reins.up.flatMap(v), life.reins.one, life.reins.said, body.gun()?.id === undefined];
     if (all) out.push(...v(body.muzzle()), ...Object.values(body.limbs()).flat().flatMap(v));
     return out;
   }
