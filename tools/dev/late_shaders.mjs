@@ -7,7 +7,8 @@
 // shader inside that first draw, some 100 ms in which nothing at all is drawn. Drawn once ahead (src/world/drawAhead.ts) or
 // given as floats, it costs nothing in play.
 //
-//   node tools/dev/late_shaders.mjs [--url http://localhost:5200/] [--port 9447] [--preset high] [--parts home,ride,jumps,track,guns,hits,places,hearts,toys,lan,church,market,spirit,sky,zombies] [--places]
+//   node tools/dev/late_shaders.mjs [--url http://localhost:5200/] [--port 9447] [--preset high] [--parts home,ride,jumps,track,guns,hits,places,hearts,toys,lan,church,market,spirit,sky,zombies] [--wait 60000] [--places]
+//   --wait: the build's START_WAIT (ms), when it was built with another one than src/main.ts has: a busy PC gets ready in time then
 //   --places: also whether all that is drawn on this tour stands where three.js has it (places.mjs); slower
 //
 // Needs a page with window.briel (the dev server, or a build made with NODE_ENV=development), about 5 minutes for all of it.
@@ -26,7 +27,7 @@ import { launch, options, startGame } from './cdp.mjs';
 import { SAID, told, WATCH } from './places.mjs';
 import { show } from './spirit_show.mjs';
 
-const o = options({ url: 'http://localhost:5200/', port: '9447', preset: 'high', parts: 'home,ride,jumps,track,guns,hits,places,hearts,toys,lan,church,market,spirit,sky,zombies', places: false });
+const o = options({ url: 'http://localhost:5200/', port: '9447', preset: 'high', parts: 'home,ride,jumps,track,guns,hits,places,hearts,toys,lan,church,market,spirit,sky,zombies', wait: '', places: false });
 const parts = o.parts.split(',');
 const JUMPS = makeCourse(JSON.parse(readFileSync(new URL('../../web/shared/jumping.json', import.meta.url), 'utf8')));
 
@@ -114,7 +115,7 @@ try {
   seen = await js('return __late.length');
   console.log(`${await js('return __late.filter((e) => !e.whole).length')} built and ${await js('return __late.filter((e) => e.whole).length')} versions made before play, behind the waiting screen`);
   const took = await js(`const at = (name) => performance.getEntriesByName(name)[0]?.startTime ?? 0; return at('briel:play') - at('briel:ready');`);
-  const most = Number(readFileSync(new URL('../../web/src/main.ts', import.meta.url), 'utf8').match(/START_WAIT = (\d+)/)[1]);
+  const most = Number(o.wait || readFileSync(new URL('../../web/src/main.ts', import.meta.url), 'utf8').match(/START_WAIT = (\d+)/)[1]);
   cut = took >= most - 100;
   console.log(`getting ready took ${(took / 1000).toFixed(1)} s of at most ${most / 1000}`);
   if (o.places) await b.evaluate(WATCH);
@@ -228,6 +229,7 @@ try {
       ...BOARDS.map((b) => ['the darts', b, throwSpot(b)]), ...POOLS.map((b) => ['the pool table', b, beside(b, 0.4, 1.2)]), ...KICKERS.map((b) => ['the table football', b, beside(b, -0.2, 1.25)]),
       ...DRUMS.map((b) => ['the drums', b, beside(b, 0.75, -1.1)]), ...KEYBOARDS.map((b) => ['the keyboard', b, beside(b, 0.3, -0.75)]), ...SWITCHES.map((b) => ['the party', b, beside(b, 0.1, 0.95)]),
     ].sort((p, q) => p[1].z - q[1].z);
+    const near = () => b.waitFor('!!briel.toys()?.play.near', 20000).then(() => true, () => false); // (on a busy PC the café is still coming in)
     let last = null;
     for (const [name, b, [x, z]] of games) {
       const yaw = name === 'the darts' || name === 'the party' ? b.yaw : Math.atan2(x - b.x, z - b.z);
@@ -235,7 +237,7 @@ try {
       last = b;
       if (far) await step(`near ${name}`, `briel.teleport(${x}, ${z}, ${b.floor}, ${yaw}, -0.2);`, 12000);
       await step(`at ${name}`, `briel.teleport(${x}, ${z}, ${b.floor}, ${yaw}, -0.2);`, 5000);
-      const offered = await js('return !!briel.toys()?.play.near');
+      const offered = await near();
       await step(`playing ${name}`, use, 4500);
       console.log(`${offered ? '     ' : 'FAIL '}${name}: ${offered ? 'played' : 'not offered'}`);
       if (!offered) versions++;
