@@ -2405,7 +2405,11 @@ export class Game {
     }
   }
 
-  /** The admin changed rules in the settings: store them and tell everyone. */
+  /**
+   * The admin changed rules in the settings: everyone is told at once, as they hold from that moment, then they are stored
+   * (saveRules). Before, the pages heard of it only once the store had answered, and never when it failed, while the server
+   * already played by them.
+   */
   async setRules(m, by) {
     const changed = Object.keys(RULES).filter((k) => ruleOk(k, m[k]) && m[k] !== this.rules[k]);
     if (!changed.length) {
@@ -2416,7 +2420,6 @@ export class Game {
       return;
     }
     for (const k of changed) this.rules[k] = m[k];
-    await this.auth.store.setMeta('rules', JSON.stringify(this.rules));
     const label = { flying: 'flying', spawn: 'spawning things with /name', names: 'names above players', portals: 'the portals', travel: 'travelling from the chat', paintball: 'child-friendly for everyone', parachute: 'arriving by parachute', heli: 'the helicopter' };
     const text = changed.map((k) => (k === 'maxPlayers' ? (this.rules[k] ? `the limit to ${this.rules[k]} players` : 'the player limit off') : `${label[k]} ${this.rules[k] ? 'on' : 'off'}`)).join(', ');
     this.auth.log('rules', null, { username: by, detail: text });
@@ -2426,6 +2429,24 @@ export class Game {
     this.broadcast({ t: 'system', text: `${by} turned ${text}`, code: 'rules', args });
     // "For everyone" means the rooms too (server/rooms.mjs): each takes the new rules, keeping its own limit.
     if (!this.room) this.hub?.rulesChanged(this.rules, { t: 'system', text: `${by} turned ${text}`, code: 'rules', args });
+    await this.saveRules(by);
+  }
+
+  /**
+   * The rules to the store, one write after the other and each the rules as they are by then: two changes shortly after each
+   * other can't pass one another on the way and leave the older one stored. A write that fails is logged, and whoever
+   * changed them is told: they hold now, and are the old ones again after a restart.
+   */
+  saveRules(by) {
+    return (this.rulesSaved = (this.rulesSaved ?? Promise.resolve()).then(async () => {
+      try {
+        await this.auth.store.setMeta('rules', JSON.stringify(this.rules));
+      } catch (e) {
+        console.error(JSON.stringify({ event: 'rules_not_saved', username: by, error: String(e?.message ?? e).slice(0, 200) }));
+        const p = this.players.get(by) ?? this.hub?.gameOf(by)?.players.get(by); // in the game: also in a room
+        if (p) this.send(p.ws, { t: 'system', text: 'The new rules hold now, but saving them failed: after a restart the old ones are back. Change one again to try once more.', code: 'rulesNotSaved' });
+      }
+    }));
   }
 
   /**
