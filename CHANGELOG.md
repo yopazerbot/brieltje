@@ -14,6 +14,7 @@ What changed in Brieltje, newest first. The game itself is described in the [REA
 - **What didn't load comes later.** After a lost connection the cars, horses, dogs and villagers are fetched again by themselves.
 - **No surprise throws.** A grenade you were about to throw when you opened the menu stays in your hand.
 - **A parked car you hit slides away.** With a wall or a hedge behind it, it could hop to your side for a moment.
+- **Clouds on every computer.** The lightest graphics had an empty sky. They now have the same clouds as Medium, and brick walls in their real colour.
 - **Everybody sees the same village.** A slow computer that was still busy as it joined ran up to a second and a half behind: its cars and villagers were somewhere else than on the other screens. It now puts itself right within seconds.
 
 ## 26 December 2026
