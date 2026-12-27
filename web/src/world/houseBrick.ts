@@ -1,6 +1,7 @@
 import type * as THREE from 'three';
 import bond from '../data/brick_bond.json';
 import { LAID_NORMAL, laidGlsl } from './laidBrick';
+import { NORMAL_DONE } from './shaderText';
 
 /**
  * The main house's facing brick laid by hand (its picture and its bond: tools/house_brick.py; the laying: world/laidBrick.ts):
@@ -24,7 +25,7 @@ export function houseBrick(m: THREE.MeshStandardMaterial, on: boolean): void {
       shader.fragmentShader = shader.fragmentShader
         .replace('void main() {', `${FUNCTIONS}\nvoid main() {`)
         .replace('#include <map_fragment>', MAP)
-        .replace('#include <normal_fragment_maps>', LAID_NORMAL);
+        .replace('#include <normal_fragment_maps>', `${LAID_NORMAL}\n${NORMAL_DONE}`);
     };
     m.customProgramCacheKey = () => `${key()}|houseBrick${m.userData.laid ? 1 : 0}`;
   }

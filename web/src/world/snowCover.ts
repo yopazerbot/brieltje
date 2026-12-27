@@ -1,4 +1,5 @@
 import type * as THREE from 'three';
+import { bakeOf } from './bakeLayout';
 import { shelterOn } from './shelterMap';
 
 /**
@@ -259,7 +260,7 @@ const MODEL_PARTS: [RegExp, SnowLook][] = [
 export function snowOnModel(root: THREE.Object3D): void {
   root.traverse((o) => {
     const mesh = o as THREE.Mesh;
-    if (!mesh.isMesh || mesh.geometry.attributes.uv1) return;
+    if (!mesh.isMesh || bakeOf(mesh)) return;
     const look = MODEL_PARTS.find(([name]) => name.test(mesh.name))?.[1];
     if (!look) return;
     for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) if ((m as THREE.MeshStandardMaterial).isMeshStandardMaterial) snowy(m, look);

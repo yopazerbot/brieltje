@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { bakeOf } from './bakeLayout';
 import { brickCopy } from './brickSurface';
 import type { BakeSky } from './environment';
 import { snowOn } from './snowCover';
@@ -351,10 +352,9 @@ function bakedMeshes(root: THREE.Object3D): Map<string, THREE.Mesh[]> {
   const byModel = new Map<string, THREE.Mesh[]>();
   root.traverse((o) => {
     const mesh = o as THREE.Mesh;
-    const u = mesh.userData as { lmModel?: string };
-    if (!mesh.isMesh || !u.lmModel || !mesh.geometry.attributes.uv1) return;
-    if (!(mesh.material as THREE.MeshStandardMaterial).isMeshStandardMaterial) return;
-    byModel.set(u.lmModel, [...(byModel.get(u.lmModel) ?? []), mesh]);
+    const bake = mesh.isMesh && bakeOf(mesh);
+    if (!bake || !(mesh.material as THREE.MeshStandardMaterial).isMeshStandardMaterial) return;
+    byModel.set(bake, [...(byModel.get(bake) ?? []), mesh]);
   });
   return byModel;
 }

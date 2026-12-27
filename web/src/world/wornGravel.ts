@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { groundNoise } from './groundNoise';
+import { NORMAL_DONE } from './shaderText';
 import { STONES_GLSL } from './stones';
 
 /**
@@ -101,7 +102,7 @@ export function wornGravel(m: THREE.MeshStandardMaterial, w: Worn): void {
           wgWet = wgTrack * (0.4 + 0.6 * wgB);
         }
         #endif`)
-      .replace('#include <normal_fragment_maps>', '// Each chip leans its own way (u and v run near enough along the world\'s x, turned round, and z).\n        normal = normalize(normal + (viewMatrix * vec4(-wgLean.x, 0.0, wgLean.y, 0.0)).xyz * 0.42);')
+      .replace('#include <normal_fragment_maps>', `// Each chip leans its own way (u and v run near enough along the world's x, turned round, and z).\n        normal = normalize(normal + (viewMatrix * vec4(-wgLean.x, 0.0, wgLean.y, 0.0)).xyz * 0.42);\n${NORMAL_DONE}`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n        roughnessFactor = mix(0.86, 0.66, wgWet * 0.6);');
   };
   const key = m.customProgramCacheKey.bind(m);

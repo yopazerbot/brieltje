@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { Pass } from 'three/addons/postprocessing/Pass.js';
+import { bakeOf } from './bakeLayout';
 import { reflectionLayers, withoutDetail } from './reflections';
+import { NORMAL_DONE } from './shaderText';
 import { shelter, shelterOn } from './shelterMap';
 import { terrain } from './terrain';
 import { mirrorPlane, waterMaterial, waterMirror } from './water';
@@ -215,7 +217,8 @@ interface Shader {
  */
 export function wetOn(shader: Shader, look: WetLook = {}): void {
   const f = shader.fragmentShader;
-  if (shader.uniforms.wetAmount || !f.includes('#include <normal_fragment_maps>') || !f.includes('#include <lights_fragment_end>')) return;
+  const normal = f.includes(NORMAL_DONE) ? NORMAL_DONE : '#include <normal_fragment_maps>'; // a surface with a normal of its own says where that ends
+  if (shader.uniforms.wetAmount || !f.includes(normal) || !f.includes('#include <lights_fragment_end>')) return;
   shelterOn(shader); // with the puddles' noise (wetNoise)
   Object.assign(shader.uniforms, {
     wetAmount: wet.amount, wetRain: wet.rain, wetTime: wet.time, wetFine: wet.fine, wetNoise: wet.noise,
@@ -226,7 +229,7 @@ export function wetOn(shader: Shader, look: WetLook = {}): void {
   shader.uniforms.wetHow = { value: new THREE.Vector4(own(full.dark), own(full.pools), own(full.gloss), full.mirror) };
   shader.fragmentShader = f
     .replace('#include <common>', `#include <common>\n${PARS}\nuniform float wetMatte;\nuniform vec4 wetHow;`)
-    .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${surface(full)}`)
+    .replace(normal, `${normal}\n${surface(full)}`)
     .replace('#include <lights_fragment_end>', `${LIGHT}\n#include <lights_fragment_end>\nreflectedLight.directSpecular *= mix( wetMatte, 1.0, max( wetK * 0.6, wetPuddle ) );`)
     .replace('#include <dithering_fragment>', f.includes(CLAMP) ? '#include <dithering_fragment>' : `${CLAMP}\n#include <dithering_fragment>`);
 }
@@ -265,7 +268,7 @@ const MODEL_PARTS: [RegExp, WetLook][] = [
 export function wetOnModel(root: THREE.Object3D): void {
   root.traverse((o) => {
     const mesh = o as THREE.Mesh;
-    if (!mesh.isMesh || mesh.geometry.attributes.uv1) return;
+    if (!mesh.isMesh || bakeOf(mesh)) return;
     const look = MODEL_PARTS.find(([name]) => name.test(mesh.name))?.[1];
     if (!look) return;
     for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) if ((m as THREE.MeshStandardMaterial).isMeshStandardMaterial) wetty(m, look);

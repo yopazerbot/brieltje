@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { followBrickDetail } from './brickSurface';
+import { NORMAL_DONE } from './shaderText';
 
 /**
  * A terrace of pale stone slabs in four sizes, laid in the one pattern that comes back every few steps (the friends' house on
@@ -133,7 +134,7 @@ export function laidSlabs(m: THREE.MeshStandardMaterial): void {
     shader.fragmentShader = shader.fragmentShader
       .replace('void main() {', `${FUNCTIONS()}\nvoid main() {`)
       .replace('#include <map_fragment>', MAP(size))
-      .replace('#include <normal_fragment_maps>', NORMAL);
+      .replace('#include <normal_fragment_maps>', `${NORMAL}\n${NORMAL_DONE}`);
   };
   m.customProgramCacheKey = () => `${key()}|laidSlabs`;
   m.needsUpdate = true;
