@@ -33,7 +33,11 @@ if (insidePack.r.status !== 200) {
   process.exit(1);
 }
 const pack = insidePack.data;
-const insideDoor = pack.doors[0].id;
+// The server takes a door only from beside it (server/doorReach.mjs), a pane from within a shot of one who can shoot: Bob
+// stands before the front of the house, and the door is the inside one nearest to there.
+const JOINED = { x: 4.5, y: -0.1, z: 19 }, FRONT = { x: 4.5, y: -0.1, z: 14 };
+const away = (d) => Math.min(...d.panels.map(({ a }) => Math.hypot(a[0] - FRONT.x, a[1] - FRONT.z))) + Math.abs(d.y0);
+const insideDoor = [...pack.doors].sort((p, q) => away(p) - away(q))[0].id;
 const insidePane = pack.prisms.find((p) => p.m === 'glass')?.glass ?? pack.doors.flatMap((d) => d.panels).find((p) => p.glassNo)?.glassNo;
 
 const guest = async (name) => {
@@ -66,6 +70,10 @@ const root = await (async () => {
 const all = root.log.find((m) => m.t === 'welcome').furniture.length;
 ok('a: furniture held back (inside pieces are not in its welcome)', welcomeA.furniture.length < all, `${welcomeA.furniture.length} of ${all}`);
 
+for (let i = 0; i <= 20; i++) {
+  b.send({ t: 'state', x: JOINED.x, y: JOINED.y, z: JOINED.z + ((FRONT.z - JOINED.z) * i) / 20, yaw: 0, pitch: 0, armed: true, w: 'rifle' });
+  await new Promise((r) => setTimeout(r, 100));
+}
 // Bob has no right yet: his door and glass messages are ignored, nothing is sent to anyone.
 b.send({ t: 'door', id: insideDoor, open: true, dir: 1 });
 b.send({ t: 'glass', i: insidePane });
