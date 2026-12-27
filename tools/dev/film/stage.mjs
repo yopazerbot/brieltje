@@ -466,6 +466,13 @@ async function dress(asked, how) {
   const mood = shot.evening === undefined ? shot.mood ?? 'sunny' : 'auto', rain = /rain/.test(mood);
   await S.mood(mood);
   Object.assign(weather, { ...(rain ? {} : { wet: shot.wet ?? 0 }), lying: shot.snow ?? (mood === 'snow' ? 1 : 0) });
+  if (shot.clouds && weather.clouds) {
+    weather.clouds.at.set(...shot.clouds);
+    weather.clouds.drop(); // both its maps are painted again, a piece a step, and then they come up
+    S.blind = true;
+    for (let i = 0; i < 270; i++) step(S.t, 1 / 30), gl.flush();
+    S.blind = false;
+  }
   // Along the whole way once, for what comes in with it: tiles, models, shaders.
   const [from, until] = shot.part ?? [0, shot.seconds];
   for (let t = from; t <= until; t += how.draft ? 0.5 : 0.25) {

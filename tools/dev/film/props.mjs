@@ -186,13 +186,15 @@ export function props(S, B) {
 
   /**
    * A quad ('quad1', 'quad2') or a mountain bike ('track1' …) on the track in the woods (shared/trail.mjs). It is ridden before the shot
-   * by the game's own driving, `from` metres along the `line` ('loop', or the bikes' own 'side') at no more than `top` m/s, and that ride is
+   * by the game's own driving, `from` metres along the `line` ('loop', the bikes' own 'side', the boardwalk 'climb' up to the big ramp, or
+   * 'ramp', from its platform's back edge down and off the lip) at no more than `top` m/s, and that ride is
    * played back in the shot, so it leans, flies and lands as it does in the game. people: [{ name, look }], who drives and who
    * sits behind. `lead`: how long into the ride the shot begins (s). Gives back { at(t), log }: where it is, and how the ride went.
    */
   S.trail = async (id, { people, from, line = 'loop', top = 9, speed = top, lead = 1.2 }) => {
-    const { trailLine } = await import('./shared/trail.mjs');
-    const L = trailLine(line), quad = id.startsWith('quad'), k = quad ? B.carById(id) : B.bikes.byId.get(id), round = L.long;
+    const { trailLine } = await import('./shared/trail.mjs'), big = await import('./shared/bigRamp.mjs');
+    const raised = { climb: () => big.climbLine(), ramp: () => ({ long: big.LAND_TO, at: (s) => [...big.onRun(s), ...big.runWay()] }) };
+    const L = raised[line]?.() ?? trailLine(line), quad = id.startsWith('quad'), k = quad ? B.carById(id) : B.bikes.byId.get(id), round = L.long;
     for (let i = 0; i < 80 && !k.ready; i++) {
       await S.pass(0.25); // it comes in as you are near
       await S.clock.wait(80);

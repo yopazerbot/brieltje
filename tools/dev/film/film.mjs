@@ -20,6 +20,7 @@
 //   day      the date (and time) in the page, '2027-02-20T19:30': the sun's height, the leaves, what hangs in the streets.
 //            A new day opens the game again
 //   mood     sunny, overcast, rain, snow, dusk, night, nightrain. wet, snow: how wet the ground is, how much of it lies (0 to 1)
+//   clouds   [x, y]: which clouds are over it (km, 0 to 40). Without it every page has others
 //   evening  instead of a mood: how far the evening is, 0 the golden hour, 1 the blue hour with the lamps on, 2 the night;
 //            [[0, 0.4], [3, 2]]: night falls during the shot
 //   play     explore (no gun), paintball or action: which way of playing the page has (opens the game again)
