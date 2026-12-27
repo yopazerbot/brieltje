@@ -1565,7 +1565,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     flinch.setLoop(THREE.LoopOnce, 1);
   }
 
-  const jolt = new Jolt();
+  let jolt = new Jolt();
   const pivot = new Pivot();
   let pivotYaw = 0; // the way the legs faced as it began (ROUND)
   let turnRate = 0; // how fast they turn (rad/s, to the left), eased: the eyes go ahead of it (ROUND)
@@ -1702,6 +1702,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   const wayAt = new THREE.Vector3(0, NaN, 0); // where they were a frame ago (y: which way they faced)
   let reloadR = 0; // RELOAD: how far it has got
   let throwT: number = THROW.time; // THROW: s since a throw began
+  let actAt = -Infinity; // when a flinch, a throw or a kick last began (ms, performance.now)
   // KICK: s since it began, how hard, at a run, with which leg (LEFT -1, right 1), and what it asks of the figure now
   let kickT = Infinity, kickHard = 0, kickRuns = false, kickLeg = 1, kicked = false;
   const kickNow: Kick = { w: 0, ahead: 0, up: 0, toes: 0, lean: 0, turn: 0, sink: 0 };
@@ -1899,6 +1900,13 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     },
     afresh() {
       lockAt.x = lockAt.z = NaN;
+      // What began a while ago, or was under way when it was last posed, is over: a throw through your own eyes was played
+      // once you were filmed again. (Not what has just begun: hit for the last time, it is seen from outside from then on.)
+      if (performance.now() - actAt < 200) return;
+      throwT = THROW.time;
+      kickT = Infinity;
+      flinch?.stop();
+      jolt = new Jolt();
     },
     limbs() {
       const ahead = new THREE.Vector3(0, 0, -1).transformDirection(root.matrixWorld);
@@ -1919,15 +1927,18 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       w.set(strength, strength > 0 ? (performance.now() / 1000) % 1000 : 0);
     },
     flinch(by) {
+      actAt = performance.now();
       flinch?.reset().setEffectiveWeight(by ? 0.3 : 0.9).play(); // the rest of it is the jolt's
       if (by) jolt.take(root, by, 1 - 0.25 * crouchW);
     },
     throwNade() {
       throwT = 0;
+      actAt = performance.now();
     },
     kickBall(hard) {
       kickT = 0;
       kickHard = hard;
+      actAt = performance.now();
     },
     dispose() {
       paint.map!.dispose(); // the baked pictures stay: every figure shares them
@@ -3818,6 +3829,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         hold.held.makeBasis(palm, stand, swimT.crossVectors(palm, stand)).setPosition(worldPos(arm.wrist, swimA).add(off.applyQuaternion(barFree)));
         hold.drawn++;
       }
+      throwT = Math.min(THROW.time, throwT + dt); // THROW: with the gun gone or the figure down too, or it went on where it was at their return
       if (!shownGun || dropGun) return plant();
       // Far off the gun itself isn't drawn (a few pixels), its muzzle flash still is; its shadow only close by.
       for (const m of shownGun.userData.meshes as THREE.Mesh[]) {
@@ -3828,7 +3840,6 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       // CARRY: not aiming or firing, the gun low in front of the body.
       sinceShot += dt;
       // THROW: under way, the left hand off the gun for it.
-      throwT = Math.min(THROW.time, throwT + dt);
       const throwW = alive && !riding && throwT < THROW.time ? smooth(0, THROW.eases[0], throwT) * (1 - smooth(THROW.time - THROW.eases[1], THROW.time, throwT)) : 0;
       const lowWant = alive && (!riding || saddle) && aimW < 0.1 && sinceShot > CARRY.quiet && wadeW < 0.5 && reloadW < 0.05 ? 1 : 0; // wading deep: up, over the water (WADE); reloading, up (RELOAD)
       lowW = settle(lowS, lowWant, lowWant ? CARRY.down : CARRY.up, dt);

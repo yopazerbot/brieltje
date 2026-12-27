@@ -241,11 +241,12 @@ class Life {
     // Something done: only where there is time left to do it in.
     const acts = [];
     if (pose.armed && any() < 0.03) acts.push(['flash']);
-    if (any() < 0.004) acts.push(['afresh']);
+    if (any() < 0.004 && !state.lasts) acts.push(['afresh']);
     if (any() < 0.01) acts.push(['see', any() < 0.5 ? 1 : any()], ['wind', any() < 0.5 ? 0 : any()]);
     if (any() < 0.004) acts.push(['land', 0.1 + 0.2 * any(), 0.4]);
     if (this.u === 0 && !pose.alive && any() < 0.7) acts.push(['fell', { x: s.x + any() - 0.5, z: s.z + any() - 0.5, power: any() * 2, head: any() < 0.2 }]);
-    if (state.lasts && this.u === 0) {
+    if (state.lasts && this.u > 0.2 && this.did !== this.i) {
+      this.did = this.i; // (once the gun is in their hands)
       const what = any();
       if (what < 0.3) acts.push(['throwNade']);
       else if (what < 0.5) acts.push(['kickBall', any()]);
