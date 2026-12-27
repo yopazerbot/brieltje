@@ -25,6 +25,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { jsonBody } from './jsonBody.mjs';
 
 const MAX_FILES = 10; // a plan per storey, or several photos of paper plans
 const MAX_FILE = 25 * 1024 * 1024; // bytes
@@ -456,10 +457,5 @@ async function readRaw(req, max) {
 async function readJson(req, max) {
   sameOrigin(req);
   if (!String(req.headers['content-type'] || '').startsWith('application/json')) throw Object.assign(new Error('JSON only'), { status: 415 });
-  try {
-    return JSON.parse((await readRaw(req, max)).toString('utf8') || '{}');
-  } catch (e) {
-    if (e.status) throw e;
-    throw Object.assign(new Error('Bad JSON'), { status: 400 });
-  }
+  return jsonBody(await readRaw(req, max)); // an object, or 400
 }

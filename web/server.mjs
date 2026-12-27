@@ -52,6 +52,7 @@ import { fault, setWedged } from './server/guard.mjs';
 import { EveningKeeper } from './server/hostKeep.mjs';
 import { sendFile } from './server/sendFile.mjs';
 import { ttlCache } from './server/ttlCache.mjs';
+import { jsonBody } from './server/jsonBody.mjs';
 
 // The last net (server/guard.mjs): an error nothing else caught is logged (one JSON line, rate-limited) and counted on the
 // host's server panel, and the server goes on. On a game night a dropped evening is worse than a server that carries on
@@ -277,11 +278,7 @@ async function body(req, max = 4096) {
     if (size > max) throw Object.assign(new Error('Too large'), { status: 413 });
     chunks.push(c);
   }
-  try {
-    return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
-  } catch {
-    throw Object.assign(new Error('Bad JSON'), { status: 400 });
-  }
+  return jsonBody(Buffer.concat(chunks)); // an object, or 400
 }
 
 /**
