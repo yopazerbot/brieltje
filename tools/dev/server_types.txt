@@ -7,14 +7,7 @@
 1 server.mjs TS2322 Type '(res: any, file: any, headers: any) => void' is not assignable to type '() => void'.
 1 server.mjs TS2322 Type 'string' is not assignable to type 'boolean'.
 1 server.mjs TS2339 Property 'boardNames' does not exist on type 'FileStore | PgStore'.
-1 server.mjs TS2339 Property 'brief' does not exist on type '{
-1 server.mjs TS2339 Property 'device' does not exist on type '{
-1 server.mjs TS2339 Property 'error' does not exist on type '{
 1 server.mjs TS2339 Property 'guestRuns' does not exist on type 'Rooms'.
-3 server.mjs TS2339 Property 'kept' does not exist on type '{
-1 server.mjs TS2339 Property 'role' does not exist on type '{
-1 server.mjs TS2339 Property 'token' does not exist on type '{
-1 server.mjs TS2339 Property 'username' does not exist on type '{
 1 server.mjs TS2345 Argument of type '(name: any, exceptKey: any) => boolean' is not assignable to parameter of type '() => boolean'.
 1 server.mjs TS2551 Property 'onChange' does not exist on type 'Interest'. Did you mean 'changes'?
 1 server.mjs TS2551 Property 'onJoined' does not exist on type 'Rooms'. Did you mean 'joined'?
@@ -39,7 +32,6 @@
 2 server/assaultSupply.mjs TS2339 Property 'inArc' does not exist on type 'Loot'.
 1 server/assaultSupply.mjs TS2339 Property 'turretTick' does not exist on type 'Loot'.
 4 server/assaultSupply.mjs TS2551 Property 'navs' does not exist on type 'AssaultSupply'. Did you mean 'nav'?
-2 server/assaultSupply.mjs TS2554 Expected 4 arguments, but got 5.
 1 server/auth.mjs TS2339 Property 'device' does not exist on type '{
 1 server/auth.mjs TS2339 Property 'ip' does not exist on type '{
 1 server/auth.mjs TS2367 This comparison appears to be unintentional because the types 'boolean' and 'string' have no overlap.
@@ -59,15 +51,9 @@
 16 server/feedback.mjs TS2339 Property 'store' does not exist on type 'Feedback'.
 3 server/feedback.mjs TS2339 Property 'time' does not exist on type 'Feedback'.
 3 server/flagBazooka.mjs TS2339 Property 'next' does not exist on type '{
-1 server/flags.mjs TS2305 Module '"../shared/assaultFields.mjs"' has no exported member 'shareOfWay'.
 2 server/flags.mjs TS2339 Property 'assault' does not exist on type 'FlagGame'.
 1 server/flags.mjs TS2339 Property 'carKind' does not exist on type 'FlagGame'.
 1 server/flags.mjs TS2339 Property 'defender' does not exist on type 'FlagGame'.
-1 server/game.mjs TS2305 Module '"../shared/wire.mjs"' has no exported member 'bikeFields'.
-1 server/game.mjs TS2305 Module '"../shared/wire.mjs"' has no exported member 'bruteEntry'.
-1 server/game.mjs TS2305 Module '"../shared/wire.mjs"' has no exported member 'carFields'.
-1 server/game.mjs TS2305 Module '"../shared/wire.mjs"' has no exported member 'horseFields'.
-1 server/game.mjs TS2305 Module '"../shared/wire.mjs"' has no exported member 'playerFields'.
 1 server/game.mjs TS2322 Type '(on: any, result: any) => void' is not assignable to type '() => void'.
 1 server/game.mjs TS2322 Type '(x: number, z: number, y?: number) => boolean' is not assignable to type '() => false'.
 3 server/game.mjs TS2339 Property 'id' does not exist on type '{
@@ -131,8 +117,6 @@
 2 server/modes.mjs TS2339 Property 'defender' does not exist on type 'AssaultGame | FlagGame'.
 1 server/modes.mjs TS2339 Property 'roundMs' does not exist on type 'AssaultGame | FlagGame'.
 3 server/modes.mjs TS2339 Property 'zombies' does not exist on type '{
-1 server/navCache.mjs TS2305 Module '"../shared/zombies.mjs"' has no exported member 'navBaseSteps'.
-1 server/navCache.mjs TS2724 '"../shared/zombies.mjs"' has no exported member named 'navOn'. Did you mean 'Nav'?
 1 server/police.mjs TS2345 Argument of type '{
 1 server/rooms.mjs TS2551 Property 'onJoined' does not exist on type 'Rooms'. Did you mean 'joined'?
 1 server/sendFile.mjs TS2554 Expected 0 arguments, but got 1.
@@ -151,7 +135,3 @@
 3 server/vehicleDamage.mjs TS2339 Property 'weapons' does not exist on type 'VehicleDamage'.
 1 server/zombies.mjs TS2339 Property 'fieldAt' does not exist on type 'Horde'.
 3 server/zombies.mjs TS2339 Property 'watched' does not exist on type 'ZombieGame'.
-1 server/zombies.mjs TS2554 Expected 0 arguments, but got 1.
-1 server/zombies.mjs TS2554 Expected 1-2 arguments, but got 3.
-1 server/zombies.mjs TS2554 Expected 3 arguments, but got 4.
-2 server/zombies.mjs TS2554 Expected 4 arguments, but got 5.
