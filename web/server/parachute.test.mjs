@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DROP, dropSize, dropStart, dropStep, fly, HOME_DROP, jumpStart } from '../shared/parachute.mjs';
 import { FLAG, playerFields, readPlayer } from '../shared/wire.mjs';
-import { Game } from './game.mjs';
+import { Game, RUN_SPEED } from './game.mjs';
 import { ZombieGame } from './zombies.mjs';
 import { arenaEdge, arenaOf } from '../shared/arenas.mjs';
 import { loadBounds } from '../shared/bounds.mjs';
@@ -14,7 +14,6 @@ const TERRAIN = makeTerrain(JSON.parse(readFileSync(new URL('../shared/terrain.j
 
 const state = { x: 1, y: 20, z: 2, yaw: 0, pitch: 0, armed: true, w: 'pistol', c: false, flying: false };
 const MAX_SPEED = 16; // m/s down: the server's limit (game.mjs)
-const RUN_SPEED = 1.4 * 2.5 * 1.3; // m/s across on foot (game.mjs)
 const DROP_SPEED = DROP.across * 1.3; // m/s across in a drop (game.mjs)
 
 test('the drop and canopy flags travel in a tick without touching the teleport counter', () => {

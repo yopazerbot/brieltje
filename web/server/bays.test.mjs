@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { loadBounds } from '../shared/bounds.mjs';
 import { makeTerrain } from '../shared/terrain.mjs';
-import { Game } from './game.mjs';
+import { Game, RUN_SPEED } from './game.mjs';
 import { HELI_SPEED } from './helis.mjs';
 
 // The bays between the map's arms (Yoshi, 12 Dec 2026: "I only want an invisible wall around the outsides of the map",
@@ -16,7 +16,6 @@ const BOUNDS = loadBounds(read('../shared/bounds.json'));
 const TERRAIN = makeTerrain(read('../shared/terrain.json'));
 const HELI_ID = read('../shared/heli.json').machines[0].id;
 const HOUSE_GROUND = -0.1; // the house data's ground (HOUSE.ground), as helis.test.mjs checks it
-const RUN_SPEED = 1.4 * 2.5 * 1.3; // m/s across on foot (game.mjs)
 /** Across the big bay east of the village, from the arm south of it to the arm north of it (model x, z). */
 const FROM = { x: 1400, z: -300 };
 const TO = { x: 1400, z: 160 };

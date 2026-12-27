@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { HOMES, homeAt } from '../shared/homes.mjs';
-import { Game } from './game.mjs';
+import { Game, RUN_SPEED } from './game.mjs';
 import { SEAT_ALLOWED, SEAT_REFUSED } from './carSeats.mjs';
 import { MESSAGE_TYPES } from './messages.mjs';
 import { aimFor } from './testAim.mjs';
@@ -13,7 +13,6 @@ import { aimFor } from './testAim.mjs';
 // agree (nobody in a car or on a bike is hurt by either). Each forged message below must change nothing it may not.
 
 const PICKUPS = JSON.parse(readFileSync(new URL('../shared/pickups.json', import.meta.url), 'utf8'));
-const RUN_SPEED = 1.4 * 2.5 * 1.3; // m/s across on foot (game.mjs)
 const MAX_SPEED = 16; // m/s up or down on foot (game.mjs)
 
 function setup() {

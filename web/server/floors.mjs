@@ -1,7 +1,7 @@
 // The fastest an honest player can do a timed route (server/goals.mjs refuses a finish under it): the tightest line
 // through its rings, and how fast each way of moving goes along it by the page's own numbers. Worked out once, at start.
 //
-// - On foot: running at the real pace (src/main.ts REAL_WALK: 1.4 m/s walking, 2.5 times that running).
+// - On foot: running at the real pace (shared/pace.mjs).
 // - By bike: src/world/bike.ts as a point: pedalling's pull and power, rolling and air, the slope of the ground;
 //   pedalling adds nothing past pedalCap (25 km/h on the flat), downhill it rolls on to maxSpeed. No corner slows it:
 //   a lower bound.
@@ -12,14 +12,14 @@
 // reads them from the page's files and fails when they part.
 
 import { pointsOf } from '../shared/goals.mjs';
+import { RUN } from '../shared/pace.mjs';
 
 export const G = 9.81;
 /** src/world/bike.ts */
 export const BIKE = { ACCEL: 2.2, POWER: 450, MASS: 95, ROLL: 0.05, DRAG: 0.0035 };
 /** src/world/car.ts (TYRE times world/carGrip.ts surfaceGrip's best, dry asphalt: 1) */
 export const CAR = { ACCEL: 6, BRAKE: 10.5, TYRE: 1.2 };
-/** m/s running (src/main.ts REAL_WALK times 2.5) */
-export const RUN = 1.4 * 2.5;
+export { RUN }; // m/s running
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lengthOf = (pts) => {

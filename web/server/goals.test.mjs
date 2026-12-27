@@ -7,9 +7,8 @@ import { readFileSync } from 'node:fs';
 import { ABOVE_MAX, GoalTracker, loadGoals, readGoals, TONIGHT_MAX, WALL_FOOT_M } from './goals.mjs';
 import { cutPath } from './floors.mjs';
 import { TIMEOUT_MS } from '../shared/goals.mjs';
-import { Game } from './game.mjs';
+import { Game, RUN_SPEED } from './game.mjs';
 
-const RUN_SPEED = 1.4 * 2.5 * 1.3; // server/game.mjs
 const PACE = { foot: RUN_SPEED, bike: 13, car: 66.72 };
 const AVG = { foot: 3.5 * 1.05, bike: 6.94 * 1.1 * 1.05, car: 55.6 * 1.05 };
 const MODELS = { bike: { pedal: 6.94, max: 10 }, car: { top: 55.6 } };

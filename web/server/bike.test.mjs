@@ -2,14 +2,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { FLAG, playerFields, readBike, readPlayer } from '../shared/wire.mjs';
-import { Game } from './game.mjs';
+import { Game, RUN_SPEED } from './game.mjs';
 
 // The bikes (shared/bike.json, src/world/bike.ts): the server decides who rides which bike, lets only
 // that rider move at a bike's speed, keeps riders out of the fighting as a car does, and rings a bell
 // only for a rider. Each forged message below must change nothing.
 
 const BIKES = JSON.parse(readFileSync(new URL('../shared/bike.json', import.meta.url), 'utf8'));
-const RUN_SPEED = 1.4 * 2.5 * 1.3; // m/s across on foot (game.mjs)
 const BIKE_SPEED = BIKES.maxSpeed * 1.3; // m/s on a bike (game.mjs)
 const HOUSE = BIKES.bikes.house.park;
 

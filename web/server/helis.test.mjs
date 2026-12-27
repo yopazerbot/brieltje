@@ -6,7 +6,7 @@ import { HOMES, homeAt } from '../shared/homes.mjs';
 import { DROP } from '../shared/parachute.mjs';
 import { makeTerrain } from '../shared/terrain.mjs';
 import { heliFields, readHeli } from '../shared/wire.mjs';
-import { Game, HELI_REFUSED } from './game.mjs';
+import { Game, HELI_REFUSED, RUN_SPEED } from './game.mjs';
 import { HELI_DOWN, HELI_SPEED, HELI_TILT, HELI_TURN, HELI_UP, IDLE_MS, IN_THE_WAY_MS, PILOTLESS_MS } from './helis.mjs';
 import { MESSAGE_TYPES } from './messages.mjs';
 import { aimFor } from './testAim.mjs';
@@ -20,7 +20,6 @@ const DATA = JSON.parse(readFileSync(new URL('../shared/heli.json', import.meta.
 const BOUNDS = JSON.parse(readFileSync(new URL('../shared/bounds.json', import.meta.url), 'utf8'));
 const TERRAIN = makeTerrain(JSON.parse(readFileSync(new URL('../shared/terrain.json', import.meta.url), 'utf8')));
 const SPAWNS = JSON.parse(readFileSync(new URL('../shared/spawns.json', import.meta.url), 'utf8'));
-const RUN_SPEED = 1.4 * 2.5 * 1.3; // m/s across on foot (game.mjs)
 const ID = DATA.machines[0].id;
 const PARK = DATA.machines[0].park;
 const HOUSE_GROUND = -0.1; // shared house data's ground (HOUSE.ground), checked against the server's floor below

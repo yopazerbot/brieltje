@@ -106,6 +106,7 @@ import { makeKeet } from '../shared/keet.mjs';
 import { solidVillage } from '../shared/solidBlocks.mjs';
 import { MARKET_PRISMS, sightPrisms } from './sightWorld.mjs';
 import { marketAt } from '../shared/calendar.mjs';
+import { RUN } from '../shared/pace.mjs';
 import { treatCode } from '../shared/treats.mjs';
 import { Baubles } from './baubles.mjs';
 import { ChurchLife } from './churchLife.mjs';
@@ -465,9 +466,8 @@ const MAX_SPEED = 16; // m/s up or down: falling off the roof is about 13
  * no tunnel.
  */
 export const UNDER_GROUND = 2.5;
-// m/s across, on foot or flying: running at the real pace (1.4 m/s walking, 2.5 times that running,
-// fixed together: src/main.ts REAL_WALK), with room for network jitter. Only a changed page goes faster.
-const RUN_SPEED = 1.4 * 2.5 * 1.3;
+// m/s across, on foot or flying: running at the real pace (shared/pace.mjs), with room for network jitter. Only a changed page goes faster.
+export const RUN_SPEED = RUN * 1.3;
 const ADMIN_SPEED = 16 * 15; // m/s: the admin may move extremely fast (src/player.ts turbo)
 // m/s across in a drop the server started (shared/parachute.mjs: the free fall's tracking at most), with room
 // for network jitter as running has; and how far up a drop may go (m, refilling at `rate` m/s): next to nothing.
