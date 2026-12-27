@@ -26,7 +26,7 @@ import { extname, join, resolve, sep } from 'node:path';
 import { openStore } from './server/store.mjs';
 // First among the game's modules: the private data (server/privateData.mjs) is open before they load.
 import { privateData } from './server/privateData.mjs';
-import { Auth, beTime, bucketOf, CLOUDFLARE_ONLY, clientIp, formBucketOf, NAME_RE, RESERVED, seatOf, SESSION_MS, viaCloudflare } from './server/auth.mjs';
+import { Auth, beTime, bucketOf, CLOUDFLARE_ONLY, clientIp, formBucketOf, RESERVED, seatOf, SESSION_MS, viaCloudflare } from './server/auth.mjs';
 import { ACCOUNT_MS, Accounts } from './server/accounts.mjs';
 import { Rooms } from './server/rooms.mjs';
 import { Pairing } from './server/pairing.mjs';
@@ -373,20 +373,11 @@ async function api(req, res, url) {
   // for 30 days, and the account's device cookie (its own browser isn't locked out by others' guesses).
   if ((path === '/api/account/register' || path === '/api/account/login') && method === 'POST') {
     const b = await body(req);
-    // One login for everyone (Yoshi, 7 Nov 2026: "just let the admin login with admin credentials like anyone
-    // else"): a name that is no player's account is the admin's login, with the admin password and, when it is
-    // on, the two-step code; its limits are the admin's own (server/auth.mjs login). A wrong password answers
-    // as any wrong login does.
-    const name = String(b.username ?? '').trim().toLowerCase();
-    if (path.endsWith('login') && NAME_RE.test(name) && !(await store.getAccount(name))) {
-      const r = await auth.login(req, name, b.password, '', false); // the game: no two-step code (the panel asks it)
-      if (r.code === 'wrongPassword') return refuse(res, { error: 'Wrong name or password.', code: 'wrongLogin', status: 401 });
-      if (r.error) return refuse(res, r);
-      return json(res, 200, { username: r.username, role: r.role }, { 'Set-Cookie': [auth.cookie(r.token, undefined, seat), auth.deviceCookie(r.device)] });
-    }
-    // A sign-up names the session it came with: a guest's own run and name go only to an account made from it.
-    const r = path.endsWith('register') ? await accounts.register(req, b, auth.session(req)) : await accounts.login(req, b);
+    // One login for everyone (server/accounts.mjs gameLogin): the admin's own names with the admin password, every other
+    // name a player's. A sign-up names the session it came with: a guest's own run and name go only to an account made from it.
+    const r = path.endsWith('register') ? await accounts.register(req, b, auth.session(req)) : await accounts.gameLogin(req, b);
     if (r.error) return refuse(res, r);
+    if (r.role === 'admin') return json(res, 200, { username: r.username, role: r.role }, { 'Set-Cookie': [auth.cookie(r.token, undefined, seat), auth.deviceCookie(r.device)] });
     if (r.kept) rooms.scored(); // the board's cache goes
     return json(res, 200, { username: r.username, role: r.role, ...(r.kept ? { kept: r.kept } : {}) }, { 'Set-Cookie': [auth.cookie(r.token, r.brief ? null : ACCOUNT_MS / 1000, seat), auth.accountDeviceCookie(r.device)] });
   }

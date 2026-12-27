@@ -265,6 +265,21 @@ export class Accounts {
     return { place: run.place, wave: run.wave };
   }
 
+  /**
+   * The game's one login card (Yoshi, 7 Nov 2026: "just let the admin login with admin credentials like anyone else"): the
+   * admin's own names (auth.mjs RESERVED, no account's) go to the admin's login, with the admin password, no two-step code
+   * (the panel asks it) and the admin's own limits. Every other name is a player's, an unknown one too: the same answer
+   * after the same work as for a wrong password (no telling by the time which names have an account: user enumeration), and
+   * counted with the players' wrong passwords, never with the admin's (typed names used up the admin's tries: a denial of
+   * service by lock-out).
+   */
+  async gameLogin(req, b) {
+    const name = String(b?.username ?? '').trim().toLowerCase();
+    if (!RESERVED.has(name)) return this.login(req, b);
+    const r = await this.auth.login(req, name, b?.password, '', false);
+    return r.code === 'wrongPassword' ? { error: 'Wrong name or password.', code: 'wrongLogin', status: 401 } : r;
+  }
+
   /** Log in with a name and password. The same answer for a wrong password and an unknown name. */
   async login(req, b) {
     const name = String(b?.username ?? '').trim().toLowerCase();

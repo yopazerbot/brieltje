@@ -3,9 +3,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 
 const previous = process.env.ADMIN_PASSWORD;
-process.env.ADMIN_PASSWORD = randomBytes(18).toString('base64url');
+const adminPassword = (process.env.ADMIN_PASSWORD = randomBytes(18).toString('base64url'));
 const { Auth } = await import('./auth.mjs?accounts');
 const { Accounts } = await import('./accounts.mjs?accounts');
 if (previous === undefined) delete process.env.ADMIN_PASSWORD;
@@ -264,4 +265,61 @@ test('no complexity rules (Yoshi, 18 Dec 2026): 6 characters, common or with the
     assert.ok(r.token, username + ': ' + JSON.stringify(r));
     assert.ok((await accounts.login(req('192.0.2.77'), { username, password })).token, username + ' logs in');
   }
+});
+
+// ---- The game's one login card (gameLogin, POST /api/account/login). ----
+
+test('the login card: the admin\'s own names take the admin password, every other name is a player\'s', async () => {
+  const { auth, accounts } = await ready();
+  await accounts.register(req(), { ...good, username: 'noor' });
+  const admin = adminPassword;
+  for (const name of ['yoshi', 'Admin']) {
+    const r = await accounts.gameLogin(req('192.0.2.40'), { username: name, password: admin });
+    assert.equal(r.role, 'admin', name);
+    assert.ok(auth.sessions.get(r.key), 'with a session');
+    assert.equal(r.panel, undefined, 'the game\'s only: not the panel\'s');
+  }
+  assert.equal((await accounts.gameLogin(req('192.0.2.40'), { username: 'noor', password: good.password })).role, 'player');
+  // The admin password under a name that is nobody's: a wrong login as any (before, an admin session under that name).
+  assert.deepEqual(await accounts.gameLogin(req('192.0.2.40'), { username: 'somebody', password: admin }), { error: 'Wrong name or password.', code: 'wrongLogin', status: 401 });
+  assert.deepEqual(await accounts.gameLogin(req('192.0.2.40'), { username: 'yoshi', password: 'not it at all' }), { error: 'Wrong name or password.', code: 'wrongLogin', status: 401 }, 'and the admin\'s names answer alike');
+});
+
+test('names typed wrong on the login card never use up the admin\'s tries (denial of service by lock-out)', async () => {
+  const { auth, accounts } = await ready();
+  // A hall full of players behind one address, each with a name that has no account.
+  for (let i = 0; i < 60; i++) await accounts.gameLogin(req('192.0.2.41'), { username: `typo${i}`, password: 'my own password' });
+  assert.equal(auth.adminFails.count('#admin', Date.now()), 0, 'nothing counted towards the admin\'s limit');
+  // From that same address the admin still logs in, in the game and on the admin page.
+  assert.equal((await accounts.gameLogin(req('192.0.2.41'), { username: 'yoshi', password: adminPassword })).role, 'admin');
+  assert.equal((await auth.login(req('192.0.2.41'), 'yoshi', adminPassword, '', true)).role, 'admin');
+  // And the players' own limit held them.
+  assert.equal((await accounts.gameLogin(req('192.0.2.41'), { username: 'typo99', password: 'my own password' })).code, 'tooMany');
+});
+
+test('an unknown name and a wrong password take the same work and count alike (user enumeration by timing)', async () => {
+  const { auth, accounts } = await ready();
+  await accounts.register(req(), { ...good, username: 'mees' });
+  let hashed = 0;
+  const hashing = accounts.hashing.bind(accounts);
+  accounts.hashing = (fn) => (hashed++, hashing(fn));
+  const known = await accounts.gameLogin(req('192.0.2.42'), { username: 'mees', password: 'wrong wrong wrong' });
+  assert.equal(hashed, 1);
+  const unknown = await accounts.gameLogin(req('192.0.2.43'), { username: 'nobody', password: 'wrong wrong wrong' });
+  assert.equal(hashed, 2, 'a password is checked for a name without an account too');
+  assert.deepEqual(unknown, known);
+  assert.equal(auth.failures.count('192.0.2.43', Date.now()), 0, 'not among the admin\'s own wrong tries');
+  // Until the name's own limit both answer the same.
+  for (const [name, ip] of [['mees', '192.0.2.44'], ['nobody', '192.0.2.45']]) for (let i = 0; i < 9; i++) await accounts.gameLogin(req(ip), { username: name, password: 'wrong wrong wrong' });
+  const last = [await accounts.gameLogin(req('192.0.2.46'), { username: 'mees', password: 'x x x x x x' }), await accounts.gameLogin(req('192.0.2.46'), { username: 'nobody', password: 'x x x x x x' })];
+  assert.equal(last[0].code, 'tooManyName');
+  assert.deepEqual(last[0], last[1]);
+});
+
+test('server.mjs hands the login card to gameLogin and asks the store nothing before it', () => {
+  const src = readFileSync(new URL('../server.mjs', import.meta.url), 'utf8');
+  const at = src.indexOf("path === '/api/account/login'");
+  const route = src.slice(at, src.indexOf("'/api/account/forgot'", at));
+  assert.match(route, /accounts\.gameLogin\(req, b\)/);
+  assert.doesNotMatch(route, /getAccount|auth\.login\(/, 'no lookup or admin login of its own (its time would tell)');
 });
