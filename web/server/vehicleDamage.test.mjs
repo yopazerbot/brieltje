@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { Game, HELI_REFUSED } from './game.mjs';
 import { SEAT_REFUSED } from './carSeats.mjs';
+import { STEP_OFF_MS } from './helis.mjs';
 import { STAGE, VEHICLE } from './vehicleDamage.mjs';
 import { aimFor, openSight } from './testAim.mjs';
 import { BURST_MS, RATE } from './hitCheck.mjs';
@@ -389,8 +390,17 @@ test('a helicopter: damaged on its pad by a foe, in the air it falls when destro
   const kim = s.player('kim', { x: park.x + 1.5, y: park.y, z: park.z - 0.4 }, 'house');
   s.send('kim', kim, { t: 'heli', op: 'in', id });
   assert.deepEqual(h.seats, [null, null, null, null], 'gone: nobody boards');
-  s.ticks(VEHICLE.goneMs);
-  assert.equal(s.game.vehicleDamage.recs.size, 0);
+  // Kim waits for it: on its spot she keeps it away and is told so, now and then; a step beside it is far enough.
+  const asked = () => s.sent.get('kim').filter((m) => m.code === 'heliPad').length;
+  kim.state.x = park.x + 0.8;
+  s.ticks(VEHICLE.goneMs + 1000);
+  assert.equal(s.stage('heli', id), STAGE.gone, 'not on top of her');
+  assert.equal(asked(), 1);
+  s.ticks(STEP_OFF_MS);
+  assert.equal(asked(), 2);
+  kim.state.x = park.x + 2.2;
+  s.ticks(200);
+  assert.equal(s.game.vehicleDamage.recs.size, 0, 'back, with her beside it');
 });
 
 test('a page that joins is told every vehicle not whole', () => {

@@ -579,10 +579,10 @@ test('flights home: empty on a start place after 20 s, in a field after 5 minute
   assert.equal(homes(), 1, 'a field is in nobody\'s way');
   at(IDLE_MS - IN_THE_WAY_MS);
   // Somebody on its park spot: it waits.
-  const anna = s.player('anna', { x: PARK.x + 2, y: PARK.y, z: PARK.z });
+  const anna = s.player('anna', { x: PARK.x + 1, y: PARK.y, z: PARK.z });
   game.helis.tick(now());
   assert.equal(homes(), 1, 'it waits for the spot');
-  anna.state.x = PARK.x + 20;
+  anna.state.x = PARK.x + 2; // beside it is far enough
   game.helis.tick(now());
   assert.equal(homes(), 2);
 });

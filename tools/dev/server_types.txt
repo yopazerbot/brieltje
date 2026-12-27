@@ -127,7 +127,6 @@
 1 server/toyTables.mjs TS2345 Argument of type 'number[]' is not assignable to parameter of type '[any, any]'.
 3 server/vehicleDamage.mjs TS2339 Property 'carSpec' does not exist on type 'VehicleDamage'.
 1 server/vehicleDamage.mjs TS2339 Property 'cars' does not exist on type 'VehicleDamage'.
-34 server/vehicleDamage.mjs TS2339 Property 'game' does not exist on type 'VehicleDamage'.
 1 server/vehicleDamage.mjs TS2339 Property 'grenade' does not exist on type 'VehicleDamage'.
 1 server/vehicleDamage.mjs TS2339 Property 'heli' does not exist on type 'VehicleDamage'.
 1 server/vehicleDamage.mjs TS2339 Property 'maxRange' does not exist on type 'VehicleDamage'.

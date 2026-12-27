@@ -55,6 +55,10 @@ export const IDLE_MS = 300_000;
 const FIX_M = 3;
 /** ms between two `fix` messages to one pilot. */
 const FIX_MS = 1000;
+/** m round a machine's outline, nose to tail and as wide as its stabiliser, that must be free of players for it to come back to its pad. */
+const CLEAR_M = 0.4;
+/** ms between two requests to step off a pad. */
+export const STEP_OFF_MS = 10_000;
 
 const num = (v, lo, hi) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : 0);
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -93,7 +97,7 @@ export class Helis {
     for (const d of game.room ? [] : DATA.machines) {
       const h = { id: d.id, x: d.park.x, y: d.park.y, z: d.park.z, yaw: d.park.yaw, p: 0, r: 0, n: 0, g: 1, seats: [null, null, null, null] };
       this.machines.set(d.id, h);
-      this.inner.set(d.id, { park: d.park, noPilotAt: null, emptyAt: now, trail: [] });
+      this.inner.set(d.id, { park: d.park, noPilotAt: null, emptyAt: now, askedAt: null, trail: [] });
       this.at[d.id] = 0;
     }
   }
@@ -168,12 +172,39 @@ export class Helis {
     return s.trail;
   }
 
-  /** How far a point is from the cabin's box (±skidX wide, cabin.z0 to cabin.z1 long) in the machine's frame (m, across). */
-  reach(h, x, z) {
+  /** A point in the frame of a machine at pose `h`: [m to its right, m to its back]. */
+  within(h, x, z) {
     const dx = x - h.x, dz = z - h.z;
     const c = Math.cos(h.yaw), s = Math.sin(h.yaw);
-    const lx = dx * c - dz * s; // to the right
-    const lz = dx * s + dz * c; // to the back
+    return [dx * c - dz * s, dx * s + dz * c];
+  }
+
+  /** The names of those standing (not aboard one) where a machine on `pad` would be: within CLEAR_M of its outline. */
+  standing(pad) {
+    const { nose, tail, stabiliser } = DATA.size;
+    const on = [];
+    for (const [n, { state: q }] of this.game.players) {
+      if (!q || Math.abs(q.y - pad.y) >= 4 || this.of(n)) continue;
+      const [lx, lz] = this.within(pad, q.x, q.z);
+      if (Math.abs(lx) < stabiliser.halfX + CLEAR_M && lz > nose - CLEAR_M && lz < tail + CLEAR_M) on.push(n);
+    }
+    return on;
+  }
+
+  /** Somebody stands where `h` goes on its own pad: they are asked, now and then, to step aside. */
+  blocked(h, now) {
+    const s = this.inner.get(h.id);
+    const on = this.standing(s.park);
+    if (on.length && now - (s.askedAt ?? -Infinity) >= STEP_OFF_MS) {
+      s.askedAt = now;
+      for (const n of on) this.game.send(this.game.players.get(n).ws, { t: 'system', text: 'Step off the pad. The helicopter is coming back.', code: 'heliPad' });
+    }
+    return on.length > 0;
+  }
+
+  /** How far a point is from the cabin's box (±skidX wide, cabin.z0 to cabin.z1 long) in the machine's frame (m, across). */
+  reach(h, x, z) {
+    const [lx, lz] = this.within(h, x, z);
     return Math.hypot(Math.max(0, Math.abs(lx) - DATA.size.skidX), Math.max(0, CABIN.z0 - lz, lz - CABIN.z1));
   }
 
@@ -451,18 +482,17 @@ export class Helis {
   }
 
   /**
-   * Back on its park spot, still, its seats empty. Unless `force`, it waits while somebody not aboard stands within 6 m
-   * of that spot (the next tick tries again). Another machine standing on that pad goes to its own first (the two swap
+   * Back on its park spot, still, its seats empty. Unless `force`, it waits while somebody stands where it goes, and they
+   * are asked to step aside (the next tick tries again); beside it one may stand and wait. (Until 27 Dec 2026 nobody might
+   * be within 6 m: whoever waited at the pad for a crashed machine, or held the church's tower, kept it away.) Another machine standing on that pad goes to its own first (the two swap
    * when each is on the other's); one with somebody aboard, or whose own pad a third holds, makes it wait. True when it went.
    */
   home(h, now, force = false) {
-    const crowded = ({ x, y, z }) => [...this.game.players].some(([n, q]) => q.state && !this.of(n) && Math.hypot(q.state.x - x, q.state.z - z) <= 6 && Math.abs(q.state.y - y) < 4);
-    const s = this.inner.get(h.id);
-    if (!force && crowded(s.park)) return false;
+    if (!force && this.blocked(h, now)) return false;
     const other = this.squatter(h);
     if (other) {
       const theirs = this.squatter(other);
-      if (other.seats.some(Boolean) || (theirs && theirs !== h) || (!force && crowded(this.inner.get(other.id).park))) return false;
+      if (other.seats.some(Boolean) || (theirs && theirs !== h) || (!force && this.blocked(other, now))) return false;
       this.park(other, now);
     }
     this.park(h, now);

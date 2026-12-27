@@ -46,6 +46,9 @@ const G = 9.81;
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 export class VehicleDamage {
+  /** The Game it belongs to (server/game.mjs). @type {any} */
+  game;
+
   /**
    * `game`: the Game (server/game.mjs). `weapons`, `grenade`: shared/weapons.json and shared/grenade.json. `cars`:
    * shared/car.json (the parking places); `carSpec(car)`: a car's size; `heli`: shared/heli.json's size; `maxRange`: the
@@ -373,7 +376,7 @@ export class VehicleDamage {
 
   /**
    * Back on its parking place, still and empty, when that place is clear: nobody on foot standing there and no other car
-   * on it (a helicopter: Helis.home's own rule, nobody within 6 m of its pad). True when it went (or has no parking place:
+   * on it (a helicopter: Helis.home's own rule, nobody where it goes on its pad). True when it went (or has no parking place:
    * a spawned Tesla stays where it lies); false: it waits, and the next tick tries again. `force` (the match is over):
    * a place not clear leaves it whole where it lies.
    */
@@ -384,7 +387,7 @@ export class VehicleDamage {
       if (g.streetCars.back(v)) return true;
       return force;
     }
-    const park = this.cars.cars[r.id]?.park ?? this.game.modes?.flag?.parkOf?.(r.kind, r.id); // Attack and defend's spawn truck: its camp (server/assault.mjs)
+    const park = this.parkOf(r);
     if (park && !this.clear(v, park)) return force;
     for (const n of this.riders('car', v)) g.releaseCar(n);
     if (park) Object.assign(v, { x: park.x, y: park.y, z: park.z, yaw: park.yaw });
@@ -394,11 +397,23 @@ export class VehicleDamage {
     return true;
   }
 
-  /** Car `v`'s parking place `park` is clear: no player on foot within its outline and 30 cm, no other car over it. */
-  clear(v, park) {
+  /** A car's parking place, if it has one: its own, or its camp's (Attack and defend's spawn truck, server/assault.mjs). */
+  parkOf(r) {
+    return this.cars.cars[r.id]?.park ?? this.game.modes?.flag?.parkOf?.(r.kind, r.id);
+  }
+
+  /** Home, but not to be seen yet: nobody has walked or driven onto the empty spot meanwhile, to find it on top of them. */
+  free(r, v, now) {
+    if (r.kind === 'heli') return !this.game.helis.blocked(v, now);
+    const park = v.street ? null : this.parkOf(r);
+    return !park || this.clear(v, park, 0); // beside it one may stand and wait
+  }
+
+  /** Car `v`'s parking place `park` is clear: no player on foot within its outline and `round` m, no other car over it. */
+  clear(v, park, round = 0.3) {
     const g = this.game;
     const s = this.carSpec(v);
-    const box = { x: park.x, z: park.z, yaw: park.yaw, halfL: s.length / 2 + 0.3, halfW: s.width / 2 + 0.3 };
+    const box = { x: park.x, z: park.z, yaw: park.yaw, halfL: s.length / 2 + round, halfW: s.width / 2 + round };
     for (const [n, p] of g.players) {
       if (p.state && !g.inCar(n) && Math.abs(p.state.y - park.y) < 2.5 && boxesOverlap(box, { x: p.state.x, z: p.state.z, yaw: 0, halfL: 0.35, halfW: 0.35 })) return false;
     }
@@ -448,7 +463,7 @@ export class VehicleDamage {
         r.dirty = true;
       } else if (r.st === STAGE.gone) {
         if (!r.homed) r.homed = this.home(r, v);
-        if (r.homed && now >= r.until) { // back whole only on its parking place, and not before its time
+        if (r.homed && now >= r.until && this.free(r, v, now)) { // back whole only on its parking place, and not before its time
           this.mend(r, v);
           this.recs.delete(key);
           this.tell({ ...r, pct: 100, st: STAGE.whole }, v);
