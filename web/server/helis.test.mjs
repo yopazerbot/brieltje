@@ -8,6 +8,7 @@ import { makeTerrain } from '../shared/terrain.mjs';
 import { heliFields, readHeli } from '../shared/wire.mjs';
 import { Game, HELI_REFUSED } from './game.mjs';
 import { HELI_DOWN, HELI_SPEED, HELI_TILT, HELI_TURN, HELI_UP, IDLE_MS, IN_THE_WAY_MS, PILOTLESS_MS } from './helis.mjs';
+import { MESSAGE_TYPES } from './messages.mjs';
 import { aimFor } from './testAim.mjs';
 
 // The helicopters in the shared house (server/helis.mjs): the server owns the machines and their four seats, holds
@@ -19,7 +20,6 @@ const DATA = JSON.parse(readFileSync(new URL('../shared/heli.json', import.meta.
 const BOUNDS = JSON.parse(readFileSync(new URL('../shared/bounds.json', import.meta.url), 'utf8'));
 const TERRAIN = makeTerrain(JSON.parse(readFileSync(new URL('../shared/terrain.json', import.meta.url), 'utf8')));
 const SPAWNS = JSON.parse(readFileSync(new URL('../shared/spawns.json', import.meta.url), 'utf8'));
-const GAME_SRC = readFileSync(new URL('./game.mjs', import.meta.url), 'utf8');
 const RUN_SPEED = 1.4 * 2.5 * 1.3; // m/s across on foot (game.mjs)
 const ID = DATA.machines[0].id;
 const PARK = DATA.machines[0].park;
@@ -674,9 +674,7 @@ test('aboard is out of every fight: no hit lands on or comes from a seat, a blas
 });
 
 test('every type Game.handle reads is sorted: refused from a seat or let through', () => {
-  const start = GAME_SRC.indexOf('  handle(name, player, raw) {');
-  const end = GAME_SRC.indexOf('\n  }\n', start);
-  const types = new Set([...GAME_SRC.slice(start, end).matchAll(/m\.t === '([a-z]+)'/g)].map((x) => x[1]));
+  const types = new Set(MESSAGE_TYPES); // the one list handle goes by (server/messages.mjs; its test holds it to what handle reads)
   assert.ok(types.size > 40, `${types.size} types`);
   for (const t of types) assert.ok(HELI_REFUSED.has(t) !== ALLOWED.includes(t), `${t}: in exactly one list`);
   for (const t of HELI_REFUSED) assert.equal(ALLOWED.includes(t), false, t);

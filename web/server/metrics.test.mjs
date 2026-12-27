@@ -4,11 +4,11 @@
 // scrapes costs one build of the text. Run: node --test server/metrics.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { Agent, request } from 'node:http';
 import { Game } from './game.mjs';
 import { Rooms } from './rooms.mjs';
 import { LinkQuality } from './linkQuality.mjs';
+import { MESSAGE_TYPES as HANDLED } from './messages.mjs';
 import { CLOSES, CONTENT_TYPE, GC_KINDS, HIT_ON, HIT_RESULTS, KINDS, MESSAGE_TYPES, Metrics, metricsAddress, metricsServer, PHASES, PLACES, startMetrics, STATUS, VEHICLES } from './metrics.mjs';
 
 const BUCKETS = ['0.001', '0.002', '0.005', '0.01', '0.02', '0.03', '0.04', '0.05', '0.075', '0.1', '0.25', '+Inf'];
@@ -105,10 +105,8 @@ function fakeAuth() {
 
 const HOSTILE = ['x"}\nevil_metric{a="1', 'back\\slash', 'alice@example.org', '198.51.100.23', 'zoë'];
 
-test('the type list is the server\'s own: every message type game.mjs handles, and no other', () => {
-  const source = readFileSync(new URL('./game.mjs', import.meta.url), 'utf8');
-  const handled = new Set([...source.matchAll(/m\.t === '([a-z0-9_]+)'/g)].map((m) => m[1]));
-  assert.deepEqual([...MESSAGE_TYPES].sort(), [...handled].sort());
+test('the type list is the server\'s own, the one its handler goes by (server/messages.mjs, whose test holds it to what the handler reads)', () => {
+  assert.equal(MESSAGE_TYPES, HANDLED);
 });
 
 test('the text is well formed, every sample finite, every label from its list, no player\'s name or address in it', () => {

@@ -18,15 +18,9 @@
 
 import { createServer } from 'node:http';
 import { constants, monitorEventLoopDelay, performance, PerformanceObserver } from 'node:perf_hooks';
+import { MESSAGE_TYPES } from './messages.mjs';
 
-/** The messages the game handles (server/game.mjs handle: `m.t === '...'`); anything else a page sends is 'other'. */
-export const MESSAGE_TYPES = [
-  'asup', 'bauble', 'bell', 'bike', 'boom', 'candle', 'car', 'cat', 'chat', 'chute', 'claymore', 'clown', 'clownhit', 'coin', 'crack', 'dent',
-  'door', 'furn', 'gl', 'glass', 'heli', 'hit', 'horse', 'jumps', 'kick', 'kickball', 'look', 'mode', 'mood', 'moodskip', 'moodspeed',
-  'nade', 'newround', 'pickup', 'placement', 'pong', 'rally', 'ram', 'repair', 'revive', 'rocket', 'rope', 'rules', 'shot', 'smash',
-  'spawn', 'sphit', 'stakes', 'state', 'tag', 'team', 'teamstart', 'tesla', 'toy', 'travel', 'treat', 'turret', 'unstuck', 'vhit', 'vil', 'whistle', 'zbuy',
-  'zhit', 'zitem', 'zpop', 'zwave',
-];
+export { MESSAGE_TYPES }; // the messages the game handles; anything else a page sends is 'other'
 /** Where a game is: the open world (the house), a players' Zombies room, one of the Zombies duel's two rooms. */
 export const PLACES = ['house', 'room', 'duel'];
 /** The games (server/modes.mjs KINDS; Attack and defend is Steal the flag's kind with its own place). */

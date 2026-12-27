@@ -4,6 +4,7 @@ import test from 'node:test';
 import { HOMES, homeAt } from '../shared/homes.mjs';
 import { Game } from './game.mjs';
 import { SEAT_ALLOWED, SEAT_REFUSED } from './carSeats.mjs';
+import { MESSAGE_TYPES } from './messages.mjs';
 import { aimFor } from './testAim.mjs';
 
 // The cars' seats (server/carSeats.mjs): a passenger is where the car is, whatever their page says; the driver's step
@@ -11,7 +12,6 @@ import { aimFor } from './testAim.mjs';
 // walking's budgets; nothing is taken, collected, tagged or hurt from a car's seat or a bike's saddle; hits and blasts
 // agree (nobody in a car or on a bike is hurt by either). Each forged message below must change nothing it may not.
 
-const GAME_SRC = readFileSync(new URL('./game.mjs', import.meta.url), 'utf8');
 const PICKUPS = JSON.parse(readFileSync(new URL('../shared/pickups.json', import.meta.url), 'utf8'));
 const RUN_SPEED = 1.4 * 2.5 * 1.3; // m/s across on foot (game.mjs)
 const MAX_SPEED = 16; // m/s up or down on foot (game.mjs)
@@ -397,9 +397,7 @@ test('the gnomes: a passenger carried over one finds nothing; the driver finds i
 });
 
 test('every type Game.handle reads is sorted: refused from a seat or let through', () => {
-  const start = GAME_SRC.indexOf('  handle(name, player, raw) {');
-  const end = GAME_SRC.indexOf('\n  }\n', start);
-  const types = new Set([...GAME_SRC.slice(start, end).matchAll(/m\.t === '([a-z]+)'/g)].map((x) => x[1]));
+  const types = new Set(MESSAGE_TYPES); // the one list handle goes by (server/messages.mjs; its test holds it to what handle reads)
   assert.ok(types.size > 40, `${types.size} types`);
   for (const t of types) assert.ok(SEAT_REFUSED.has(t) !== SEAT_ALLOWED.includes(t), `${t}: in exactly one list`);
   for (const t of SEAT_REFUSED) assert.equal(SEAT_ALLOWED.includes(t), false, t);

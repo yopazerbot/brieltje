@@ -86,6 +86,7 @@ import { paneSpots, paneWithin } from './paneReach.mjs';
 import { doorSpots, doorWithin } from './doorReach.mjs';
 import { setBounded } from './bounded.mjs';
 import { cutOff } from './cutOff.mjs';
+import { MESSAGE_TYPES } from './messages.mjs';
 import { HELI_DOWN, HELI_SPEED, Helis } from './helis.mjs';
 import { VehicleDamage } from './vehicleDamage.mjs';
 import { Host } from './host.mjs';
@@ -543,6 +544,8 @@ const HELD_REFUSED = new Set(['zhit', 'clownhit', 'cat', 'pickup', 'zitem', 'zbu
  */
 export const HELI_REFUSED = new Set(['hit', 'rocket', 'nade', 'boom', 'shot', 'crack', 'bauble', 'vil', 'cat', 'clownhit', 'zhit', 'zpop', 'zitem', 'zbuy', 'revive', 'pickup', 'coin', 'tag', 'kickball',
   'glass', 'door', 'furn', 'tesla', 'clown', 'claymore', 'turret', 'stakes', 'placement', 'car', 'dent', 'smash', 'ram', 'horse', 'bike', 'bell', 'candle', 'rope', 'spawn', 'chute', 'unstuck', 'vhit', 'asup', 'sphit', 'gl', 'whistle', 'toy', 'treat', 'jumps']);
+
+const KNOWN_MESSAGES = new Set(MESSAGE_TYPES);
 
 /** The ids a `door` message may carry: the house data's and the end house's door ids (letters, digits, dots and dashes), at most 40 characters. */
 export const DOOR_ID = /^[A-Za-z0-9.-]{1,40}$/;
@@ -1267,6 +1270,7 @@ export class Game {
     if (!m || typeof m !== 'object') return;
     if (m.t === 'state' ? ++player.states > 30 : ++player.others > 40) return metrics.drop();
     metrics.message(m.t); // by type, from the server's own list (server/metrics.mjs)
+    if (!KNOWN_MESSAGES.has(m.t)) return; // the one list (server/messages.mjs)
     if ((this.modes.noShooting || this.lan?.holds(player) || this.police?.holds(player)) && ['hit', 'vhit', 'rocket', 'nade', 'boom', 'shot', 'crack', 'glass', 'bauble', 'vil', 'sphit', 'gl', 'zpop'].includes(m.t)) return; // no fighting during a party game or a freeze
     // Held by the host's freeze or in cuffs: nothing hit, taken, bought, placed or tagged either, and no help up begun (letting go is heard).
     if ((HELD_REFUSED.has(m.t) || (m.t === 'revive' && m.on === true)) && (this.lan?.holds(player) || this.police?.holds(player))) return;
