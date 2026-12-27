@@ -1,0 +1,71 @@
+// A player's figure made again (another team, another look, a model that came in): it stays the same player. What the
+// server says only once is still known, and what was under way goes on. (27 Dec 2026: who had gone into a locked home was
+// told of once, `away`; the figure made again as a team game began stood outside it, drawn, on the map and to be hit.)
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import '../../../tools/dev/pose_compare.mjs'; // the game's modules in node
+
+globalThis.localStorage ??= { getItem: () => null, setItem() {} };
+const THREE = await import('three');
+const { bodyReady } = await import('./swat.ts');
+const { gunsReady } = await import('../weapon.ts');
+const { Avatars } = await import('./avatars.ts');
+const { netClock } = await import('./track.ts');
+assert.ok((await bodyReady(0)) && (await gunsReady), 'the models are in');
+
+/** A page with one other player in it, 20 states a second; `play` runs so many of them. */
+async function page(t) {
+  let clock = 5000, n = 0;
+  performance.now = () => clock;
+  t.after(() => delete performance.now);
+  const all = new Avatars(), heard = [];
+  await new Promise((r) => setImmediate(r)); // "the models are in", said to a new page
+  all.onHands = (_at, what) => heard.push(what);
+  all.add('kid', '#f2b33d');
+  const eye = new THREE.Vector3(0, 1.6, 5);
+  const tick = (times, more, told = true) => {
+    for (let i = 0; i < times; i++, clock += 50) {
+      netClock.tick(clock, clock);
+      if (told) all.receive([{ name: 'kid', x: 0.1 * n++, y: 0, z: 0, yaw: 0, pitch: 0, fy: null, age: 0, warp: 0, armed: true, alive: true, safe: false, w: 'rifle', c: false, flying: false, d: 0, aim: false, rl: false, gs: 0, tr: 0, chute: false, ...more }], clock, 'me');
+      netClock.frame(clock);
+      all.tick(0.05, eye);
+    }
+  };
+  const kid = () => all.avatars.get('kid');
+  const again = () => {
+    const was = kid().body;
+    all.setTeams({ kid: 'blue' });
+    tick(1, {}, false);
+    assert.notEqual(kid().body, was, 'the figure is another one');
+  };
+  return { all, kid, heard, tick, again, seen: () => [kid().root.visible, all.canBeHit('kid'), all.blips().length] };
+}
+
+test('gone into a locked home, a player stays out of sight when the figure is made again', async (t) => {
+  const { all, tick, again, seen } = await page(t);
+  tick(10);
+  assert.deepEqual(seen(), [true, true, 1], 'outside: drawn, to be hit, on the map');
+  all.outOfSight(['kid']);
+  tick(2, {}, false);
+  assert.deepEqual(seen(), [false, false, 0]);
+  again();
+  tick(3, {}, false);
+  assert.deepEqual(seen(), [false, false, 0], 'still inside');
+  tick(3);
+  assert.deepEqual(seen(), [true, true, 1], 'out again');
+});
+
+test('a reload and the pace they go at are those of before', async (t) => {
+  const { all, kid, heard, tick } = await page(t);
+  tick(10);
+  tick(10, { rl: true });
+  const { reloadAt, speed } = kid();
+  assert.ok(reloadAt > 0 && speed > 1.5, `${reloadAt}, ${speed}`);
+  const was = kid().body;
+  all.setTeams({ kid: 'blue' });
+  tick(1, { rl: true });
+  assert.notEqual(kid().body, was, 'the figure is another one');
+  assert.equal(kid().reloadAt, reloadAt, 'the reload goes on from where it was');
+  assert.deepEqual(heard, ['reload'], 'and is heard once');
+  assert.ok(kid().speed > 1.5, `${kid().speed.toFixed(2)} m/s: no start from a stand`);
+});

@@ -841,7 +841,10 @@ export class Avatars {
     this.remove(name);
     this.add(name, color);
     const b = this.avatars.get(name)!;
-    Object.assign(b, { track: a.track, guest: a.guest, latest: a.latest, killed: a.killed, hiddenWarp: a.hiddenWarp, hiddenAt: a.hiddenAt, ride: a.ride });
+    // All that is known of them goes along, but what belongs to the old figure. (Named one by one, `away` was forgotten: the
+    // server says so once, and who had gone into a locked home stood outside it again, to be seen and hit.)
+    const { body, color: was, root, tag, role, marks, glint, ...theirs } = a;
+    Object.assign(b, theirs);
     b.root.visible = a.root.visible;
     if (b.guest) this.spare(b);
     this.setRole(name, a.role);
@@ -910,6 +913,7 @@ export class Avatars {
       if (!a) continue;
       // The server moved them (respawn, portal), or they come back in sight: jump there instead of sliding across the map.
       const warped = (!!a.latest && s.warp !== a.latest.warp) || !!a.away;
+      if (a.away) a.body.afresh?.(); // not posed meanwhile: a throw as they went in isn't finished as they come out
       a.away = false;
       a.track.push(st - s.age, [s.x, s.y, s.z, s.yaw, s.pitch, s.fy ?? s.yaw], s, warped);
       if (warped) a.killed = false; // back in the game
