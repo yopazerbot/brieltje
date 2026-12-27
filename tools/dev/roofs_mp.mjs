@@ -193,7 +193,8 @@ try {
   let hung = 0;
   worst = await follow(async () => {
     await hold(climber, { moveY: 1 });
-    for (let i = 0; i < 16; i++) {
+    // 16 looks take it down; a page that draws slowly plays slower than the clock and needs more.
+    for (let i = 0; i < 60 && (i < 16 || (await own()).on); i++) {
       await climber.sleep(280);
       hung = Math.max(hung, (await seen())?.cable ?? 0);
       if (i === 9) await shot('cable');
