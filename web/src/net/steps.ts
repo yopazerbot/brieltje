@@ -20,3 +20,19 @@ export function runSteps(what: string, steps: readonly Step[], tell: (what: stri
   }
   return failed;
 }
+
+/**
+ * The same for what runs with every picture (main.ts: what moves round you). The list is made once, and running it makes
+ * nothing; a step that throws is told once a visit (tellFault) and tried again with the next picture.
+ */
+export function everyPicture(what: string, steps: readonly Step[], tell: (what: string, err: unknown) => void = tellFault): () => void {
+  return () => {
+    for (let i = 0; i < steps.length; i++) {
+      try {
+        steps[i][1]();
+      } catch (err) {
+        tell(`${what}: ${steps[i][0]} failed`, err);
+      }
+    }
+  };
+}

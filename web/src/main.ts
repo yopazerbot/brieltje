@@ -122,7 +122,7 @@ import { soak } from '../shared/hearts.mjs';
 import { HARDCORE } from '../shared/hardcore.mjs';
 import { HeartHunt } from './hearts';
 import { netClock } from './net/track';
-import { runSteps } from './net/steps';
+import { everyPicture, runSteps } from './net/steps';
 import { HeardSteps } from './net/heardSteps';
 import { linkMode } from './net/linkMode';
 import { PROTO, readBike, readBrute, readCar, readHeli, readHorse, readPlayer, readZombie, type Tick } from '../shared/wire.mjs';
@@ -5244,6 +5244,363 @@ let last = performance.now();
 let devHold: Partial<typeof NO_INPUT> | null = null;
 /** While the world loads nothing of it is drawn (see `warm.draw` below): it is kept up to date so often (ms), not every frame, which took a tenth of the loading's time. */
 const BEHIND_MS = 250;
+/**
+ * What moves round you, with every picture, in this order: the traffic, the people, the weather, the sounds, the maps, up to
+ * the shadow the picture is drawn with. Each is a step of its own (net/steps.ts everyPicture): one that breaks is told once
+ * by its name, the others go on and the picture is drawn. When they were one piece, whatever broke left the last picture
+ * standing while you walked on. What a step hands to a later one stands at the top; a step that breaks leaves it as it was.
+ */
+const roundYou = (() => {
+  let dt = 0, now = 0, took = 0, frame = NO_INPUT;
+  let mySeat: Parameters<typeof carPeople.update>[2] = null; // you in a car's seat, or on the way in or out
+  let cabin = false; // you look out of its cabin
+  let onFoot = false;
+  let foughtOver = false;
+  const run = everyPicture('round you', [
+    ["the others' clock", () => netClock.frame(now)], // the time the others are drawn at (net/track.ts)
+    // The traffic stops for people and for cars someone drives, never for a parked car (Yoshi: a Tesla on the drive held it up);
+    // one of the village's own left in the middle of its lane does hold it up.
+    ['the street cars', () => streetRide.step(dt, alone(), player.x, player.z)],
+    ['the road', () => {
+      roadLife.update(dt, camera.position, [...avatars.obstacles(), { x: player.x, z: player.z, r: 0.35 }, ...villagers.obstacles(), ...helis.standing()], [
+        ...cars.filter((c) => (driving && c === car) || !!c.driver),
+        ...cars.filter((c) => isStreet(c) && !c.driver && c !== car).map((c) => ({ x: c.x, z: c.z, yaw: c.yaw, spec: c.spec, empty: true })),
+      ]);
+    }],
+    ['car crashes', () => carCrashes.update(dt)], // the cars that slide after a knock
+    ['taking a car', () => jacks.update(dt, camera.position)], // a car being taken, and the village's drivers at their wheels (world/carJack.ts)
+    ['the cars', () => { for (const c of cars) c.update(dt, driving && c === car, camera.position); }],
+    ['taking a car, filmed', () => jacks.shoot(dt, camera)],
+    ['getting in and out', () => {
+      if (boardIn.t < boardS()) boardIn.t += dt;
+      if (leftCar && ((leftCar.t += dt) >= (leftCar.car.rig ? QUAD_BOARD_S : BOARD_S) || driving || riding || !combat.alive || Math.hypot(player.x - leftCar.x, player.z - leftCar.z) > 0.6)) leftCar = null; // walked off: on your feet at once
+      mySeat = (driving || riding) && !jacks.mine(car)
+        ? { car, passenger: riding, board: { w: boardIn.t / boardS(), from: boardIn.from } }
+        : leftCar ? { car: leftCar.car, passenger: leftCar.passenger, board: { w: 1 - leftCar.t / (leftCar.car.rig ? QUAD_BOARD_S : BOARD_S), from: _leftFrom.set(player.x, player.feet, player.z) } } : null;
+    }],
+    ['the cockpit', () => {
+      const astride = (driving || riding) && !!car.rig; // on a quad
+      if ((!driving && !riding) || astride) cockpit?.leave();
+      else if (cockpit?.on && boardIn.t >= BOARD_S && !jacks.mine(car)) cockpit.place(camera, dt, riding, camWeight.shake); // your eyes in the cabin, as it is drawn now
+      cabin = astride ? quadPeople.eyes && boardIn.t >= QUAD_BOARD_S : !!cockpit?.on && boardIn.t >= BOARD_S;
+    }],
+    ['the sound of your hands', () => prepare()], // what your hands and body sound like, one of them a frame (handlingSound.ts)
+    ['the view gliding', () => {
+      viewGlide.step(camera, dt, !combat.alive || watching || seat || watch || player.chute !== null || dropView.outside ? '' : driving || riding ? (cabin ? '' : 'car')
+        : helis.aboard ? 'heli' : horses.mounted >= 0 || horseCall.behind >= 0 ? 'horse' : bikes.mounted ? 'bike' : 'foot', sway.by > 0, (a, b) => world.clearance(a, b, '*') >= 1); // walls only: no car, bike or machine is in its way
+    }],
+    ["the quads' riders", () => quadPeople.update(dt, cars, mySeat, myColour(), camera)],
+    ["the cars' people", () => carPeople.update(dt, cars, mySeat, myColour(), camera)], // seated as the cars are drawn, or on the way in or out
+    ['the helicopters', () => helis.update(dt, camera, !menu.open && combat.alive)], // the helicopters and, flying, their instruments
+    ['the motion blur', () => motionBlur.follow(dt, rideFrame(driving || riding ? car : null, helis.heli), () => ridesNear(camera.position, cars, car, roadLife.traffic))],
+    ['the downwash', () => rotorWash.update(dt, helis.machines, camera.position, !phone && quality !== 'low')], // their downwash (world/rotorWash.ts): on Low and phones the dust only
+    ["the helicopters' people", () => heliPeople.update(dt, helis.machines, helis.heli ? { heli: helis.heli, seat: helis.seat ?? 0 } : null, myColour(), camera)], // seated as the machines are drawn
+    ['damage to vehicles', () => vehicleWear.update(dt, camera.position, driving || riding ? { k: 'car', id: car.id } : helis.heli ? { k: 'heli', id: helis.heli.spec.id } : null)], // smoke, fire, wrecks, your vehicle's health
+    ['the speedometer', () => {
+      const cycling = driving || riding ? null : bikes.ridden;
+      speedometer.update(!menu.open && combat.alive ? (driving || riding ? car.speed : cycling?.speed ?? null) : null, cycling ? BIKES_DATA.maxSpeed : car.spec.maxSpeed);
+    }],
+    ["the horse's breath", () => horseBreath.update(!menu.open && horses.mounted >= 0 ? { breath: horses.stamina, winded: horses.winded } : null)], // the gallop's breath (ui/horseBreath.ts)
+    ['the gallop', () => {
+      horseFeel.low = phone || quality === 'low';
+      horseFeel.update(dt, horses.ridden?.speed ?? null); // the wind in your ears at a gallop
+    }],
+    ['your health', () => combat.tick(dt)],
+    ['the ears', () => sound.listen(camera)],
+    ['the echo', () => roomSound.update(dt, inside, player.ground.name, camera.position)],
+    ['the blood', () => {
+      const bloody = !!partTwo.blood?.step(dt, games.view.blood, paintball.on, settings.value.showBlood); // never with the paint look, nor for who has it off
+      weapon.onFlesh = bloody ? fleshHit : null;
+      zombies.bloody(bloody);
+    }],
+    ['the weather', () => weather.update(dt, camera.position, inside, cabin)], // the rain round the eye (stopping at roofs), the wind, the street lamps
+    ['tracks in the snow', () => { if (mood.snowing || mood.snow > 0) snowTracks(groundShade, renderer, feetAtMarket); }], // where wheels and a crowd go, the snow stays off
+    ['prints in the snow', () => snowPrints.update(dt)], // and where feet and wheels went, they left a print
+    ['the church café', () => keetLife.update(dt, camera.position, mood.night, !phone && quality !== 'low')], // the church café's two lights, its terrace (world/keet.ts)
+    ['the cafés', () => { for (const c of cafes) c.update(dt, camera.position, mood.night, !phone && quality !== 'low', indoorLight); }], // the three cafés' rooms (world/cafeRooms.ts)
+    ['the LAN party', () => lan?.update(dt, camera.position, driving || riding || horses.mounted >= 0 ? null : lanEye.set(player.x, player.feet + (toys?.rest.sitting ? 1.2 : 1.6), player.z), mood.night, !phone && quality !== 'low', hallShut())], // the LAN party in the hall (world/lanParty.ts)
+    ['the church', () => church?.update(dt, camera, mood.night, !phone && quality !== 'low', indoorLight)], // the church's (world/churchRooms.ts)
+    ['the homes', () => insides.update(camera.position, mood.night, !phone && quality !== 'low', indoorLight, camera.getWorldDirection(villagerLook))], // the homes' rooms with their light (world/homeRooms.ts)
+    ["the corners' shade", () => {
+      ao.soften(cafes.some((c) => c.inside) || church?.inside ? 0.45 : insides.inRooms ? 0.12 : 1, dt); // a home's own light has its corners in it: on top of that this drew steps along the ceilings
+      ao.spare(insides.lookedInto); // nor any in the lit rooms you look into from outside
+    }],
+    ['the sun indoors', () => sunShadow.inside(insides.inRooms, player.x, player.z)],
+    ['lights at night', () => {
+      setWindowNight(mood.night); // lights in about half of the village's rooms at night (world/windows.ts)
+      curtainNight.value = mood.night * powerLeft.value; // and behind the curtains of the homes that are locked here (world/curtains.ts)
+      setTeamGlow(mood.night); // a team game's marks on the figures catch light at night (net/swat.ts)
+    }],
+    ['the lit trees', () => uplights.update(mood.night * powerLeft.value, camera.position)], // home 4's trees lit from below at night (world/uplights.ts)
+    ['the fine pieces', () => { for (const f of fineParts) f.update(camera.position, mood.night * powerLeft.value, !phone && quality !== 'low', now); }],
+    ['the lit church', () => churchLights.update(mood.night * powerLeft.value)], // the church floodlit, with the street lamps (world/churchLights.ts)
+    ['the turning zoomed in', () => { player.lookScale = camera.fov / weapon.baseFov; }], // slower turning while zoomed in (not faster for the car's wider view)
+    ['the glass', () => glass.update(dt)],
+    ['the baubles', () => baubles.update(dt)],
+    // The curtains follow the locks and the panes that come later (a door's glass, the end house): looked at every second and a half.
+    ['the curtains', () => {
+      if (now - curtainsAt > 1500) {
+        curtainsAt = now;
+        curtains.sync();
+      }
+    }],
+    ['the furniture', () => furnishing.update(dt, camera.position)],
+    ['the splashes', () => {
+      effects.particles.budget = quality === 'low' ? 0.5 : quality === 'medium' ? 0.75 : 1; // big smoke puffs are many pixels each
+      // Splashes: rings round you afloat, spray from the wheels of a car through a ford (world/splashes.ts).
+      effects.splashes.swim(player.x, player.z, player.water, dt);
+      for (const c of cars) {
+        if (!c.ready || Math.hypot(c.x - camera.position.x, c.z - camera.position.z) >= 80) continue;
+        effects.splashes.wheels(c.id, c.x, c.z, c.y, c.yaw, c.spec.length / 2, c.spec.width / 2, dt);
+        tyreSpray.wheels(c.id, c.x, c.z, c.y, c.yaw, c.spec.length / 2, c.spec.width / 2, dt); // and spray in the rain (world/tyreSpray.ts)
+      }
+      for (const k of bikes.riders()) {
+        effects.splashes.wheels(`bike-${k.id}`, k.x, k.z, k.y, k.yaw, 0.55, 0.12, dt); // yours and the others' bikes through a ditch
+        tyreSpray.wheels(`bike-${k.id}`, k.x, k.z, k.y, k.yaw, 0.85, 0.1, dt, true);
+      }
+    }],
+    ['the effects', () => effects.update(dt)],
+    ['the grenades', () => grenades.update(dt)],
+    ['the guns lying about', () => pickups.update(dt, alone())],
+    ['the market stall', () => marketStall.update(dt)],
+    ['the rewards', () => rewards.update(dt, camera.position)],
+    ['placing', () => {
+      const placing = !menu.open && combat.alive && (games.zombies || games.traps)
+        ? holdT > 0 ? 'claymore' : stakeT > 0 ? 'stakes' : useT > 0 ? 'turret' : null
+        : null;
+      const placeAt = placing ? spotAhead(placing === 'stakes' ? 1.3 : placing === 'turret' ? 1 : .9) : null;
+      let placeOK = !!placeAt;
+      if (placing && placeAt) {
+        if (solo) {
+          placementResult = { id: 0, ...solo.loot.preview(placing, SOLO_ME, { x: player.x, y: player.feet, z: player.z }, { ...placeAt, yaw: player.yaw }, performance.now()) };
+        } else if (net.connected) {
+          const changed = !placementPoint || placementPoint.kind !== placing || Math.hypot(placeAt.x - placementPoint.x, placeAt.z - placementPoint.z) > .08 || Math.abs(player.yaw - placementPoint.yaw) > .08;
+          if (changed) placementResult = null;
+          if (performance.now() - placementSent > 180) {
+            placementPoint = { ...placeAt, kind: placing, yaw: player.yaw };
+            placementSent = performance.now();
+            net.send({ t: 'placement', id: ++placementRequest, kind: placing, ...placeAt, yaw: player.yaw });
+          }
+        }
+        placeOK = placeOK && !!placementResult?.ok;
+      } else {
+        placementResult = null;
+        placementPoint = null;
+      }
+      tactics.placement(placing, placeAt, player.yaw, placeOK, placementResult?.why,
+        placementResult?.a !== undefined && placementResult?.b !== undefined ? [placementResult.a, placementResult.b] : undefined);
+    }],
+    ["the teammates' marks", () => {
+      const cooperative = games.zombies || games.view.kind === 'teams' || games.view.kind === 'flag';
+      const teammates: { name: string; x: number; y: number; z: number; color?: string; down?: boolean; thing?: boolean }[] = cooperative && !games.hideOthers && !games.hardcore ? avatars.marks().filter((p) => games.zombies || games.friend(p.name))
+        .map((p) => ({ ...p, y: avatars.position(p.name)?.y ?? player.feet })) : [];
+      teammates.unshift(...downedMates().map((p) => ({ ...p, y: p.y - 1.2, down: true }))); // over someone lying
+      if (games.zombies && games.view.phase === 'break') {
+        for (const [, kind, x, y, z] of games.view.zombies?.items ?? []) {
+          if (Math.hypot(x - player.x, z - player.z) < 45) teammates.push({ name: kind === 'claymore' ? mineName() : t(kind === 'nades' && paintball.on ? 'loot.nadesPaint' : kind === 'rifle' && paintball.on ? 'paint.rifle' : kind === 'laser' && paintball.on ? 'paint.laser' : LOOT_LABELS[kind]), x, y: y - 1.2, z, color: '', thing: true });
+        }
+      }
+      // A team game: fewer, nearer names, and a teammate carrying a flag always (ui/tactics.ts).
+      const carried = games.flagOn ? [games.view.flag?.flags.blue, games.view.flag?.flags.red].find((f) => f?.at === 'carried' && !!f.by && games.friend(f.by))?.by ?? null : null;
+      tactics.update(camera, !menu.open && combat.alive && cooperative, teammates, net.connected, cooperative && !games.zombies ? { carrier: carried } : null);
+    }],
+    ['the cats', () => cats.update(dt, camera.position, mood.night, !phone && quality !== 'low')], // in their fur near you, on Medium and up
+    ["the gardens' life", () => life.update(dt, camera.position)],
+    ['the chimneys by the church', () => villageSmoke?.follow(dt, camera.position, !phone && quality !== 'low')],
+    ['the chimneys', () => stoves?.follow(dt, camera.position, quality !== 'low')],
+    // Alone, the strongmen fight here, going for you when you fight (in multiplayer the server runs them).
+    ['the police', () => police.tick(dt)], // alone, the officers (world/police.ts); nothing before a misdeed
+    ['the strongmen alone', () => { if (alone()) clowns.stepAlone(dt, combat.alive && weapon.enabled && !driving && !riding && !helis.aboard && !games.peaceful ? { x: player.x, y: player.feet, z: player.z } : null); }],
+    ['the clowns', () => clowns.update(camera.position)],
+    ['the Brook Spirit', () => {
+      const afoot = !driving && !riding && !helis.aboard && horses.mounted < 0 && !bikes.mounted && !player.flying && player.chute === null;
+      spiritFight.update(dt, camera, { x: player.x, feet: player.feet, z: player.z, fighter: combat.alive && weapon.enabled && afoot && !games.peaceful, armed: weapon.enabled, flying: player.flying, connected: !alone(), game: games.active || !!solo, control: menu.mode ?? 'kbm', low: phone || quality === 'low' });
+    }],
+    ['the light of a blast', () => {
+      if (rewards.view) blastLight.hold(rewards.view.fireAt, rewards.view.fire(camera.position)); // the turrets' fire
+      blastLight.update(dt); // after the creature, whose lamp it borrows
+    }],
+    // The Zombies game: alone its horde steps here; together the server's ticks move them. Then they're drawn.
+    ['the horde alone', () => { if (alone()) soloTick(dt); }],
+    ['the zombies', () => zombies.update(dt, camera.position)],
+    ['the football ground', () => {
+      if (!noFootball) {
+        fcGround.update(dt, camera.position);
+        weather.lamps.flood(fcGround.pitchAt, fcGround.flood); // those on the pitch stand in the floodlights too
+        fcLife.update(dt, camera.position, driving || riding || horses.mounted >= 0 ? null : { x: player.x, z: player.z, feet: player.feet }); // its figures are drawn with the villagers; they make room for you on foot
+      }
+    }],
+    ['the villagers', () => {
+      villagers.update(dt, camera.position, camera.getWorldDirection(villagerLook), driving || riding || horses.mounted >= 0 ? null : { x: player.x, z: player.z, feet: player.feet }, [
+        ...roadLife.traffic.cars,
+        ...cars.filter((c) => (driving && c === car) || !!c.driver).map((c) => ({ x: c.x, z: c.z, yaw: c.yaw, length: c.spec.length, width: c.spec.width })),
+      ]);
+    }],
+    ["the LAN party's end", () => lan?.end()],
+    ['the horses', () => horses.update(dt, camera.position, !phone && quality !== 'low' ? renderer : null)], // on Medium and up the finer horses (world/horseFine.ts)
+    // Your figure in the saddle while filmed from behind (world/horseCam.ts), where the horse is drawn this frame.
+    ['you on a horse', () => {
+      horseCam.pose(dt, horses.mySeat(), { yaw: camera.rotation.y, pitch: horses.look.pitch, armed: weapon.enabled && !games.peaceful, aim: false, weapon: weapon.current, eye: camera.position },
+        combat.alive && footCam.third ? stoodAt() : null);
+    }],
+    // Your figure on foot while filmed from behind (world/footCam.ts).
+    ['you on foot', () => {
+      const landing = dropView.outside && player.chute === null;
+      const offHorse = horses.mounted < 0 && horseCam.leaving;
+      footCam.waits = combat.alive && (bikes.leaving || offHorse || leftCar !== null || landing);
+      if (footCam.waits) footCam.standIn = landing ? ownFigure?.root ?? null : bikes.leaving ? bikes.rider : offHorse ? horseCam.rider : quadPeople.mine ?? carPeople.mine; // another figure of you, until yours takes over
+      footCam.pose(dt, camera, driving || riding || helis.aboard || horses.mounted >= 0 || horseCall.behind >= 0 || bikes.mounted || watching ? null : footNow(weapon.aimAmount > 0.5 || (frame.aimHeld && !menu.open)), dropView.outside || leftCar !== null || ((bikes.leaving || offHorse) && combat.alive));
+    }],
+    // The weight of the camera behind you, and what knocks the view (camWeight.ts). Behind the menu it waits.
+    ["the camera's weight", () => {
+      if (!menu.open) {
+        camWeight.strength = player.motion.strength;
+        // The road under what you ride (world/roadFeel.ts).
+        camWeight.road = driving || riding ? car.shakes : bikes.shakes;
+        const joint = driving || riding ? car.beat : bikes.beat;
+        if (joint) camWeight.joint(joint);
+        const afoot = !(driving || riding || helis.aboard || horses.mounted >= 0 || horseCall.behind >= 0 || bikes.mounted || watching || seat || watch) && player.chute === null && !dropView.outside;
+        filmed(afoot && footCam.behind > 0.5 && !toys?.filmsAll, player.x, player.feet, player.z);
+        camWeight.step(dt, afoot ? {
+          behind: footCam.behind, vx: player.velocity.x, vz: player.velocity.z, yaw: player.yaw, grounded: !player.flying && !player.water?.swimming && player.feet <= player.ground.y + 0.05,
+          hips: footCam.hips, aim: weapon.enabled ? weapon.aimAmount : 0, scoped: weapon.scoped, room: footCam.free,
+        } : null, !cockpit?.on);
+      }
+    }],
+    ['the bikes', () => bikes.update(dt, camera.position, bikes.leaving && combat.alive ? stoodAt() : null)],
+    ['Christmas', () => christmas.update(dt, seasonNow().christmas, camera, renderer.domElement.height, !phone && quality !== 'low')],
+    ['Sinterklaas', () => sinterklaas.update(dt, camera, driving || riding || horses.mounted >= 0 || bikes.mounted ? null : { x: player.x, z: player.z }, !menu.open, { w: window.innerWidth, h: window.innerHeight })],
+    ['Sint-Maarten', () => sintMaarten.update(dt, camera, driving || riding || horses.mounted >= 0 || bikes.mounted ? null : { x: player.x, z: player.z }, !menu.open, { w: window.innerWidth, h: window.innerHeight }, villagers)],
+    ['Santa', () => santa.update(dt, camera, driving || riding || horses.mounted >= 0 || bikes.mounted ? null : { x: player.x, z: player.z }, !menu.open, { w: window.innerWidth, h: window.innerHeight })],
+    ['the notice board', () => townBoard.update(camera.position)],
+    // The footballs: walked into on foot (alone here; together the server does it too, and leads).
+    ['the hearts', () => {
+      onFoot = combat.alive && !driving && !riding && !bikes.mounted && horses.mounted < 0 && !helis.aboard && !player.flying && player.chute === null;
+      hearts.update(dt, now, camera.position, weapon.enabled && (!menu.onStartScreen || warm.on), onFoot && !menu.onStartScreen);
+    }],
+    ['the jumping course', () => {
+      jumping.enabled = !games.active && !solo && !watching;
+      jumping.update(dt, camera.position, combat.alive ? horses.body(horses.mounted) : null, horses.riders());
+    }],
+    ['the goals', () => {
+      if (frame.speedStep > 0) goals.press(); // the controller's race button: the D-pad's right, free while playing (K and a tap: world/goals.ts)
+      goals.update(dt, camera, { x: player.x, z: player.z, feet: player.feet, yaw: player.yaw, by: driving ? (car.spec.quad ? 'quad' : 'car') : bikes.ridden ? (bikes.ridden.kind === 'mtb' ? 'mtb' : 'bike') : onFoot ? 'foot' : null, on: goals.group.visible && !menu.open && !trip && combat.alive && !player.flying && player.chute === null && !toys?.play.busy && !lan?.inside });
+    }],
+    ['the footballs', () => football.update(dt, camera.position, onFoot ? { x: player.x, z: player.z, feet: player.feet, name: me?.username ?? '' } : null, net.connected)],
+    // The others, after the horses and bikes: a rider sits in the saddle where it is drawn this frame.
+    ['the others', () => {
+      avatars.zoom = Math.tan(THREE.MathUtils.degToRad(camera.getEffectiveFOV()) / 2) / Math.tan(THREE.MathUtils.degToRad(weapon.baseFov) / 2); // a scope: the figures as near as they look
+      avatars.nameSight = games.team && (games.teamsOn || games.flagOn) ? foesNames : null;
+      if (avatars.nameSight) nameSight.turn(camera.position, now);
+      avatars.tick(dt, camera.position, driving || riding || horses.mounted >= 0 || bikes.mounted ? null : player);
+    }],
+    ['the grenades in hand', () => grenades.inHands()],
+    // Watching: the camera on the player followed, and this page's own player with them (the place name, the map, what loads).
+    ['watching', () => {
+      if (watching && watchView) {
+        watchView.beaten = games.zombies ? games.view.zombies?.beaten ?? {} : null;
+        const at = watchView.update(dt, camera, avatars, (n) => online.get(n) ?? '#fbf6ea', paintball.on || !!rules.paintball, (a, b) => world.clearance(a, b));
+        if (at) player.place(at.x, at.z, at.y, player.yaw, 0);
+      }
+    }],
+    ['horror night', () => partTwo.horror?.update(dt, camera, scene.fog instanceof THREE.FogExp2 ? scene.fog.density : 0, { x: player.x, y: player.feet, z: player.z, up: onFoot && weapon.enabled && !watching }, renderer.domElement.height)],
+    ['the sound of the slide', () => slideSound.update(player.slideSpeed)], // the whoosh down the play tower's slide
+    ['the sound of the drop', () => dropSound.update(dt, player.chute !== null, player.airSpeed, player.canopy, player.steer)],
+    ['your parachute', () => {
+      myChute.position.set(player.x, player.feet, player.z);
+      myChute.rotation.y = player.yaw;
+      parachutes.far = quality === 'low' ? 15 : 35;
+      // Your own figure while filmed from behind: its own animation first (as the others'), then the parachute poses it.
+      ownFigure = dropView.own(myColour(), player.chute !== null);
+      if (ownFigure?.root.visible) {
+        // Down, it walks the glide out (standing still its feet slid along).
+        const v = player.chute === null ? player.velocity : { x: 0, z: 0 }, sin = Math.sin(player.yaw), cos = Math.cos(player.yaw);
+        ownFigure.animate(dt, {
+          speed: Math.hypot(v.x, v.z), forward: -v.x * sin - v.z * cos, side: v.x * cos - v.z * sin, armed: false, alive: true, crouch: false, flying: false, pitch: 0, weapon: weapon.current,
+          yaw: player.yaw, air: player.air, vy: 0, seat: null, far: camera.position.distanceTo(myChute.position),
+        });
+      }
+      parachutes.fly('', myChute, ownFigure, myColour(), player.chute !== null, player.canopy !== null, player.air, dt, camera.position, player.canopy, dropView.outside);
+    }],
+    ['the parachutes put away', () => parachutes.sweep()],
+    ['the countryside', () => countryside?.update(dt, camera)],
+    ["the glass's mirror", () => { glassProbe.sparing = player.chute !== null || dropView.outside; }], // fewer reflections drawn while coming down
+    ['the portals', () => {
+      portals.aside = dropView.outside; // a drop onto a start place: its ring out of the picture
+      portals.shut = games.fenced || games.flagOn; // no travelling in a game: no rings
+      portals.update(dt, camera, renderer.domElement.height);
+    }],
+    ['the loose things', () => {
+      looseProps.low = phone || quality === 'low';
+      looseProps.update(dt, camera);
+    }],
+    ["the gardens' things", () => {
+      foughtOver = !!games.zombies || games.flagOn; // the swings and trampolines in public places give way
+      gardenProps.update(camera, phone || quality === 'low', foughtOver);
+    }],
+    ['the toys', () => toys?.update(dt, camera.position, quality === 'low', !games.zombies, foughtOver, Math.hypot(player.velocity.x, player.velocity.z))], // after the others' figures: who is on what
+    ['the roofs', () => roofs.update(dt, camera.position, quality === 'low', games.flagOn || games.teamsOn, foughtOver || games.teamsOn, player.motion.strength, footCam.outside, mood.night)],
+    ['the front gardens', () => frontPlants?.update(camera.position, quality === 'low')],
+    ['the school yard', () => schoolYard?.update(camera.position, quality === 'low')],
+    ["the minimap's marks", () => {
+      mapTimer += dt;
+      if (mapTimer > 0.05) {
+        mapTimer = 0;
+        const blips: Blip[] = [
+          ...(weapon.enabled ? pickups.blips() : []).map((b) => ({ ...b, color: '', kind: 'item' as const })),
+          ...(weapon.enabled ? rewards.blips() : []).map((b) => ({ ...b, kind: 'coin' as const })), // the Zombies game's rewards
+          ...(weapon.enabled ? hearts.marks(player.x, player.z) : []).map((b) => ({ ...b, color: '', kind: 'heart' as const })), // the hearts near you
+          ...cats.blips().map((b) => ({ ...b, color: '#e0a050', kind: 'cat' as const })),
+          ...clowns.blips().map((b) => ({ ...b, color: b.kind === 'strongman' ? '#d0782e' : '#12a3a0', kind: 'cat' as const })),
+          ...horses.blips().map((b) => ({ ...b, color: '#8a5a3a', kind: 'cat' as const })),
+          ...(games.hideOthers ? [] : avatars.blips(onMaps).map((b) => ({ ...b, kind: 'player' as const, near: mayShootMe(b.name) }))),
+          ...downedMates().map((b) => ({ ...b, color: '', kind: 'down' as const })),
+          ...games.coinSpots().map((c) => ({ ...c, color: '#f2c14e', kind: 'coin' as const })), // the hunt's coins left
+          ...zombies.blips().map((z) => ({ ...z, color: z.big ? '#5f9a45' : '#9cc478', kind: 'zombie' as const, near: !!partTwo.horror?.on })), // the Zombies game's, small dots; on horror night only what is close
+          ...stallOnMap().map((s) => ({ ...s, y: player.feet, color: '', kind: 'stall' as const })),
+          ...flagWorld.marks(flagCarrier).map((f) => ({ ...f, y: player.feet, kind: 'flag' as const })), // Steal the flag's, on every floor
+          ...flagRacks.marks(flagTeam()).map((r) => ({ ...r, y: player.feet, kind: 'rack' as const })), // your team's bazooka
+        ];
+        const shapes: Shape[] = [...furnishing.pieces.values()].filter((p) => !p.item.startsWith('rug')).map((p) => ({ ring: footprint(p), y: p.y }));
+        for (const c of cars) if (c.ready && !c.taken) shapes.push({ ring: c.footprint(), y: c.y, kind: 'ride' }); // gone: a wreck taken away (world/vehicleWear.ts)
+        for (const h of helis.machines) if (!h.taken) shapes.push({ ring: h.footprint(), y: h.s.y, kind: 'ride' });
+        shapes.unshift(...roadLife.traffic.outlines(player.x, player.z, 72).map((o) => ({ ...o, kind: 'car' as const })), ...christmas.outlines());
+        // The floor by the height above the ground there (the village stands 5 m higher than the plot).
+        // A waypoint from the big map is done when you reach it.
+        if (bigMap.waypoint && Math.hypot(bigMap.waypoint.x - player.x, bigMap.waypoint.z - player.z) < 6) bigMap.waypoint = bigMap.route = null;
+        if (bigMap.waypoint && (routeTimer += 0.05) > 0.5) updateRoute();
+        minimap.race = bigMap.race = goals.nav(); // a timed race's way along the roads (world/goals.ts)
+        minimap.facing = helis.heli ? helis.heli.s.yaw : driving || riding ? car.yaw : bikes.mounted ? bikes.ridden?.yaw ?? null : horses.mounted >= 0 ? (horses.ridden?.yaw ?? 0) + Math.PI : null; // your arrow: the way your car, bike or horse points
+        minimap.set(player.feet - (endHouse?.floorAt(player.x, player.z) ?? brickHouse?.floorAt(player.x, player.z) ?? friendsHouse?.floorAt(player.x, player.z) ?? home6House?.floorAt(player.x, player.z) ?? keet?.floorAt(player.x, player.z) ?? fromCafes((c) => c.floorAt(player.x, player.z)) ?? church?.floorAt(player.x, player.z) ?? terrain.height(player.x, player.z)), weapon.enabled ? blips : blips.filter((b) => b.kind !== 'item'), shapes, [...(rules.portals && !portals.shut ? portalMarks : []), ...helis.padMarks()], bigMap.waypoint, bigMap.route, inside);
+      }
+    }],
+    ['the minimap', () => { if (mapTimer === 0 || !phone) minimap.draw(player.x, player.feet, player.z, minimap.heading(camera)); }], // it turns with every picture
+    ['the horizon', () => {
+      horizon.position.x = camera.position.x;
+      horizon.position.z = camera.position.z;
+    }],
+    ['the track ahead', () => { if (Car.inPlay) trackAhead?.(camera.position.x, camera.position.z); }],
+    ['the tiles', () => tiles.update(dt, camera.position)],
+    ["the houses' small parts", () => houseDetail?.update(camera.position, quality !== 'low')],
+    ['the undergrowth', () => undergrowth.update(camera.position)],
+    ['the nursery', () => nursery.update(camera.position)],
+    ['the banks', () => bankPlants.update(camera.position)],
+    ['the pasture', () => pasture?.update(camera.position)],
+    ['the grass', () => { if (worldReady) grassTufts.update(renderer, scene, camera.position, performance.now() / 1000); }], // not while the world loads: its first images waited half a second for their shaders
+    ['the ground', () => groundDetail(camera.position)],
+    ['the home street', () => homeStreet.update(dt, camera.position)],
+    ["the ground's shade", () => groundShade.follow(camera.position)],
+    ["the sun's shadow", () => { if (!church?.still(camera.position)) placeShadow(); }],
+    ["the picture's size", () => { if (!menu.open && !reporting()) adaptQuality(took, now); }], // before drawing (see there); not behind a report either
+  ]);
+  return (step: number, at: number, since: number, input: typeof NO_INPUT): void => {
+    dt = step; // one by one: a list to take them from would be made anew with every picture
+    now = at;
+    took = since;
+    frame = input;
+    run();
+  };
+})();
 renderer.setAnimationLoop((now: number) => {
   if (menu.onStartScreen && !warm.on && !testing && !input.padName && now - last < BEHIND_MS) return;
   const took = (now - last) / 1000, dt = Math.min(took, 0.05), began = performance.now();
@@ -5971,279 +6328,7 @@ renderer.setAnimationLoop((now: number) => {
     indoorLight.update(dt, indoors, 1);
     gunIndoors(dt, indoors); // the guns mirror a room indoors, not the sky (world/gunSurface.ts)
   }
-  netClock.frame(now); // the time the others are drawn at (net/track.ts)
-  // The traffic stops for people and for cars someone drives, never for a parked car (Yoshi: a Tesla on the drive held it up);
-  // one of the village's own left in the middle of its lane does hold it up.
-  streetRide.step(dt, alone(), player.x, player.z);
-  roadLife.update(dt, camera.position, [...avatars.obstacles(), { x: player.x, z: player.z, r: 0.35 }, ...villagers.obstacles(), ...helis.standing()], [
-    ...cars.filter((c) => (driving && c === car) || !!c.driver),
-    ...cars.filter((c) => isStreet(c) && !c.driver && c !== car).map((c) => ({ x: c.x, z: c.z, yaw: c.yaw, spec: c.spec, empty: true })),
-  ]);
-  carCrashes.update(dt); // the cars that slide after a knock
-  jacks.update(dt, camera.position); // a car being taken, and the village's drivers at their wheels (world/carJack.ts)
-  for (const c of cars) c.update(dt, driving && c === car, camera.position);
-  jacks.shoot(dt, camera);
-  if (boardIn.t < boardS()) boardIn.t += dt;
-  if (leftCar && ((leftCar.t += dt) >= (leftCar.car.rig ? QUAD_BOARD_S : BOARD_S) || driving || riding || !combat.alive || Math.hypot(player.x - leftCar.x, player.z - leftCar.z) > 0.6)) leftCar = null; // walked off: on your feet at once
-  const mySeat = (driving || riding) && !jacks.mine(car)
-    ? { car, passenger: riding, board: { w: boardIn.t / boardS(), from: boardIn.from } }
-    : leftCar ? { car: leftCar.car, passenger: leftCar.passenger, board: { w: 1 - leftCar.t / (leftCar.car.rig ? QUAD_BOARD_S : BOARD_S), from: _leftFrom.set(player.x, player.feet, player.z) } } : null;
-  const astride = (driving || riding) && !!car.rig; // on a quad
-  if ((!driving && !riding) || astride) cockpit?.leave();
-  else if (cockpit?.on && boardIn.t >= BOARD_S && !jacks.mine(car)) cockpit.place(camera, dt, riding, camWeight.shake); // your eyes in the cabin, as it is drawn now
-  const cabin = astride ? quadPeople.eyes && boardIn.t >= QUAD_BOARD_S : !!cockpit?.on && boardIn.t >= BOARD_S;
-  prepare(); // what your hands and body sound like, one of them a frame (handlingSound.ts)
-  viewGlide.step(camera, dt, !combat.alive || watching || seat || watch || player.chute !== null || dropView.outside ? '' : driving || riding ? (cabin ? '' : 'car')
-    : helis.aboard ? 'heli' : horses.mounted >= 0 || horseCall.behind >= 0 ? 'horse' : bikes.mounted ? 'bike' : 'foot', sway.by > 0, (a, b) => world.clearance(a, b, '*') >= 1); // walls only: no car, bike or machine is in its way
-  quadPeople.update(dt, cars, mySeat, myColour(), camera);
-  carPeople.update(dt, cars, mySeat, myColour(), camera); // seated as the cars are drawn, or on the way in or out
-  helis.update(dt, camera, !menu.open && combat.alive); // the helicopters and, flying, their instruments
-  motionBlur.follow(dt, rideFrame(driving || riding ? car : null, helis.heli), () => ridesNear(camera.position, cars, car, roadLife.traffic));
-  rotorWash.update(dt, helis.machines, camera.position, !phone && quality !== 'low'); // their downwash (world/rotorWash.ts): on Low and phones the dust only
-  heliPeople.update(dt, helis.machines, helis.heli ? { heli: helis.heli, seat: helis.seat ?? 0 } : null, myColour(), camera); // seated as the machines are drawn
-  vehicleWear.update(dt, camera.position, driving || riding ? { k: 'car', id: car.id } : helis.heli ? { k: 'heli', id: helis.heli.spec.id } : null); // smoke, fire, wrecks, your vehicle's health
-  const cycling = driving || riding ? null : bikes.ridden;
-  speedometer.update(!menu.open && combat.alive ? (driving || riding ? car.speed : cycling?.speed ?? null) : null, cycling ? BIKES_DATA.maxSpeed : car.spec.maxSpeed);
-  horseBreath.update(!menu.open && horses.mounted >= 0 ? { breath: horses.stamina, winded: horses.winded } : null); // the gallop's breath (ui/horseBreath.ts)
-  horseFeel.low = phone || quality === 'low';
-  horseFeel.update(dt, horses.ridden?.speed ?? null); // the wind in your ears at a gallop
-  combat.tick(dt);
-  sound.listen(camera);
-  roomSound.update(dt, inside, player.ground.name, camera.position);
-  const bloody = !!partTwo.blood?.step(dt, games.view.blood, paintball.on, settings.value.showBlood); // never with the paint look, nor for who has it off
-  weapon.onFlesh = bloody ? fleshHit : null;
-  zombies.bloody(bloody);
-  weather.update(dt, camera.position, inside, cabin); // the rain round the eye (stopping at roofs), the wind, the street lamps
-  if (mood.snowing || mood.snow > 0) snowTracks(groundShade, renderer, feetAtMarket); // where wheels and a crowd go, the snow stays off
-  snowPrints.update(dt); // and where feet and wheels went, they left a print
-  keetLife.update(dt, camera.position, mood.night, !phone && quality !== 'low'); // the church café's two lights, its terrace (world/keet.ts)
-  for (const c of cafes) c.update(dt, camera.position, mood.night, !phone && quality !== 'low', indoorLight); // the three cafés' rooms (world/cafeRooms.ts)
-  lan?.update(dt, camera.position, driving || riding || horses.mounted >= 0 ? null : lanEye.set(player.x, player.feet + (toys?.rest.sitting ? 1.2 : 1.6), player.z), mood.night, !phone && quality !== 'low', hallShut()); // the LAN party in the hall (world/lanParty.ts)
-  church?.update(dt, camera, mood.night, !phone && quality !== 'low', indoorLight); // the church's (world/churchRooms.ts)
-  insides.update(camera.position, mood.night, !phone && quality !== 'low', indoorLight, camera.getWorldDirection(villagerLook)); // the homes' rooms with their light (world/homeRooms.ts)
-  ao.soften(cafes.some((c) => c.inside) || church?.inside ? 0.45 : insides.inRooms ? 0.12 : 1, dt); // a home's own light has its corners in it: on top of that this drew steps along the ceilings
-  ao.spare(insides.lookedInto); // nor any in the lit rooms you look into from outside
-  sunShadow.inside(insides.inRooms, player.x, player.z);
-  setWindowNight(mood.night); // lights in about half of the village's rooms at night (world/windows.ts)
-  curtainNight.value = mood.night * powerLeft.value; // and behind the curtains of the homes that are locked here (world/curtains.ts)
-  setTeamGlow(mood.night); // a team game's marks on the figures catch light at night (net/swat.ts)
-  uplights.update(mood.night * powerLeft.value, camera.position); // home 4's trees lit from below at night (world/uplights.ts)
-  for (const f of fineParts) f.update(camera.position, mood.night * powerLeft.value, !phone && quality !== 'low', now);
-  churchLights.update(mood.night * powerLeft.value); // the church floodlit, with the street lamps (world/churchLights.ts)
-  player.lookScale = camera.fov / weapon.baseFov; // slower turning while zoomed in (not faster for the car's wider view)
-  glass.update(dt);
-  baubles.update(dt);
-  // The curtains follow the locks and the panes that come later (a door's glass, the end house): looked at every second and a half.
-  if (now - curtainsAt > 1500) {
-    curtainsAt = now;
-    curtains.sync();
-  }
-  furnishing.update(dt, camera.position);
-  effects.particles.budget = quality === 'low' ? 0.5 : quality === 'medium' ? 0.75 : 1; // big smoke puffs are many pixels each
-  // Splashes: rings round you afloat, spray from the wheels of a car through a ford (world/splashes.ts).
-  effects.splashes.swim(player.x, player.z, player.water, dt);
-  for (const c of cars) {
-    if (!c.ready || Math.hypot(c.x - camera.position.x, c.z - camera.position.z) >= 80) continue;
-    effects.splashes.wheels(c.id, c.x, c.z, c.y, c.yaw, c.spec.length / 2, c.spec.width / 2, dt);
-    tyreSpray.wheels(c.id, c.x, c.z, c.y, c.yaw, c.spec.length / 2, c.spec.width / 2, dt); // and spray in the rain (world/tyreSpray.ts)
-  }
-  for (const k of bikes.riders()) {
-    effects.splashes.wheels(`bike-${k.id}`, k.x, k.z, k.y, k.yaw, 0.55, 0.12, dt); // yours and the others' bikes through a ditch
-    tyreSpray.wheels(`bike-${k.id}`, k.x, k.z, k.y, k.yaw, 0.85, 0.1, dt, true);
-  }
-  effects.update(dt);
-  grenades.update(dt);
-  pickups.update(dt, alone());
-  marketStall.update(dt);
-  rewards.update(dt, camera.position);
-  const placing = !menu.open && combat.alive && (games.zombies || games.traps)
-    ? holdT > 0 ? 'claymore' : stakeT > 0 ? 'stakes' : useT > 0 ? 'turret' : null
-    : null;
-  const placeAt = placing ? spotAhead(placing === 'stakes' ? 1.3 : placing === 'turret' ? 1 : .9) : null;
-  let placeOK = !!placeAt;
-  if (placing && placeAt) {
-    if (solo) {
-      placementResult = { id: 0, ...solo.loot.preview(placing, SOLO_ME, { x: player.x, y: player.feet, z: player.z }, { ...placeAt, yaw: player.yaw }, performance.now()) };
-    } else if (net.connected) {
-      const changed = !placementPoint || placementPoint.kind !== placing || Math.hypot(placeAt.x - placementPoint.x, placeAt.z - placementPoint.z) > .08 || Math.abs(player.yaw - placementPoint.yaw) > .08;
-      if (changed) placementResult = null;
-      if (performance.now() - placementSent > 180) {
-        placementPoint = { ...placeAt, kind: placing, yaw: player.yaw };
-        placementSent = performance.now();
-        net.send({ t: 'placement', id: ++placementRequest, kind: placing, ...placeAt, yaw: player.yaw });
-      }
-    }
-    placeOK = placeOK && !!placementResult?.ok;
-  } else {
-    placementResult = null;
-    placementPoint = null;
-  }
-  tactics.placement(placing, placeAt, player.yaw, placeOK, placementResult?.why,
-    placementResult?.a !== undefined && placementResult?.b !== undefined ? [placementResult.a, placementResult.b] : undefined);
-  const cooperative = games.zombies || games.view.kind === 'teams' || games.view.kind === 'flag';
-  const teammates: { name: string; x: number; y: number; z: number; color?: string; down?: boolean; thing?: boolean }[] = cooperative && !games.hideOthers && !games.hardcore ? avatars.marks().filter((p) => games.zombies || games.friend(p.name))
-    .map((p) => ({ ...p, y: avatars.position(p.name)?.y ?? player.feet })) : [];
-  teammates.unshift(...downedMates().map((p) => ({ ...p, y: p.y - 1.2, down: true }))); // over someone lying
-  if (games.zombies && games.view.phase === 'break') {
-    for (const [, kind, x, y, z] of games.view.zombies?.items ?? []) {
-      if (Math.hypot(x - player.x, z - player.z) < 45) teammates.push({ name: kind === 'claymore' ? mineName() : t(kind === 'nades' && paintball.on ? 'loot.nadesPaint' : kind === 'rifle' && paintball.on ? 'paint.rifle' : kind === 'laser' && paintball.on ? 'paint.laser' : LOOT_LABELS[kind]), x, y: y - 1.2, z, color: '', thing: true });
-    }
-  }
-  // A team game: fewer, nearer names, and a teammate carrying a flag always (ui/tactics.ts).
-  const carried = games.flagOn ? [games.view.flag?.flags.blue, games.view.flag?.flags.red].find((f) => f?.at === 'carried' && !!f.by && games.friend(f.by))?.by ?? null : null;
-  tactics.update(camera, !menu.open && combat.alive && cooperative, teammates, net.connected, cooperative && !games.zombies ? { carrier: carried } : null);
-  cats.update(dt, camera.position, mood.night, !phone && quality !== 'low'); // in their fur near you, on Medium and up
-  life.update(dt, camera.position);
-  villageSmoke?.follow(dt, camera.position, !phone && quality !== 'low');
-  stoves?.follow(dt, camera.position, quality !== 'low');
-  // Alone, the strongmen fight here, going for you when you fight (in multiplayer the server runs them).
-  police.tick(dt); // alone, the officers (world/police.ts); nothing before a misdeed
-  if (alone()) clowns.stepAlone(dt, combat.alive && weapon.enabled && !driving && !riding && !helis.aboard && !games.peaceful ? { x: player.x, y: player.feet, z: player.z } : null);
-  clowns.update(camera.position);
-  const afoot = !driving && !riding && !helis.aboard && horses.mounted < 0 && !bikes.mounted && !player.flying && player.chute === null;
-  spiritFight.update(dt, camera, { x: player.x, feet: player.feet, z: player.z, fighter: combat.alive && weapon.enabled && afoot && !games.peaceful, armed: weapon.enabled, flying: player.flying, connected: !alone(), game: games.active || !!solo, control: menu.mode ?? 'kbm', low: phone || quality === 'low' });
-  if (rewards.view) blastLight.hold(rewards.view.fireAt, rewards.view.fire(camera.position)); // the turrets' fire
-  blastLight.update(dt); // after the creature, whose lamp it borrows
-  // The Zombies game: alone its horde steps here; together the server's ticks move them. Then they're drawn.
-  if (alone()) soloTick(dt);
-  zombies.update(dt, camera.position);
-  if (!noFootball) {
-    fcGround.update(dt, camera.position);
-    weather.lamps.flood(fcGround.pitchAt, fcGround.flood); // those on the pitch stand in the floodlights too
-    fcLife.update(dt, camera.position, driving || riding || horses.mounted >= 0 ? null : { x: player.x, z: player.z, feet: player.feet }); // its figures are drawn with the villagers; they make room for you on foot
-  }
-  villagers.update(dt, camera.position, camera.getWorldDirection(villagerLook), driving || riding || horses.mounted >= 0 ? null : { x: player.x, z: player.z, feet: player.feet }, [
-    ...roadLife.traffic.cars,
-    ...cars.filter((c) => (driving && c === car) || !!c.driver).map((c) => ({ x: c.x, z: c.z, yaw: c.yaw, length: c.spec.length, width: c.spec.width })),
-  ]);
-  lan?.end();
-  horses.update(dt, camera.position, !phone && quality !== 'low' ? renderer : null); // on Medium and up the finer horses (world/horseFine.ts)
-  // Your figure in the saddle while filmed from behind (world/horseCam.ts), where the horse is drawn this frame.
-  horseCam.pose(dt, horses.mySeat(), { yaw: camera.rotation.y, pitch: horses.look.pitch, armed: weapon.enabled && !games.peaceful, aim: false, weapon: weapon.current, eye: camera.position },
-    combat.alive && footCam.third ? stoodAt() : null);
-  // Your figure on foot while filmed from behind (world/footCam.ts).
-  const landing = dropView.outside && player.chute === null;
-  const offHorse = horses.mounted < 0 && horseCam.leaving;
-  footCam.waits = combat.alive && (bikes.leaving || offHorse || leftCar !== null || landing);
-  if (footCam.waits) footCam.standIn = landing ? ownFigure?.root ?? null : bikes.leaving ? bikes.rider : offHorse ? horseCam.rider : quadPeople.mine ?? carPeople.mine; // another figure of you, until yours takes over
-  footCam.pose(dt, camera, driving || riding || helis.aboard || horses.mounted >= 0 || horseCall.behind >= 0 || bikes.mounted || watching ? null : footNow(weapon.aimAmount > 0.5 || (frame.aimHeld && !menu.open)), dropView.outside || leftCar !== null || ((bikes.leaving || offHorse) && combat.alive));
-  // The weight of the camera behind you, and what knocks the view (camWeight.ts). Behind the menu it waits.
-  if (!menu.open) {
-    camWeight.strength = player.motion.strength;
-    // The road under what you ride (world/roadFeel.ts).
-    camWeight.road = driving || riding ? car.shakes : bikes.shakes;
-    const joint = driving || riding ? car.beat : bikes.beat;
-    if (joint) camWeight.joint(joint);
-    const afoot = !(driving || riding || helis.aboard || horses.mounted >= 0 || horseCall.behind >= 0 || bikes.mounted || watching || seat || watch) && player.chute === null && !dropView.outside;
-    filmed(afoot && footCam.behind > 0.5 && !toys?.filmsAll, player.x, player.feet, player.z);
-    camWeight.step(dt, afoot ? {
-      behind: footCam.behind, vx: player.velocity.x, vz: player.velocity.z, yaw: player.yaw, grounded: !player.flying && !player.water?.swimming && player.feet <= player.ground.y + 0.05,
-      hips: footCam.hips, aim: weapon.enabled ? weapon.aimAmount : 0, scoped: weapon.scoped, room: footCam.free,
-    } : null, !cockpit?.on);
-  }
-  bikes.update(dt, camera.position, bikes.leaving && combat.alive ? stoodAt() : null);
-  christmas.update(dt, seasonNow().christmas, camera, renderer.domElement.height, !phone && quality !== 'low');
-  sinterklaas.update(dt, camera, driving || riding || horses.mounted >= 0 || bikes.mounted ? null : { x: player.x, z: player.z }, !menu.open, { w: window.innerWidth, h: window.innerHeight });
-  sintMaarten.update(dt, camera, driving || riding || horses.mounted >= 0 || bikes.mounted ? null : { x: player.x, z: player.z }, !menu.open, { w: window.innerWidth, h: window.innerHeight }, villagers);
-  santa.update(dt, camera, driving || riding || horses.mounted >= 0 || bikes.mounted ? null : { x: player.x, z: player.z }, !menu.open, { w: window.innerWidth, h: window.innerHeight });
-  townBoard.update(camera.position);
-  // The footballs: walked into on foot (alone here; together the server does it too, and leads).
-  const onFoot = combat.alive && !driving && !riding && !bikes.mounted && horses.mounted < 0 && !helis.aboard && !player.flying && player.chute === null;
-  hearts.update(dt, now, camera.position, weapon.enabled && (!menu.onStartScreen || warm.on), onFoot && !menu.onStartScreen);
-  jumping.enabled = !games.active && !solo && !watching;
-  jumping.update(dt, camera.position, combat.alive ? horses.body(horses.mounted) : null, horses.riders());
-  if (frame.speedStep > 0) goals.press(); // the controller's race button: the D-pad's right, free while playing (K and a tap: world/goals.ts)
-  goals.update(dt, camera, { x: player.x, z: player.z, feet: player.feet, yaw: player.yaw, by: driving ? (car.spec.quad ? 'quad' : 'car') : bikes.ridden ? (bikes.ridden.kind === 'mtb' ? 'mtb' : 'bike') : onFoot ? 'foot' : null, on: goals.group.visible && !menu.open && !trip && combat.alive && !player.flying && player.chute === null && !toys?.play.busy && !lan?.inside });
-  football.update(dt, camera.position, onFoot ? { x: player.x, z: player.z, feet: player.feet, name: me?.username ?? '' } : null, net.connected);
-  // The others, after the horses and bikes: a rider sits in the saddle where it is drawn this frame.
-  avatars.zoom = Math.tan(THREE.MathUtils.degToRad(camera.getEffectiveFOV()) / 2) / Math.tan(THREE.MathUtils.degToRad(weapon.baseFov) / 2); // a scope: the figures as near as they look
-  avatars.nameSight = games.team && (games.teamsOn || games.flagOn) ? foesNames : null;
-  if (avatars.nameSight) nameSight.turn(camera.position, now);
-  avatars.tick(dt, camera.position, driving || riding || horses.mounted >= 0 || bikes.mounted ? null : player);
-  grenades.inHands();
-  // Watching: the camera on the player followed, and this page's own player with them (the place name, the map, what loads).
-  if (watching && watchView) {
-    watchView.beaten = games.zombies ? games.view.zombies?.beaten ?? {} : null;
-    const at = watchView.update(dt, camera, avatars, (n) => online.get(n) ?? '#fbf6ea', paintball.on || !!rules.paintball, (a, b) => world.clearance(a, b));
-    if (at) player.place(at.x, at.z, at.y, player.yaw, 0);
-  }
-  partTwo.horror?.update(dt, camera, scene.fog instanceof THREE.FogExp2 ? scene.fog.density : 0, { x: player.x, y: player.feet, z: player.z, up: onFoot && weapon.enabled && !watching }, renderer.domElement.height);
-  slideSound.update(player.slideSpeed); // the whoosh down the play tower's slide
-  dropSound.update(dt, player.chute !== null, player.airSpeed, player.canopy, player.steer);
-  myChute.position.set(player.x, player.feet, player.z);
-  myChute.rotation.y = player.yaw;
-  parachutes.far = quality === 'low' ? 15 : 35;
-  // Your own figure while filmed from behind: its own animation first (as the others'), then the parachute poses it.
-  ownFigure = dropView.own(myColour(), player.chute !== null);
-  if (ownFigure?.root.visible) {
-    // Down, it walks the glide out (standing still its feet slid along).
-    const v = player.chute === null ? player.velocity : { x: 0, z: 0 }, sin = Math.sin(player.yaw), cos = Math.cos(player.yaw);
-    ownFigure.animate(dt, {
-      speed: Math.hypot(v.x, v.z), forward: -v.x * sin - v.z * cos, side: v.x * cos - v.z * sin, armed: false, alive: true, crouch: false, flying: false, pitch: 0, weapon: weapon.current,
-      yaw: player.yaw, air: player.air, vy: 0, seat: null, far: camera.position.distanceTo(myChute.position),
-    });
-  }
-  parachutes.fly('', myChute, ownFigure, myColour(), player.chute !== null, player.canopy !== null, player.air, dt, camera.position, player.canopy, dropView.outside);
-  parachutes.sweep();
-  countryside?.update(dt, camera);
-  glassProbe.sparing = player.chute !== null || dropView.outside; // fewer reflections drawn while coming down
-  portals.aside = dropView.outside; // a drop onto a start place: its ring out of the picture
-  portals.shut = games.fenced || games.flagOn; // no travelling in a game: no rings
-  portals.update(dt, camera, renderer.domElement.height);
-  looseProps.low = phone || quality === 'low';
-  looseProps.update(dt, camera);
-  const foughtOver = !!games.zombies || games.flagOn; // the swings and trampolines in public places give way
-  gardenProps.update(camera, phone || quality === 'low', foughtOver);
-  toys?.update(dt, camera.position, quality === 'low', !games.zombies, foughtOver, Math.hypot(player.velocity.x, player.velocity.z)); // after the others' figures: who is on what
-  roofs.update(dt, camera.position, quality === 'low', games.flagOn || games.teamsOn, foughtOver || games.teamsOn, player.motion.strength, footCam.outside, mood.night);
-  frontPlants?.update(camera.position, quality === 'low');
-  schoolYard?.update(camera.position, quality === 'low');
-  mapTimer += dt;
-  if (mapTimer > 0.05) {
-    mapTimer = 0;
-    const blips: Blip[] = [
-      ...(weapon.enabled ? pickups.blips() : []).map((b) => ({ ...b, color: '', kind: 'item' as const })),
-      ...(weapon.enabled ? rewards.blips() : []).map((b) => ({ ...b, kind: 'coin' as const })), // the Zombies game's rewards
-      ...(weapon.enabled ? hearts.marks(player.x, player.z) : []).map((b) => ({ ...b, color: '', kind: 'heart' as const })), // the hearts near you
-      ...cats.blips().map((b) => ({ ...b, color: '#e0a050', kind: 'cat' as const })),
-      ...clowns.blips().map((b) => ({ ...b, color: b.kind === 'strongman' ? '#d0782e' : '#12a3a0', kind: 'cat' as const })),
-      ...horses.blips().map((b) => ({ ...b, color: '#8a5a3a', kind: 'cat' as const })),
-      ...(games.hideOthers ? [] : avatars.blips(onMaps).map((b) => ({ ...b, kind: 'player' as const, near: mayShootMe(b.name) }))),
-      ...downedMates().map((b) => ({ ...b, color: '', kind: 'down' as const })),
-      ...games.coinSpots().map((c) => ({ ...c, color: '#f2c14e', kind: 'coin' as const })), // the hunt's coins left
-      ...zombies.blips().map((z) => ({ ...z, color: z.big ? '#5f9a45' : '#9cc478', kind: 'zombie' as const, near: !!partTwo.horror?.on })), // the Zombies game's, small dots; on horror night only what is close
-      ...stallOnMap().map((s) => ({ ...s, y: player.feet, color: '', kind: 'stall' as const })),
-      ...flagWorld.marks(flagCarrier).map((f) => ({ ...f, y: player.feet, kind: 'flag' as const })), // Steal the flag's, on every floor
-      ...flagRacks.marks(flagTeam()).map((r) => ({ ...r, y: player.feet, kind: 'rack' as const })), // your team's bazooka
-    ];
-    const shapes: Shape[] = [...furnishing.pieces.values()].filter((p) => !p.item.startsWith('rug')).map((p) => ({ ring: footprint(p), y: p.y }));
-    for (const c of cars) if (c.ready && !c.taken) shapes.push({ ring: c.footprint(), y: c.y, kind: 'ride' }); // gone: a wreck taken away (world/vehicleWear.ts)
-    for (const h of helis.machines) if (!h.taken) shapes.push({ ring: h.footprint(), y: h.s.y, kind: 'ride' });
-    shapes.unshift(...roadLife.traffic.outlines(player.x, player.z, 72).map((o) => ({ ...o, kind: 'car' as const })), ...christmas.outlines());
-    // The floor by the height above the ground there (the village stands 5 m higher than the plot).
-    // A waypoint from the big map is done when you reach it.
-    if (bigMap.waypoint && Math.hypot(bigMap.waypoint.x - player.x, bigMap.waypoint.z - player.z) < 6) bigMap.waypoint = bigMap.route = null;
-    if (bigMap.waypoint && (routeTimer += 0.05) > 0.5) updateRoute();
-    minimap.race = bigMap.race = goals.nav(); // a timed race's way along the roads (world/goals.ts)
-    minimap.facing = helis.heli ? helis.heli.s.yaw : driving || riding ? car.yaw : bikes.mounted ? bikes.ridden?.yaw ?? null : horses.mounted >= 0 ? (horses.ridden?.yaw ?? 0) + Math.PI : null; // your arrow: the way your car, bike or horse points
-    minimap.set(player.feet - (endHouse?.floorAt(player.x, player.z) ?? brickHouse?.floorAt(player.x, player.z) ?? friendsHouse?.floorAt(player.x, player.z) ?? home6House?.floorAt(player.x, player.z) ?? keet?.floorAt(player.x, player.z) ?? fromCafes((c) => c.floorAt(player.x, player.z)) ?? church?.floorAt(player.x, player.z) ?? terrain.height(player.x, player.z)), weapon.enabled ? blips : blips.filter((b) => b.kind !== 'item'), shapes, [...(rules.portals && !portals.shut ? portalMarks : []), ...helis.padMarks()], bigMap.waypoint, bigMap.route, inside);
-  }
-  if (mapTimer === 0 || !phone) minimap.draw(player.x, player.feet, player.z, minimap.heading(camera)); // it turns with every picture
-  horizon.position.x = camera.position.x;
-  horizon.position.z = camera.position.z;
-  if (Car.inPlay) trackAhead?.(camera.position.x, camera.position.z);
-  tiles.update(dt, camera.position);
-  houseDetail?.update(camera.position, quality !== 'low');
-  undergrowth.update(camera.position);
-  nursery.update(camera.position);
-  bankPlants.update(camera.position);
-  pasture?.update(camera.position);
-  if (worldReady) grassTufts.update(renderer, scene, camera.position, performance.now() / 1000); // not while the world loads: its first images waited half a second for their shaders
-  groundDetail(camera.position);
-  homeStreet.update(dt, camera.position);
-  groundShade.follow(camera.position);
-  if (!church?.still(camera.position)) placeShadow();
-  if (!menu.open && !reporting()) adaptQuality(took, now); // before drawing (see there); not behind a report either
+  roundYou(dt, now, took, frame);
   if (bigMap.open) {
     const marks: Mark[] = [
       ...cars.filter((c) => c.ready && !c.taken).map((c) => ({ x: c.x, z: c.z, yaw: c.yaw, color: c.spec.paint, kind: 'car' as const })),
