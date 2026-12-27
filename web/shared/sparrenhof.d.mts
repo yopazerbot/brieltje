@@ -54,7 +54,15 @@ export const CAFE_PANES: { glass: number; doorGlass: number; size: number };
 export const CAFE_DOOR: RegExp;
 /** The blocks as the zombies' grid takes them with the café's rooms open */
 export function cafeGround(prisms: Prism[], cafe: Cafe): Prism[];
-export function makeCafe(data: unknown, ground: number, huts?: unknown): Cafe;
+/** Whose building it is: its name in an error, its landmark, its panes' numbers and what its door ids look like */
+export interface CafeOwn {
+  name: string;
+  lm: string;
+  panes: { glass: number; doorGlass: number; size: number };
+  door: RegExp;
+}
+/** `own`: another building made the same way (cornerCafe.mjs, lanHall.mjs); the café Sparrenhof without it */
+export function makeCafe(data: unknown, ground: number, huts?: unknown, own?: CafeOwn): Cafe;
 export function cafePrisms(prisms: Prism[], cafe: Cafe): Prism[];
 export function woodTrunks(trees: readonly TreeSpot[], cafe: Cafe, box: { minX: number; maxX: number; minZ: number; maxZ: number }): Prism[];
 export const WOOD_DEPTH: number;

@@ -143,9 +143,12 @@ export interface Lull {
 }
 
 type At = { x: number; y: number; z: number; yaw: number };
+/** Whether (x, y, z) is where the player may put nothing: inside a home they may not see into (server/homeGate.mjs) */
+type Hidden = ((x: number, y: number, z: number) => boolean) | null;
 
 export class Loot {
-  constructor(nav: Nav, rand?: () => number);
+  /** `drops`: a dice of its own for what each wave's beaten zombies leave */
+  constructor(nav: Nav, rand?: () => number, drops?: ((wave: number) => () => number) | null);
   items: Map<number, Item>;
   mines: Map<number, Mine>;
   rows: Map<number, Row>;
@@ -156,16 +159,19 @@ export class Loot {
   soak(name: string, amount: number): number;
   spare(name: string): boolean;
   put(kind: LootKind, x: number, y: number, z: number, now: number): Item;
-  wave(): void;
+  /** Wave `n` begins */
+  wave(n?: number): void;
   drop(z: Zombie, now: number, last?: boolean, fighters?: string[], rifled?: boolean, wave?: number, lasered?: boolean): Item[];
   take(name: string, p: { x: number; y: number; z: number; w: string; hp?: number; guns?: string[] }, id: number, now: number): { kind: LootKind; w?: string; heal?: number; kit: Kit } | null;
   give(name: string, p: { x: number; y: number; z: number; w: string; hp?: number; guns?: string[] }, kind: LootKind, now: number, at?: { x: number; y: number; z: number }): { kind: LootKind; w?: string; heal?: number; kit: Kit } | null;
-  place(name: string, p: { x: number; y: number; z: number }, at: At, now: number): { mine?: Mine; why?: 'none' | 'max' | 'spot' };
-  spot(p: { x: number; y: number; z: number }, at: At): (At & { node: number }) | null;
-  placeStakes(name: string, p: { x: number; y: number; z: number }, at: At): { row?: Row; why?: 'none' | 'max' | 'spot' };
-  preview(kind: 'claymore' | 'stakes' | 'turret', name: string, p: { x: number; y: number; z: number }, at: At, now: number): { ok: boolean; why?: 'none' | 'max' | 'all' | 'spot'; a?: number; b?: number };
-  placeTurret(name: string, p: { x: number; y: number; z: number }, at: At, now: number): { turret?: Turret; why?: 'none' | 'max' | 'all' | 'spot' };
+  place(name: string, p: { x: number; y: number; z: number }, at: At, now: number, hidden?: Hidden): { mine?: Mine; why?: 'none' | 'max' | 'spot' };
+  spot(p: { x: number; y: number; z: number }, at: At, hidden?: Hidden): (At & { node: number }) | null;
+  placeStakes(name: string, p: { x: number; y: number; z: number }, at: At, hidden?: Hidden): { row?: Row; why?: 'none' | 'max' | 'spot' };
+  preview(kind: 'claymore' | 'stakes' | 'turret', name: string, p: { x: number; y: number; z: number }, at: At, now: number, hidden?: Hidden): { ok: boolean; why?: 'none' | 'max' | 'all' | 'spot'; a?: number; b?: number };
+  placeTurret(name: string, p: { x: number; y: number; z: number }, at: At, now: number, hidden?: Hidden): { turret?: Turret; why?: 'none' | 'max' | 'all' | 'spot' };
   sees(t: Turret, q: Zombie): number;
+  /** Everything waits `ms` longer: the host's freeze (server/modes.mjs hold) */
+  hold(ms: number): void;
   tick(now: number, zombies: Iterable<Zombie>): { gone: number[]; booms: { mine: Mine; ids: number[] }[]; broke: Row[]; worn: boolean; shots: { turret: Turret; id: number }[]; spent: Turret[]; faded: number[] };
   view(): {
     items: [number, LootKind, number, number, number][];

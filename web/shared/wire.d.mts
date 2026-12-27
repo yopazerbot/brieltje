@@ -144,6 +144,33 @@ export interface ZombieSample {
 }
 
 export function zombieEntry(z: { id: number; x: number; z: number; yaw: number; act: string; kind: number; hp: number; y?: number; hurler?: boolean; aim?: unknown }): Entry;
+/** What the server has of a player, a car, a horse, a bike and a strongman as an entry, without the name or id and the age. */
+export function playerFields(s: {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  armed?: boolean;
+  flying?: boolean;
+  c?: boolean;
+  d?: boolean;
+  chute?: boolean;
+  open?: boolean;
+  /** On a bike, the gun at their eye, reloading, a police officer's gesture */
+  bk?: boolean;
+  a?: boolean;
+  rl?: boolean;
+  gs?: number;
+  w?: string;
+  fy?: number | null;
+  tr?: number;
+}, alive: boolean, safe: boolean, warp: number): Entry;
+export function carFields(c: { x: number; y: number; z: number; yaw: number; s?: number; driver?: string | null; passenger?: string | null }): Entry;
+export function horseFields(h: { x: number; z: number; yaw: number; speed?: number; jump?: number; rider?: string | null; parked?: boolean; pillion?: string | null }): Entry;
+export function bikeFields(k: { x: number; y: number; z: number; yaw: number; rider?: string | null; lie?: number }): Entry;
+/** With its number: [id, x, z, yaw, speed, act, hp]. */
+export function bruteEntry(id: number, b: { x: number; z: number; yaw: number; speed: number; act: string; hp: number }): Entry;
 export function readZombie(e: Entry): ZombieSample;
 export function readPlayer(e: Entry): PlayerSample;
 export function readCar(e: Entry): CarSample;

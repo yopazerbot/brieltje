@@ -66,3 +66,5 @@ export function truckSpec(kind: unknown): typeof TRUCK | null;
 export const ASSAULT_FIELDS: Record<'assaultChurch' | 'assaultSparrenhof', FlagField>;
 export const ROUND_FIELDS: readonly ('assaultChurch' | 'assaultSparrenhof')[];
 export function progressOf(field: FlagField, x: number, z: number): number;
+/** The share of the way (0 to 1) a flag at (x, z) got from `from` towards `to`, each [x, z, ...] */
+export function shareOfWay(from: readonly number[], to: readonly number[], x: number, z: number): number;

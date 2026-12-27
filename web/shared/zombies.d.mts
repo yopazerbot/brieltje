@@ -1,6 +1,8 @@
 // Types for zombies.mjs (the Zombies game's horde, shared with the server).
 
 import type { Bounds } from './bounds.mjs';
+import type { ClimbSpec } from './climbs.mjs';
+import type { Lofts } from './lofts.mjs';
 
 export const VARIANTS: string[];
 export const BIG: number;
@@ -198,18 +200,48 @@ export interface Nav {
   floors(): { x: number; z: number; y: number; open: boolean; links: number; node: number }[];
 }
 
-export function makeNav(o: {
+/** A place, for its grid: its blocks, relief, edge, houses, doors and roofs */
+export interface NavPlace {
   prisms: Prism[];
   height: (x: number, z: number) => number;
   base?: number;
   edge: Bounds;
-  boxes?: { x: number; z: number; yaw: number; halfL: number; halfW: number }[];
   areas?: Area[];
   doors?: DoorSpec[];
   shut?: boolean;
   panes?: number;
   lofts?: Lofts | null;
-}): Nav;
+}
+
+/** A car where it stands as the grid is made */
+export interface NavBox {
+  x: number;
+  z: number;
+  yaw: number;
+  halfL: number;
+  halfW: number;
+}
+
+export function makeNav(o: NavPlace & { boxes?: NavBox[] }): Nav;
+
+/** The part of a place's grid that never changes: made once, only read after, by any number of games at once (navOn). */
+export interface NavBase {
+  readonly prisms: Prism[];
+  readonly x0: number;
+  readonly z0: number;
+  readonly nx: number;
+  readonly nz: number;
+  /** Its squares outdoors, and its floors in the houses */
+  readonly n: number;
+  readonly m: number;
+  readonly [part: string]: unknown;
+}
+
+/** Made in one go, or in parts of a few ms each: the generator returns it. */
+export function navBase(o: NavPlace): NavBase;
+export function navBaseSteps(o: NavPlace): Generator<undefined, NavBase, void>;
+/** One game's grid on it, with the cars where they stand. */
+export function navOn(nb: NavBase, boxes?: NavBox[]): Nav;
 
 export type ZombieAct = 'walk' | 'attack' | 'hurt' | 'down';
 
@@ -286,7 +318,7 @@ export type HordeEvent =
   | { type: 'over'; wave: number };
 
 export class Horde {
-  constructor(nav: Nav, spots: Spot[], o?: { home?: { x: number; z: number }; rand?: () => number; doors?: DoorSpec[]; doorOpen?: (id: string) => boolean });
+  constructor(nav: Nav, spots: Spot[], o?: { home?: { x: number; z: number }; rand?: () => number; /** A dice of its own for each wave's zombies */ mix?: ((wave: number) => () => number) | null; doors?: DoorSpec[]; doorOpen?: (id: string) => boolean });
   nav: Nav;
   phase: 'break' | 'wave' | 'over';
   wave: number;
@@ -309,6 +341,8 @@ export class Horde {
   readonly reached: number;
   selectWave(now: number, wave: number, players: number): HordeEvent[] | null;
   tick(now: number, dt: number, players: HordePlayer[]): HordeEvent[];
+  /** Everything waits `ms` longer: the host's freeze (server/modes.mjs hold) */
+  hold(ms: number): void;
   hit(id: number, amount: number, by: string, now: number, flinch?: boolean): 'down' | 'hurt' | null;
   noise(x: number, z: number, w: string, now: number, name?: string | null): number;
   lame(id: number): boolean;
