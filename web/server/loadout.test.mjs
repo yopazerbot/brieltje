@@ -101,6 +101,7 @@ test('an old page\'s \'loadout\' changes nothing and is not answered, outside Zo
   // In the Zombies game: still the pistol only.
   game.modes.state = { kind: 'zombies', phase: 'playing', z: { stop() {} } };
   game.pistolsOnly();
+  sent.length = 0; // it tells every page its guns, whatever anyone sent (the test below)
   loadout('anna', anna, ['rifle', 'sniper']);
   assert.deepEqual(sorted(anna.weapons), ['pistol']);
   assert.equal(sent.length, 0);
@@ -126,6 +127,10 @@ test('the Zombies game: everyone down to the pistol, the admin too; a hit with a
   assert.deepEqual([...anna.weapons], ['pistol']);
   assert.deepEqual([...boss.weapons], ['pistol']);
   assert.equal(boss.state.w, 'pistol');
+  // And both pages are told, as they are of the guns that come back: a room that starts again (server/duel.mjs) takes the
+  // found guns from a page that still sees the same game on, and would go on firing them for nothing.
+  for (const to of ['anna', 'boss']) assert.deepEqual(sent.filter((m) => m.t === 'weapons' && m.to === to).map((m) => m.list), [['pistol']], to);
+  sent.length = 0;
   // A respawn in the Zombies game: still the pistol only.
   game.respawn('anna', anna, Date.now());
   assert.deepEqual([...anna.weapons], ['pistol']);

@@ -2951,11 +2951,17 @@ export class Game {
     }
   }
 
-  /** The Zombies game begins: everyone down to the pistol, whatever they carried (the rest is found on the map). */
+  /**
+   * The Zombies game begins: everyone down to the pistol, whatever they carried (the rest is found on the map), and told so,
+   * as gunsBack tells them. A page takes its guns away itself as it sees the game begin, but not in a room that starts again
+   * with the game still on (server/duel.mjs again): it went on showing and firing guns whose hits count for nothing here.
+   * A later wave's rifle is given after it (server/zombies.mjs equip), so this never takes that one away again.
+   */
   pistolsOnly() {
     for (const p of this.players.values()) {
       p.weapons = loadout(p, true);
       if (p.state) p.state.w = 'pistol';
+      this.send(p.ws, { t: 'weapons', list: [...p.weapons] });
     }
   }
 
