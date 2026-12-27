@@ -216,7 +216,7 @@ import { Weather } from './world/weather';
 import { noonSun, wallNoon } from './world/wallDusk';
 import { wind } from './world/wind';
 import { Torch } from './world/torch';
-import { compileWaiting, programsBuilt, shadowSpares, warmLowVariants } from './world/warmShaders';
+import { compileWaiting, lowVariants, programsBuilt, shadowSpares } from './world/warmShaders';
 import { blankets } from './world/snowBlanket';
 import { snowFine, snowOnModel } from './world/snowCover';
 import { SnowPrints, takesSnow } from './world/snowPrints';
@@ -1190,11 +1190,48 @@ let qualityHeld = false;
 const SETTLE = 4;
 /** The page's own work on the last picture (ms): where everybody is, what is in view, telling the chip what to draw. */
 let pageWork = 0;
+/**
+ * A computer on Auto steps down one preset at a time when frames run long in play (adaptQuality): Ultra, High, Medium,
+ * Low. The step from Medium to Low changes the shaders of most of the world (about 157). So the first time a computer
+ * wants to take it, it stays on Medium, asks for them a few at a time and waits until they are made; when its pictures are
+ * still slow then, it goes. One that keeps its pace never asks. Until 27 Dec 2026 a start on Medium asked for them behind
+ * the start screen: with Medium's own they are more than a browser keeps (web/leanThree.ts), so the next visit made most of
+ * both again, and the chip was still at it as play began (stops of up to 14 s). And a slow computer, whose play begins
+ * before Auto's test, never got them ahead: the step stopped it for 51 s. Not on a phone: it is on Low already.
+ */
+let lowWarmed = false;
+/** adaptQuality leaves the quality alone: they are being asked for and made. After the asking at most so long (ms). */
+let lowWarming = false;
+const LOW_WARM_MOST = 30000;
+/** Asks for the next few, and says whether there are more; null when there is nothing to ask for. */
+let askLow: (() => boolean) | null = null;
+/** Pictures drawn meanwhile. */
+let lowPictures = 0;
+/** Begins to ask for Low's shaders; false when that was done before. */
+function warmLow(): boolean {
+  if (phone || lowWarmed) return false;
+  lowWarmed = lowWarming = true;
+  const was = sharp?.size;
+  askLow = lowVariants(renderer, scene, camera, (low) => applyQuality(low ? 'low' : 'medium', low ? null : was));
+  return true;
+}
+/** Some of them at every third picture, before it is drawn (adaptQuality): the pictures go on, if slower. */
+function moreOfLow(ask: () => boolean): void {
+  if (quality !== 'medium') {
+    askLow = null; // another preset chosen in the menu: from the beginning when Low is wanted again
+    lowWarmed = lowWarming = false;
+  } else if (++lowPictures % 3 === 0 && !ask()) {
+    askLow = null;
+    void programsBuilt(renderer, () => new Promise((r) => setTimeout(r, 100)), LOW_WARM_MOST).finally(() => (lowWarming = false));
+  }
+}
 /** Auto, when pictures stay slow whatever their size: a preset lower, as sharp as before where that one can. */
 function lowerPreset(): void {
-  applyQuality(ORDER[ORDER.indexOf(quality) - 1], sharp?.size);
+  const next = ORDER[ORDER.indexOf(quality) - 1];
+  if (next === 'low' && warmLow()) return; // its shaders first: asked again while the pictures stay slow
+  applyQuality(next, sharp?.size);
   menu.setGraphics(mode, quality, gpu);
-  warmLowSoon(); // now on Medium: Low's shaders, before a next step needs them
+  if (sharp) keepAuto(gpu, quality, Infinity); // the next start, for a day, begins on it: it asks for no other shaders, and its test tries what is above
 }
 /**
  * During play: dip the resolution when frames run long; in Auto, drop a preset if that is not enough. A computer's
@@ -1203,9 +1240,10 @@ function lowerPreset(): void {
  * through for a frame (a dark flash, two or three times while joining).
  */
 function adaptQuality(took: number, now: number): void {
+  if (askLow) moreOfLow(askLow);
   // The first seconds load and compile the world round you: hitches once, not a slow computer. (Held: a measurement's, below.)
   // Behind the big map the world isn't drawn, and a second without a picture was a hidden tab or a long stop.
-  if (now - resumedAt < SETTLE * 1000 || now < lowWarmHold || qualityHeld || (sharp && (bigMap.open || took > 1))) {
+  if (now - resumedAt < SETTLE * 1000 || lowWarming || qualityHeld || (sharp && (bigMap.open || took > 1))) {
     slowTime = fastTime = 0;
     sharp?.pause();
     return;
@@ -7219,33 +7257,6 @@ async function autoDetect(again = false): Promise<void> {
   composer.render(0); // the front of the house, then play
   testing = false;
   loaded();
-  warmLowSoon(); // a start on Medium: Low's shaders while the start's last part goes on (behind the start screen)
-}
-/**
- * A computer on Auto steps down one preset at a time when frames run long in play (adaptQuality): Ultra, High, Medium,
- * Low. The step from Medium to Low changes the shaders of most of the world, so Low's own are compiled ahead
- * (world/warmShaders.ts), 2 s after the computer is on Medium: a start on Medium, or a step down to it in play. A start
- * on High or Ultra no longer builds them while it loads: its next step is to Medium. Measured on this PC (Ultra), they
- * were 118 programs built while the start's last part went on, and the start took 19,3 to 27,4 s from the click
- * (19,3 to 21,7 s without them). After a step in play, the quality is left alone for LOW_WARM_HOLD seconds: the chip
- * builds them then (a freeze of 2,5 to 2,9 s measured, about 2,5 s after they were asked for), and that is not a slow
- * computer. Not on a phone: it is on Low already.
- */
-let lowWarm: ReturnType<typeof setTimeout> | undefined;
-let lowWarmed = false;
-/** Until then (the page's clock, ms) adaptQuality leaves the quality alone: the chip is building Low's shaders. */
-let lowWarmHold = -1e9;
-const LOW_WARM_HOLD = 6;
-function warmLowSoon(): void {
-  if (phone || lowWarmed || lowWarm !== undefined || mode !== 'auto' || quality !== 'medium') return;
-  lowWarm = setTimeout(() => {
-    lowWarm = undefined;
-    if (lowWarmed || mode !== 'auto' || quality !== 'medium') return;
-    lowWarmed = true;
-    const was = sharp?.size;
-    warmLowVariants(renderer, scene, camera, (low) => applyQuality(low ? 'low' : 'medium', low ? null : was));
-    lowWarmHold = performance.now() + LOW_WARM_HOLD * 1000;
-  }, 2000);
 }
 /**
  * The world's shaders, compiled before it is shown, in the background where the browser can (KHR_parallel_shader_compile):

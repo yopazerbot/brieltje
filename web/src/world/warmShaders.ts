@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { AskedOnce, lightOf } from './askedOnce';
+import { AskedOnce, kindOf, lightOf } from './askedOnce';
 
 /**
  * Shaders compiled in the background before their first use. A shader program is compiled when something is first
@@ -133,15 +133,9 @@ export function compileKinds(renderer: THREE.WebGLRenderer, material: THREE.Mate
   withTarget(renderer, false, () => renderer.compile(all, flat));
 }
 
-/**
- * What `renderer.render(scene, camera)` would compile, without drawing: only what it would draw (shown, with its
- * parents, on the camera's layers, its material visible), with the scene's override material in place of each
- * material that allows it (renderer.compile alone leaves the override out, and compiles hidden things too).
- */
-export function compileDrawn(renderer: THREE.WebGLRenderer, scene: THREE.Object3D, camera: THREE.Camera, toScreen = false): void {
-  const over = (scene as THREE.Scene).isScene ? (scene as THREE.Scene).overrideMaterial : null;
+/** What of `scene` is shown, as the drawing finds it, but every level of a level of detail (LOD): the camera of each drawing picks one. */
+function shownIn(scene: THREE.Object3D): Set<THREE.Object3D> {
   const shown = new Set<THREE.Object3D>();
-  // As the drawing finds them, but every level of a level of detail (LOD): the camera of each drawing picks one.
   const walk = (o: THREE.Object3D, level = false) => {
     if (!o.visible && !level) return;
     shown.add(o);
@@ -149,6 +143,17 @@ export function compileDrawn(renderer: THREE.WebGLRenderer, scene: THREE.Object3
     for (const c of o.children) walk(c, lod);
   };
   walk(scene);
+  return shown;
+}
+
+/**
+ * What `renderer.render(scene, camera)` would compile, without drawing: only what it would draw (shown, with its
+ * parents, on the camera's layers, its material visible), with the scene's override material in place of each
+ * material that allows it (renderer.compile alone leaves the override out, and compiles hidden things too).
+ */
+export function compileDrawn(renderer: THREE.WebGLRenderer, scene: THREE.Object3D, camera: THREE.Camera, toScreen = false): void {
+  const over = (scene as THREE.Scene).isScene ? (scene as THREE.Scene).overrideMaterial : null;
+  const shown = shownIn(scene);
   const kept: [{ material?: THREE.Material | THREE.Material[] | null }, THREE.Material | THREE.Material[]][] = [];
   const pick = (m: THREE.Material) => (over && m.allowOverride ? over : m);
   scene.traverse((o) => {
@@ -182,24 +187,57 @@ export function warmEdges(renderer: THREE.WebGLRenderer, smaa: object): void {
   if (s._materialBlend) compileQuad(renderer, s._materialBlend, true);
 }
 
+/** Shaders asked for in play: so long at a time (ms, one thing's at the least). */
+const PORTION_MS = 40;
+
 /**
- * Low's own versions of the world's shaders, compiled ahead on a computer on Auto (main.ts), which may step down to
- * Low in play when frames run long. Low changes the shaders' settings of most of the world: the sun's shadows, the
- * fine wear (world/bakedLight.ts), the rooms behind the windows (world/windows.ts), the roofs' relief
- * (world/roofRelief.ts) and more. On this PC the step to Low made some 90 programs, and its first frame waited for
- * them: 23 to 32 s headless, the page frozen. `low` switches the whole preset (true: to Low; false: back), in one
- * task, so no frame is drawn in between. Each material keeps the programs it has had (three finds them by their
- * settings): after this the step down made 2 programs and its first frame took 0.6 to 0.7 s. The compiles run in the
- * background where the browser can (KHR_parallel_shader_compile); headless, the frames round them had one of
- * 120 to 250 ms where main's longest was 50.
+ * Low's own versions of the world's shaders, for a computer on Auto that wants to step down to Low in play (main.ts
+ * warmLow). Low changes the shaders' settings of most of the world: the sun's shadows, the fine wear
+ * (world/bakedLight.ts), the rooms behind the windows (world/windows.ts), the roofs' relief (world/roofRelief.ts) and
+ * more. Made by the first picture on Low, that picture took 51 s on a weak laptop chip; asked for all at once they held
+ * the page for 6 to 7 s there. So this gives a function that asks for a small portion each time it is called, and says
+ * whether there is more. First what is shown, then what was drawn before and is hidden now: the simple things that only
+ * Low shows, and what comes into view later. `low` switches the whole preset (true: to Low; false: back) round each
+ * portion, in one task, so no picture is drawn on the other one; that takes 13 ms. Each material keeps the shaders it has
+ * had: three finds them again by their settings.
  */
-export function warmLowVariants(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, low: (on: boolean) => void): void {
-  low(true);
-  try {
-    compileDrawn(renderer, scene, camera); // the scene is drawn into the composer's targets, not onto the screen
-  } finally {
-    low(false);
-  }
+export function lowVariants(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, low: (on: boolean) => void): () => boolean {
+  const queue: THREE.Object3D[] = [];
+  const line = (): void => {
+    const asked = new Map<THREE.Material, Set<string>>();
+    const add = (o: THREE.Object3D, was: boolean): void => {
+      const { material } = o as THREE.Mesh;
+      if (!material || !o.layers.test(camera.layers)) return;
+      const kind = kindOf(o);
+      const fresh = [material].flat().filter((m) => m.visible && !asked.get(m)?.has(kind) && (!was || (renderer.properties.get(m) as { programs?: Map<string, unknown> }).programs?.size));
+      for (const m of fresh) asked.set(m, (asked.get(m) ?? new Set()).add(kind));
+      if (fresh.length) queue.push(o);
+    };
+    const shown = shownIn(scene);
+    for (const o of shown) add(o, false);
+    scene.traverse((o) => void (shown.has(o) || add(o, true)));
+  };
+  let next = -1;
+  return () => {
+    low(true);
+    try {
+      if (next < 0) line(); // (as Low has it: which materials there are changes with it)
+      next = Math.max(next, 0);
+      const until = performance.now() + PORTION_MS;
+      const part = { // stands for the scene: the next ones in the line, until the time is up
+        traverse(look: (o: THREE.Object3D) => void) {
+          do {
+            if (next < queue.length) look(queue[next++]);
+          } while (next < queue.length && performance.now() < until);
+        },
+        traverseVisible() {}, // (the lights are the scene's own)
+      } as unknown as THREE.Object3D;
+      withTarget(renderer, false, () => renderer.compile(part, camera, scene)); // the scene is drawn into the composer's targets, not onto the screen
+    } finally {
+      low(false);
+    }
+    return next < queue.length;
+  };
 }
 
 interface PmremInside {
