@@ -6,7 +6,7 @@ import { snowy } from './snowCover';
 /**
  * The jumping course as you see it: the white rail with its way in, the fences with their wings, flags and flowers, the
  * judges' hut and the bales of straw. All our own, made here in code, no letters or numbers anywhere: each number has two
- * colours and a picture of the village on its wings (a gnome, a heart, a fir, the sun, a horseshoe, the church, the
+ * colours and a picture of the village on its wings (a hen, a heart, a fir, the sun, a horseshoe, the church, the
  * brook, a leaf, a cow's coat, the flag's three colours); a red flag on the right, a white one on the left.
  *
  * Two meshes, both in the material the gardens' things have (a colour per corner, snow lies on it): what stands, and what
@@ -177,7 +177,12 @@ const blot = (x: number, y: number, r: number, k: number): [number, number][] =>
   return [x + Math.cos(a) * q, y + Math.sin(a) * q * 0.9];
 });
 const PICTURES: Record<string, () => Shape[]> = {
-  gnome: () => [['#2f5d9b', [[-0.17, -0.32], [0.17, -0.32], [0.13, -0.02], [-0.13, -0.02]]], ['#efe9dc', [[-0.15, 0.04], [-0.13, -0.12], [0, -0.24], [0.13, -0.12], [0.15, 0.04]]], ['#e3b18f', disc(0, 0.05, 0.1, 10)], ['#c22a22', [[-0.17, 0.08], [0.17, 0.08], [0.03, 0.38], [-0.03, 0.38]]]],
+  hen: () => [
+    ['#d98a2b', rect(-0.05, -0.36, 0.022, 0.16)], ['#d98a2b', rect(0.05, -0.36, 0.022, 0.16)], ['#8a4a1c', [[-0.12, -0.04], [-0.26, 0.06], [-0.3, 0.24], [-0.21, 0.21], [-0.15, 0.27], [-0.06, 0.08]]],
+    ['#b8642a', Array.from({ length: 24 }, (_, i): [number, number] => [-0.01 + 0.19 * Math.cos((i / 24) * Math.PI * 2), -0.08 + 0.15 * Math.sin((i / 24) * Math.PI * 2)])], ['#b8642a', [[0.02, -0.02], [0.18, -0.06], [0.2, 0.18], [0.1, 0.2]]],
+    ['#b8642a', disc(0.15, 0.2, 0.075, 14)], ['#c4232b', [[0.08, 0.25], [0.09, 0.36], [0.13, 0.3], [0.16, 0.37], [0.19, 0.3], [0.23, 0.33], [0.21, 0.24]]], ['#e8a51c', [[0.21, 0.23], [0.3, 0.18], [0.21, 0.15]]], ['#c4232b', disc(0.2, 0.11, 0.03, 8)],
+    [DARK, disc(0.17, 0.215, 0.014, 8)], ['#8a4a1c', [[-0.14, -0.02], [0.05, -0.03], [0.02, -0.13], [-0.08, -0.17]]],
+  ],
   heart: () => [['#c9252b', Array.from({ length: 26 }, (_, i): [number, number] => {
     const a = (i / 26) * Math.PI * 2;
     return [0.019 * 16 * Math.sin(a) ** 3, 0.02 + 0.019 * (13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a))];
@@ -194,7 +199,7 @@ const PICTURES: Record<string, () => Shape[]> = {
 
 /** By their number: its two colours, the picture on its wings, and what lies under it. */
 const LOOKS: Record<number, { a: string; b: string; picture: string; under: ('flowers' | 'hedge' | 'logs' | 'gate' | 'pots')[]; bloom: string }> = {
-  1: { a: '#3c8d4d', b: WHITE, picture: 'gnome', under: ['pots'], bloom: '#e6e2d8' },
+  1: { a: '#3c8d4d', b: WHITE, picture: 'hen', under: ['pots'], bloom: '#e6e2d8' },
   2: { a: '#c62f2f', b: WHITE, picture: 'heart', under: ['flowers'], bloom: '#d8352f' },
   3: { a: '#22597f', b: WHITE, picture: 'fir', under: ['gate'], bloom: '#f1ede4' },
   4: { a: '#efbf2f', b: '#2f6fae', picture: 'sun', under: [], bloom: '#efbf2f' },
