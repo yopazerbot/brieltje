@@ -7,6 +7,12 @@ What changed in Brieltje, newest first. The game itself is described in the [REA
 - **A quicker second visit.** The browser finds most of its finished shaders again, so on Medium a second start takes 24 to 32 seconds on our PC, where it took more than 50. A first start is a little shorter too, and the long stops just after landing are mostly gone.
 - **No long stop on a slow laptop.** A computer that can't keep up goes to the lightest graphics by itself. On a weak chip that step stopped the game for 51 seconds. Now the longest stop is under a second.
 - **The first press counts.** On a slow computer the first E at a car, a horse or a bike sometimes did nothing. Now that press counts too.
+- **Snow and rain on every drive.** Terraces, drives and flat gravel roofs of some houses stayed dry and bare. Now snow lies there and rain makes them wet.
+- **A freeze stops everything.** When the host of a game night freezes the players, the zombies, the flags and the clock wait too.
+- **One broken part no longer stops the picture.** The game goes on without it, and we hear about it.
+- **Clear words when something fails.** A Zombies game that can't start says so. A server that says no tells you why, and your own game goes on. The sign-up pages offer another try when the connection fails.
+- **What didn't load comes later.** After a lost connection the cars, horses, dogs and villagers are fetched again by themselves.
+- **No surprise throws.** A grenade you were about to throw when you opened the menu stays in your hand.
 
 ## 26 December 2026
 
