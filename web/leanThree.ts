@@ -5,7 +5,8 @@ import type { Plugin } from 'vite';
  * where the picture is the same either way. A browser keeps about 6 MB of finished shaders and throws the oldest out
  * (Chromium's and Edge's program cache): a start that asks for more than fits finds next to nothing back on the next visit,
  * and the graphics driver makes all of them again (a second start took 52 s where it had taken 18). So the build changes a
- * few lines of three (the same version always, package-lock.json; a line that isn't there stops the build):
+ * few lines of three (the same version always, package-lock.json; a line that isn't there stops the build, and so does a build
+ * that never meets three's file):
  *
  * - What is seen from one side takes the shader for two sides: from its front they do the same.
  * - The fourth number of a colour per corner is only read where something can be seen through (or `colorAlpha` is set on the
@@ -130,12 +131,22 @@ export function lean(code: string): string {
 }
 
 export function leanThree(): Plugin {
+  let met = false;
   return {
     name: 'lean-three',
     apply: 'build',
     enforce: 'pre',
+    buildStart() {
+      met = false;
+    },
     transform(code, id) {
-      return /[\\/]three[\\/]build[\\/]three\.module\.js$/.test(id.split('?')[0]) ? { code: lean(code), map: null } : null;
+      if (!/[\\/]three[\\/]build[\\/]three\.module\.js$/.test(id.split('?')[0])) return null;
+      met = true;
+      return { code: lean(code), map: null };
+    },
+    // (three in a file of another name, say: the game would run, with all of its shaders again, and nobody would know)
+    buildEnd(error) {
+      if (!error && !met) throw new Error("leanThree: three.js' own file (three/build/three.module.js) never came by, so nothing in it was changed: look at web/leanThree.ts again");
     },
   };
 }

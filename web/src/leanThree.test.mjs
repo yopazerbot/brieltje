@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { CHANGES, lean } from '../leanThree.ts';
+import { CHANGES, lean, leanThree } from '../leanThree.ts';
 
 const three = fileURLToPath(new URL('../node_modules/three/build/', import.meta.url));
 const source = readFileSync(join(three, 'three.module.js'), 'utf8');
@@ -43,4 +43,17 @@ test('the changed three.js loads, and its rules hold', async () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("a build that never meets three's own file fails; one that failed already keeps its own error", () => {
+  const plugin = leanThree();
+  assert.equal(plugin.apply, 'build', 'npm run dev goes without it');
+  plugin.buildStart();
+  assert.equal(plugin.transform('export {}', join(three, 'three.webgpu.js')), null);
+  assert.throws(() => plugin.buildEnd(), /never came by/);
+  plugin.buildEnd(new Error('something else'));
+  assert.ok(plugin.transform(source, `${join(three, 'three.module.js')}?v=1`).code);
+  plugin.buildEnd();
+  plugin.buildStart();
+  assert.throws(() => plugin.buildEnd(), /never came by/);
 });
