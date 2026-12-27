@@ -85,7 +85,10 @@ try {
   await sleep(1200);
   await a.evaluate('briel.weapon.onCatHit(0, briel.cats.cats[0].group.position.clone().setY(briel.cats.cats[0].group.position.y + 0.2))');
   await sleep(700);
-  const [ra, rb] = [await state(a), await state(b)];
+  const ra = await state(a);
+  // The other page is told by the server and draws at its own pace: on a busy computer it sets off a little later.
+  let rb = await state(b);
+  for (let i = 0; i < 20 && !(rb.clip === 'Run' && rb.seen && rb.down); i++) await sleep(50), (rb = await state(b));
   ok('hit, it runs for the one who hit it', ra.clip === 'Run' && ra.seen && ra.down, JSON.stringify(ra.at.map((v) => +v.toFixed(2))));
   ok('and for the one who watches', rb.clip === 'Run' && rb.seen && rb.down, JSON.stringify(rb.at.map((v) => +v.toFixed(2))));
   if (o.out) for (const [n, p] of [['hitter', a], ['watcher', b]]) await p.screenshot?.(join(o.out, `cats_mp_${n}.png`));
