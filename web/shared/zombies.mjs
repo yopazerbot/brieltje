@@ -1863,6 +1863,9 @@ const fresh = (z, now) => ({
   hurler: !!z.hurler, aim: null, stoneAt: now + 1500, look: 0, sees: null, side: z.id % 2 ? 1 : -1, // the stones
 });
 
+/** A zombie's own moments (ms on the server's clock), of `fresh` and shared/loot.mjs: Horde.hold moves them on. */
+const TIMES = ['actAt', 'until', 'next', 'downAt', 'lungeAt', 'dashFrom', 'dashTo', 'alertUntil', 'steadyUntil', 'climbUntil', 'lostAt', 'slowUntil', 'lullUntil', 'lineTo', 'stoneAt', 'look', 'barricadeAt'];
+
 /**
  * The game's waves and zombies. `nav`: the grid (makeNav); `spots`: where they come out
  * (nav.spawnSpots); `home`: where they go when nobody fights. Together, `doors` (the house data's)
@@ -2078,6 +2081,26 @@ export class Horde {
       ev.push({ type: 'cleared', wave: this.wave, ms });
     }
     return ev;
+  }
+
+  /**
+   * Everything waits `ms` longer (the host's freeze, server/modes.mjs hold): the break, the next one out, each zombie's own
+   * moments, how long a player is out of reach. They stand meanwhile. A stone in the air is gone: the pages saw it land.
+   */
+  hold(ms) {
+    for (const k of ['until', 'nextSpawn', 'resting']) if (this[k] > 0) this[k] += ms;
+    for (const z of this.zombies.values()) {
+      z.speed = 0;
+      for (const k of TIMES) if (z[k] > 0) z[k] += ms;
+      if (z.round) z.round.until += ms;
+    }
+    this.stones.clear();
+    for (const by of [this.perch, this.warned, this.shielded, this.loud]) for (const name of Object.keys(by)) by[name] += ms;
+    for (const [id, at] of this.shoved) this.shoved.set(id, at + ms);
+    for (const w of this.went.values()) {
+      w.since += ms;
+      w.at += ms;
+    }
   }
 
   /** The next wave: its size for the players who fight, its runners and big ones, how fast they come. */

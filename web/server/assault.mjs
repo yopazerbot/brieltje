@@ -337,6 +337,13 @@ export class AssaultGame extends FlagGame {
     return events;
   }
 
+  /** As Steal the flag's (server/flags.mjs hold), with the round's start (a capture's time) and the truck's time standing still. */
+  hold(ms) {
+    super.hold(ms);
+    this.roundStart += ms;
+    this.truckSince += ms;
+  }
+
   /** The spawn truck's stillness clock: reset whenever it moved or turned since the last tick. */
   watchTruck(now) {
     const t = this.truckCar();

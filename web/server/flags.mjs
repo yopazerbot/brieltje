@@ -648,6 +648,13 @@ export class FlagGame {
     return this.drop(team, now);
   }
 
+  /** Everyone is frozen by the host (server/modes.mjs hold): a flag's time on the ground or out, and a bazooka's away, wait `ms` longer. */
+  hold(ms) {
+    for (const f of Object.values(this.flags)) for (const k of ['since', 'out']) if (f[k] > 0) f[k] += ms;
+    for (const d of this.downs) d.at += ms;
+    this.arms.hold?.(ms);
+  }
+
   /**
    * What every page gets (Modes.view `flag`): the field, each flag's state, the tags, sudden death. With `withStats`
    * (the game's end, its result showing, and the admin's board): how far each team got the other flag (`way`, whole

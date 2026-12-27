@@ -529,6 +529,11 @@ const pieceHome = (f) => (f ? homeAt(f.x, f.z, f.y) : null);
  */
 const ROOM_REFUSED = new Set(['furn', 'tesla', 'clown', 'rules', 'mood', 'moodskip', 'moodspeed', 'newround', 'spawn', 'chute', 'travel', 'team', 'tag', 'coin', 'heli', 'toy', 'treat', 'jumps']);
 /**
+ * What a player held by the host's freeze (or an officer's cuffs) can't do, on top of the fighting a party game refuses
+ * (Game.handle): hit a zombie, a cat or a clown, take, buy, place, tag.
+ */
+const HELD_REFUSED = new Set(['zhit', 'clownhit', 'cat', 'pickup', 'zitem', 'zbuy', 'claymore', 'stakes', 'turret', 'asup', 'tag', 'coin']);
+/**
  * What nobody sends from a helicopter's seat (server/helis.mjs): every fighting and taking message, every other vehicle,
  * every trip. Aboard is out of every fight and game. Let through: state heli chat pong rally team mode rules mood
  * moodskip moodspeed newround zwave kick repair travel look (travel answers with its refusal). server/helis.test.mjs fails
@@ -1035,6 +1040,7 @@ export class Game {
   /** The strongmen take a step; what they throw lands later, a stomp hurts at once. */
   stepBrutes(now) {
     if (this.modes.state.kind === 'zombies') return; // they stand aside during the Zombies game (the pages hide them)
+    if (this.lan?.frozen) return void (this.rocks.length = 0); // the host's freeze: nobody could step aside
     const fighting = !this.roundOver && !this.modes.peaceful;
     const targets = fighting
       ? [...this.players].filter(([n, p]) => !p.guard && p.alive && p.state?.armed && !this.inCar(n) && now >= p.protectedUntil && !this.gate.insideOf(p)).map(([name, p]) => ({ name, p, x: p.state.x, y: p.state.y, z: p.state.z }))
@@ -1263,6 +1269,8 @@ export class Game {
     if (m.t === 'state' ? ++player.states > 30 : ++player.others > 40) return metrics.drop();
     metrics.message(m.t); // by type, from the server's own list (server/metrics.mjs)
     if ((this.modes.noShooting || this.lan?.holds(player) || this.police?.holds(player)) && ['hit', 'vhit', 'rocket', 'nade', 'boom', 'shot', 'crack', 'glass', 'bauble', 'vil', 'sphit', 'gl', 'zpop'].includes(m.t)) return; // no fighting during a party game or a freeze
+    // Held by the host's freeze or in cuffs: nothing hit, taken, bought, placed or tagged either, and no help up begun (letting go is heard).
+    if ((HELD_REFUSED.has(m.t) || (m.t === 'revive' && m.on === true)) && (this.lan?.holds(player) || this.police?.holds(player))) return;
     // A room changes nothing of the open world and holds its players at its place (server/rooms.mjs).
     if (this.room && ROOM_REFUSED.has(m.t)) return;
     if (this.room?.duel && (m.t === 'mode' || m.t === 'zwave')) return; // a duel room's game is the host's alone (server/duel.mjs)
@@ -1916,7 +1924,7 @@ export class Game {
     if (!st) return;
     const no = (code, args = {}) => this.send(p.ws, { t: 'chute', ok: false, code, args });
     if (!this.rules.parachute) return no('chuteOff');
-    if (!p.alive || this.carOf(name) || this.horseOf(name) || this.bikeOf(name) || this.helis.of(name) || this.dropping(p, now) || this.modes.active) return no('chuteNotNow');
+    if (!p.alive || this.carOf(name) || this.horseOf(name) || this.bikeOf(name) || this.helis.of(name) || this.dropping(p, now) || this.modes.active || this.lan?.holds(p)) return no('chuteNotNow');
     if (this.inFight(p, now)) return no('chuteFight'); // hit or hitting someone (it was being hit only: a hit and away)
     if (now < (p.nextChute ?? 0)) return no('chuteWait', { s: Math.ceil((p.nextChute - now) / 1000) });
     if (INDOORS(st.x, st.z)) return no('chuteIndoors'); // go outside first
@@ -1978,7 +1986,7 @@ export class Game {
     const to = PORTALS.find((q) => q.id === id) ?? PLACES.get(id);
     // The refusal's English text, and its code for a page in another language (src/i18n.ts).
     const no = (text = '', code = undefined) => this.send(p.ws, { t: 'travel', name, to: id, ok: false, text, code });
-    if (!to || !st || !p.alive || now < (p.nextTravel || 0) || (to.street && !chat)) return no();
+    if (!to || !st || !p.alive || now < (p.nextTravel || 0) || (to.street && !chat) || this.lan?.holds(p)) return no(); // frozen by the host: no trip from the chat either
     if (this.fenced() || this.modes.teamsOn) return no("You can't travel during the game.", 'travelGame'); // everyone stays near the house (see fence); the teams game: no hop to the other team's start
     // Steal the flag (server/flags.mjs): no portal and no trip from the chat for anyone while it is played; the bases are
     // reached on foot, by bike or by car.

@@ -486,6 +486,13 @@ export class Loot {
     return this.nav.reach(m.x, m.y + 0.4, m.z, q.x, q.y + 0.8, q.z);
   }
 
+  /** Everything waits `ms` longer (the host's freeze, server/modes.mjs hold): what lies there, a mine and a turret getting ready, a music box. */
+  hold(ms) {
+    for (const things of [this.items, this.mines, this.turrets, this.lulls]) {
+      for (const q of things.values()) for (const k of ['until', 'armedAt', 'next', 'at']) if (q[k] > 0) q[k] += ms;
+    }
+  }
+
   /**
    * Every tick: items lying too long go (`gone`: their ids), and every armed mine a zombie walked into
    * goes off (`booms`: { mine, ids } with the zombies its blast catches: in the arc in front of it, or

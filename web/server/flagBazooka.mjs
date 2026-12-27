@@ -85,6 +85,11 @@ export class FlagBazooka {
     this.dirty = true;
   }
 
+  /** Everyone is frozen by the host (server/flags.mjs hold): a launcher that is away stays away `ms` longer. */
+  hold(ms) {
+    for (const r of Object.values(this.racks)) if (r.until > 0) r.until += ms;
+  }
+
   /**
    * One tick: a holder who went down, left or changed team loses it (back in LOST_MS), a launcher whose time is up is
    * back on its rack, one on its rack is taken by the first of its team to walk into it (in a random order, as the

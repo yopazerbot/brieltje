@@ -671,12 +671,18 @@ export class Duel {
   /** Four times a second: the moves, the clock, a room whose game went (everyone gone), the final's mark, the line. */
   tick(now) {
     const st = this.state;
+    const passed = Math.max(0, now - (this.tickAt ?? now));
+    this.tickAt = now;
     if (!st) return;
     if (st.phase === 'done') {
       if (now >= st.doneAt + this.resultMs) this.close();
       return;
     }
     this.pull();
+    if (this.host?.frozen) { // everyone frozen by the host: the clock waits, as the rooms' own games do (server/modes.mjs hold)
+      st.until += passed;
+      return this.send(now, now - st.sentAt >= 1000);
+    }
     for (const t of st.order) {
       const s = st.sides[t];
       if (s.out || (s.z && s.game.modes.state.z === s.z)) continue;

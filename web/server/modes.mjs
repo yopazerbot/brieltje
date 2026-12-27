@@ -21,6 +21,7 @@ const SEEK_MS = 180_000;
 const TAG_MS = 180_000;
 const HUNT_MS = 240_000;
 const DONE_MS = 10_000; // the result stays up this long
+const HOLD_SEND_MS = 1000; // while everyone is frozen the pages hear the standing clock this often (hold)
 const TAG_REACH = 1.8; // m, how close you must be to tag someone
 const FIND_REACH = 2.2; // m, a seeker finding a hider
 const COIN_REACH = 1.3; // m, picking up a coin
@@ -848,10 +849,32 @@ export class Modes {
     for (const e of events) if (e.ev !== 'seen') this.game.broadcast({ t: 'flag', ev: e.ev, team: e.team, name: e.name, ...(e.why ? { why: e.why } : {}) });
   }
 
+  /**
+   * Everyone is frozen by the host: the game waits too. Its clocks move on by the `ms` that passed (the end, "it" or a
+   * seeker who dropped out, the horde, a flag on the ground), so after it everything goes on where it was. A page counts
+   * its own clock down between two messages: told once in HOLD_SEND_MS, the bar stands as good as still.
+   */
+  hold(ms, now) {
+    const s = this.state;
+    for (const k of ['until', 'emptyUntil', 'seekerBack', 'itBack', 'timedAt']) if (s[k] > 0) s[k] += ms;
+    if (s.kind === 'zombies') s.z.hold(ms);
+    if (s.kind === 'flag') s.f.hold(ms);
+    if (now - (this.heldAt ?? 0) < HOLD_SEND_MS) return;
+    this.heldAt = now;
+    this.send();
+  }
+
   /** Every tick: the clock, and the time "it" has been it (while there). */
   tick(now, dt) {
     const s = this.state;
+    const passed = Math.max(0, now - (this.tickAt ?? now));
+    this.tickAt = now;
     if (!this.active) return;
+    if (this.game.lan?.frozen && s.phase !== 'done') return this.hold(passed, now); // a room's game: the open world's host
+    if (this.heldAt) {
+      this.heldAt = 0;
+      this.send(); // let go: every page's clock as it is
+    }
     if (s.phase !== 'done' && this.graceOver(now)) return;
     if (s.dry && s.phase !== 'done') s.dry.tick(this.game.players, now);
     if (s.kind === 'tag' && s.phase === 'playing' && s.it in s.times && this.game.players.has(s.it)) s.times[s.it] += dt / 1000;

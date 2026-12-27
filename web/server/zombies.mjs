@@ -221,6 +221,15 @@ export class ZombieGame {
     this.modes.say(`Wave ${e.wave}: ${e.count} zombies are coming!${more}`, code, { n: e.wave, count: e.count });
   }
 
+  /** Everyone is frozen by the host (server/modes.mjs hold): the horde, the things lying and set up, and a help up wait `ms` longer. */
+  hold(ms) {
+    this.horde.hold(ms);
+    this.loot.hold(ms);
+    for (const h of this.helping.values()) h.since += ms;
+    for (const a of this.away.values()) a.until += ms;
+    this.sync();
+  }
+
   /** Every tick (`dt` in ms): the horde's step, and what came of it. */
   tick(now, dt) {
     const g = this.game;
