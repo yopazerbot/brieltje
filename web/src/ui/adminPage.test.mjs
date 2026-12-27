@@ -14,6 +14,65 @@ const WELL = {
 const well = (path) => ({ body: path === '/api/admin/gamenight' ? night() : WELL[path] ?? {} });
 const open = (answer, hash) => openPage('admin', ['admin/gameNames.js', 'admin/admin.js'], { answer, hash });
 
+test("the night's details can't be typed or saved before they are loaded, and the page says that they aren't", async () => {
+  let away = true;
+  const p = await open((path) => (away && path === '/api/admin/gamenight' ? { status: 502 } : well(path)), '#gamenight');
+  assert.equal(p.$('gn-save').disabled, true);
+  assert.equal(p.$('gn-place').disabled, true);
+  const note = p.$('panel-gamenight').querySelector('.missing');
+  assert.match(note.textContent, /^Couldn't load/);
+  away = false;
+  await note.querySelector('button').act('click');
+  assert.equal(p.$('panel-gamenight').querySelector('.missing'), null);
+  assert.equal(p.$('gn-save').disabled, false);
+  assert.equal(p.$('gn-place').value, 'The hall');
+  assert.equal(p.$('gn-from2').value, '20:30');
+});
+
+test('every section says when it could not load, once, and one press asks again for all it misses', async () => {
+  const paths = { signups: ['interest'], feedback: ['feedback', 'feedback/reports'], logins: ['audit?limit=1000'], accounts: ['accounts', 'homes'], homes: ['homes'], security: ['mfa', 'sessions', 'passkeys'], online: ['rooms'] };
+  for (const [tab, miss] of Object.entries(paths)) {
+    let away = true;
+    const p = await open((path) => (away && miss.some((m) => path === `/api/admin/${m}`) ? null : well(path)), `#${tab}`);
+    const notes = () => p.document.querySelector(`[data-panel="${tab}"]`).querySelectorAll('.missing');
+    assert.equal(notes().length, 1, tab);
+    away = false;
+    p.asked.length = 0;
+    await notes()[0].querySelector('button').act('click');
+    assert.equal(notes().length, 0, tab);
+    for (const m of miss) assert.ok(p.asked.includes(`GET /api/admin/${m}`), `${tab}: ${m} asked again`);
+  }
+});
+
+test('a stream that is refused for a moment comes back without drawing over what is typed, on the same tab', async () => {
+  let up = true;
+  const p = await open((path) => (up ? well(path) : { status: 502 }), '#gamenight');
+  const place = p.$('gn-place');
+  place.value = 'Another hall';
+  await place.act('input');
+  up = false;
+  p.streams[0].refuse();
+  await p.wait(3000);
+  await p.wait(3000);
+  assert.equal(p.$('app').hidden, false, 'no login form for a server that is away');
+  assert.equal(p.streams.length, 1);
+  up = true;
+  await p.wait(3000);
+  assert.equal(p.streams.length, 2, 'the stream again');
+  assert.equal(place.value, 'Another hall');
+  assert.ok(p.asked.filter((a) => a === 'GET /api/admin/gamenight').length > 1, 'the registrations came again');
+});
+
+test('a stream that is refused because the session is over brings the login form', async () => {
+  let session = true;
+  const p = await open((path) => (session ? well(path) : { status: 401 }), '#logins');
+  session = false;
+  p.streams[0].refuse();
+  await p.wait(3000);
+  assert.equal(p.$('login').hidden, false);
+  assert.equal(p.$('app').hidden, true);
+});
+
 test('the control panel calls Attack and defend by its name: played, starting and next', async () => {
   for (const [host, said] of [
     [{ mode: { kind: 'flag', phase: 'playing', ms: 60_000, flag: { assault: { round: 1 } } } }, /Now: Attack and defend/],

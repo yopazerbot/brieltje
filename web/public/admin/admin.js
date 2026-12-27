@@ -316,6 +316,30 @@
     } else if (!r) toast('No connection to the server. Try again.', 'bad');
     return { ok: !!r?.ok, status: r?.status ?? 0, d };
   }
+  // What a section asked for and didn't get: the section → the address → how to ask for it again.
+  const missing = {};
+  /**
+   * What `panel` (a section) shows, from `url`: null when it can't be had. The section then says so on top, with a button that
+   * asks again for all it misses (`again` each); what it showed before stays, and the note goes as soon as everything is in.
+   */
+  async function load(url, panel, again) {
+    const r = await fetch(url).catch(() => null);
+    const d = r?.ok ? await r.json().catch(() => null) : null;
+    if (r?.status === 401 || r?.status === 403) soon(); // logged out elsewhere? The numbers' own request brings the login form then
+    const list = (missing[panel] ??= new Map());
+    if (d) list.delete(url);
+    else list.set(url, again);
+    const section = document.querySelector(`[data-panel="${panel}"]`);
+    let note = section.querySelector('.missing');
+    if (!list.size) note?.remove();
+    else if (!note) {
+      note = el('div', 'panel missing');
+      note.setAttribute('role', 'alert');
+      note.append(el('span', '', "Couldn't load everything on this page."), btn('Try again', (b) => busy(b, () => Promise.all([...new Set(list.values())].map((ask) => ask())))));
+      section.prepend(note);
+    }
+    return d;
+  }
   /** Copies `list` (addresses) for Bcc, and says so. */
   async function copyList(list, none) {
     if (!list.length) return toast(none, 'info');
@@ -367,6 +391,22 @@
 
   // ---- live
   const soon = debounce(() => refreshStats(), 1500);
+  /** The stream again after it was refused, with what changed meanwhile, on the tab and with the text being typed as they are; the login form when the session is over. */
+  async function reconnect() {
+    const r = await fetch(statsUrl()).catch(() => null);
+    if (r?.status === 401 || r?.status === 403) return void start();
+    if (!r || r.status === 429 || r.status >= 500) return void setTimeout(reconnect, 3000);
+    connect();
+    refreshStats();
+    freshSignups();
+    freshNight();
+    loadFeedback();
+    loadReports();
+    loadLog();
+  }
+  // What is being typed stays: the lists come again without it (the night's details, a sign-up's note).
+  const freshNight = () => loadGamenight(!nightTyped && !document.activeElement?.closest?.('#gn-form'));
+  const freshSignups = () => { if (!document.activeElement?.closest?.('#entries')) loadSignups(); };
   function connect() {
     live?.close();
     live = new EventSource('/api/admin/live');
@@ -381,7 +421,7 @@
     live.addEventListener('open', () => liveState(true));
     live.addEventListener('error', () => {
       liveState(false);
-      if (live.readyState === EventSource.CLOSED) setTimeout(start, 3000); // refused: logged out elsewhere?
+      if (live.readyState === EventSource.CLOSED) setTimeout(reconnect, 3000); // refused: a restart of the server, or logged out elsewhere?
     });
     live.addEventListener('today', (e) => {
       const msg = JSON.parse(e.data);
@@ -407,13 +447,10 @@
       loadReports();
       soon();
     });
-    // Not while the night's details are being typed: they would be drawn over.
-    live.addEventListener('gamenight', () => loadGamenight(!document.activeElement?.closest?.('#gn-form')));
+    live.addEventListener('gamenight', freshNight);
     live.addEventListener('signups', () => {
       soon();
-      // Not while a note is being typed: it would be drawn over.
-      if (document.activeElement?.closest?.('#entries')) return;
-      loadSignups();
+      freshSignups();
     });
   }
 
@@ -1030,7 +1067,7 @@
     }
     return out;
   }
-  /** The host page's view (the game's admin session, which the panel's login also opens); left out when it is refused. */
+  /** The host page's view (the game's admin session, which the panel's login also opens); left out when it can't be had, and asked for again within ten seconds. */
   async function loadHost() {
     if ($('app').hidden || tab !== 'night' || document.hidden) return;
     const r = await fetch('/api/host').catch(() => null);
@@ -1117,9 +1154,8 @@
 
   // ---- sign-ups
   async function loadSignups() {
-    const r = await fetch('/api/admin/interest').catch(() => null);
-    if (!r?.ok) return;
-    const data = await r.json();
+    const data = await load('/api/admin/interest', 'signups', loadSignups);
+    if (!data) return;
     entries = data.entries;
     $('storage').textContent = data.storage === 'bucket' ? 'Plans are kept in the private Railway bucket.' : 'Plans are kept on this server (no bucket configured).';
     draw();
@@ -1252,12 +1288,19 @@
   // then mails everyone whose status changed, and three days before, the reminder asks the confirmed, one mail per address.
   const GN_STATUS = { received: 'Received', confirmed: 'Confirmed', waitlist: 'Waiting list', declined: 'Declined', cancelled: 'Cancelled' };
   const picked = new Set(); // ticked rows, by id
+  // The night's details can be typed and saved once they are in: an empty form that was saved would wipe the night's place, date and times.
+  let nightTyped = false; // something typed that isn't saved yet
+  const nightOpen = (on) => { for (const x of $('gn-form').elements) x.disabled = !on; };
+  nightOpen(false);
+  $('gn-form').addEventListener('input', () => { nightTyped = true; });
   /** The registrations, and the night's details into the form unless `form` is false (they are being typed). */
   async function loadGamenight(form = true) {
-    const r = await fetch('/api/admin/gamenight').catch(() => null);
-    if (!r?.ok) return;
-    night = await r.json();
-    if (form) fillNight();
+    const data = await load('/api/admin/gamenight', 'gamenight', freshNight);
+    if (!data) return;
+    const first = !night.event;
+    night = data;
+    if (form || first) fillNight();
+    if (first) nightOpen(true);
     drawGamenight();
   }
   function fillNight() {
@@ -1272,6 +1315,7 @@
       $(`gn-pcs${n}`).value = p.pcs ? String(p.pcs) : '';
     }
     $('gn-open').checked = e.open !== false;
+    nightTyped = false;
   }
   /** The PCs of a part: empty or a whole number from 0 to 999, said under the part when it isn't. */
   function checkPcs(n) {
@@ -1578,10 +1622,10 @@
   // delete (asked twice). Every name and email goes in as text.
   let accounts = [];
   async function loadAccounts() {
-    const [r, h] = await Promise.all([fetch('/api/admin/accounts').catch(() => null), fetch('/api/admin/homes').catch(() => null)]);
-    if (!r || !r.ok) return;
-    accounts = (await r.json()).accounts ?? [];
-    if (h?.ok) homeRows = (await h.json()).rows ?? [];
+    const [data, homes] = await Promise.all(['/api/admin/accounts', '/api/admin/homes'].map((url) => load(url, 'accounts', loadAccounts)));
+    if (homes) homeRows = homes.rows ?? [];
+    if (!data) return;
+    accounts = data.accounts ?? [];
     drawAccounts();
     drawReserved();
   }
@@ -1609,9 +1653,9 @@
   }
   /** The admin's own reserved names (no account row of their own): a clear button each. Names as text only. */
   async function drawReserved() {
-    const r = await fetch('/api/admin/boards').catch(() => null);
-    if (!r || !r.ok) return;
-    const names = ((await r.json()).reserved ?? []).filter((n) => typeof n === 'string');
+    const data = await load('/api/admin/boards', 'accounts', drawReserved);
+    if (!data) return;
+    const names = (data.reserved ?? []).filter((n) => typeof n === 'string');
     $('acct-reserved').replaceChildren(...names.map((n) => {
       const row = el('span', 'rname');
       row.append(el('b', '', n), clearScores(n));
@@ -1810,9 +1854,8 @@
     for (const id of ['mfa-off', 'mfa-setup', 'mfa-codes', 'mfa-on']) $(id).hidden = id !== part;
   };
   async function loadMfa() {
-    const r = await fetch('/api/admin/mfa').catch(() => null);
-    if (!r || !r.ok) return;
-    const v = await r.json();
+    const v = await load('/api/admin/mfa', 'security', loadMfa);
+    if (!v) return;
     if (!$('mfa-codes').hidden) return; // the recovery codes stay until "I have kept them"
     $('mfa-state').textContent = v.on ? `On · ${count(v.recoveryLeft, 'recovery code')} left` : 'Off';
     $('mfa-state').className = `pill ${v.on ? 'good' : 'bad'}`;
@@ -1892,9 +1935,8 @@
     $('sess-err').hidden = !text;
   };
   async function loadSessions() {
-    const r = await fetch('/api/admin/sessions').catch(() => null);
-    if (!r || !r.ok) return;
-    const v = await r.json();
+    const v = await load('/api/admin/sessions', 'security', loadSessions);
+    if (!v) return;
     $('sess-count').textContent = v.others ? `${count(v.others, 'other session')}` : 'No other sessions';
     $('sess-code').hidden = !v.mfa;
   }
@@ -1989,9 +2031,9 @@
     if (text) toast(text, 'bad');
   };
   async function loadPasskeys() {
-    const r = await fetch('/api/admin/passkeys').catch(() => null);
-    if (!r || !r.ok) return;
-    passkeys = await r.json();
+    const data = await load('/api/admin/passkeys', 'security', loadPasskeys);
+    if (!data) return;
+    passkeys = data;
     const list = passkeys.passkeys;
     $('pk-count').textContent = list.length ? count(list.length, 'passkey') : 'None yet';
     $('pk-count').className = `pill ${list.length ? 'good' : ''}`;
@@ -2081,9 +2123,9 @@
 
   // ---- the Zombies rooms (GET and POST /api/admin/rooms): the admin closes one
   async function loadRooms() {
-    const r = await fetch('/api/admin/rooms').catch(() => null);
-    if (!r || !r.ok) return;
-    const { rooms } = await r.json();
+    const data = await load('/api/admin/rooms', 'online', loadRooms);
+    if (!data) return;
+    const { rooms } = data;
     $('room-empty').hidden = rooms.length > 0;
     $('room-list').replaceChildren(...rooms.map((room) => {
       const li = el('li');
@@ -2103,9 +2145,8 @@
 
   // ---- the code-locked homes (server/homes.mjs): a code for each, shown once, and the accounts given access
   async function loadHomes() {
-    const r = await fetch('/api/admin/homes').catch(() => null);
-    if (!r || !r.ok) return;
-    const data = await r.json();
+    const data = await load('/api/admin/homes', 'homes', loadHomes);
+    if (!data) return;
     homeRows = data.rows ?? [];
     drawHomes(data);
     loadPrivate();
@@ -2113,9 +2154,8 @@
 
   // The sealed private data (server/privateData.mjs): how many files the server could open.
   async function loadPrivate() {
-    const r = await fetch('/api/admin/private').catch(() => null);
-    if (!r || !r.ok) return;
-    const s = await r.json();
+    const s = await load('/api/admin/private', 'homes', loadPrivate);
+    if (!s) return;
     $('private-status').textContent = s.expectedKeyId && s.keyId !== s.expectedKeyId
       ? "The private data key changed: the insides can't be opened. An agent runs `node tools/private_data.mjs reseal`."
       : `Private data: ${s.opened.length} files open${s.failed.length ? `, ${s.failed.length} failed` : ''}`;
@@ -2223,9 +2263,9 @@
   }
   // ---- feedback
   async function loadFeedback() {
-    const r = await fetch('/api/admin/feedback').catch(() => null);
-    if (!r?.ok) return;
-    feedback = (await r.json()).rows;
+    const data = await load('/api/admin/feedback', 'feedback', loadFeedback);
+    if (!data) return;
+    feedback = data.rows;
     drawFeedback();
   }
   const starText = (n) => (n ? '\u2605'.repeat(n) + '\u2606'.repeat(5 - n) : '\u2013');
@@ -2295,9 +2335,9 @@
   let reports = [];
   const rpPicked = new Set();
   async function loadReports() {
-    const r = await fetch('/api/admin/feedback/reports').catch(() => null);
-    if (!r?.ok) return;
-    reports = (await r.json()).rows;
+    const data = await load('/api/admin/feedback/reports', 'feedback', loadReports);
+    if (!data) return;
+    reports = data.rows;
     for (const id of [...rpPicked]) if (!reports.some((x) => x.id === id)) rpPicked.delete(id);
     drawReports();
   }
@@ -2419,9 +2459,9 @@
   }));
 
   async function loadLog() {
-    const r = await fetch('/api/admin/audit?limit=1000').catch(() => null);
-    if (!r?.ok) return;
-    log = (await r.json()).log;
+    const data = await load('/api/admin/audit?limit=1000', 'logins', loadLog);
+    if (!data) return;
+    log = data.log;
     drawLog();
   }
   function drawLog() {
@@ -2495,6 +2535,7 @@
     reports = [];
     rpPicked.clear();
     night = { event: null, entries: [] };
+    nightOpen(false);
     start();
   });
   start();
