@@ -300,7 +300,12 @@ both('furniture, cars and the settings', async ({ s }) => {
   assert.deepEqual((await s.listFurniture()).map((r) => ({ ...r })), [{ id: a, ...f, x: 2.5, by: 'bert' }, { id: b, ...f, item: 'table', by: null }]);
   await s.deleteFurniture(a);
   assert.equal((await s.listFurniture()).length, 1);
-  await s.clearFurniture();
+  const put = await s.replaceFurniture([{ ...f, item: 'sofa' }, f], { furniture_seeded: '7', furniture_edited: '0' });
+  assert.deepEqual(put.map((r) => ({ ...r })), [{ id: put[0].id, ...f, item: 'sofa' }, { id: put[1].id, ...f }]);
+  assert.ok(put[0].id > b && put[1].id > put[0].id, 'never the number of a piece from before');
+  assert.deepEqual((await s.listFurniture()).map((r) => ({ ...r })), put.map((r) => ({ ...r })));
+  assert.deepEqual([await s.getMeta('furniture_seeded'), await s.getMeta('furniture_edited')], ['7', '0']);
+  assert.deepEqual(await s.replaceFurniture([]), []);
   assert.deepEqual(await s.listFurniture(), []);
 
   const c = { kind: 'modely_white', x: 12.3456789, y: 0.1, z: -4, yaw: 1.1, by: 'yoshi' };
@@ -478,8 +483,40 @@ test('postgres: two sign-ups for one name at the same moment: one gets it', { sk
   assert.equal(seen.filter(Boolean).length, 1);
 });
 
+test('postgres: a change that breaks off halfway leaves everything as it was, and the pool goes on', { skip: KINDS[1].skip }, async (t) => {
+  const { s, sql } = await KINDS[1].open(t);
+  s.boardNames = [];
+  const f = { item: 'chair', x: 1, y: 0, z: 0, yaw: 0, by: 'anna' };
+  await account(s, 'anna');
+  await s.addStats('anna', { kills: 3 });
+  await s.addFurniture(f);
+  await s.setMeta('furniture_seeded', '6');
+  const all = async () => [names(await s.listAccounts()), (await s.leaderboard()).map((r) => r.kills), (await s.listFurniture()).map((r) => r.item), await s.getMeta('furniture_seeded')];
+  const before = await all();
+  // The third piece can't be stored; the last table of an account's rows is gone.
+  await assert.rejects(s.replaceFurniture([f, f, { ...f, item: null }], { furniture_seeded: '7' }));
+  assert.deepEqual(await all(), before);
+  await sql('alter table game_wins rename to game_wins_away');
+  await assert.rejects(s.deleteAccount('anna'));
+  await assert.rejects(s.pruneAccounts(0));
+  await assert.rejects(account(s, 'bert'));
+  assert.deepEqual(await all(), before);
+  await sql('alter table game_wins_away rename to game_wins');
+  // The connection goes in the middle of one.
+  await assert.rejects(s.tx(async (q) => {
+    await q('delete from accounts');
+    const { rows } = await q('select pg_backend_pid() as pid');
+    await sql('select pg_terminate_backend($1)', [rows[0].pid]);
+    await wait(50);
+    await q('delete from furniture');
+  }));
+  assert.deepEqual(await all(), before);
+  assert.deepEqual([s.pool.totalCount - s.pool.idleCount, await s.deleteAccount('anna'), await account(s, 'bert')], [0, true, true], 'every connection is back');
+});
+
 test('both stores answer the same questions', () => {
   const of = (C) => Object.getOwnPropertyNames(C.prototype).filter((k) => k !== 'constructor').sort();
-  const own = ['boardSet', 'picFile', 'save']; // the file's own helpers
-  assert.deepEqual(of(FileStore).filter((k) => !own.includes(k)), of(PgStore));
+  const own = ['boardSet', 'picFile', 'read', 'save', 'tx']; // their own helpers
+  const asked = (C) => of(C).filter((k) => !own.includes(k));
+  assert.deepEqual(asked(FileStore), asked(PgStore));
 });

@@ -416,9 +416,13 @@ export class FileStore {
     this.data.furniture = this.data.furniture.filter((r) => r.id !== id);
     await this.save();
   }
-  async clearFurniture() {
-    this.data.furniture = [];
+  /** All the furniture out and `list` in its place, with these settings, in one go: all of it or nothing. The pieces as they are stored now. */
+  async replaceFurniture(list, meta = {}) {
+    let id = this.data.meta.furnId || 0;
+    this.data.furniture = list.map((f) => ({ id: ++id, ...f }));
+    Object.assign(this.data.meta, meta, { furnId: id });
     await this.save();
+    return this.data.furniture;
   }
   // Teslas spawned with /tesla (server/game.mjs): where each was put, kept like furniture.
   async listCars() {
@@ -755,6 +759,28 @@ export class PgStore {
   constructor(url) {
     this.url = url;
   }
+  /**
+   * `run(q)` as one change (a transaction): all of it, or nothing when anything in it fails. `q` as pool.query, on the one
+   * connection of this change: never the pool itself in here, which could wait for a connection that waits for this one.
+   */
+  async tx(run) {
+    const c = await this.pool.connect();
+    let lost;
+    const drop = (e) => (lost = e);
+    c.on('error', drop); // the connection itself goes: without a listener that ends the process (makePool); the query fails as well
+    try {
+      await c.query('begin');
+      const out = await run((text, values) => c.query(text, values));
+      await c.query('commit');
+      return out;
+    } catch (e) {
+      if (!lost) await c.query('rollback').catch(drop);
+      throw e;
+    } finally {
+      c.off('error', drop);
+      c.release(lost); // one that is lost doesn't go back into the pool
+    }
+  }
   async init() {
     const { default: pg } = await import('pg');
     this.pool = makePool(pg, this.url);
@@ -1006,8 +1032,17 @@ export class PgStore {
   async deleteFurniture(id) {
     await this.pool.query('delete from furniture where id = $1', [id]);
   }
-  async clearFurniture() {
-    await this.pool.query('delete from furniture');
+  async replaceFurniture(list, meta = {}) {
+    return this.tx(async (q) => {
+      await q('delete from furniture');
+      const out = [];
+      for (const f of list) {
+        const r = await q('insert into furniture (item, x, y, z, yaw, by_user) values ($1, $2, $3, $4, $5, $6) returning id, item, x, y, z, yaw, by_user as by', [f.item, f.x, f.y, f.z, f.yaw, f.by]);
+        out.push(r.rows[0]);
+      }
+      for (const [k, v] of Object.entries(meta)) await q('insert into meta (key, value) values ($1, $2) on conflict (key) do update set value = $2', [k, v]);
+      return out;
+    });
   }
   async listCars() {
     const r = await this.pool.query('select id, kind, x, y, z, yaw, by_user as by from placed_cars order by id');
@@ -1052,18 +1087,15 @@ export class PgStore {
   // ---- Accounts (server/accounts.mjs)
   /** False when the name is taken (the primary key decides, so two sign-ups at once can't both get it). */
   async createAccount(a) {
-    const r = await this.pool.query('insert into accounts (username, email, pass, lang) values ($1, $2, $3, $4) on conflict (username) do nothing', [a.username, a.email, a.pass, a.lang ?? null]);
-    if (r.rowCount === 1) {
-      await this.pool.query('delete from stats where username = $1', [a.username]); // a new account starts at nothing
-      await this.pool.query('delete from zombie_best where username = $1', [a.username]); // nor any run left under the name
-      await this.pool.query('delete from home_grants where username = $1', [a.username]); // nor a home's access
-      await this.dropScores([a.username]); // nor a time, a gnome or a game won
-    }
-    return r.rowCount === 1;
+    return this.tx(async (q) => {
+      const r = await q('insert into accounts (username, email, pass, lang) values ($1, $2, $3, $4) on conflict (username) do nothing', [a.username, a.email, a.pass, a.lang ?? null]);
+      if (r.rowCount === 1) await this.dropScores([a.username], q); // a new account starts at nothing: no fights, runs, times or a home's access left under the name
+      return r.rowCount === 1;
+    });
   }
-  /** These names' rows on the boards of the routes, the gnomes and the party games, out. */
-  async dropScores(names) {
-    for (const table of ['race_best', 'gnome_found', 'game_wins']) await this.pool.query(`delete from ${table} where username = any($1::text[])`, [names]);
+  /** What hangs on these names, out: their fights and best runs, access to the homes, route times, gnomes, games won. As part of a change (`q`: tx). */
+  async dropScores(names, q) {
+    for (const table of ['stats', 'zombie_best', 'home_grants', 'race_best', 'gnome_found', 'game_wins']) await q(`delete from ${table} where username = any($1::text[])`, [names]);
   }
   async getAccount(username) {
     const r = await this.pool.query('select username, email, pass, created, seen, disabled, lang, confirmed, warned, look from accounts where username = $1', [username]);
@@ -1081,13 +1113,12 @@ export class PgStore {
     return r.rowCount === 1;
   }
   async deleteAccount(username) {
-    await this.pool.query('delete from stats where username = $1', [username]);
-    await this.pool.query('delete from zombie_best where username = $1', [username]); // its best runs go with it
-    await this.pool.query('delete from home_grants where username = $1', [username]); // and its access to the homes (the key would too)
-    await this.dropScores([username]); // its route times, gnomes and games won
-    await this.pool.query('delete from mail_tokens where username = $1', [username]); // and its mail links
-    const r = await this.pool.query('delete from accounts where username = $1', [username]);
-    return r.rowCount === 1;
+    return this.tx(async (q) => {
+      const r = await q('delete from accounts where username = $1', [username]);
+      await this.dropScores([username], q);
+      await q('delete from mail_tokens where username = $1', [username]); // and its mail links
+      return r.rowCount === 1;
+    });
   }
   async accountsByEmail(email, max) {
     const r = await this.pool.query('select username, email, created, disabled, lang, confirmed from accounts where email = $1 order by created desc limit $2', [email, max]);
@@ -1136,16 +1167,15 @@ export class PgStore {
     return r.rows;
   }
   async pruneAccounts(days) {
-    const r = await this.pool.query('delete from accounts where seen < now() - make_interval(days => $1::int) returning username', [days]);
-    const gone = r.rows.map((x) => x.username);
-    if (gone.length) {
-      await this.pool.query('delete from stats where username = any($1)', [gone]);
-      await this.pool.query('delete from zombie_best where username = any($1)', [gone]);
-      await this.pool.query('delete from home_grants where username = any($1)', [gone]); // gone with the accounts already (the key)
-      await this.pool.query('delete from mail_tokens where username = any($1)', [gone]);
-      await this.dropScores(gone);
-    }
-    return gone;
+    return this.tx(async (q) => {
+      const r = await q('delete from accounts where seen < now() - make_interval(days => $1::int) returning username', [days]);
+      const gone = r.rows.map((x) => x.username);
+      if (gone.length) {
+        await this.dropScores(gone, q);
+        await q('delete from mail_tokens where username = any($1::text[])', [gone]);
+      }
+      return gone;
+    });
   }
   async statsForAccountsOnly() {
     await this.pool.query('delete from stats where username not in (select username from accounts) and username <> all($1::text[])', [boardNames(this)]);

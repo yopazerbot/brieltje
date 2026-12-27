@@ -2344,16 +2344,10 @@ export class Game {
     const seeded = await store.getMeta('furniture_seeded');
     this.furnitureEdited = (await store.getMeta('furniture_edited')) === '1';
     const restore = !!defaultLayout && (await store.getMeta('furniture_restore')) !== LAYOUT_RESTORE; // no layout (no private data): the stored furniture stays
-    if (restore) {
-      await store.setMeta('furniture_restore', LAYOUT_RESTORE);
-      await store.setMeta('furniture_edited', '0');
-      this.furnitureEdited = false;
-    }
     if (defaultLayout && (restore || (!seeded && !list.length) || (seeded && seeded !== LAYOUT_VERSION && !this.furnitureEdited))) {
-      await store.clearFurniture();
-      for (const f of DEFAULT_FURNITURE) await store.addFurniture({ ...f, by: 'layout' });
-      await store.setMeta('furniture_seeded', LAYOUT_VERSION);
-      list = await store.listFurniture();
+      // With its marks in one change: broken off halfway it left the house half furnished, and marked as done.
+      list = await store.replaceFurniture(DEFAULT_FURNITURE.map((f) => ({ ...f, by: 'layout' })), { furniture_seeded: LAYOUT_VERSION, ...(restore ? { furniture_restore: LAYOUT_RESTORE, furniture_edited: '0' } : {}) });
+      if (restore) this.furnitureEdited = false;
       console.log(JSON.stringify({ event: 'furniture_layout', version: LAYOUT_VERSION, replaced: seeded }));
     }
     for (const f of list) this.furniture.set(f.id, f);
@@ -2550,18 +2544,12 @@ export class Game {
     const admin = player.role === 'admin';
     if (m.op === 'clear' || m.op === 'reset') {
       if (player.role !== 'admin') return;
-      await store.clearFurniture();
+      const reset = m.op === 'reset';
+      const list = await store.replaceFurniture(reset ? DEFAULT_FURNITURE.map((f) => ({ ...f, by: 'layout' })) : [], { furniture_edited: reset ? '0' : '1', ...(reset ? { furniture_seeded: LAYOUT_VERSION } : {}) });
+      this.furnitureEdited = !reset;
       this.furniture.clear();
       this.owners.clear(); // the characters and Teslas go below too: nothing spawned is left
-      if (m.op === 'reset') {
-        for (const f of DEFAULT_FURNITURE) {
-          const piece = { ...f, by: 'layout' };
-          piece.id = await store.addFurniture(piece);
-          this.furniture.set(piece.id, piece);
-        }
-        await store.setMeta('furniture_seeded', LAYOUT_VERSION);
-      }
-      await this.markFurniture(m.op === 'clear');
+      for (const f of list) this.furniture.set(f.id, f);
       for (const [who, p] of this.players) { // each page gets the pieces it may see (those inside a home need its right)
         if (p.ws.readyState === p.ws.OPEN) p.ws.send(JSON.stringify({ t: 'furn', op: 'all', list: this.furnitureFor(p), by: name, reset: m.op === 'reset' }));
       }
