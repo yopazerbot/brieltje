@@ -1,0 +1,157 @@
+1 lan.mjs TS2339 Property '_writeToOutput' does not exist on type 'Interface'.
+2 lan.mjs TS2339 Property 'output' does not exist on type 'Interface'.
+1 server.mjs TS2322 Type '(key: any) => any' is not assignable to type '() => any'.
+1 server.mjs TS2322 Type '(name: any) => any[]' is not assignable to type '() => any[]'.
+1 server.mjs TS2322 Type '(name: any, board: any, route: any) => void' is not assignable to type '() => void'.
+1 server.mjs TS2322 Type '(req: any) => boolean' is not assignable to type '() => boolean'.
+1 server.mjs TS2322 Type '(res: any, file: any, headers: any) => void' is not assignable to type '() => void'.
+1 server.mjs TS2322 Type 'string' is not assignable to type 'boolean'.
+1 server.mjs TS2339 Property 'boardNames' does not exist on type 'FileStore | PgStore'.
+1 server.mjs TS2339 Property 'brief' does not exist on type '{
+1 server.mjs TS2339 Property 'device' does not exist on type '{
+1 server.mjs TS2339 Property 'error' does not exist on type '{
+1 server.mjs TS2339 Property 'guestRuns' does not exist on type 'Rooms'.
+3 server.mjs TS2339 Property 'kept' does not exist on type '{
+1 server.mjs TS2339 Property 'role' does not exist on type '{
+1 server.mjs TS2339 Property 'token' does not exist on type '{
+1 server.mjs TS2339 Property 'username' does not exist on type '{
+1 server.mjs TS2345 Argument of type '(name: any, exceptKey: any) => boolean' is not assignable to parameter of type '() => boolean'.
+1 server.mjs TS2551 Property 'onChange' does not exist on type 'Interest'. Did you mean 'changes'?
+1 server.mjs TS2551 Property 'onJoined' does not exist on type 'Rooms'. Did you mean 'joined'?
+1 server.mjs TS2551 Property 'onLog' does not exist on type 'Auth'. Did you mean 'log'?
+2 server/accounts.mjs TS2554 Expected 0 arguments, but got 1.
+1 server/accounts.mjs TS2554 Expected 0 arguments, but got 2.
+1 server/adminMfa.mjs TS2554 Expected 3 arguments, but got 4.
+3 server/adminPasskeys.mjs TS1345 An expression of type 'void' cannot be tested for truthiness.
+2 server/adminPasskeys.mjs TS2322 Type '{
+2 server/adminPasskeys.mjs TS2339 Property 'error' does not exist on type 'void | {
+3 server/adminPasskeys.mjs TS2339 Property 'length' does not exist on type 'void'.
+1 server/adminPasskeys.mjs TS2339 Property 'name' does not exist on type 'never'.
+1 server/adminPasskeys.mjs TS2339 Property 'on' does not exist on type '{
+1 server/adminPasskeys.mjs TS2339 Property 'origin' does not exist on type '{
+2 server/adminPasskeys.mjs TS2339 Property 'passkey' does not exist on type 'void | {
+1 server/adminPasskeys.mjs TS2339 Property 'secure' does not exist on type '{
+2 server/adminPasskeys.mjs TS2339 Property 'sessions' does not exist on type 'never'.
+2 server/adminPasskeys.mjs TS2339 Property 'userHandle' does not exist on type '{
+1 server/adminPasskeys.mjs TS2488 Type 'void' must have a '[Symbol.iterator]()' method that returns an iterator.
+1 server/assault.mjs TS2415 Class 'AssaultGame' incorrectly extends base class 'FlagGame'.
+1 server/assault.mjs TS2740 Type '{
+2 server/assaultSupply.mjs TS2339 Property 'inArc' does not exist on type 'Loot'.
+1 server/assaultSupply.mjs TS2339 Property 'turretTick' does not exist on type 'Loot'.
+4 server/assaultSupply.mjs TS2551 Property 'navs' does not exist on type 'AssaultSupply'. Did you mean 'nav'?
+2 server/assaultSupply.mjs TS2554 Expected 4 arguments, but got 5.
+1 server/auth.mjs TS2339 Property 'device' does not exist on type '{
+1 server/auth.mjs TS2339 Property 'ip' does not exist on type '{
+1 server/auth.mjs TS2367 This comparison appears to be unintentional because the types 'boolean' and 'string' have no overlap.
+1 server/auth.mjs TS2551 Property 'onLog' does not exist on type 'Auth'. Did you mean 'log'?
+2 server/auth.mjs TS2554 Expected 3 arguments, but got 4.
+1 server/awards.mjs TS2362 The left-hand side of an arithmetic operation must be of type 'any', 'number', 'bigint' or an enum type.
+1 server/awards.mjs TS2363 The right-hand side of an arithmetic operation must be of type 'any', 'number', 'bigint' or an enum type.
+1 server/boards.mjs TS2554 Expected 0 arguments, but got 3.
+2 server/capacity.mjs TS2554 Expected 1 arguments, but got 0.
+1 server/feedback.mjs TS2322 Type 'Promise<void | boolean>' is not assignable to type 'Promise<void>'.
+2 server/feedback.mjs TS2339 Property 'clientIp' does not exist on type 'Feedback'.
+3 server/feedback.mjs TS2339 Property 'clientKey' does not exist on type 'Feedback'.
+28 server/feedback.mjs TS2339 Property 'json' does not exist on type 'Feedback'.
+1 server/feedback.mjs TS2339 Property 'raw' does not exist on type 'Feedback'.
+7 server/feedback.mjs TS2339 Property 'readJson' does not exist on type 'Feedback'.
+2 server/feedback.mjs TS2339 Property 'session' does not exist on type 'Feedback'.
+16 server/feedback.mjs TS2339 Property 'store' does not exist on type 'Feedback'.
+3 server/feedback.mjs TS2339 Property 'time' does not exist on type 'Feedback'.
+3 server/flagBazooka.mjs TS2339 Property 'next' does not exist on type '{
+1 server/flags.mjs TS2305 Module '"../shared/assaultFields.mjs"' has no exported member 'shareOfWay'.
+2 server/flags.mjs TS2339 Property 'assault' does not exist on type 'FlagGame'.
+1 server/flags.mjs TS2339 Property 'carKind' does not exist on type 'FlagGame'.
+1 server/flags.mjs TS2339 Property 'defender' does not exist on type 'FlagGame'.
+1 server/game.mjs TS2305 Module '"../shared/wire.mjs"' has no exported member 'bikeFields'.
+1 server/game.mjs TS2305 Module '"../shared/wire.mjs"' has no exported member 'bruteEntry'.
+1 server/game.mjs TS2305 Module '"../shared/wire.mjs"' has no exported member 'carFields'.
+1 server/game.mjs TS2305 Module '"../shared/wire.mjs"' has no exported member 'horseFields'.
+1 server/game.mjs TS2305 Module '"../shared/wire.mjs"' has no exported member 'playerFields'.
+1 server/game.mjs TS2322 Type '(on: any, result: any) => void' is not assignable to type '() => void'.
+1 server/game.mjs TS2322 Type '(x: number, z: number, y?: number) => boolean' is not assignable to type '() => false'.
+3 server/game.mjs TS2339 Property 'id' does not exist on type '{
+2 server/game.mjs TS2339 Property 'zombies' does not exist on type '{
+1 server/game.mjs TS2345 Argument of type 'number' is not assignable to parameter of type '70'.
+1 server/game.mjs TS2345 Argument of type 'string[]' is not assignable to parameter of type '[any, any]'.
+1 server/game.mjs TS2353 Object literal may only specify known properties, and 'walkIns' does not exist in type '{
+2 server/game.mjs TS2551 Property '_carBail' does not exist on type 'Game'. Did you mean 'carBail'?
+2 server/game.mjs TS2551 Property '_carPush' does not exist on type 'Game'. Did you mean 'carPush'?
+1 server/game.mjs TS2551 Property '_carSeats' does not exist on type 'Game'. Did you mean 'carSeats'?
+1 server/game.mjs TS2551 Property '_falls' does not exist on type 'Game'. Did you mean 'falls'?
+1 server/game.mjs TS2551 Property '_gate' does not exist on type 'Game'. Did you mean 'gate'?
+1 server/game.mjs TS2551 Property '_heliCrash' does not exist on type 'Game'. Did you mean 'heliCrash'?
+1 server/game.mjs TS2551 Property '_helis' does not exist on type 'Game'. Did you mean 'helis'?
+1 server/game.mjs TS2551 Property '_hitCheck' does not exist on type 'Game'. Did you mean 'hitCheck'?
+1 server/game.mjs TS2551 Property '_horseRide' does not exist on type 'Game'. Did you mean 'horseRide'?
+5 server/game.mjs TS2551 Property '_streetCars' does not exist on type 'Game'. Did you mean 'streetCars'?
+1 server/game.mjs TS2551 Property '_vehicleDamage' does not exist on type 'Game'. Did you mean 'vehicleDamage'?
+1 server/game.mjs TS2554 Expected 0-1 arguments, but got 2.
+1 server/game.mjs TS2554 Expected 2 arguments, but got 1.
+5 server/game.mjs TS2556 A spread argument must either have a tuple type or be passed to a rest parameter.
+2 server/gamenight.mjs TS2339 Property 'clientKey' does not exist on type 'GameNight'.
+55 server/gamenight.mjs TS2339 Property 'json' does not exist on type 'GameNight'.
+19 server/gamenight.mjs TS2339 Property 'mailer' does not exist on type 'GameNight'.
+4 server/gamenight.mjs TS2339 Property 'notify' does not exist on type 'GameNight'.
+1 server/gamenight.mjs TS2339 Property 'raw' does not exist on type 'GameNight'.
+13 server/gamenight.mjs TS2339 Property 'readJson' does not exist on type 'GameNight'.
+15 server/gamenight.mjs TS2339 Property 'site' does not exist on type 'GameNight'.
+21 server/gamenight.mjs TS2339 Property 'store' does not exist on type 'GameNight'.
+1 server/homes.mjs TS2339 Property 'bytes' does not exist on type 'Homes'.
+1 server/homes.mjs TS2339 Property 'capWaitMs' does not exist on type 'Homes'.
+1 server/homes.mjs TS2339 Property 'clientKey' does not exist on type 'Homes'.
+24 server/homes.mjs TS2339 Property 'json' does not exist on type 'Homes'.
+3 server/homes.mjs TS2339 Property 'keysOf' does not exist on type 'Homes'.
+8 server/homes.mjs TS2339 Property 'list' does not exist on type 'Homes'.
+2 server/homes.mjs TS2339 Property 'pack' does not exist on type 'Homes'.
+5 server/homes.mjs TS2339 Property 'readJson' does not exist on type 'Homes'.
+7 server/homes.mjs TS2339 Property 'store' does not exist on type 'Homes'.
+5 server/homes.mjs TS2339 Property 'who' does not exist on type 'Homes'.
+1 server/homes.mjs TS2551 Property 'account' does not exist on type 'Homes'. Did you mean 'byAccount'?
+3 server/homes.mjs TS2551 Property 'cappedAt' does not exist on type 'Homes'. Did you mean 'capped'?
+1 server/homes.mjs TS2551 Property 'flushMs' does not exist on type 'Homes'. Did you mean 'flush'?
+1 server/homes.mjs TS2551 Property 'roomsOf' does not exist on type 'Homes'. Did you mean 'rooms'?
+1 server/host.mjs TS2322 Type 'string' is not assignable to type '"bungalow"'.
+1 server/host.mjs TS2322 Type 'string' is not assignable to type '"house"'.
+8 server/hostKeep.mjs TS2339 Property 'h' does not exist on type 'EveningKeeper'.
+3 server/hostKeep.mjs TS2339 Property 'now' does not exist on type 'EveningKeeper'.
+2 server/hostKeep.mjs TS2339 Property 'store' does not exist on type 'EveningKeeper'.
+1 server/hostKeep.mjs TS2551 Property 'writeMs' does not exist on type 'EveningKeeper'. Did you mean 'write'?
+2 server/interest.mjs TS2339 Property 'SuggestionResult' does not exist on type 'unknown'.
+1 server/interest.mjs TS2551 Property 'onChange' does not exist on type 'Interest'. Did you mean 'changes'?
+1 server/jumping.mjs TS2339 Property 'changed' does not exist on type 'Jumping'.
+4 server/jumping.mjs TS2339 Property 'clock' does not exist on type 'Jumping'.
+6 server/jumping.mjs TS2339 Property 'course' does not exist on type 'Jumping'.
+9 server/jumping.mjs TS2339 Property 'game' does not exist on type 'Jumping'.
+1 server/jumping.mjs TS2339 Property 'onBoard' does not exist on type 'Jumping'.
+1 server/jumping.mjs TS2339 Property 'store' does not exist on type 'Jumping'.
+2 server/jumping.mjs TS2345 Argument of type 'number' is not assignable to parameter of type 'Size'.
+1 server/metrics.mjs TS2339 Property 'detail' does not exist on type 'PerformanceEntry'.
+2 server/modes.mjs TS2339 Property 'assault' does not exist on type 'AssaultGame | FlagGame'.
+2 server/modes.mjs TS2339 Property 'defender' does not exist on type 'AssaultGame | FlagGame'.
+1 server/modes.mjs TS2339 Property 'roundMs' does not exist on type 'AssaultGame | FlagGame'.
+3 server/modes.mjs TS2339 Property 'zombies' does not exist on type '{
+1 server/navCache.mjs TS2305 Module '"../shared/zombies.mjs"' has no exported member 'navBaseSteps'.
+1 server/navCache.mjs TS2724 '"../shared/zombies.mjs"' has no exported member named 'navOn'. Did you mean 'Nav'?
+1 server/police.mjs TS2345 Argument of type '{
+1 server/rooms.mjs TS2551 Property 'onJoined' does not exist on type 'Rooms'. Did you mean 'joined'?
+1 server/sendFile.mjs TS2554 Expected 0 arguments, but got 1.
+1 server/streetCars.mjs TS2554 Expected 0-1 arguments, but got 2.
+1 server/teamStarts.mjs TS2339 Property 'map' does not exist on type '{
+1 server/teamStarts.mjs TS2339 Property 'toward' does not exist on type '{
+2 server/teamStarts.mjs TS2554 Expected 0 arguments, but got 2.
+1 server/toyTables.mjs TS2345 Argument of type 'number[]' is not assignable to parameter of type '[any, any]'.
+3 server/vehicleDamage.mjs TS2339 Property 'carSpec' does not exist on type 'VehicleDamage'.
+1 server/vehicleDamage.mjs TS2339 Property 'cars' does not exist on type 'VehicleDamage'.
+34 server/vehicleDamage.mjs TS2339 Property 'game' does not exist on type 'VehicleDamage'.
+1 server/vehicleDamage.mjs TS2339 Property 'grenade' does not exist on type 'VehicleDamage'.
+1 server/vehicleDamage.mjs TS2339 Property 'heli' does not exist on type 'VehicleDamage'.
+1 server/vehicleDamage.mjs TS2339 Property 'maxRange' does not exist on type 'VehicleDamage'.
+4 server/vehicleDamage.mjs TS2339 Property 'mono' does not exist on type 'VehicleDamage'.
+3 server/vehicleDamage.mjs TS2339 Property 'weapons' does not exist on type 'VehicleDamage'.
+1 server/zombies.mjs TS2339 Property 'fieldAt' does not exist on type 'Horde'.
+3 server/zombies.mjs TS2339 Property 'watched' does not exist on type 'ZombieGame'.
+1 server/zombies.mjs TS2554 Expected 0 arguments, but got 1.
+1 server/zombies.mjs TS2554 Expected 1-2 arguments, but got 3.
+1 server/zombies.mjs TS2554 Expected 3 arguments, but got 4.
+2 server/zombies.mjs TS2554 Expected 4 arguments, but got 5.

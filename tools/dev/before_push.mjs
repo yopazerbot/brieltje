@@ -136,6 +136,8 @@ async function checkTree(from) {
   const node = (...a) => spawnSync(process.execPath, a, { cwd: WEB, encoding: 'utf8' });
   const tsc = node('node_modules/typescript/bin/tsc', '--noEmit', '-p', '.');
   if (tsc.status) bad.push(`types: ${(tsc.stdout || tsc.stderr).trim().split('\n').slice(0, 10).join('\n  ')}`);
+  const server = node('../tools/dev/server_types.mjs');
+  if (server.status) bad.push(`types of the server: ${(server.stdout || server.stderr).trim().split('\n').slice(0, 10).join('\n  ')}`);
   const map = node('../tools/dev/codemap.mjs', '--check');
   if (map.status) bad.push('docs/CODEMAP.md is behind: node tools/dev/codemap.mjs, and commit it');
   if (bad.length) return bad; // no use in two minutes of tests

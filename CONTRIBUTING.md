@@ -38,7 +38,7 @@ In PowerShell, set each variable first with `$env:NAME='value'`. Pick a throwawa
 
 ## Before you open a pull request
 
-- `npm run build` in `web/` must pass. It runs the TypeScript check (`tsc`) before the Vite build. `npm run check` runs the type check alone.
+- `npm run build` in `web/` must pass. It runs the TypeScript check (`tsc`) before the Vite build. `npm run check` runs the type check alone. `node tools/dev/server_types.mjs` does it for the server's plain JavaScript and says only what is new.
 - `npm test` in `web/` must pass. It runs every test, in about two minutes.
 - Play your change in the browser. Try the Low preset too.
 - If players see your change, check it on a phone or a tablet. Add `?diag` to the address for a panel that shows what the graphics chip is doing. It helps on a phone without a console.

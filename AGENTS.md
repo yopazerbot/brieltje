@@ -156,7 +156,7 @@ These come from CONTRIBUTING.md, plus a few that only agents need. A change that
 
 Everywhere:
 
-1. `npm run build` in `web/` passes. It runs `tsc` first.
+1. `npm run build` in `web/` passes. It runs `tsc` first. For the server: `node tools/dev/server_types.mjs` says nothing new.
 2. `npm test` in `web/` passes: every test, about two minutes. A few measure time and fail on a busy PC; run such a file again by itself before you call it a fault. A change to `web/server/store.mjs` also needs `node tools/dev/store_pg.mjs`: the live site runs on Postgres, a local server on a file.
 3. `git diff main...HEAD --stat` shows only the files of your task. No debug code, test data or CRLF is left in.
 
@@ -204,7 +204,7 @@ Don't report a check as passed unless you ran it. If it failed, give the output.
 - A pushed branch or pull request that breaks a privacy rule: tell Yoshi at once. A fixing commit doesn't help, because the old commit stays public. The branch has to go.
 - Where two branches both added rows to `DECISIONS.md`, keep both rows, in commit order.
 - On the merged result: run `npm run build`, run again any tool that two branches both used, and test again where two branches meet.
-- Run `node tools/dev/before_push.mjs` on what you will push. It reads every commit for the words that give the source away, private folders, secrets and CRLF, then runs the types and every test. `node tools/dev/before_push.mjs --install`, once per clone, makes git run it at every push. It doesn't know house numbers or new names: look for those yourself.
+- Run `node tools/dev/before_push.mjs` on what you will push. It reads every commit for the words that give the source away, private folders, secrets and CRLF, then runs the types (page and server) and every test. `node tools/dev/before_push.mjs --install`, once per clone, makes git run it at every push. It doesn't know house numbers or new names: look for those yourself.
 - After the push, check that the Railway deploy finished and that brieltje.be answers.
 - Once a feature is in, update `README.md`, `PROGRESS.md` and `docs/DETAILS.md` in a commit of its own.
 - Remove a worker's worktree once its work is on `main`. Before you remove an older one, check `git log main..<branch>` for commits that never landed. Leave locked worktrees alone.
