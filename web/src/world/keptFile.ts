@@ -1,3 +1,5 @@
+// A file fetched once for everyone who asks for it, and again a while after a try that failed.
+
 /** ms after a download that failed before the next try (as Santa's: world/santa.ts). */
 export const TRY_AGAIN = 30_000;
 
