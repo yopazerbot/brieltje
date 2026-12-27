@@ -516,6 +516,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/world/cloudNoise.test.mjs`: The whole block, as the game makes it a slice at a time.
 - `web/src/world/cloudNoise.ts`: The fair-weather clouds' block of noise (world/clouds.ts).
 - `web/src/world/cloudShadow.ts`: The shadows of the fair-weather clouds (world/clouds.ts) drifting over the land: a street lies in the sun, then goes dull for a while, and from the...
+- `web/src/world/clouds.test.mjs`: The fair-weather clouds (src/world/clouds.ts): how often a tile of their map is painted, and in what size, for each preset.
 - `web/src/world/clouds.ts`: Fair-weather clouds on a sunny day and at dusk (22 Dec 2026): the winter's sky photos are clear, so half the screen was an empty gradient.
 - `web/src/world/clowns.ts`: Characters to shoot at, our own models: clowns (tools/clown.py) strolling round a spot in the gardens, and giant strongmen (tools/strongman.py) on the...
 - `web/src/world/collision.ts`: The solid world for walking and shots: prisms, the relief and what each point stands on.
