@@ -45,6 +45,7 @@ import { LookStep } from './ui/lookStep';
 import { WaitStep, waitPictures } from './ui/waitStep';
 import { buttonLoad } from './ui/loadView';
 import { lookAnswered, lookOfAccount } from './myLook';
+import { gameFollows } from './whoPlays';
 
 const $ = (id: string) => document.getElementById(id)!;
 
@@ -261,11 +262,12 @@ function setSession(account: Me | null, message: (() => string) | null = null, f
   flow?.sessionChanged(fromLogin, ended);
   for (const fn of sessionListeners) fn();
 }
-/** Play together as `account` (null: alone, and logged out): main.ts connects, or leaves the others. */
+/** Play together as `account` (null: alone, and logged out): main.ts connects, or leaves the others. With nobody in, null only says `message`. */
 export function setAccount(account: Me | null, message: (() => string) | null = null): void {
+  const follows = gameFollows(account, me ?? session);
   me = account;
   setSession(account, message);
-  for (const fn of accountListeners) fn(account);
+  if (follows) for (const fn of accountListeners) fn(account);
 }
 /**
  * "I'm 13 or older": asked where a guest joins together, ticked once for this device (localStorage

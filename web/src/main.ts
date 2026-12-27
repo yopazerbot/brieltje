@@ -2526,8 +2526,9 @@ async function homesForAccount(): Promise<void> {
 function followAccount(account: Me | null): void {
   queueMicrotask(applyTurbo); // after `me` is set below: the admin's speed, or back to normal
   // The main house, the bungalow and the end house open only with their codes, alone and together (src/world/homeLocks.ts).
-  // The admin needs none; a new session (joining, another account) starts locked, as the server has no grant for it. A Zombies game alone stops.
-  if (account) stopSolo();
+  // The admin needs none; a new session (joining, another account) starts locked, as the server has no grant for it. A Zombies game alone stops, on
+  // leaving too (an account that played alone logs out): what follows clears its zombies and guns, and it ran on without them.
+  stopSolo();
   if (account) helis.leaveNow(); // a new session: out of the helicopter (together the server's welcome says who sits where)
   // The admin sees every inside, playing together and playing alone (the session is the admin's then: the server
   // gives a home's inside to an admin session, and to no other without the code).
