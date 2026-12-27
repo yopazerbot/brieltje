@@ -78,14 +78,14 @@ Pick your place: the church square, Molenhoek, the Sparrenhof café by the wood,
 | ![Zombies coming across the church square at night, with the lit church behind them](docs/screenshots/zombies-church-square.webp) | ![Six zombies side by side in front of the church at night, one of them in an orange vest](docs/screenshots/zombies-lineup.webp) |
 | A wave on the church square | Six of them, with the stone thrower in orange |
 
-### Something to find, something to beat
+### Something to beat
 
-Thirty garden gnomes hide across the map. Five timed routes start at a ring of light: on foot, by bike, by car, by mountain bike and by quad. Deep in the wood by the brook sleeps the Brook Spirit, an old pollard willow that walks. Shoot its arms limp, and its light when the bark opens. Beat it alone or together. J opens the board with everything there is to do.
+Five timed routes start at a ring of light: on foot, by bike, by car, by mountain bike and by quad. Deep in the wood by the brook sleeps the Brook Spirit, an old pollard willow that walks. Shoot its arms limp, and its light when the bark opens. Beat it alone or together. J opens the board with everything there is to do.
 
 | | |
 |---|---|
-| ![A garden gnome in the school yard, with a football and a slide](docs/screenshots/gnome.webp) | ![The Brook Spirit awake among bare trees at dusk, its heart glowing](docs/screenshots/brook-spirit.webp) |
-| A gnome in the school yard | The Brook Spirit in its wood |
+| ![Two runners at the glowing start ring of the walking route on the church square](web/public/things/race.webp) | ![The Brook Spirit awake among bare trees at dusk, its heart glowing](docs/screenshots/brook-spirit.webp) |
+| The start of the walking route | The Brook Spirit in its wood |
 
 ### Play together
 

@@ -15,6 +15,10 @@ What changed in Brieltje, newest first. The game itself is described in the [REA
 - **No surprise throws.** A grenade you were about to throw when you opened the menu stays in your hand.
 - **A parked car you hit slides away.** With a wall or a hedge behind it, it could hop to your side for a moment.
 - **Clouds on every computer.** The lightest graphics had an empty sky. They now have the same clouds as Medium, and brick walls in their real colour.
+- **No more garden gnomes.** The hunt for them is gone, from the map to the scoreboards. On the computers in the hall you now catch hens.
+- **Tracks that lie in the snow.** Over the bumps and the banked turns of the track in the woods, a quad's tracks hung in the air or vanished. They follow the ground now.
+- **More on the big screen.** Tonight's times on the woods track show up there, by mountain bike and by quad. The all-time view has the mountain bike and the jumping course.
+- **The helicopter comes back while you wait for it.** Standing near its pad kept it away. Now only the spot itself has to be free, and you are told when you stand in it.
 - **Everybody sees the same village.** A slow computer that was still busy as it joined ran up to a second and a half behind: its cars and villagers were somewhere else than on the other screens. It now puts itself right within seconds.
 
 ## 26 December 2026
