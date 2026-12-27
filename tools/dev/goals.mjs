@@ -309,6 +309,8 @@ try {
     const pts = [r.gate, ...r.checkpoints, r.gate];
     for (let i = 0; i < pts.length; i++) {
       const [tx, tz] = pts[i];
+      // Round the foot of the scaffold on the square's side (since 25 Dec 2026): its ladder takes whoever walks into it up to the roofs.
+      if (i === 6) await b.evaluate('__g.walkTo(519.5, -778.2, 0.8)');
       const w = await b.evaluate(`__g.walkTo(${tx}, ${tz}, ${i === 0 || i === pts.length - 1 ? 0.8 : 1.5})`);
       if (!w.ok) {
         ok = false;
@@ -546,8 +548,10 @@ try {
     // The minimap switched off in the settings (N): nothing drawn.
     await tapKey('KeyN');
     await b.sleep(400);
-    const hidden = await magenta();
+    // (its canvas keeps the last picture: what counts is that it is not on the page)
     const isHidden = await b.evaluate("document.getElementById('minimap').classList.contains('hidden')", false);
+    const seen = await b.evaluate("document.getElementById('minimap').getClientRects().length > 0", false);
+    const hidden = seen ? await magenta() : 0;
     await tapKey('KeyN');
     await b.sleep(300);
     check('the minimap draws the line, and nothing with the minimap off', shown > 50 && isHidden && hidden === 0, `${shown} magenta pixels on, ${hidden} off (hidden ${isHidden})`);
