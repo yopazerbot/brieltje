@@ -43,6 +43,7 @@ import { arenaOf } from '../shared/arenas.mjs';
 import { homeAt } from '../shared/homes.mjs';
 import { LOOKS } from './modes.mjs';
 import { againAt, dealRooms, LATE_WAVE, ROOM_LEAST, ROOM_SIDES, ROOMS_MINUTES, roomsFor } from './nightRooms.mjs';
+import { cutOff } from './cutOff.mjs';
 import { guard } from './guard.mjs';
 import { CAPACITY } from './capacity.mjs';
 import { DryCounts, dryAwards } from './dryAwards.mjs';
@@ -212,7 +213,7 @@ export class Duel {
     for (const t of st.order) st.sides[t].players.delete(name);
     st.members.set(name, side);
     st.coming.set(name, now);
-    if (this.games().includes(g)) p.ws.close(4006, 'To another room'); // src/net/client.ts: again at once, and route() puts them in it
+    if (this.games().includes(g)) cutOff(p, 4006, 'To another room'); // src/net/client.ts: again at once, and route() puts them in it
     else this.pull();
     return { ok: true };
   }
@@ -544,7 +545,7 @@ export class Duel {
         if (p.guard || p.pulled || !this.sideOf(name, p.role ?? null)) continue;
         p.pulled = true;
         if (g === this.hub.main) this.carried.set(name, { key: p.key, weapons: p.weapons ? [...p.weapons] : null, aloft: this.aloft(g, name, p) });
-        p.ws.close(4006, 'To the Zombies duel'); // src/net/client.ts: again at once, no "room closed" line
+        cutOff(p, 4006, 'To the Zombies duel'); // src/net/client.ts: again at once, no "room closed" line
       }
     }
   }

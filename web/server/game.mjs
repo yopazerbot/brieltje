@@ -85,6 +85,7 @@ import { blastPoint } from './grenade.mjs';
 import { paneSpots, paneWithin } from './paneReach.mjs';
 import { doorSpots, doorWithin } from './doorReach.mjs';
 import { setBounded } from './bounded.mjs';
+import { cutOff } from './cutOff.mjs';
 import { HELI_DOWN, HELI_SPEED, Helis } from './helis.mjs';
 import { VehicleDamage } from './vehicleDamage.mjs';
 import { Host } from './host.mjs';
@@ -740,14 +741,14 @@ export class Game {
         safely('sessions.homeGuard', () => this.homeGuard(Date.now())); // inside a home whose right ended, standing still: out
         const t = mono();
         for (const [name, p] of this.players) {
-          if (!p.guard && !this.auth.sessions.has(p.key)) p.ws.close(4002, 'Session ended'); // a guard has no session or socket (server/flagGuards.mjs)
+          if (!p.guard && !this.auth.sessions.has(p.key)) cutOff(p, 4002, 'Session ended'); // a guard has no session or socket (server/flagGuards.mjs)
           // Connected and heard from in the last minute: a guest's or the admin's session doesn't end mid-evening (server/auth.mjs touchGame, capped).
           else if (!p.guard && t - p.heard < 60_000) this.auth.touchGame?.(p.key);
         }
         // A watch view (src/watch.ts) too: only while its session lasts and is still the admin's (a logout, a new
         // admin password, the other admin sessions logged out from the admin page).
         for (const w of this.watchers) {
-          if (this.auth.sessions.get(w.key)?.role !== 'admin') w.ws.close(4002, 'Session ended');
+          if (this.auth.sessions.get(w.key)?.role !== 'admin') cutOff(w, 4002, 'Session ended');
         }
         this.host?.sweepLock(this.auth.sessions); // a guest whose session ended is off the locked doors' list (server/host.mjs)
         this.host?.endCalm(); // 8 hours after the host's last game, free play is no longer calm (server/host.mjs)
@@ -760,8 +761,8 @@ export class Game {
   close() {
     for (const t of this.timers) clearInterval(t);
     if (this.modes.state.kind === 'zombies') this.modes.state.z.stop();
-    for (const p of this.players.values()) p.ws.close(4004, 'The room was closed');
-    for (const w of this.watchers) w.ws.close(4004, 'The room was closed'); // a watch view in a duel's room: back to the open world
+    for (const p of this.players.values()) cutOff(p, 4004, 'The room was closed');
+    for (const w of this.watchers) cutOff(w, 4004, 'The room was closed'); // a watch view in a duel's room: back to the open world
     this.wss.close();
   }
 
@@ -814,7 +815,7 @@ export class Game {
     if (gone) {
       return this.wss.handleUpgrade(req, socket, head, (ws) => {
         this.send(ws, { t: 'roomgone' });
-        ws.close(4004, 'No such room');
+        cutOff({ ws }, 4004, 'No such room');
       });
     }
     // A watch view (src/watch.ts): the admin's session only, in the open world or a Zombies duel's host room (the
@@ -833,7 +834,7 @@ export class Game {
     if (!already && this.host?.shut(session)) {
       return this.wss.handleUpgrade(req, socket, head, (ws) => {
         this.send(ws, { t: 'locked' });
-        ws.close(4005, 'The doors are locked');
+        cutOff({ ws }, 4005, 'The doors are locked');
       });
     }
     const why = already ? null : this.fullWhy(session.role, session.username);
@@ -843,7 +844,7 @@ export class Game {
       // its limit (server/capacity.mjs), not a number reached.
       return this.wss.handleUpgrade(req, socket, head, (ws) => {
         this.send(ws, { t: 'full', max: this.rules.maxPlayers || this.players.size, ...(why === 'busy' ? { busy: true } : {}) }); // without a number: how many are in
-        ws.close(4003, 'The house is full');
+        cutOff({ ws }, 4003, 'The house is full');
       });
     }
     this.wss.handleUpgrade(req, socket, head, (ws) => this.join(ws, session, req));
@@ -865,7 +866,7 @@ export class Game {
   join(ws, session, req) {
     const name = session.username;
     const old = this.players.get(name);
-    if (old) old.ws.close(4000, 'Logged in somewhere else');
+    if (old) cutOff(old, 4000, 'Logged in somewhere else');
     if (old) this.modes.dropFlag?.(name, Date.now()); // Steal the flag: its close skips modes.leave (replaced), so it drops here
     this.releaseCar(name); // the replaced connection was driving
     this.helis.release(name, Date.now(), true); // or aboard: on the ground under the machine
@@ -969,6 +970,7 @@ export class Game {
     this.watchers.add(w);
     this.send(ws, { ...this.welcome(w, '', '', Date.now()), watch: true, role: 'watcher' });
     ws.on('message', (raw) => {
+      if (w.ended) return; // its close is on its way (server/cutOff.mjs)
       const now = Date.now();
       if (now - w.window > 1000) {
         w.window = now;
@@ -1228,6 +1230,7 @@ export class Game {
 
   /** A message from a player's browser. A mistake handling one is logged, never fatal to the server. */
   receive(name, player, raw) {
+    if (player.ended) return; // replaced, kicked, its session over...: nothing it still sends counts (server/cutOff.mjs)
     player.heard = mono();
     monitor.in(raw.length);
     metrics.in(raw.length);
@@ -1250,12 +1253,7 @@ export class Game {
     if (++player.msgs > 80) {
       if (player.msgs === 80 * 10 + 1) {
         console.error(JSON.stringify({ event: 'flood_closed', username: name }));
-        try {
-          player.ws.close(FLOOD_CLOSE, 'Too many messages');
-        } catch {}
-        // close() waits for the other side's answer (up to 30 s), and a flooding page need not give it: cut it off soon.
-        const ws = player.ws;
-        setTimeout(() => ws.readyState !== 3 && ws.terminate?.(), 1000).unref?.();
+        cutOff(player, FLOOD_CLOSE, 'Too many messages');
       }
       return metrics.drop();
     }
@@ -2322,7 +2320,7 @@ export class Game {
     this.auth.log('kick', null, { username: target, detail: `by ${by}${ms ? ' for the evening' : ''}` });
     if (p) {
       this.send(p.ws, { t: 'kicked' });
-      p.ws.close(4001, 'Removed by the admin');
+      cutOff(p, 4001, 'Removed by the admin');
     }
     this.broadcast({ t: 'system', text: `${target} was removed by the admin`, code: 'kicked', args: { name: target } });
     await ended;

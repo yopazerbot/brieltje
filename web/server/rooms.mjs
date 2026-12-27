@@ -24,6 +24,7 @@ import { readFileSync } from 'node:fs';
 import { ARENAS, arenaEdge } from '../shared/arenas.mjs';
 import { loadBounds } from '../shared/bounds.mjs';
 import { Duel } from './duel.mjs';
+import { cutOff } from './cutOff.mjs';
 import { guard } from './guard.mjs';
 
 export const ROOM_PLAYERS = 8;
@@ -93,7 +94,7 @@ export class Rooms {
     for (const g of this.games()) {
       if (g === game) continue;
       const p = g.players.get(name);
-      if (p) p.ws.close(4000, 'Logged in somewhere else');
+      if (p) cutOff(p, 4000, 'Logged in somewhere else');
     }
     this.duel.joined(name, game);
     this.main.host?.cameIn(game, name); // the host's countdown and freeze, wherever they came in (server/host.mjs)

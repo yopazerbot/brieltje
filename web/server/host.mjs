@@ -40,6 +40,7 @@ import { FIELDS } from '../shared/flagFields.mjs';
 import { DEFAULT_STARTS, FAR_M, NEAR_M, START_PLACES, nearestPlace } from './teamStarts.mjs';
 import { GOAL_MAX, GOAL_MIN, teamGoal } from './teamGoal.mjs';
 import { linkOf, serverLoad } from './hostLink.mjs';
+import { cutOff } from './cutOff.mjs';
 import { guard } from './guard.mjs';
 
 // The first two are the evening's blue and red (Yoshi, 16 Nov 2026: "team blue vs team red").
@@ -931,7 +932,7 @@ export class Host {
     if (this.locked) this.lockIn(name, p.role);
     this.bringing.set(name, { by, until: Date.now() + BRING_MS, role: p.role });
     room.send(p.ws, { t: 'system', text: 'The host brings you over.', code: 'hostBrings' });
-    p.ws.close(4006, 'To the host'); // src/net/client.ts: again at once, to the open world (its room forgotten)
+    cutOff(p, 4006, 'To the host'); // src/net/client.ts: again at once, to the open world (its room forgotten)
     return { ok: true };
   }
 
