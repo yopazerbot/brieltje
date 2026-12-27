@@ -1,7 +1,7 @@
-// Writes docs/CODEMAP.md: one line per module in web/src, web/server (and web/server.mjs) and tools, taken from
+// Writes docs/CODEMAP.md: one line per module in web/src, web/server (and web/server.mjs), web/shared and tools, taken from
 // the first sentence of each file's opening comment or docstring. Run it after adding, moving or removing modules:
 //
-//   node tools/dev/codemap.mjs
+//   node tools/dev/codemap.mjs            (--check: only say whether it is behind, exit 1)
 //
 // A module without an opening comment shows "(no description)": give it one rather than editing the map.
 import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
@@ -27,7 +27,7 @@ function files(dir) {
       const path = join(dir, name);
       if (SKIP.has(name)) return [];
       if (statSync(path).isDirectory()) return files(path);
-      return CODE.test(name) && !name.endsWith('.d.ts') ? [path] : [];
+      return CODE.test(name) && !/\.d\.m?ts$/.test(name) ? [path] : [];
     });
 }
 
@@ -83,6 +83,7 @@ function firstSentence(comment) {
 const groups = [
   ['web/src', files(join(ROOT, 'web', 'src'))],
   ['web/server', [join(ROOT, 'web', 'server.mjs'), ...files(join(ROOT, 'web', 'server'))]],
+  ['web/shared', files(join(ROOT, 'web', 'shared'))],
   ['tools', files(join(ROOT, 'tools'))],
 ];
 const out = [
@@ -103,5 +104,11 @@ for (const [title, list] of groups) {
   }
   out.push('');
 }
-writeFileSync(join(ROOT, 'docs', 'CODEMAP.md'), out.join('\n'));
+const FILE = join(ROOT, 'docs', 'CODEMAP.md');
+if (process.argv.includes('--check')) {
+  const same = readFileSync(FILE, 'utf8') === out.join('\n');
+  console.log(same ? 'docs/CODEMAP.md is up to date' : 'docs/CODEMAP.md is behind');
+  process.exit(same ? 0 : 1);
+}
+writeFileSync(FILE, out.join('\n'));
 console.log(`docs/CODEMAP.md: ${groups.reduce((n, [, l]) => n + l.length, 0)} modules`);
