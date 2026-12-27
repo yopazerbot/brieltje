@@ -43,7 +43,7 @@ import { mergeHouse } from '../shared/insideData.mjs';
 import { defaultLayout, housePacks, packFor } from './insides.mjs';
 import { HomeGate } from './homeGate.mjs';
 import { noShoot } from '../shared/zones.mjs';
-import { catWalk, catWithin } from '../shared/cats.mjs';
+import { CAT_SLACK, catWalk, catWithin } from '../shared/cats.mjs';
 import { buildVillagers, villagerHittable, VILLAGER_DOWN_S, VILLAGER_HIT_MAX, VILLAGER_HIT_MS, VILLAGER_PAINT_S, VILLAGER_RANGE, VILLAGER_SHOT_MAX } from '../shared/villagers.mjs';
 import { boxesOverlap, boxPoints, clearOfPortals, indoorBlocks, makeIndoors, makeSolids } from '../shared/parking.mjs';
 import { bikeFields, bruteEntry, carFields, heliFields, horseFields, playerFields, PROTO, TICK_MS } from '../shared/wire.mjs';
@@ -1623,14 +1623,17 @@ export class Game {
       if (this.calm(player)) return;
       if (now < (player.nextBrute || 0)) return;
       player.nextBrute = now + (WEAPONS[w]?.delay ?? 0.1) * 800;
+      if (!this.clownInReach(player, c.brain, null, now)) return;
       this.hurtBrute(c, name, bruteDamage(w, WEAPONS), w, now);
     } else if (m.t === 'clownhit' && this.clowns.has(m.id)) {
       // Like the cats: no points, at most one every 300 ms per player.
       const c = this.clowns.get(m.id);
       if (now < c.until || !player.alive || !player.state?.armed || now < (player.nextCat || 0)) return;
       player.nextCat = now + 300;
+      const at = { x: c.x, y: c.y + TERRAIN.height(c.x, c.z), z: c.z }; // its spot's y is over the relief
+      if (this.calm(player) || !this.clownInReach(player, at, m.w, now)) return; // nothing from the school grounds, as the page has it
       c.until = now + CLOWNS.respawnSeconds * 1000;
-      this.broadcastEvent({ t: 'clownhit', id: m.id, by: name, ms: CLOWNS.respawnSeconds * 1000, w: m.w === 'grenade' ? 'grenade' : player.state.w }, { x: c.x, y: c.y + TERRAIN.height(c.x, c.z), z: c.z }, name, name); // its spot's y is over the relief
+      this.broadcastEvent({ t: 'clownhit', id: m.id, by: name, ms: CLOWNS.respawnSeconds * 1000, w: m.w === 'grenade' ? 'grenade' : player.state.w }, at, name, name);
     } else if (m.t === 'clown') {
       // A clown or a strongman spawned with /clown, /strongman, or one taken away with /remove: the admin
       // always and any; the others when the admin allows spawning, near themselves, SPAWN_CHARACTERS each,
@@ -3151,6 +3154,20 @@ export class Game {
     const b = player.lastBlast;
     const blast = (m.w === 'grenade' || m.w === 'bazooka') && !!b && b.w === m.w && now - b.at >= 0 && now - b.at < BLAST_MS;
     return blast && catWithin(CATS, m.i, now / 1000, b.x, b.y, b.z, (m.w === 'grenade' ? GRENADE : WEAPONS.bazooka.rocket).radius, floor);
+  }
+
+  /**
+   * Whether the clown or strongman at `at` a page says it hit was within reach (hit forgery: before, one anywhere on the map
+   * went down), as catInReach: as far as a page's shot goes (SHOT_REACH) from where the server has the player, or, for a
+   * plain clown caught in a blast the page names (`w`), within that blast's radius of the one the server set off for them. A
+   * strongman's blasts are worked out here (blast()), so he gets no `w`. The same slack as the cats'.
+   */
+  clownInReach(player, at, w, now) {
+    const near = (from, reach) => Math.hypot(at.x - from.x, at.y - from.y, at.z - from.z) <= reach + CAT_SLACK;
+    if (near(player.state, SHOT_REACH)) return true;
+    const b = player.lastBlast;
+    return (w === 'grenade' || w === 'bazooka') && !!b && b.w === w && now - b.at >= 0 && now - b.at < BLAST_MS
+      && near(b, (w === 'grenade' ? GRENADE : WEAPONS.bazooka.rocket).radius);
   }
 
   /**
