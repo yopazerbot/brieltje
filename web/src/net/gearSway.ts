@@ -23,10 +23,13 @@ export const PACK: Hangs = { w: 17, damp: 0.33, up: 1.5, air: 0, most: 0.032 };
 export const POUCH: Hangs = { w: 21, damp: 0.3, up: 1.2, air: 0, most: 0.018 };
 export const HOLSTER: Hangs = { w: 24, damp: 0.34, up: 1.3, air: 0, most: 0.018 };
 export const AERIAL: Hangs = { w: 27, damp: 0.12, up: 1, air: 0.4, most: 0.045 };
-/** A tail of hair `long` m long, a rod on a string and a little stiffer: the longer, the slower and the further it swings. */
-export const tailOf = (long: number): Hangs => ({ w: 1.1 * Math.sqrt((1.5 * 9.81) / long), damp: 0.26, up: 1.6, air: 0.7, most: 0.36 * long });
+/**
+ * A tail of hair `long` m long, a rod on a string and a little stiffer: the longer, the slower and the further it swings. With
+ * its lower half it goes 26 degrees at most, so with a runner's lean it never stands out level, and half a second later it hangs.
+ */
+export const tailOf = (long: number): Hangs => ({ w: 1.25 * Math.sqrt((1.5 * 9.81) / long), damp: 0.5, up: 1.6, air: 0.7, most: 0.3 * long });
 /** Its lower half, on the end of the upper one. */
-export const tipOf = (long: number): Hangs => ({ w: 1.9 * Math.sqrt((1.5 * 9.81) / long), damp: 0.22, up: 1.6, air: 0.7, most: 0.2 * long });
+export const tipOf = (long: number): Hangs => ({ w: 2 * Math.sqrt((1.5 * 9.81) / long), damp: 0.4, up: 1.6, air: 0.7, most: 0.14 * long });
 export const HEM: Hangs = { w: 11.5, damp: 0.34, up: 1.5, air: 0.35, most: 0.034 };
 /** A trouser leg's end. */
 export const LEG: Hangs = { w: 24, damp: 0.42, up: 2.5, air: 0.6, most: 0.016 };

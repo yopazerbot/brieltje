@@ -2003,7 +2003,10 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       const riding = p.seat !== null && alive;
       const flying = p.flying && alive && !riding;
       const swimming = !!p.swim && alive && !flying && !riding;
-      if (hanging) hanging.free = alive && !swimming && !(riding && p.car);
+      if (hanging) {
+        hanging.free = alive && !swimming && !(riding && p.car);
+        hanging.sits = riding;
+      }
       swimIn += ((swimming ? 1 : 0) - swimIn) * k(swimming ? 9 : SWIM.stands);
       swimW += (swimIn - swimW) * k(swimming ? 9 : SWIM.stands);
       swimGo += ((swimming ? smooth(0.15, 0.6, p.speed) : 0) - swimGo) * k(3);

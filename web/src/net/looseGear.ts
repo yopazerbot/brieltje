@@ -241,9 +241,12 @@ const _off = new THREE.Vector3();
 export class Loose {
   /** Whether it hangs free: not in the water, in a car's seat or on somebody who lies dead (net/swat.ts). */
   free = true;
+  /** Whether they sit on something: then they sit on their hem too. */
+  sits = false;
   /** The game's own time since it was last drawn (s): net/swat.ts adds to it, so a picture in a mirror moves nothing on. */
   passed = 0;
   private share = 1;
+  private hem = 1;
   private readonly gear: Hung[];
   private readonly clothes: Hung[];
   private readonly chest: number;
@@ -287,9 +290,13 @@ export class Loose {
     }
     const dt = this.passed;
     this.passed = 0;
-    if (dt > 0) this.share += ((this.free ? 1 : 0) - this.share) * (1 - Math.exp(-dt * 7));
+    if (dt > 0) {
+      const k = 1 - Math.exp(-dt * 7);
+      this.share += ((this.free ? 1 : 0) - this.share) * k;
+      this.hem += ((this.sits ? 0 : 1) - this.hem) * k;
+    }
     const share = this.share < 0.01 ? 0 : this.share * (1 - smooth(SEEN[0], SEEN[1], far));
-    const tip = swayOf(m.material as THREE.Material).figSway.value[WHICH.tip];
+    const { [WHICH.tip]: tip, [HEMS]: hem } = swayOf(m.material as THREE.Material).figSway.value;
     let before: Hung | null = null;
     for (const h of all) {
       _m.multiplyMatrices(bones[h.bone].matrixWorld, boneInverses[h.bone]).multiply(m.bindMatrix);
@@ -300,7 +307,7 @@ export class Loose {
         sway.step(dt, _at.x, _at.y, _at.z);
       }
       // From the world to the pose the points stand in.
-      const e = _m.elements, k = (share * sway.shows) / Math.max(1e-6, e[0] * e[0] + e[1] * e[1] + e[2] * e[2]);
+      const e = _m.elements, k = (share * sway.shows * (worn && h.to === hem ? this.hem : 1)) / Math.max(1e-6, e[0] * e[0] + e[1] * e[1] + e[2] * e[2]);
       const { x, y, z } = sway;
       h.to.set(k * (e[0] * x + e[1] * y + e[2] * z), k * (e[4] * x + e[5] * y + e[6] * z), k * (e[8] * x + e[9] * y + e[10] * z));
       before = h;

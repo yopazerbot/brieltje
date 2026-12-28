@@ -53,7 +53,7 @@ test('a stride makes a tail swing about once a second and never makes a pack loo
   // 2.8 steps a second: 3 cm up and down with each, 2 cm to a side with every other one.
   const stride = (t) => [0.02 * Math.sin(2 * Math.PI * 1.4 * t), 1 + 0.03 * Math.cos(2 * Math.PI * 2.8 * t), -4 * t];
   const tail = between(ride(TAIL, stride, { secs: 10 }), 6, 10), pack = between(ride(PACK, stride, { secs: 10 }), 6, 10);
-  assert.ok(most(tail, (r) => r.x) > 0.02 && most(tail, (r) => r.x) < 0.09, String(most(tail, (r) => r.x)));
+  assert.ok(most(tail, (r) => r.x) > 0.012 && most(tail, (r) => r.x) < 0.09, String(most(tail, (r) => r.x)));
   assert.ok(most(pack, (r) => Math.abs(r.y)) > 0.005 && most(pack, (r) => r.shown) < PACK.most, String(most(pack, (r) => Math.abs(r.y))));
 });
 
@@ -68,6 +68,18 @@ test('however hard it is thrown about, it shows no further than it may', () => {
   for (const [name, how] of Object.entries(ALL)) {
     const rows = ride(how, (t) => [3 * Math.sin(9 * t), 1 + 2 * Math.sin(13 * t), 2 * Math.cos(11 * t)], { secs: 8 });
     assert.ok(most(rows, (r) => r.shown) <= how.most && rows.every((r) => Number.isFinite(r.far)), name);
+  }
+});
+
+test('a tail of hair never stands out level, and half a second after a hard turn it hangs again', () => {
+  for (const long of [0.2, 0.33]) {
+    const tail = tailOf(long), tip = tipOf(long);
+    assert.ok((Math.asin((tail.most + tip.most) / long) * 180) / Math.PI < 30, 'both halves as far as they go (degrees)');
+    // Its place on a head that turns by 150 degrees in 0.4 s, 12 cm from the middle, and then stands.
+    const turn = (t) => ((a) => [0.12 * Math.sin(a), 1, 0.12 * Math.cos(a)])(2.6 * Math.min(1, Math.max(0, t - 0.5) / 0.4));
+    const rows = ride(tail, turn), swung = most(rows, (r) => r.shown);
+    assert.ok(swung > 0.02, String(swung));
+    assert.ok(most(between(rows, 1.4, 4), (r) => r.shown) < 0.2 * swung, String(most(between(rows, 1.4, 4), (r) => r.shown)));
   }
 });
 
