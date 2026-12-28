@@ -107,6 +107,26 @@ test('filmed from behind, a jump from standing goes down into the knees for 0.11
   assert.ok(up <= 1, 'one jump');
 });
 
+test('filmed from behind a jump reaches as far as from your own eyes, from standing and out of the first steps', () => {
+  const far = (seen, sprint, run, turn = 0) => {
+    const p = standing(), keys = { moveY: 1, sprint };
+    Object.assign(p, { filmed: seen, ownWay: seen });
+    for (let i = 0; i < Math.round(run / DT); i++) p.update(DT, { ...NONE, ...keys }, camera);
+    if (turn) Object.assign(keys, { moveY: 0, moveX: turn });
+    p.update(DT, { ...PRESS, ...keys }, camera);
+    for (let i = 0; i < 20 && !(p.vy > 0); i++) p.update(DT, { ...NONE, ...keys }, camera);
+    const from = [p.x, p.z], off = Math.hypot(p.vx, p.vz);
+    for (let i = 0; i < 90 && !(p.vy === 0 && p.feet <= p.ground.y + 1e-3); i++) p.update(DT, { ...NONE, ...keys }, camera);
+    return { over: Math.hypot(p.x - from[0], p.z - from[1]), off };
+  };
+  for (const sprint of [false, true]) for (const run of [0, 0.1, 0.2, 0.3, 0.45, 1]) {
+    const [seen, eyes] = [far(true, sprint, run), far(false, sprint, run)];
+    assert.ok(seen.over > eyes.over * 0.9, `${sprint ? 'sprint' : 'jog'} ${run} s: ${seen.over.toFixed(2)} m, from your own eyes ${eyes.over.toFixed(2)}`);
+    assert.ok(seen.off <= (sprint ? 3.5 : 2.45) + 1e-6, `never over the pace: ${seen.off}`);
+  }
+  assert.ok(far(true, false, 1, 1).off <= 2.45 + 1e-6, 'nor to the side out of a run');
+});
+
 test('filmed from behind a body has weight as it sets off and stops; from your own eyes and close to an edge it stops as before', () => {
   /** How far they still go (m) after the key is let go of at a jog. */
   const stops = (seen, world) => {

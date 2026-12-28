@@ -35,6 +35,11 @@ const CUT = { x: 0, z: 0 }; // World.roofStep's answer, reused
  * from your own eyes and onto a ledge the jump comes at once, as before.
  */
 const COIL = { time: 0.11, pace: 0.9 };
+/**
+ * And a jump throws you on the way you go: the legs add up to this much (m/s), at most to your pace. The first steps are slower
+ * seen from behind (footMove.ts OWN), and a jump out of them fell short of what it was: 1.2 m where it had been 1.7.
+ */
+const LEAP = 1.2;
 /** A drop: ground more than `deep` m lower than your feet where you are `ahead` s from now. */
 const EDGE = { ahead: 0.35, deep: 0.6 };
 const VEL = { x: 0, z: 0 }; // the speed on foot for footMove.ts, reused
@@ -1088,8 +1093,21 @@ export class Player {
     // Wading: the water holds you back, lower the deeper it is. Afloat there is nothing to jump off.
     this.vy = Math.sqrt(2 * GRAVITY * JUMP_HEIGHT * (this.water ? Math.max(0.3, 1 - this.water.depth / FLOAT) : 1));
     this.jumpFrom = this.ground.drawn ? { x: this.x, z: this.z } : null;
+    if (this.filmed && this.ownWay && !this.water && !this.ground.drawn) this.leap();
     this.motion.jumped(); // the knees give a little as you go (only the drawing)
     this.onJump();
+  }
+
+  /** LEAP: on the way asked for, no faster than they went or than the pace asked for. */
+  private leap(): void {
+    const want = Math.hypot(this.wantX, this.wantZ), had = Math.hypot(this.vx, this.vz);
+    if (want < 0.1) return;
+    const more = Math.min(LEAP, want - (this.vx * this.wantX + this.vz * this.wantZ) / want);
+    if (more <= 0) return;
+    this.vx += (this.wantX / want) * more;
+    this.vz += (this.wantZ / want) * more;
+    const over = Math.hypot(this.vx, this.vz) / Math.max(want, had);
+    if (over > 1) [this.vx, this.vz] = [this.vx / over, this.vz / over];
   }
 
   /** Going down for a jump: on the way into the knees (COIL). */
