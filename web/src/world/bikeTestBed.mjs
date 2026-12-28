@@ -28,7 +28,7 @@ export const terrain = makeTerrain(JSON.parse(fs.readFileSync(new URL('../../sha
 
 export const DT = 1 / 60, CITY = 'house', MOUNTAIN = 'track1';
 /** Flat ground, or a hill rising `slope` a metre to -z, of one material. */
-export const plain = (slope = 0, mat = 'road') => ({ groundAt: (x, z) => ({ y: -z * slope, mat }), boxFree: () => true, boxInBounds: () => true, setMoving() {}, bounds: null, touching: () => null, led: () => null, onRamp: () => false });
+export const plain = (slope = 0, mat = 'road') => ({ groundAt: (x, z) => ({ y: -z * slope, mat }), boxFree: () => true, boxInBounds: () => true, setMoving() {}, bounds: null, touching: () => null, led: () => null, onRamp: () => false, clearance: () => 1, resolve() {} });
 /** The track in the woods and the big ramp over it, as world/collision.ts has them. */
 export const woods = {
   ...plain(),

@@ -477,8 +477,9 @@ export class Bikes {
   /** The camera nearer under the brakes, further off as it pulls away (a share of its distance) */
   private readonly camGives = new Damped();
   private readonly heard: Rubs = { slips: 0, scrapes: 0, brakes: 0, push: 0, own: false };
-  /** How near a wall or a trunk has the camera, eased out again (share of its distance) */
+  /** How near a wall or a trunk has the camera, eased out again (share of its distance); and how far (rad) it stands to the open side along a wall */
   private camNear = 1;
+  private readonly camOff = new Damped();
   /** The view a little wider at speed (main.ts multiplies the player's field of view by it). */
   fovScale = 1;
   /** s: the bikes' own clock (update's frames), for the knocks */
@@ -1159,8 +1160,10 @@ export class Bikes {
     }
     // Behind the bike, and as it tips into a bend a touch ahead of it: the view goes round with it instead of after it.
     const round = clamp(-0.31 * k.bends.tip * k.sharp, -0.4, 0.4) * clamp(k.speed / 2, 0, 1) * sway.by;
-    this.camHeading += angle(k.yaw + round - this.camHeading) * (1 - Math.exp(-Math.min(dt, 0.1) * 4));
-    const h = this.camHeading + this.camYaw + (back ? Math.PI : 0); // C or R3 held: behind you at once (as in a car)
+    this.camHeading += angle(k.yaw + round - this.camHeading) * (1 - Math.exp(-Math.min(dt, 0.1) * (4 - 10 * Math.min(0.26, Math.abs(this.camOff.at)))));
+    // Along a wall it stands to the open side, not over the eaves, and comes round after you as you leave it.
+    this.camOff.to(-0.26 * k.wall * clamp(k.speed / 3, 0, 1), 4, Math.min(dt, 0.1));
+    const h = this.camHeading + this.camOff.at + this.camYaw + (back ? Math.PI : 0); // C or R3 held: behind you at once (as in a car)
     // Over the rider's head: the road ahead shows above it.
     const race = sway.by * k.effort.up; // at a sprint a little lower and wider
     const tilt = this.camPitch - 0.07 * race;
@@ -1175,14 +1178,15 @@ export class Bikes {
       z: target.z + Math.cos(h) * Math.cos(tilt) * dist,
     };
     // Something between you and the camera (a wall, a hedge): it comes closer.
-    let c = Math.max(0.12, this.world.clearance(target, want, k.key, k.led || k.ramp ? RAMP : undefined) - 0.3 / dist);
-    if (k.springs) {
-      // Among the trees: never in a trunk, and over the ground behind (a bank, a jump's far side).
-      for (const o of this.trees) c = Math.min(c, before(o, target, want));
-      this.camNear = c < this.camNear ? this.camNear + (c - this.camNear) * (1 - Math.exp(-Math.min(dt, 0.1) * 16)) : this.camNear + (c - this.camNear) * (1 - Math.exp(-Math.min(dt, 0.1) * 2.5));
-      c = Math.max(0.12, Math.min(this.camNear, c + 0.12));
-    }
+    const wall = Math.max(0.12, this.world.clearance(target, want, k.key, k.led || k.ramp ? RAMP : undefined) - 0.3 / dist);
+    let c = wall;
+    if (k.springs) for (const o of this.trees) c = Math.min(c, before(o, target, want)); // among the trees: never in a trunk
+    this.camNear += (c - this.camNear) * (1 - Math.exp(-Math.min(dt, 0.1) * (c < this.camNear ? 16 : 2.5))); // out again softly
+    c = Math.max(0.12, Math.min(this.camNear, wall, c + 0.12));
     camera.position.set(target.x + (want.x - target.x) * c, target.y + (want.y - target.y) * c, target.z + (want.z - target.z) * c);
+    // And beside a wall not with its nose in the bricks. (Nearer it is over your own bike's block.)
+    if (c * dist > 1 && !k.led && !k.ramp) this.world.resolve(camera.position, camera.position.y - 0.12, 0.3, 0, 0.32);
+    // Over the ground behind: a bank, a jump's far side.
     if (k.springs) camera.position.y = Math.max(camera.position.y, this.world.groundAt(camera.position.x, camera.position.z, k.y + (k.led ? 4 : 1), 0.3).y + (k.led ? 1.1 : 0.45));
     camera.lookAt(target.x, target.y, target.z);
     this.camRoll += (-0.25 * sway.by * k.bend - this.camRoll) * (1 - Math.exp(-Math.min(dt, 0.1) * 4));
