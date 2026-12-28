@@ -122,6 +122,7 @@ const SKIN_SPEC = /* glsl */ `
 const TONE = /* glsl */ `
 uniform vec4 figRoom;
 uniform float figNight;
+uniform vec2 figFill;
 uniform float figWhite;
 uniform float figShine;
 float figHair = 0.0; // 1 on hair
@@ -132,10 +133,15 @@ float figTurned( vec3 l ) { return figPlain == vec3( 0.0 ) ? 1.0 : smoothstep( -
 vec3 figCool( vec3 c ) {
   return figHair > 0.5 ? mix( c, vec3( dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ) ), figNight * saturate( 2.0 - 2.0 * c.r / max( c.b, 1e-4 ) ) ) : c;
 }
+vec3 figCaught( vec3 i, vec3 n, vec3 v, vec3 c ) {
+  float edge = 1.0 - saturate( dot( n, v ) );
+  c *= pow2( 0.08 / ( 0.08 + dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ) ) );
+  return i * RECIPROCAL_PI * max( figFuzz, 0.5 * figHair ) * ( c * figFill.x + ( c + 0.02 ) * figFill.y * edge * edge * edge );
+}
 vec3 figSky( vec3 c ) { return figCool( mix( c, dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ) * figRoom.rgb, figRoom.a * ( figHair > 0.5 ? 1.0 : 0.6 ) ) ); }
 `;
 const TONED = '#define RE_IndirectSpecular( r, i, c, p, n, v, cn, m, l ) RE_IndirectSpecular_Physical( figSky( r ), figSky( i ), c, p, n, v, cn, m, l )';
-const COOLED = '#define RE_IndirectDiffuse( i, p, n, v, cn, m, l ) RE_IndirectDiffuse_Physical( figCool( i ), p, n, v, cn, m, l )';
+const COOLED = '#define RE_IndirectDiffuse( i, p, n, v, cn, m, l ) { RE_IndirectDiffuse_Physical( figCool( i ), p, n, v, cn, m, l ); l.indirectDiffuse += figCaught( i, n, v, m.diffuseContribution ); }';
 /**
  * The light's sums with skin and cloth in them, for another shader that says what is which in `figSkin`, `figFuzz` and
  * `figHair` (world/crowd.ts). It needs the uniforms of `figureTone`.

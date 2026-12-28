@@ -15,6 +15,8 @@ export const figureTone = {
   figRoom: { value: new THREE.Vector4(1, 1, 1, 0) },
   /** How far cool light goes to grey on hair: 0 by day. */
   figNight: { value: 0 },
+  /** What more the fibres of cloth and hair catch of the light from all round, outdoors by night: over the whole of it, and along the edge of a body. */
+  figFill: { value: new THREE.Vector2(0, 0) },
   /** How bright the picture is made (main.ts, each frame): skin stays under white by it (world/crowd.ts CROWD_SKY). */
   figWhite: { value: 0.9 },
   /** How bright a rim, a buckle or an eye gets at most in that picture: over white by day, just where the glow starts by night (bloom.ts THRESHOLD). */
@@ -28,11 +30,22 @@ export const figureTone = {
 
 const ROOM = 0.85;
 const NIGHT = 0.6;
+/**
+ * By night the light from all round is all there is, and dark clothes throw so little of it back that a figure was a hole in
+ * the picture, black on black, most of all your own from behind now that your torch no longer lights your back (28 Dec 2026).
+ * Cloth is fuzzy: its fibres stand up into the light and catch it from everywhere, along the edge of a body most of all. So it
+ * gets more of that light the darker it is, in its own colour; light clothes hardly any (net/figureLook.ts figCaught). After
+ * the "fuzziness" in Ghost of Tsushima's cloth (J. Patry, Samurai Shading, SIGGRAPH 2020). In a room the lamps do it.
+ */
+const FILL = [11, 7];
+let dark = 0;
+const caught = (): unknown => figureTone.figFill.value.set(FILL[0], FILL[1]).multiplyScalar(dark * (1 - figureTone.figRoom.value.w / ROOM));
 
 /** Each frame, by world/indoorLight.ts: how far the player is in a room (0 to 1) and that room's fill light. */
 export function toneIndoors(inside: number, fill: THREE.Color): void {
   const l = Math.max(1e-4, 0.2126 * fill.r + 0.7152 * fill.g + 0.0722 * fill.b);
   figureTone.figRoom.value.set(fill.r / l, fill.g / l, fill.b / l, ROOM * inside);
+  caught();
 }
 /** Each frame: the picture's exposure. */
 export function toneExposed(exposure: number): void {
@@ -41,5 +54,7 @@ export function toneExposed(exposure: number): void {
 /** By the weather: how far it is night (0 to 1). */
 export function toneAtNight(night: number): void {
   figureTone.figNight.value = NIGHT * night;
+  dark = night;
+  caught();
   figureTone.figShine.value = THREE.MathUtils.lerp(SHINE.day, SHINE.night, night);
 }

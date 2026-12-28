@@ -19,6 +19,18 @@ test('outdoors, and by day, nothing changes', () => {
   assert.equal(figureTone.figNight.value, 0);
 });
 
+test('outdoors by night dark clothes catch more of the light from all round; not in a room, not by day', () => {
+  const fill = () => figureTone.figFill.value.toArray();
+  toneIndoors(0, new THREE.Color('#f3d9b0'));
+  toneAtNight(1);
+  assert.ok(fill().every((n) => n > 1), String(fill()));
+  toneIndoors(1, new THREE.Color('#f3d9b0'));
+  assert.ok(fill().every((n) => Math.abs(n) < 1e-9), String(fill()));
+  toneIndoors(0, new THREE.Color('#f3d9b0'));
+  toneAtNight(0);
+  assert.ok(fill().every((n) => n === 0), String(fill()));
+});
+
 test('a dark room gives no endless numbers', () => {
   toneIndoors(1, new THREE.Color(0, 0, 0));
   for (const n of figureTone.figRoom.value.toArray()) assert.ok(Number.isFinite(n));
