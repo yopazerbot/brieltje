@@ -284,6 +284,8 @@ class Bike {
   legs = 1;
   /** s since it last touched a wall (world/bikeWalls.ts), and how loud it rubs along one (0..1) */
   touched = 9;
+  /** The wall it goes along: at its right (1) or its left (-1); 0: none */
+  wall = 0;
   scrapes = 0;
   /** Where its back tyre last laid its mark, while it does */
   mark: { x: number; y: number; z: number } | null = null;
@@ -1058,7 +1060,20 @@ export class Bikes {
     if (input.throttle <= 0 && input.brake <= 0 && Math.abs(v) < 0.4) v *= Math.exp(-dt * 6);
     v = clamp(v, -BACK, k.ramp ? RAMP_MAX : Math.max(c.max, k.speed - 3 * dt));
     // It leans into the bend, and its path follows (bikeLean.ts): sharp round a gate, steady along a road.
-    k.bends.step(dt, input.steer, v, c.tips);
+    // (Along a wall no further into it than there is room: steered that way it rubs on, upright.)
+    let steer = input.steer;
+    if (k.wall) {
+      const [fx, fz] = k.forward, room = WALL.near.findIndex((d) => !this.free(k, k.x - fz * k.wall * d, k.z + fx * k.wall * d, k.yaw, others));
+      if (room < 0) k.wall = 0;
+      else if (steer * k.wall > 0) {
+        steer *= WALL.leans[room];
+        if (!room) {
+          v -= Math.min(Math.max(v, 0), WALL.presses * dt);
+          k.scrapes = Math.max(k.scrapes, 0.5 * clamp(v / 6, 0, 1));
+        }
+      }
+    }
+    k.bends.step(dt, steer, v, c.tips);
     k.sharp = sharpest(v, c.wb, c.lean, soil.hold, helps());
     let rate = -k.bends.path * k.sharp * Math.sign(v);
     if (Math.abs(v) < 0.5) rate -= k.bends.path * TURN_SLOW * (1 - Math.abs(v) / 0.5); // walked round, standing
@@ -1086,7 +1101,7 @@ export class Bikes {
       const on = !off && v > 0 ? alongside(k, way, yaw, v, dt, k.touched, -input.steer, can) : null;
       if (off) Object.assign(k, off);
       else if (on) {
-        Object.assign(k, { x: on.x, z: on.z, yaw: angle(on.yaw), touched: 0 });
+        Object.assign(k, { x: on.x, z: on.z, yaw: angle(on.yaw), touched: 0, wall: on.wall });
         ({ v, impact } = on);
         k.scrapes = Math.max(k.scrapes, Math.min(1, v / 6));
       } else {

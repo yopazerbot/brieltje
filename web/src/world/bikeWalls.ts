@@ -3,7 +3,7 @@
  * lightest touch stopped it dead, at any speed and any angle, and it had to be walked back.
  *
  * At a slant it goes on along it: it loses what it had towards the wall, its nose comes round, and rubbing along costs
- * a little speed. Steered away it turns about its back wheel, which stays at the wall until it is off it. Nearly head-on it
+ * a little speed. The edge of something narrow (a post, a fence's end, a trunk) knocks it aside, past it. Steered away it turns about its back wheel, which stays at the wall until it is off it. Nearly head-on it
  * stops, with a jolt (bike.ts); steered then, it is walked round where it stands. Plain numbers and no page:
  * bikeWalls.test.mjs.
  */
@@ -16,6 +16,14 @@ export const WALL = {
   rubs: 2.4,
   /** m ahead it looks for that way */
   probe: 0.4,
+  /** m a step aside may be to get past something narrow, tried in turn; how fast that goes (m/s); and the share of its speed it keeps */
+  aside: [0.07, 0.14, 0.2, 0.26],
+  steps: 3,
+  clips: 0.65,
+  /** m beside it a wall still is, and how much of a lean towards it that leaves (or the rider's head was in it); m/s2 steering into it costs right at it */
+  near: [0.12, 0.3, 0.5],
+  leans: [0, 0.25, 0.5],
+  presses: 0.7,
   /** s after a touch the next one is still the same */
   same: 0.25,
   /** m/s of a head-on stop from which it jolts */
@@ -26,13 +34,14 @@ export const WALL = {
 
 type Fits = (x: number, z: number, yaw: number) => boolean;
 
-/** Where a step along the wall ends: there, its nose, its speed; and how hard it met it (m/s, 0 rubbing on). */
+/** Where a step along the wall ends: there, its nose, its speed; how hard it met it (m/s, 0 rubbing on); and which side the wall is (1 right, -1 left, 0 past it). */
 export interface Along {
   x: number;
   z: number;
   yaw: number;
   v: number;
   impact: number;
+  wall: number;
 }
 
 /**
@@ -41,17 +50,25 @@ export interface Along {
  * side it is steered to (+ left), tried first; `can`: whether it fits somewhere.
  */
 export function alongside(k: { x: number; z: number; yaw: number }, way: number, yaw: number, v: number, dt: number, since: number, side: number, can: Fits): Along | null {
+  const first = side < 0 ? -1 : 1, fresh = since > WALL.same;
   // The line of what it met: the first way it could go on for a while as it is.
-  const first = side < 0 ? -1 : 1;
   let slant = 0;
   for (const a of WALL.ways) for (const s of [first, -first]) if (!slant && can(k.x - Math.sin(way + s * a) * WALL.probe, k.z - Math.cos(way + s * a) * WALL.probe, k.yaw)) slant = s * a;
-  if (!slant) return null;
-  const s = Math.sign(slant), most = Math.abs(slant), fresh = since > WALL.same;
-  const nose = yaw + s * Math.min(most, Math.min(WALL.turns[2], WALL.turns[0] + WALL.turns[1] * v) * dt), left = Math.max(0, (fresh ? v * Math.cos(slant) : v) - WALL.rubs * dt);
-  for (const a of WALL.ways) {
-    const x = k.x - Math.sin(way + s * a) * left * dt, z = k.z - Math.cos(way + s * a) * left * dt;
-    if (can(x, z, nose)) return { x, z, yaw: nose, v: left, impact: fresh ? v * Math.sin(most) : 0 };
-    if (a > most) break;
+  if (slant) {
+    const s = Math.sign(slant), most = Math.abs(slant);
+    const nose = yaw + s * Math.min(most, Math.min(WALL.turns[2], WALL.turns[0] + WALL.turns[1] * v) * dt), left = Math.max(0, (fresh ? v * Math.cos(slant) : v) - WALL.rubs * dt);
+    for (const a of WALL.ways) {
+      const x = k.x - Math.sin(way + s * a) * left * dt, z = k.z - Math.cos(way + s * a) * left * dt;
+      if (can(x, z, nose)) return { x, z, yaw: nose, v: left, impact: fresh ? v * Math.sin(most) : 0, wall: s };
+      if (a > most) break;
+    }
+  }
+  // Something narrow in front of it: past it, when a step aside is all it takes.
+  for (const far of WALL.aside) for (const s of [first, -first]) {
+    const x = k.x - Math.cos(k.yaw) * s * far, z = k.z + Math.sin(k.yaw) * s * far;
+    if (!can(x, z, k.yaw) || !can(x - Math.sin(way) * WALL.probe, z - Math.cos(way) * WALL.probe, k.yaw)) continue;
+    const go = Math.min(1, (WALL.steps * dt) / far), to = { x: k.x + (x - k.x) * go, z: k.z + (z - k.z) * go };
+    if (can(to.x, to.z, k.yaw)) return { ...to, yaw: k.yaw, v: fresh ? v * WALL.clips : v, impact: fresh ? v * (1 - WALL.clips) : 0, wall: 0 };
   }
   return null;
 }

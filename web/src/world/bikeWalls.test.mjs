@@ -17,7 +17,7 @@ function into(id, slant, v, secs, input = () => ({ throttle: 1 }), world = wall(
   Object.assign(k, { yaw: side * slant, speed: v, z: -10 + L * Math.abs(Math.cos(slant)) + W * Math.abs(Math.sin(slant)) + 0.02 + 0.3 * v * Math.abs(Math.cos(slant)) });
   for (let t = 0; t < secs; t += DT) {
     const was = [k.x, k.z, k.yaw], hit = ride(input(t, k));
-    rows.push({ t, x: k.x, z: k.z, yaw: k.yaw, v: k.speed, hit, gone: Math.hypot(k.x - was[0], k.z - was[1]), turned: Math.abs(Math.atan2(Math.sin(k.yaw - was[2]), Math.cos(k.yaw - was[2]))), scrapes: k.scrapes, over: k.body.over, back: k.wheels ? k.wheels.y[1] : k.springs.comp[1], front: k.springs?.comp[0] });
+    rows.push({ t, x: k.x, z: k.z, yaw: k.yaw, v: k.speed, hit, gone: Math.hypot(k.x - was[0], k.z - was[1]), turned: Math.abs(Math.atan2(Math.sin(k.yaw - was[2]), Math.cos(k.yaw - was[2]))), scrapes: k.scrapes, bend: k.bend, over: k.body.over, back: k.wheels ? k.wheels.y[1] : k.springs.comp[1], front: k.springs?.comp[0] });
   }
   return { rows, k, bikes, ride };
 }
@@ -62,7 +62,9 @@ test('nearly head-on it stops with a jolt: the rider forward, the back wheel up 
 test('held into the wall it rubs along slowly, and steers away from it whenever you like', () => {
   for (const id of [CITY, MOUNTAIN]) {
     const { rows, k, ride } = into(id, 1.1, 6, 4, () => ({ throttle: 1, steer: 1 })), at = rows.at(-1);
-    assert.ok(at.v > 0.8 && at.v < 6 && at.scrapes > 0.1, `${id}: ${at.v.toFixed(1)} m/s, scraping ${at.scrapes.toFixed(2)}`);
+    assert.ok(at.v > 2 && at.v < 6.6 && at.scrapes > 0.1, `${id}: ${at.v.toFixed(1)} m/s, scraping ${at.scrapes.toFixed(2)}`);
+    const in0 = rows.findIndex((r) => r.hit > 0.5) + 20;
+    assert.ok(rows.slice(in0).every((r) => r.bend * DEG < 13), `${id}: upright, not into the wall: ${Math.max(...rows.slice(in0).map((r) => r.bend * DEG)).toFixed(0)} degrees`);
     for (let t = 0; t < 1.5; t += DT) ride({ throttle: 1, steer: -1 });
     assert.ok(k.z > -9.2 && k.scrapes < 0.05, `${id}: away from it, ${(k.z + 10).toFixed(1)} m`);
   }
@@ -84,6 +86,23 @@ test('in a corner it stops, and is turned and walked out of it', () => {
   for (let t = 0; t < 3; t += DT) ride({ brake: 1, steer: 0 });
   for (let t = 0; t < 4; t += DT) ride({ throttle: 1, steer: 1 });
   assert.ok(Math.hypot(k.x + 3, k.z + 10) > 4, 'out of it');
+});
+
+test('a post it only clips knocks it aside and lets it past; one dead ahead stops it', () => {
+  // A post of 12 cm, `aside` m to the right of the bike's own line.
+  const post = (aside) => ({ ...plain(), boxFree: (x, z, yaw, l, w) => { const [dx, dz] = [aside - x, -6 - z], u = -dx * Math.sin(yaw) - dz * Math.cos(yaw), c = dx * Math.cos(yaw) - dz * Math.sin(yaw); return Math.abs(u) > l + 0.06 || Math.abs(c) > w + 0.06; } });
+  for (const id of [CITY, MOUNTAIN]) for (const aside of [0.34, 0.25, 0.14, -0.14, -0.25, -0.34]) {
+    const { k, ride } = on(id, post(aside));
+    k.speed = 7;
+    let hit = 0;
+    for (let t = 0; t < 1.4; t += DT) hit = Math.max(hit, ride({ throttle: 1 }));
+    assert.ok(k.z < -7 && k.speed > 3 && hit > 0.4 && hit < 4, `${id}, ${aside} m aside: at ${k.z.toFixed(1)}, ${k.speed.toFixed(1)} m/s, hit ${hit.toFixed(1)}`);
+    assert.ok(Math.sign(k.x) === -Math.sign(aside) && Math.abs(k.x) < 0.45, `${k.x.toFixed(2)} m aside`);
+  }
+  const { k, ride } = on(CITY, post(0.02));
+  k.speed = 7;
+  for (let t = 0; t < 1.4; t += DT) ride({ throttle: 1 });
+  assert.ok(k.z > -6 && k.speed < 0.3, 'dead ahead it stops');
 });
 
 test('past a tree it brushes, and stops against one straight ahead', () => {
