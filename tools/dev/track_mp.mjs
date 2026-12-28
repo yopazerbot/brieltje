@@ -190,16 +190,18 @@ async function sprint(stand) {
     await bas.sleep(2500);
   }
   ok('Bas rides a mountain bike', (await bas.evaluate("briel.bikes.mounted ?? ''")) === 'track1');
-  // On both pages, every frame: where along the loop it is, how fast it goes by there (over a quarter of a second), its rider's pose.
-  for (const b of [ann, bas]) await b.evaluate(`(() => { window.__log = []; const past = []; const look = (t) => { const k = ${bike};
+  // On both pages, every frame: where along the loop it is, how fast it goes by there (over a quarter of a second), its rider's
+  // pose. Ann turns after him.
+  for (const b of [ann, bas]) await b.evaluate(`(() => { window.__log = []; const past = []; const look = (t) => { const k = ${bike}, p = briel.player;
+      if (${b === ann}) Object.assign(p, { yaw: Math.atan2(p.x - k.x, p.z - k.z), pitch: -0.05 });
       if (k.rider) { past.push([t, k.x, k.z]); while (past.length > 2 && t - past[1][0] > 250) past.shift(); const [t0, x, z] = past[0], [s, off] = __along(k);
-        if (t - t0 > 150 && off < 3) __log.push([+s.toFixed(1), +(Math.hypot(k.x - x, k.z - z) / ((t - t0) / 1000)).toFixed(2), +k.effort.push.toFixed(2)]); }
+        if (t - t0 > 150 && off < 3) __log.push([+s.toFixed(1), +(Math.hypot(k.x - x, k.z - z) / ((t - t0) / 1000)).toFixed(2), +k.effort.up.toFixed(2)]); }
       requestAnimationFrame(look); }; requestAnimationFrame(look); })()`, false);
   await watch(ann, `(${bike}.rider ? ${bike} : null)`);
   await bas.evaluate('window.__top = 7; window.__end = 300; window.__sprint = false; window.__go = true', false);
   await bas.waitFor('window.__s > 95 && window.__s < 150', 60000);
   await bas.evaluate('window.__top = 99; window.__sprint = true', false);
-  await bas.waitFor('window.__s > 130 && window.__s < 180', 60000);
+  await bas.waitFor('window.__s > 126 && window.__s < 180', 60000);
   await shot(ann, 's1_ann_sees'); await shot(bas, 's1_bas');
   await bas.waitFor('window.__s > 255 && window.__s < 320', 60000);
   await bas.evaluate('window.__sprint = false; window.__end = 262', false);
