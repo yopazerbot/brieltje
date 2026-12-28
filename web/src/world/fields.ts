@@ -167,6 +167,67 @@ export function nurseryRows(p: Prism): NurseryRows | null {
   return { crop: p.c, dir, perp: [-dir[1], dir[0]], spacing: Math.fround(0.55 + (2.0 - 0.55) * w), own: p.r ? p.r[1] : Math.round(w * 99) };
 }
 
+/** A field as the shader draws it on the day of world/wind.ts: what the ground and the plants near you are made from (world/fieldGround.ts). */
+export interface FieldToday {
+  /** The kind the shader numbers: 1 ploughed, 2 maize stubble, 3 winter cereal, 4 nursery, 5 beet, 6 leek, 7 tagetes, 8 cover, 10 maize, 11 straw stubble */
+  kind: number;
+  grow: number;
+  ripe: number;
+  /** Bare soil: 0 in ridges, 1 flattened */
+  worked: number;
+  /** The field's own number (0 to 1) */
+  lane: number;
+  dir: [number, number];
+  perp: [number, number];
+  /** m between its rows; the middle of row n at (n + 0.5) * spacing across */
+  spacing: number;
+  /** The four numbers on each corner (`row`) */
+  code: [number, number, number, number];
+}
+
+/** The same sums as fieldState and the start of the rows' shader below, with the shader's own precision. Null: no field. */
+export function fieldToday(p: Prism): FieldToday | null {
+  if (!FIELDS.has(p.m) || p.m === 'forest') return null;
+  const code = rowCode(p), [cx, cz, crop, own] = code;
+  const f = Math.fround, fract = (v: number) => f(v - Math.floor(v));
+  const a = fract(f(own * f(0.1031))), b = fract(f(crop * f(0.1031))), far = f(33.33);
+  const d = f(f(f(a * f(b + far)) + f(b * f(a + far))) + f(a * f(a + far)));
+  const lane = fract(f(f(f(a + d) + f(b + d)) * f(a + d)));
+  const [A, B, C] = [wind.yearA.value, wind.yearB.value, wind.yearC.value];
+  let kind = Math.floor(crop / 8), grow = 1, ripe = 0, worked = 0;
+  if (kind === STUBBLE) {
+    if (lane < B.z) kind = lane < A.w ? PLOUGHED : STUBBLE;
+    else [kind, grow, ripe] = [10, B.x, B.y];
+  } else if (kind === SOWN) {
+    if (lane < A.z) kind = 11;
+    else [grow, ripe] = [A.x, A.y];
+  } else if (kind === BEET) {
+    if (lane < C.x) [kind, worked] = [PLOUGHED, lane < A.w ? 0 : 1];
+    else grow = B.w;
+  } else if (kind === PLOUGHED) {
+    if (lane >= B.z) [kind, grow] = [BEET, B.w];
+  } else if (kind === LEEK) {
+    if (lane >= C.y) [kind, worked] = [PLOUGHED, 1];
+  } else if (kind === TAGETES) {
+    if (lane >= C.z) kind = PLOUGHED;
+  }
+  const x = cx / 127 + 1e-4, z = cz / 127, len = Math.hypot(x, z);
+  const dir: [number, number] = [x / len, z / len];
+  const spacing = kind === 10 || kind === STUBBLE || kind === LEEK ? 0.75 : kind === 11 || kind === SOWN ? 0.14 : kind === PLOUGHED ? 0.34
+    : kind === NURSERY ? 0.55 + 1.45 * (own / 127) : kind === BEET ? 0.48 : kind === TAGETES ? 0.25 : 0.125;
+  return { kind, grow, ripe, worked, lane, dir, perp: [-dir[1], dir[0]], spacing, code };
+}
+
+/**
+ * The ground near you stands up in ridges and clods (world/fieldGround.ts). Its corners carry `fieldLift`: how high the
+ * ridges and large clods stand, how high the small clods, and how the clods slope there (along x and z), for their light.
+ * `reach` x, y: from and to how many m from the eye it sinks back into the level field; z, w: the small clods. The clods'
+ * light fades over a longer way (from 0.3 x), or their shade ended in a ring round you. `up` 0 under snow. The field
+ * itself has no `fieldLift`, which a chip reads as 0. `leeks`: m from the eye within which leeks stand as plants
+ * (world/fieldPlants.ts), 0 for nowhere: the flat row gives way to the ridge's earth.
+ */
+export const fieldRelief = { reach: { value: new THREE.Vector4(1, 2, 1, 2) }, up: { value: 1 }, leeks: { value: 0 } };
+
 /**
  * What stands on a field today (vertex shader, the same on every corner of a field, so worked out once a corner rather
  * than once a pixel): from the field's crop (its row code) and the date (world/season.ts leafYear, through
@@ -176,7 +237,7 @@ export function nurseryRows(p: Prism): NurseryRows | null {
  * shader numbers them, and 10 maize standing, 11 cereal stubble; grow how far the crop has grown, ripe how far it has
  * ripened; worked, for bare soil, 0 ploughed in ridges to 1 flattened (lifted, harrowed).
  */
-const FIELD_STATE_GLSL = /* glsl */ `
+export const FIELD_STATE_GLSL = /* glsl */ `
   uniform vec4 fieldYearA;
   uniform vec4 fieldYearB;
   uniform vec4 fieldYearC;
@@ -222,6 +283,7 @@ export const rowDetail = { value: 1 };
 export function patchFields(material: THREE.MeshStandardMaterial): void {
   if (material.userData.rows) return;
   material.userData.rows = true;
+  Object.assign(material, { defaultAttributeValues: { fieldLift: [0, 0, 0, 0] } }); // where a corner carries none, whatever the chip had there before
   const noise = { value: groundNoise() }; // the woods' floor (world/groundNoise.ts)
   const before = material.onBeforeCompile;
   material.onBeforeCompile = (shader, renderer) => {
@@ -231,12 +293,21 @@ export function patchFields(material: THREE.MeshStandardMaterial): void {
     Object.assign(shader.uniforms, forestUniforms);
     shader.uniforms.windTime = wind.time;
     shader.uniforms.nurseryReach = nurseryReach;
+    shader.uniforms.fieldReach = fieldRelief.reach;
+    shader.uniforms.fieldUp = fieldRelief.up;
+    shader.uniforms.leeksReach = fieldRelief.leeks;
     Object.assign(shader.uniforms, { fieldYearA: wind.yearA, fieldYearB: wind.yearB, fieldYearC: wind.yearC, fieldYearD: wind.yearD, fieldYearE: wind.yearE });
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\nattribute vec4 row;\nvarying vec4 vRow;\nvarying vec2 vFieldXZ;\nvarying float vFieldY;\n${FIELD_STATE_GLSL}`)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRow = row;\nvFieldXZ = (modelMatrix * vec4(transformed, 1.0)).xz;\nvFieldY = (modelMatrix * vec4(transformed, 1.0)).y;\nfieldState(row);');
+      .replace('#include <common>', `#include <common>\nattribute vec4 row;\nattribute vec4 fieldLift;\nuniform vec4 fieldReach;\nuniform float fieldUp;\nvarying vec4 vRow;\nvarying vec2 vFieldXZ;\nvarying float vFieldY;\n${FIELD_STATE_GLSL}`)
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+        if (fieldLift.x > 0.0) objectNormal = normalize(objectNormal - vec3(fieldLift.z, 0.0, fieldLift.w) * fieldUp * (1.0 - smoothstep(fieldReach.x * 0.3, fieldReach.y, distance(cameraPosition.xz, (modelMatrix * vec4(position, 1.0)).xz))));`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvRow = row;\nvFieldXZ = (modelMatrix * vec4(transformed, 1.0)).xz;
+        if (fieldLift.x > 0.0) {
+          float fieldAway = distance(cameraPosition.xz, vFieldXZ);
+          transformed.y += mix(-0.04, fieldLift.x + fieldLift.y * (1.0 - smoothstep(fieldReach.z, fieldReach.w, fieldAway)), fieldUp * (1.0 - smoothstep(fieldReach.x, fieldReach.y, fieldAway)));
+        }\nvFieldY = (modelMatrix * vec4(transformed, 1.0)).y;\nfieldState(row);`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nuniform float rowDetail;\nuniform float nurseryReach[5];\nuniform vec4 fieldYearA;\nuniform vec4 fieldYearB;\nuniform vec4 fieldYearC;\nuniform vec4 fieldYearD;\nuniform vec4 fieldYearE;\nflat varying vec4 vFieldState;\nflat varying float vFieldLane;\nuniform sampler2D fieldNoise;\nvarying vec4 vRow;\nvarying vec2 vFieldXZ;\nvarying float vFieldY;\n${FOREST_COMMON}`)
+      .replace('#include <common>', `#include <common>\nuniform float rowDetail;\nuniform vec4 fieldReach;\nuniform float leeksReach;\nuniform float nurseryReach[5];\nuniform vec4 fieldYearA;\nuniform vec4 fieldYearB;\nuniform vec4 fieldYearC;\nuniform vec4 fieldYearD;\nuniform vec4 fieldYearE;\nflat varying vec4 vFieldState;\nflat varying float vFieldLane;\nuniform sampler2D fieldNoise;\nvarying vec4 vRow;\nvarying vec2 vFieldXZ;\nvarying float vFieldY;\n${FOREST_COMMON}`)
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
@@ -404,10 +475,12 @@ export function patchFields(material: THREE.MeshStandardMaterial): void {
             // Leeks: earthed-up ridges 75 cm apart, a narrow blue-green row of leaves along their tops.
             vec3 leek = vec3(0.07, 0.1, 0.075) * (0.8 + 0.2 * texelLum / 0.13);
             float band = smoothstep(0.5, 0.22, tri) * (0.8 + 0.2 * sin(along * 31.0 + own * 5.0));
-            vec3 c = mix(soil * mix(0.8, 1.05, 1.0 - tri), leek, band);
+            // Near by they stand here as plants: under them the ridge's own earth, a little darker in their shade.
+            float standing = leeksReach > 0.0 ? smoothstep(leeksReach, leeksReach * 0.7, distance(cameraPosition, vec3(vFieldXZ.x, vFieldY, vFieldXZ.y))) : 0.0;
+            vec3 c = mix(soil * mix(0.8, 1.05, 1.0 - tri), mix(leek, soil * 0.7, standing), band);
             diffuseColor.rgb = mix(mix(soil, leek, 0.4), c, fade);
-            fieldSlope = side * 0.25 * fade;
-            fieldPlant = mix(0.55, max(band, 0.4), fade);
+            fieldSlope = side * 0.25 * smoothstep(0.0, 0.3, tri) * smoothstep(1.0, 0.7, tri) * fade;
+            fieldPlant = mix(0.55, max(band, 0.4), fade) * (1.0 - 0.7 * standing);
           } else if (kind < 7.5) {
             // Tagetes: a dense low cover, dark green, in drill rows 25 cm apart, with orange and yellow flowers (a few
             // in every 9 cm square at the end of October, more in late summer: fieldYearC.w) and, from September, some
@@ -519,6 +592,18 @@ export function patchFields(material: THREE.MeshStandardMaterial): void {
       .replace(
         '#include <lights_fragment_end>',
         `#include <lights_fragment_end>
+        #if NUM_DIR_LIGHTS > 0
+        // Rough earth against the sun shows the sides its clods keep in the shade. Near you they stand there; beyond their
+        // reach the level field is darkened as much, or a dark ring went along with whoever walks over it.
+        if (fieldKind > 0.5 && fieldKind < 8.5 && rowDetail > 0.5) {
+          vec3 fieldEye = normalize(vViewPosition), fieldSun = directionalLights[0].direction;
+          float fieldInto = dot(fieldEye - nonPerturbedNormal * dot(fieldEye, nonPerturbedNormal), fieldSun - nonPerturbedNormal * dot(fieldSun, nonPerturbedNormal));
+          float fieldShade = 1.0 + 0.75 * min(fieldInto, 0.0) * (1.0 - fieldPlant) * smoothstep(fieldReach.x * 0.3, fieldReach.y, distance(cameraPosition.xz, vFieldXZ));
+          reflectedLight.directDiffuse *= fieldShade;
+          reflectedLight.directSpecular *= fieldShade;
+          reflectedLight.indirectSpecular *= fieldShade;
+        }
+        #endif
         reflectedLight.directSpecular *= 1.0 - 0.75 * fieldPlant;
         reflectedLight.indirectSpecular *= 1.0 - 0.75 * fieldPlant;
         ${FOREST_BOUNCE}`,

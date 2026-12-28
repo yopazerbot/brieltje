@@ -928,6 +928,20 @@ function showPasture(q: string): void {
   }
   pasture?.setQuality(q, phone);
 }
+// The fields' earth standing up round the eye (world/fieldGround.ts): only fetched on Medium and up.
+let fieldGround: import('./world/fieldGround').FieldGround | null = null;
+let fieldGroundJob: Promise<void> | null = null;
+function showFieldGround(q: string): void {
+  if (q !== 'low' && !phone) {
+    fieldGroundJob ??= import('./world/fieldGround').then((m) => {
+      fieldGround = new m.FieldGround(renderer, groundShade.uniforms);
+      for (const piece of meadowGround) fieldGround.add(piece as Parameters<typeof fieldGround.add>[0]);
+      fieldGround.setQuality(quality, phone);
+      scene.add(fieldGround.group);
+    }, () => void (fieldGroundJob = null));
+  }
+  fieldGround?.setQuality(q, phone);
+}
 // Blades of grass round the eye on Medium and up (world/grassTufts.ts).
 const grassTufts = new GrassTufts(groundShade.uniforms, grassMat, () => [built.group, hedgeLeaves, doors.group, tiles.group, helis.pads], sunShadow.uniforms);
 scene.add(grassTufts.group);
@@ -1175,6 +1189,7 @@ function applyQuality(q: Quality, from: Size | null = null): void {
   nursery.setQuality(q, phone);
   bankPlants.setQuality(q, phone);
   showPasture(q);
+  showFieldGround(q);
   farTrees.show(q !== 'low' && !phone); // the far land's trees: pictures of trees, fetched the first time
   setWoodDetail(q !== 'low' && !phone, renderer); // the woods' fallen leaves and sun flecks (world/forestFloor.ts)
   grassTufts.setQuality(q, phone);
@@ -5643,6 +5658,7 @@ const roundYou = (() => {
     ['the nursery', () => nursery.update(camera.position)],
     ['the banks', () => bankPlants.update(camera.position)],
     ['the pasture', () => pasture?.update(camera.position)],
+    ["the fields' earth", () => fieldGround?.update(camera.position)],
     ['the grass', () => { if (worldReady) grassTufts.update(renderer, scene, camera.position, performance.now() / 1000); }], // not while the world loads: its first images waited half a second for their shaders
     ['the ground', () => groundDetail(camera.position)],
     ['the home street', () => homeStreet.update(dt, camera.position)],
@@ -6630,6 +6646,7 @@ async function buildVillage(begun: () => void): Promise<void> {
   if (!phone) {
     meadowGround.push({ grass: data.grass, prisms: data.prisms, dips: data.dips });
     pasture?.add(meadowGround[meadowGround.length - 1]);
+    fieldGround?.add(data as Parameters<NonNullable<typeof fieldGround>['add']>[0]);
   }
   nursery.addFields(data.prisms, { dips: data.dips, lawns: data.grass?.lawns, trees: data.trees });
   const first = poles.length;
@@ -7423,7 +7440,7 @@ if (import.meta.env.DEV) {
       cats,
       car,
       cars,
-      carPeople, quadPeople, SPOTS, // where the eyes are on a bike, a quad and a horse (world/riderEyes.ts)
+      carPeople, quadPeople, fieldGround: () => fieldGround, SPOTS, // where the eyes are on a bike, a quad and a horse (world/riderEyes.ts)
       get heliCabin() {
         return heliCabin;
       },

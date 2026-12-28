@@ -256,8 +256,8 @@ export class Pasture {
       const at = (a: number, b: number) => tile.data[(((b % n) + n) % n) * n + (((a % n) + n) % n)] / 255;
       return (at(i, j) * (1 - fx) + at(i + 1, j) * fx) * (1 - fy) + (at(i, j + 1) * (1 - fx) + at(i + 1, j + 1) * fx) * fy;
     };
-    const blade = this.material(shade, false);
-    const soil = this.material(shade, true);
+    const blade = plantMaterial(shade, false, this.reach, this.pixel);
+    const soil = plantMaterial(shade, true, this.reach, this.pixel);
     const size = new THREE.Vector2();
     blade.onBeforeRender = (renderer, _scene, camera) => {
       const target = renderer.getRenderTarget();
@@ -401,81 +401,86 @@ export class Pasture {
     mesh.setMatrixAt(n, m);
     mesh.setColorAt(n, c);
   }
+}
 
-  private material(shade: GroundShadeUniforms, soil: boolean): THREE.MeshStandardMaterial {
-    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: soil ? THREE.FrontSide : THREE.DoubleSide });
-    mat.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, {
-        paReach: this.reach, paPixel: this.pixel, paSnow: snowCover, windTime: wind.time, windStrength: wind.strength, windDir: wind.dir, windSpeed: wind.speed,
-        paShade: shade.groundShade, paShadeAll: shade.groundShadeAll, paArea: shade.groundArea, paAreaAll: shade.groundAreaAll,
-        paDusk: shade.groundContact, paDuskAll: shade.groundContactAll, paDuskK: shade.groundDuskK, paDuskKAll: shade.groundDuskKAll,
-      });
-      if (!soil) {
-        Object.assign(shader.uniforms, washUniforms, treadUniforms);
-        plantUniforms(shader.uniforms);
-      }
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', `#include <common>
-          ${soil ? '' : `${PLANT_YEAR_GLSL}\n${WASH_GLSL}\n${TREAD_GLSL}\nattribute vec3 bladeOut;`}
-          uniform float paReach;
-          uniform float paPixel;
-          uniform float paSnow;
-          uniform float windTime;
-          uniform float windStrength;
-          uniform vec2 windDir;
-          uniform float windSpeed;
-          uniform sampler2D paShade;
-          uniform sampler2D paShadeAll;
-          uniform vec3 paArea;
-          uniform vec3 paAreaAll;
-          uniform sampler2D paDusk;
-          uniform sampler2D paDuskAll;
-          uniform float paDuskK;
-          uniform float paDuskKAll;
-          varying vec2 vPaLight;`)
-        .replace('#include <color_vertex>', `#include <color_vertex>\n${soil ? '' : 'vColor.rgb = plantGreen(vColor.rgb, 1.0 - plantYear.w);'}`)
-        .replace('#include <begin_vertex>', `#include <begin_vertex>
-          vec3 paRoot = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-          float paFar = distance(cameraPosition, paRoot);
-          ${soil ? '' : `// Never much thinner than a pixel: wider with distance, round the blade's own middle.
-          float paThick = length(bladeOut) * length(instanceMatrix[0].xyz);
-          transformed += bladeOut * (clamp(0.4 * paPixel * paFar / max(paThick, 1e-4), 1.0, 5.0) - 1.0);`}
-          // Grown in towards the edge of the reach, and under the snow.
-          transformed *= smoothstep(paReach, paReach * 0.75, paFar);
-          ${soil ? 'transformed.y -= (transformed.y + 0.03) * paSnow;' : `// It lies a hand deep round a clump's foot: what hangs low is under it, white is caught between the blades, the tips stay bare.
-          float paTall = length(instanceMatrix[1].xyz);
-          transformed.y -= paSnow * (0.15 * transformed.y + 0.09 / paTall);
-          vColor.rgb = mix(vColor.rgb, vec3(0.76, 0.79, 0.84), paSnow * (0.2 + 0.75 * smoothstep(0.13, 0.0, transformed.y * paTall)));`}
-          ${soil ? '' : `transformed.xz += windDir * sin(windTime * 1.9 + paRoot.x * 0.5 + paRoot.z * 0.35 + position.x * 3.0) * 0.07 * position.y * position.y * windStrength * windSpeed;
-          transformed.xz += washAt(paRoot.xz).xy * 0.4 * position.y;
-          treadPlant((modelMatrix * instanceMatrix * vec4(transformed.x * 0.7, 0.0, transformed.z * 0.7, 1.0)).xz, instanceMatrix, 0.95, 0.7, transformed); // who goes through (world/tread.ts)`}
-          {
-            // The ground's light at the foot (sun, sky), as world/groundShade.ts gives the grass round it.
-            vec2 uvFine = (paRoot.xz - paArea.xy) / paArea.z * 0.5 + 0.5;
-            vec2 uvAll = (paRoot.xz - paAreaAll.xy) / paAreaAll.z * 0.5 + 0.5;
-            vec2 edgeFine = abs(uvFine - 0.5);
-            vec2 edgeAll = abs(uvAll - 0.5);
-            float fine = smoothstep(0.5, 0.46, max(edgeFine.x, edgeFine.y));
-            vec4 gs = vec4(1.0, 1.0, 0.5, 0.5);
-            if (fine < 1.0 && max(edgeAll.x, edgeAll.y) < 0.5) {
-              gs = textureLod(paShadeAll, uvAll, 0.0);
-              if (paDuskKAll > 0.0) gs.r = mix(gs.r, textureLod(paDuskAll, uvAll, 0.0).g, paDuskKAll);
-            }
-            if (fine > 0.0) {
-              vec4 gsHere = textureLod(paShade, uvFine, 0.0);
-              if (paDuskK > 0.0) gsHere.r = mix(gsHere.r, textureLod(paDusk, uvFine, 0.0).g, paDuskK);
-              gs = mix(gs, gsHere, fine);
-            }
-            vPaLight = gs.rg;
-          }`);
-      shader.fragmentShader = leafLight(shader.fragmentShader, soil ? 0 : 0.5)
-        .replace('#include <normal_fragment_begin>', soil ? '#include <normal_fragment_begin>' : '#include <normal_fragment_begin>\n#ifdef DOUBLE_SIDED\nnormal *= faceDirection;\n#endif')
-        .replace('#include <common>', '#include <common>\nvarying vec2 vPaLight;')
-        .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-          reflectedLight.directDiffuse *= vPaLight.x;
-          reflectedLight.indirectDiffuse *= vPaLight.y;`);
-    };
-    mat.customProgramCacheKey = () => `pasture|${soil}`;
-    return mat;
-  }
+/**
+ * What the meadows' plants are drawn with, and the stubble and young grain on the fields (world/fieldPlants.ts): one shader
+ * for all. `reach`: m to where they grow out of the ground; `pixel`: a pixel's width at 1 m. `dead`: straw, that never turns green.
+ */
+export function plantMaterial(shade: GroundShadeUniforms, soil: boolean, reach: { value: number }, pixel: { value: number }, dead = false): THREE.MeshStandardMaterial {
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: soil ? THREE.FrontSide : THREE.DoubleSide });
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, {
+      paReach: reach, paPixel: pixel, paSnow: snowCover, windTime: wind.time, windStrength: wind.strength, windDir: wind.dir, windSpeed: wind.speed,
+      paShade: shade.groundShade, paShadeAll: shade.groundShadeAll, paArea: shade.groundArea, paAreaAll: shade.groundAreaAll,
+      paDusk: shade.groundContact, paDuskAll: shade.groundContactAll, paDuskK: shade.groundDuskK, paDuskKAll: shade.groundDuskKAll,
+    });
+    if (!soil) {
+      Object.assign(shader.uniforms, washUniforms, treadUniforms);
+      plantUniforms(shader.uniforms);
+      if (dead) shader.uniforms.plantYear = { value: new THREE.Vector4(1, 1, 1, 1) };
+    }
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+        ${soil ? '' : `${PLANT_YEAR_GLSL}\n${WASH_GLSL}\n${TREAD_GLSL}\nattribute vec3 bladeOut;`}
+        uniform float paReach;
+        uniform float paPixel;
+        uniform float paSnow;
+        uniform float windTime;
+        uniform float windStrength;
+        uniform vec2 windDir;
+        uniform float windSpeed;
+        uniform sampler2D paShade;
+        uniform sampler2D paShadeAll;
+        uniform vec3 paArea;
+        uniform vec3 paAreaAll;
+        uniform sampler2D paDusk;
+        uniform sampler2D paDuskAll;
+        uniform float paDuskK;
+        uniform float paDuskKAll;
+        varying vec2 vPaLight;`)
+      .replace('#include <color_vertex>', `#include <color_vertex>\n${soil ? '' : 'vColor.rgb = plantGreen(vColor.rgb, 1.0 - plantYear.w);'}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vec3 paRoot = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+        float paFar = distance(cameraPosition, paRoot);
+        ${soil ? '' : `// Never much thinner than a pixel: wider with distance, round the blade's own middle.
+        float paThick = length(bladeOut) * length(instanceMatrix[0].xyz);
+        transformed += bladeOut * (clamp(0.4 * paPixel * paFar / max(paThick, 1e-4), 1.0, 5.0) - 1.0);`}
+        // Grown in towards the edge of the reach, and under the snow.
+        transformed *= smoothstep(paReach, paReach * 0.75, paFar);
+        ${soil ? 'transformed.y -= (transformed.y + 0.03) * paSnow;' : `// It lies a hand deep round a clump's foot: what hangs low is under it, white is caught between the blades, the tips stay bare.
+        float paTall = length(instanceMatrix[1].xyz);
+        transformed.y -= paSnow * (0.15 * transformed.y + 0.09 / paTall);
+        vColor.rgb = mix(vColor.rgb, vec3(0.76, 0.79, 0.84), paSnow * (0.2 + 0.75 * smoothstep(0.13, 0.0, transformed.y * paTall)));`}
+        ${soil ? '' : `transformed.xz += windDir * sin(windTime * 1.9 + paRoot.x * 0.5 + paRoot.z * 0.35 + position.x * 3.0) * 0.07 * position.y * position.y * windStrength * windSpeed;
+        transformed.xz += washAt(paRoot.xz).xy * 0.4 * position.y;
+        treadPlant((modelMatrix * instanceMatrix * vec4(transformed.x * 0.7, 0.0, transformed.z * 0.7, 1.0)).xz, instanceMatrix, 0.95, 0.7, transformed); // who goes through (world/tread.ts)`}
+        {
+          // The ground's light at the foot (sun, sky), as world/groundShade.ts gives the grass round it.
+          vec2 uvFine = (paRoot.xz - paArea.xy) / paArea.z * 0.5 + 0.5;
+          vec2 uvAll = (paRoot.xz - paAreaAll.xy) / paAreaAll.z * 0.5 + 0.5;
+          vec2 edgeFine = abs(uvFine - 0.5);
+          vec2 edgeAll = abs(uvAll - 0.5);
+          float fine = smoothstep(0.5, 0.46, max(edgeFine.x, edgeFine.y));
+          vec4 gs = vec4(1.0, 1.0, 0.5, 0.5);
+          if (fine < 1.0 && max(edgeAll.x, edgeAll.y) < 0.5) {
+            gs = textureLod(paShadeAll, uvAll, 0.0);
+            if (paDuskKAll > 0.0) gs.r = mix(gs.r, textureLod(paDuskAll, uvAll, 0.0).g, paDuskKAll);
+          }
+          if (fine > 0.0) {
+            vec4 gsHere = textureLod(paShade, uvFine, 0.0);
+            if (paDuskK > 0.0) gsHere.r = mix(gsHere.r, textureLod(paDusk, uvFine, 0.0).g, paDuskK);
+            gs = mix(gs, gsHere, fine);
+          }
+          vPaLight = gs.rg;
+        }`);
+    shader.fragmentShader = leafLight(shader.fragmentShader, soil ? 0 : 0.5)
+      .replace('#include <normal_fragment_begin>', soil ? '#include <normal_fragment_begin>' : '#include <normal_fragment_begin>\n#ifdef DOUBLE_SIDED\nnormal *= faceDirection;\n#endif')
+      .replace('#include <common>', '#include <common>\nvarying vec2 vPaLight;')
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        reflectedLight.directDiffuse *= vPaLight.x;
+        reflectedLight.indirectDiffuse *= vPaLight.y;`);
+  };
+  mat.customProgramCacheKey = () => `pasture|${soil}`;
+  return mat;
 }
