@@ -4,31 +4,6 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 const painted = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65 });
 const inOne = painted.clone(); // for a model in one mesh (paintWhole): it follows its joints, so it has a shader of its own
 
-/** The meshes without a picture that hang on `joint`, as far as the next of `joints`. */
-function onJoint(joint: THREE.Object3D, joints: string[]): THREE.Mesh[] {
-  const meshes: THREE.Mesh[] = [];
-  const collect = (o: THREE.Object3D) => {
-    if (o instanceof THREE.Mesh && !(o.material as THREE.MeshStandardMaterial).map) meshes.push(o);
-    for (const c of o.children) if (!joints.includes(c.name)) collect(c);
-  };
-  collect(joint);
-  return meshes;
-}
-
-/** The shape `src` of a mesh in the frame of its joint, its material's colour painted on it. */
-function piece(src: THREE.BufferGeometry, m: THREE.Mesh, toJoint: THREE.Matrix4, recolor: Record<string, THREE.ColorRepresentation> = {}): THREE.BufferGeometry {
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', src.attributes.position.clone());
-  g.setAttribute('normal', src.attributes.normal.clone());
-  g.applyMatrix4(toJoint.clone().multiply(m.matrixWorld));
-  const mat = m.material as THREE.MeshStandardMaterial;
-  const c = new THREE.Color(recolor[mat.name] ?? mat.color ?? '#ffffff');
-  const colors = new Float32Array(g.attributes.position.count * 3);
-  for (let i = 0; i < colors.length; i += 3) colors.set([c.r, c.g, c.b], i);
-  g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  return g;
-}
-
 /**
  * A model that is turned by its joints (the clowns, the horses): one mesh per joint, its
  * materials' colours painted on the vertices, so it costs one draw call a joint instead of one
@@ -55,6 +30,31 @@ export function paintJoints(root: THREE.Object3D, joints: string[], recolor: Rec
     }
     joint.add(mesh);
   }
+}
+
+/** The meshes without a picture that hang on `joint`, as far as the next of `joints`. */
+function onJoint(joint: THREE.Object3D, joints: string[]): THREE.Mesh[] {
+  const meshes: THREE.Mesh[] = [];
+  const collect = (o: THREE.Object3D) => {
+    if (o instanceof THREE.Mesh && !(o.material as THREE.MeshStandardMaterial).map) meshes.push(o);
+    for (const c of o.children) if (!joints.includes(c.name)) collect(c);
+  };
+  collect(joint);
+  return meshes;
+}
+
+/** The shape `src` of a mesh in the frame of its joint, its material's colour painted on it. */
+function piece(src: THREE.BufferGeometry, m: THREE.Mesh, toJoint: THREE.Matrix4, recolor: Record<string, THREE.ColorRepresentation> = {}): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', src.attributes.position.clone());
+  g.setAttribute('normal', src.attributes.normal.clone());
+  g.applyMatrix4(toJoint.clone().multiply(m.matrixWorld));
+  const mat = m.material as THREE.MeshStandardMaterial;
+  const c = new THREE.Color(recolor[mat.name] ?? mat.color ?? '#ffffff');
+  const colors = new Float32Array(g.attributes.position.count * 3);
+  for (let i = 0; i < colors.length; i += 3) colors.set([c.r, c.g, c.b], i);
+  g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return g;
 }
 
 /**

@@ -1,5 +1,4 @@
-/** ms: how long a digit waits for a second one, where both together are a number of the list too. */
-const SECOND_MS = 650;
+const SECOND_MS = 650; // how long a digit waits for a second one, where both together are a number of the list too
 
 /** A number from a list, typed on the number keys (the portals' places, ui/travel.ts): of 13 a 2 is meant at once; a 1 waits a moment, as 10 and up begin with it. */
 export class TypedNumber {
