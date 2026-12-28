@@ -1702,6 +1702,7 @@ export class Weapon {
     const hits = this.raycaster.intersectObjects(this.scene.children, true);
     let hit: THREE.Intersection | undefined;
     let cloth = false;
+    let knocked = false;
     for (const h of hits) {
       if (h.distance > reach) break;
       if (!drawn(h.object) || h.object.userData.ignoreRay || !h.face) continue;
@@ -1715,6 +1716,12 @@ export class Weapon {
       if (made === 'curtain' && !paint && !spec.beam) {
         if (!cloth) this.onImpact(h.point.clone(), h.face.normal.clone().transformDirection(h.object.matrixWorld), made, h.object, w);
         cloth = true;
+        continue;
+      }
+      // A small loose thing (world/looseThings.ts) is marked and knocked, and the shot goes on: it may stand elsewhere on another's screen, or not at all on Low.
+      if (h.object.userData.shotThrough) {
+        if (!knocked) this.onImpact(h.point.clone(), h.face.normal.clone().transformDirection(h.object.matrixWorld), made, h.object, w);
+        knocked = true;
         continue;
       }
       const depth = COVER[made];

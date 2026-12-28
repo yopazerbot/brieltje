@@ -48,12 +48,14 @@ const KIND: Record<string, Kind> = {
 
 /** No mark stays on these: they move, or give way. */
 const UNMARKED = new Set(['cat', 'cloth', 'curtain']);
+/** Nor on the loose things (world/looseProps.ts): the hole would hang in the air once a bin has rolled off. */
+const marked = (material: string, on?: THREE.Object3D) => !UNMARKED.has(material) && !on?.name.startsWith('loose-');
 
 /** Dust colour per surface (brick and plaster dust differ); others fall back to pale plaster. */
 const DUST: Record<string, string> = {
   brick: '#d9cbb0', claustra: '#d9cbb0', nb_wall: '#b88468', old_brick: '#e6dccb', concrete: '#c9c4ba', road: '#cfcac0', terrace: '#c9c4ba', paving: '#c9c4ba',
   bluestone: '#5d6369', pave_light: '#d6d2ca', pave_warm: '#d2c6b4', pave_grey: '#b4b2ac', gravel: '#cdbfa6', track: '#a8916f', pool_water: '#3e9fbe', pole: '#bdb9b1',
-  field_soil: '#b39a78', field_dark: '#7d644c', bed_soil: '#6b543d', field_crop: '#7f8458', forest: '#5d5640',
+  straw: '#b7a069', terracotta: '#b0684a', field_soil: '#b39a78', field_dark: '#7d644c', bed_soil: '#6b543d', field_crop: '#7f8458', forest: '#5d5640',
   nb_red: '#b06a52', nb_brown: '#8e6450', nb_yellow: '#cdb48e', nb_white: '#e6e0d4', nb_grey: '#a39c93', nb_dark: '#4b4a49', kerb: '#d0ccc4',
 };
 
@@ -247,7 +249,7 @@ export class Effects {
   /** `size`: the hole's, of the usual one (a shotgun pellet's is small, a sniper's bullet's large). */
   impact(point: THREE.Vector3, normal: THREE.Vector3, material: string, on?: THREE.Object3D, size = 1): void {
     if (material === 'water') return this.splashes.shot(point); // a pond or ditch: a spout and a ring, no hole
-    if (!UNMARKED.has(material)) this.decals.add(point, normal, Decals.look(material), (Decals.look(material) === HOLE.earth ? 0.1 : 0.08) * size, on);
+    if (marked(material, on)) this.decals.add(point, normal, Decals.look(material), (Decals.look(material) === HOLE.earth ? 0.1 : 0.08) * size, on);
     const kind = KIND[material] ?? 'dust';
     const dust = color(DUST[material] ?? '#ddd6ca');
     const p = point.clone().addScaledVector(normal, 0.02);
@@ -358,7 +360,7 @@ export class Effects {
   shot(point: THREE.Vector3, normal: THREE.Vector3, material: string, on?: THREE.Object3D, size = 1): void {
     if (!paintball.on || material === 'water') return this.impact(point, normal, material, on, size); // paint sinks
     this.splats.landing(point, (paint, dir) => {
-      if (!UNMARKED.has(material)) this.splats.add(point, normal, paint.color, paint.size, on, dir);
+      if (marked(material, on)) this.splats.add(point, normal, paint.color, paint.size, on, dir);
       this.splash(point, normal, paint.color, paint.size);
       splatSound(point);
     });
@@ -566,7 +568,7 @@ export class Effects {
       this.splashes.ring(point.x, point.y, point.z, 0.35, 1, 0.3);
       return;
     }
-    if (!UNMARKED.has(material)) this.decals.add(point, normal, HOLE.scorch, 0.07, on);
+    if (marked(material, on)) this.decals.add(point, normal, HOLE.scorch, 0.07, on);
     // The flash where the beam struck, then the hot spot cooling.
     this.throw(p, normal, 1, 0, 0, (s) => {
       Object.assign(s, { life: 0.06, size0: 0.2, size1: 0.12, alpha: 1, cell: PARTICLE.glow });
