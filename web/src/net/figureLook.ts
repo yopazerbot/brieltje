@@ -148,6 +148,25 @@ const COOLED = '#define RE_IndirectDiffuse( i, p, n, v, cn, m, l ) { RE_Indirect
  */
 export const figureLights = fits ? TONE + LIGHTS.replace(FALL, FALL.replace('dotNL', 'dotNL * figTurned( directLight.direction )')).replace(SPEC, SKIN_SPEC).replace(SUM, SKIN_SUM).replace(SKY, TONED).replace(FILL, COOLED) : `float figHair = 0.0, figOil = 1.0;\nvec3 figPlain = vec3( 0.0 ), figEven = vec3( 0.0 );\n${LIGHTS}`;
 
+/**
+ * What a lamp close by gives them bends off under white and keeps its colour, as a camera's film does; the villagers have it
+ * too (world/crowd.ts CROWD_SKY). Without it a helmet under the lamp over a bar was a lamp itself: helmet and visor stay
+ * by their strongest colour (an orange is twice as strong in red as it looks) under where the picture's glow begins.
+ */
+const BEND = /* glsl */ `
+{
+  vec3 all = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + reflectedLight.directSpecular + reflectedLight.indirectSpecular;
+  bool hard = figSlot == 3.0 || figSlot == 4.0;
+  float lit = ( hard ? max( all.r, max( all.g, all.b ) ) : dot( all, vec3( 0.2126, 0.7152, 0.0722 ) ) ) * figWhite;
+  float from = hard ? 0.6 * figShine : figSlot == 2.0 ? 0.46 : 0.55, over = hard ? 0.4 * figShine : figSlot == 2.0 ? 0.32 : 0.65;
+  float k = lit > from ? ( from + over * ( 1.0 - exp( ( from - lit ) / over ) ) ) / lit : 1.0;
+  reflectedLight.directDiffuse *= k;
+  reflectedLight.indirectDiffuse *= k;
+  reflectedLight.directSpecular *= k;
+  reflectedLight.indirectSpecular *= k;
+}
+`;
+
 /** Puts the look into a figure's shader (net/swat.ts tinted, before the tint), and what hangs loose on it (net/looseGear.ts). */
 export function figureLook(shader: THREE.WebGLProgramParametersWithUniforms, m: THREE.Material): void {
   Object.assign(shader.uniforms, figureTone, swayOf(m));
@@ -159,5 +178,5 @@ export function figureLook(shader: THREE.WebGLProgramParametersWithUniforms, m: 
     .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${DETAIL}`)
     // Skin's roughness between bounds; the visor a coated lens: more mirror than plain plastic.
     .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nif ( figSlot == 2.0 ) material.roughness = clamp( material.roughness, 0.5, 0.66 );\nif ( figSlot == 3.0 ) { material.specularColor = vec3( 0.09, 0.095, 0.11 ); material.specularColorBlended = material.specularColor; }');
-  if (fits) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_physical_pars_fragment>', figureLights);
+  if (fits) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_physical_pars_fragment>', figureLights).replace('#include <aomap_fragment>', '#include <aomap_fragment>' + BEND);
 }
