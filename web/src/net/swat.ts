@@ -99,6 +99,8 @@ export interface Pose {
     /** On the way on or off (world/bikeBoard.ts): how far over the bars (rad), and how far each knee goes out to its side (0..1), the leg over the bike */
     lean?: number;
     out?: [number, number];
+    /** The head: how far it turns into a bend (rad, to the left), and comes upright from the body's own lean (rad, to the right) */
+    head?: readonly [number, number];
     /** Worn on it (world/helmet.ts): the quads' and mountain bikes' riders (a horse's has it from the horse) */
     helmet?: { geometry: THREE.BufferGeometry; material: THREE.Material };
   } | null;
@@ -2889,6 +2891,11 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           const nod = cycling.lean ?? 0.3;
           rotateWorld(neck, seatRight, nod * 0.35);
           rotateWorld(head, seatRight, nod * 0.5);
+          if (cycling.head) for (const [b, share] of [[neck, 0.4], [head, 0.6]] as const) {
+            // Level in a bend, looking round it (world/bikeBody.ts).
+            rotateWorld(b, seatFwd, cycling.head[1] * share);
+            rotateWorld(b, UP, cycling.head[0] * share);
+          }
           if (cycling.stands) {
             // Standing on one foot: the back upright again over the leaning bike.
             for (const b of spine) rotateWorld(b, seatFwd, BIKE.back * cycling.stands);
