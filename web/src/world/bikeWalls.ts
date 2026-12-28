@@ -3,9 +3,9 @@
  * lightest touch stopped it dead, at any speed and any angle, and it had to be walked back.
  *
  * At a slant it goes on along it: it loses what it had towards the wall, its nose comes round, and rubbing along costs
- * a little speed. The edge of something narrow (a post, a fence's end, a trunk) knocks it aside, past it. Steered away it turns about its back wheel, which stays at the wall until it is off it. Nearly head-on it
- * stops, with a jolt (bike.ts); steered then, it is walked round where it stands. Plain numbers and no page:
- * bikeWalls.test.mjs.
+ * a little speed. The edge of something narrow (a post, a fence's end, a trunk) knocks it aside, past it. Steered away it
+ * turns about its back wheel, which stays at the wall until it is off it. Nearly head-on it stops, with a jolt (bike.ts);
+ * steered then, it is walked round where it stands. Plain numbers and no page: bikeWalls.test.mjs.
  */
 export const WALL = {
   /** rad off its way that it looks for one along the wall, a little at a time; past the last it is head-on */
@@ -16,11 +16,11 @@ export const WALL = {
   rubs: 2.4,
   /** m ahead it looks for that way */
   probe: 0.4,
-  /** m a step aside may be to get past something narrow, tried in turn; how fast that goes (m/s); and the share of its speed it keeps */
+  /** m a step aside may be to get past something narrow, tried in turn; how fast that goes (m/s); the share of its speed it keeps */
   aside: [0.07, 0.14, 0.2, 0.26],
   steps: 3,
   clips: 0.65,
-  /** m beside it a wall still is, and how much of a lean towards it that leaves (or the rider's head was in it); m/s2 steering into it costs right at it */
+  /** m beside it a wall still is, and how much of a lean towards it that leaves (its rider's head would be in it); m/s2 steering into it costs */
   near: [0.12, 0.3, 0.5],
   leans: [0, 0.25, 0.5],
   presses: 0.7,
