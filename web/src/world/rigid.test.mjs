@@ -186,3 +186,44 @@ test('two balls: the one struck takes the speed', () => {
   assert.ok(most > 1, `the second went off ${most} m/s faster`);
   assert.ok(b.p[0] - a.p[0] > 0.21, 'not in each other');
 });
+
+const ring = (r, y, n) => Array.from({ length: n }, (_, i) => [Math.cos((i * 2 * Math.PI) / n) * r, y, Math.sin((i * 2 * Math.PI) / n) * r]);
+/** Small ones: an empty tin, a bucket, a traffic cone. */
+const SMALL = {
+  tin: { mass: 0.09, air: 0.9, half: [0.0425, 0.0575, 0.0425], points: [...ring(0.0425, -0.0575, 6), ...ring(0.0425, 0.0575, 6)], bounce: 0.35, friction: 0.45, radius: 0.08 },
+  bucket: { mass: 0.9, air: 0.4, half: [0.153, 0.14, 0.153], points: [...ring(0.11, -0.14, 6), ...ring(0.153, 0.135, 8)], bounce: 0.3, friction: 0.5, radius: 0.15 },
+  cone: { mass: 1.8, half: [0.15, 0.13, 0.15], points: [[-0.15, -0.13, -0.15], [0.15, -0.13, -0.15], [-0.15, -0.13, 0.15], [0.15, -0.13, 0.15], ...ring(0.026, 0.37, 4)], bounce: 0.3, friction: 0.7, radius: 0.15 },
+};
+
+test('what is round or tapered comes to rest too, wherever it was thrown', () => {
+  let seed = 7;
+  const roll = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff) * 2 - 1;
+  for (const [name, spec] of Object.entries(SMALL)) for (let k = 0; k < 20; k++) {
+    const b = new RigidBody(spec, [0, 0.7, 0], [0, 0, 0, 1]);
+    b.v = [roll() * 5, roll() * 3, roll() * 5];
+    b.w = [roll() * 15, roll() * 15, roll() * 15];
+    run(b, flat(), 14);
+    assert.ok(b.asleep, `${name}, throw ${k}`);
+    assert.ok(Math.hypot(b.p[0], b.p[2]) < 12, `${name} ran off, throw ${k}`);
+  }
+});
+
+test('a small one struck off its middle does not run off on its spin', () => {
+  const b = new RigidBody(SMALL.tin, [0, 0.06, 0], [0, 0, 0, 1]);
+  b.impulse([0.09 * 12, 0.09 * 6, 0], [-0.04, 0.1, 0.04]);
+  run(b, flat(), 12);
+  assert.ok(Math.hypot(...b.w) === 0 && Math.hypot(b.p[0], b.p[2]) < 20, `${Math.hypot(b.p[0], b.p[2]).toFixed(1)} m off`);
+});
+
+test('thrown up under a roof it comes back down', () => {
+  const b = new RigidBody(BIN, [0, 0.5, 0], [0, 0, 0, 1]);
+  const under = { ...flat(), roof: (a, c) => a[1] < 2.4 && c[1] > 2.4 };
+  b.v = [0.5, 9, 0];
+  let top = 0;
+  for (let t = 0; t < 5; t += 1 / 60) {
+    b.step(1 / 60, under);
+    top = Math.max(top, b.p[1]);
+  }
+  assert.ok(top > 1.5 && top < 2.4, `up to ${top}`);
+  assert.ok(b.asleep && lowest(b) < 0.02);
+});

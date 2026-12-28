@@ -26,6 +26,12 @@ const G = 9.81;
 const STEP = 1 / 240;
 /** A ball's rolling drag, as a share of its weight: between short grass and paving. */
 const ROLL = 0.03;
+/** The air's share of the speed in a second, where a spec says nothing. */
+const AIR = 0.05;
+/** The fastest anything but a ball turns (rad/s): four times round in a second. */
+const MOST_TURN = 25;
+/** Faster up than this (m/s) it looks for a roof over it. */
+const RISING = 1.5;
 /** Metres two bodies may lie into each other before they are parted, so that what rests on another keeps touching it. */
 const SLOP = 0.002;
 /** Metres a corner may be off another body's face and still count as on it. */
@@ -37,6 +43,8 @@ export interface RigidWorld {
   ground(x: number, z: number, y: number): number;
   /** A wall in the way of a ball of radius r from a to b: its normal on the plan (pointing back out), or null */
   wall(a: V3, b: V3, r: number): [number, number] | null;
+  /** Whether something solid is between a and b: asked for what is thrown up, under a roof */
+  roof?(a: V3, b: V3): boolean;
 }
 
 export interface RigidSpec {
@@ -56,6 +64,8 @@ export interface RigidSpec {
   edges?: V3[];
   /** A ball of this radius (m): it touches the ground right under its middle and rolls */
   ball?: number;
+  /** Share of its speed the air takes in a second (AIR if not given): more for what is light and wide */
+  air?: number;
 }
 
 /** v rotated by q, into `out`. */
@@ -213,15 +223,26 @@ export class RigidBody {
   }
 
   private before: V3[] = [];
+  /** Where it was before a frame in which it flies up */
+  private under: V3 = [0, 0, 0];
+  private rising = false;
 
   /** Before a frame's small steps: where its far points are. */
   begin(): void {
     this.before = (this.spec.edges ?? []).map((c) => this.toWorld(c));
+    this.rising = this.v[1] > RISING;
+    if (this.rising) for (let i = 0; i < 3; i++) this.under[i] = this.p[i];
   }
 
   /** After them: its far points against walls: pushed back out along the wall's normal, their speed into it taken away. */
   finish(world: RigidWorld): void {
     const before = this.before;
+    // Thrown up against a roof: back down from it.
+    if (this.rising && world.roof?.(this.under, [this.p[0], this.p[1] + this.spec.radius, this.p[2]])) {
+      for (let i = 0; i < 3; i++) this.p[i] = this.under[i];
+      this.knock = Math.max(this.knock, this.v[1]);
+      this.v[1] *= -this.spec.bounce;
+    }
     this.spec.edges?.forEach((c, i) => {
       if (!before[i]) return; // (woken by another during these steps: from the next frame on)
       const now = this.toWorld(c);
@@ -320,15 +341,22 @@ export class RigidBody {
     }
 
     // Air, and the ground taking the spin out (rolling on edges).
-    let air = Math.exp(-0.05 * h);
-    let roll = Math.exp(-(touching && !ball ? 1.2 : 0.2) * h);
+    let air = Math.exp(-(spec.air ?? AIR) * h);
+    // (The last slow rocking goes sooner: a cone lying on its side would go on for a quarter of a minute.)
+    const last = touching > 1 && Math.hypot(v[0], v[1], v[2]) < 0.2 && Math.hypot(w[0], w[1], w[2]) < 1;
+    let roll = Math.exp(-(ball || !touching ? 0.2 : last ? 4 : 1.2) * h);
     if (ball && touching) air = roll = Math.max(0, 1 - (ROLL * G * h) / Math.max(1e-4, Math.hypot(v[0], v[2])));
     for (let j = 0; j < 3; j++) {
       v[j] *= air;
       w[j] *= roll;
     }
+    // Something small struck off its middle would spin like a top, and run off on it when it lands.
+    const turning = Math.hypot(w[0], w[1], w[2]);
+    if (!ball && turning > MOST_TURN) for (let j = 0; j < 3; j++) w[j] *= MOST_TURN / turning;
     const slow = Math.hypot(v[0], v[1], v[2]) < 0.12 && Math.hypot(w[0], w[1], w[2]) < (ball ? 0.12 / ball : 0.3);
-    this.still = touching + this.held >= (ball ? 1 : 2) && slow ? this.still + h : 0;
+    // Something round or tapered rocks from point to point as it comes to rest: a step on one of them only counts back.
+    const on = touching + this.held;
+    this.still = !slow || !on ? 0 : on >= (ball ? 1 : 2) ? this.still + h : Math.max(0, this.still - h);
     this.held = 0;
     if (this.still > 0.35) {
       // The ground right under it once more before it sleeps: never at rest floating over, or sunk into, a kerb.

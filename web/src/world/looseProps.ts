@@ -55,6 +55,8 @@ export interface KindSpec {
   tinted?: boolean;
   /** A ball of this radius (m): it rolls */
   ball?: number;
+  /** Share of its speed the air takes in a second: what is light doesn't fly far (rigid.ts) */
+  air?: number;
   /** Medium and up: on Low and on a phone it isn't there */
   fine?: boolean;
   /** Drawn while the nearest of them is within this many metres (small things); always if not given */
@@ -166,6 +168,8 @@ const CELL = 12;
 const cellKey = (x: number, z: number) => (Math.floor(x / CELL) + 32768) * 65536 + (Math.floor(z / CELL) + 32768);
 /** Seconds at rest before a knocked thing may go back to its place (when nobody looks) */
 const RETURN = 30;
+/** A shot that would give it less speed than this (m/s) doesn't move it. */
+const TAKES = 0.105;
 /** The most that move (or lie knocked over) at once per kind: High and up, Low */
 const LIVE = 20;
 const LIVE_LOW = 8;
@@ -219,6 +223,7 @@ export class LooseProps {
       const hit = w.collide({ x: a[0], y: Math.max(a[1], lift), z: a[2] }, { x: b[0], y: Math.max(b[1], lift), z: b[2] }, r, true);
       return hit && Math.abs(hit.ny) < 0.5 ? [hit.nx, hit.nz] : null;
     },
+    roof: (a, b) => !!this.world?.blocked({ x: a[0], y: a[1], z: a[2] }, { x: b[0], y: b[1], z: b[2] }, 0.05),
   };
   private spawn: Spawn = {
     x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 1, size0: 0.1, size1: 0.1,
@@ -444,6 +449,7 @@ export class LooseProps {
       friction: spec.friction ?? 0.6,
       radius: spec.ball ?? Math.min(0.3, Math.max(0.08, Math.min(kind.half[0], kind.half[2]))),
       ball: spec.ball,
+      air: spec.air,
     };
     const off = rotate(q, [c[0], c[1] * sy, c[2]]);
     const body = new RigidBody(rigid, [place.x + off[0], place.y + off[1], place.z + off[2]], q);
@@ -631,7 +637,7 @@ export class LooseProps {
       const b = p.body;
       if (b) {
         const v = 14 * k;
-        b.impulse([nx * v * b.spec.mass, (3 + 6 * k) * b.spec.mass, nz * v * b.spec.mass], [px - nx * 0.2, y0 + 0.1, pz - nz * 0.2]);
+        b.impulse([nx * v * b.spec.mass, (3 + 6 * k) * b.spec.mass, nz * v * b.spec.mass], [px - nx * Math.min(0.2, b.spec.half[0]), y0 + Math.min(0.1, (y1 - y0) / 3), pz - nz * Math.min(0.2, b.spec.half[0])]);
         for (let a = 0; a < 3; a++) b.w[a] += (Math.random() - 0.5) * 12 * k;
       }
     }
@@ -692,10 +698,13 @@ export class LooseProps {
       const d = Math.hypot(px - point.x, pz - point.z, Math.max(0, y0 - point.y, point.y - y1));
       if (d < bd) [best, bd] = [p, d];
     }
-    if (!best || !this.wake(best)) return;
+    if (!best) return;
+    // (an empty can flies, a full crate only rocks, a bale of straw takes it; a bike still rocks)
+    const j = -Math.min(2, best.kind.spec.mass * 8);
+    if (-j < best.kind.spec.mass * TAKES) return this.sound(best, [point.x, point.y, point.z], 2);
+    if (!this.wake(best)) return;
     const h = Math.hypot(normal.x, normal.z) || 1;
     if (best.pole) best.pole.push(-normal.x / h, -normal.z / h, 0.5);
-    const j = -Math.min(2, best.kind.spec.mass * 8); // (an empty can flies, a full crate only rocks)
     best.body?.impulse([normal.x * j, normal.y * j, normal.z * j], [point.x, point.y, point.z]);
     this.sound(best, [point.x, point.y, point.z], 3);
   }
