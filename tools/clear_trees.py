@@ -4,7 +4,7 @@ The trees come from the laser scan as the tops of the greenery (tools/geodata.py
 it, came out as a tree with its trunk indoors: a crown grew out of a flat roof, a trunk stood in a carport. And a tree that
 leans over a road, or whose top is a bough over it, came out with its trunk on the road: a whole row of them stood on a
 lane, others in the grass between the two ruts of a track. Such a tree goes to the nearest free ground beside the road (BESIDE), its crown with it; where there is none it goes
-altogether.
+altogether. One in a swimming pool, or on its edge, goes too.
 
     python tools/clear_trees.py [--dry]
 
@@ -41,6 +41,7 @@ YARDS = ("pave_light", "pave_warm", "pave_grey", "gravel", "concrete", "pool_wat
 # strip before a fence, a planting square in the pavement) before further from where the scan saw it.
 BESIDE = ((0.7, 3.0), (0.35, 3.0), (0.35, 5.0))
 APART = 1.5  # m between two trunks
+POOLSIDE = 0.6  # m round a swimming pool where no trunk stands: its coping
 
 
 def indoors(prisms):
@@ -54,6 +55,8 @@ def clear(data):
     """The trees that stay, and the ones that go."""
     inside = indoors(data["prisms"])
     gone = [t for t in data["trees"] if inside(Point(t["x"], t["z"])) or any(abs(t["x"] - x) < 0.05 and abs(t["z"] - z) < 0.05 for x, z in SEEN)]
+    pools = unary_union([Polygon(p["p"][0]) for p in data["prisms"] if p["m"] == "pool_water"]).buffer(POOLSIDE)
+    gone += [t for t in data["trees"] if t not in gone and pools.contains(Point(t["x"], t["z"]))]
     ids = {id(t) for t in gone}
     data["trees"] = [t for t in data["trees"] if id(t) not in ids]
     return gone

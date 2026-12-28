@@ -10,7 +10,7 @@
 //
 // Cut away: what lies in a house, on the way out of a door (DOOR) or a garage door (GARAGE), across a drive or a path,
 // in a parked car, along the bed of a brook or a pond, on a street, on the open ground one of our own models draws
-// (its `clear` outlines: a forecourt, a terrace); and one of two that run side by side. A fence one of them stands in for
+// (its `clear` outlines: a forecourt, a terrace), across a swimming pool; and one of two that run side by side. A fence one of them stands in for
 // (its middle in the model's `fencesGone`, as the page has it: world/streetModel.ts clearFences) goes whole. What is
 // left shorter than SCRAP goes too. Then an end that stops up to REACH short of a house, or of another fence or hedge in
 // its way, runs on to it, unless a way lies between (a door's, a drive, a villager's walk).
@@ -29,6 +29,7 @@ registerHooks({
 const { Streets, toRing } = await import('../web/src/world/plots.ts');
 const { inside, isBrick } = await import('../web/src/world/houseKeys.ts');
 const { hedgeKind } = await import('../web/src/world/hedgeKind.ts');
+const { poolCopings } = await import('../web/src/world/poolShape.ts');
 
 const WEB = new URL('../web/', import.meta.url);
 const VILLAGE = new URL('src/data/village.json', WEB);
@@ -119,6 +120,8 @@ export function places(village) {
   for (const m of models) for (const ring of [...(m.replaces ?? []), ...(m.outlines ?? [])]) add('house', ring);
   // The plot lines know nothing of our models' own ground either: one ran between the Sparrenhof's forecourt and its terrace.
   for (const m of models) for (const ring of m.clear ?? []) add('open', ring);
+  // Nor of a swimming pool: its coping is the stone plate with the pool as its hole.
+  for (const { ring } of poolCopings(village.prisms)) add('open', ring);
   const known = Object.values(read('src/data/modelDoors.json').models);
   const doors = [
     ...village.openings.filter((o) => o.k === 'd' || o.k === 'g').map((o) => [...o.a, ...o.b, ...o.n, o.k]),
