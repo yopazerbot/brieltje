@@ -9,8 +9,8 @@ import type { Ground } from './lampBeam';
  * your own bike only: each one lays its light over the ground's rises by itself.
  */
 
-/** As bright as this much of a car's headlights and tail lights. */
-const HEAD = 0.42, TAIL = 0.3;
+/** As bright as this much of a car's headlights and tail lights (the red one is small, and both of a car's two in one place). */
+const HEAD = 0.5, TAIL = 0.055;
 /** From this near to the front wheel (m ahead of its middle) the light lies on the ground. */
 const FROM = 0.95;
 const at = (y: number, z: number): [THREE.Vector3, THREE.Vector3] => [new THREE.Vector3(-0.01, y, z), new THREE.Vector3(0.01, y, z)];
