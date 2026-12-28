@@ -8,7 +8,7 @@ import { daylight } from './daylight';
 import { asFloats } from './drawAhead';
 import { fitted, type Fit } from './harness';
 import { mood } from './mood';
-import { OPENS, Skydive } from './skydive';
+import { OPENS, Skydive, unpacked } from './skydive';
 
 /**
  * Parachutes being flown (shared/parachute.mjs, docs/parachute/README.md): yours, on your own figure while the
@@ -365,11 +365,7 @@ export class Parachutes {
     const fade = (now: number, over: number) => Math.min(1, now + dt / over);
     switch (f.phase) {
       case 'pack':
-        if (f.openT !== null) {
-          f.phase = 'open';
-          f.act.Deploy.paused = false;
-          f.act.Deploy.time = Math.min(DROP.deploy, f.openT);
-        }
+        if (f.openT !== null) f.phase = 'open';
         break;
       case 'open':
         // The last part of Deploy is Glide_Idle's first frame: cross over to the glides, eased.
@@ -392,6 +388,7 @@ export class Parachutes {
         f.p.land = fade(f.p.land, 0.3);
         break;
     }
+    if (f.openT !== null) f.act.Deploy.time = Math.min(DROP.deploy, unpacked(f.openT));
     this.weights(f);
     this.play(f, dt);
   }
@@ -651,9 +648,7 @@ export class Parachutes {
       for (const c of GLIDES) f.act[c].reset().play();
     } else {
       f.phase = open >= 0 ? 'open' : 'pack';
-      const d = f.act.Deploy.reset().play();
-      d.time = Math.max(0, open);
-      d.paused = open < 0; // its first frame is everything in the pack
+      f.act.Deploy.reset().play().paused = true; // its time is set by how long the canopy is out (clips); first, everything in the pack
     }
     this.weights(f);
   }

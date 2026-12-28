@@ -242,7 +242,7 @@ test('down and up again at once (a quick respawn): the second drop is as the fir
     fly(f, chutes, {
       keys: [[0, {}], [1, { open: true }], [1.05, {}]], end: 0.6,
       each(t, s) {
-        if (s.down !== null || !(s.open > 0.5) || s.open > 1) return;
+        if (s.down !== null || !(s.open > 0.65) || s.open > 1) return;
         f.scene.updateMatrixWorld();
         for (const side of ['L', 'R']) {
           const up = at(`Toggle_${side}`).distanceTo(at(`RiserRear_${side}`));
@@ -251,7 +251,7 @@ test('down and up again at once (a quick respawn): the second drop is as the fir
         }
       },
     });
-    assert.ok(seen > 40);
+    assert.ok(seen > 30);
   }
 });
 

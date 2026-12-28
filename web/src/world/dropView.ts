@@ -47,7 +47,7 @@ const SWING_S = 1.8;
 /** A drop that begins somewhere at once: filmed from this far round to a side first (rad), and from so near (m). */
 const FIRST = { round: 0.75, dist: 2.7 };
 /** The light on your chest strap: this high over your feet, and this far out before you, past your hands (m). */
-const LAMP = { up: 1.05, out: 1.1 };
+const LAMP = { up: 1.05, out: 1.3 };
 
 const _q = new THREE.Quaternion();
 const _e = new THREE.Euler(0, 0, 0, 'YXZ');

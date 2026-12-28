@@ -93,7 +93,18 @@ const ELBOW = [new THREE.Vector3(0.75, -0.62, -0.18), new THREE.Vector3(0.62, -0
 const HANDLE = new THREE.Vector3(0.13, 0.1, -0.2);
 const BEHIND = new THREE.Vector3(0.7, 0.35, -0.6);
 /** When (s from the canopy's start) the hands reach, throw and go to the toggles, the pack is empty, and the lines pull the body up. */
-export const OPENS = { reach: [0, 0.17], throws: [0.19, 0.35], empty: 0.34, tight: 0.5, up: [0.95, 1.5], glides: 1.8 };
+export const OPENS = { reach: [0, 0.3], throws: [0.32, 0.48], empty: 0.46, tight: 0.62, up: [1, 1.55], glides: 1.8 };
+/**
+ * The second of the canopy's own clip (Deploy) shown `open` s from its start. The clip throws the pilot chute at 0.19 s: no arm
+ * is at the handle and back that quickly. So its beginning takes longer, and it has caught up by the time the canopy brakes hard.
+ */
+export function unpacked(open: number): number {
+  const at = [[0, 0], [OPENS.throws[0], 0.19], [OPENS.throws[1], 0.35], [OPENS.tight, 0.5], [1.05, 1.05]];
+  const i = at.findIndex(([o]) => open < o);
+  if (i < 1) return i ? open : 0;
+  const [o0, c0] = at[i - 1], [o1, c1] = at[i];
+  return c0 + ((c1 - c0) * (open - o0)) / (o1 - o0);
+}
 
 const smooth = (a: number, b: number, x: number): number => {
   const u = Math.max(0, Math.min(1, (x - a) / (b - a)));
