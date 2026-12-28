@@ -5,6 +5,7 @@ import { figureTone } from '../world/figureTone';
 import { CROWD_COLOUR, CROWD_FRAG, CROWD_NORMAL, CROWD_ROUGH, CROWD_SKY, crowdGeometry, crowdPictures, ownPictures, withHair } from '../world/crowd';
 import { LIFE_SKINNED, LIFE_SKINNED_PARS, live } from './faceLife';
 import { HAIR_FRAG, HAIR_SKY, HAIR_VERT_PARS, HAIR_WAY, hairColour, hairLights, hairVert } from './hairLook';
+import { CLOTHES_VERT, shareClothes, swayOf } from './looseGear';
 import { softCut } from '../world/softCut';
 
 /**
@@ -64,7 +65,7 @@ export function everydayCloth(of: Everyday, skin: string, hair: string, top: str
   const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
   const life = live(m);
   m.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { uPal: { value: pal }, uColour: { value: of.colour }, uNormal: { value: of.normal }, uLimb: { value: of.limbs } }, life, figureTone);
+    Object.assign(shader.uniforms, { uPal: { value: pal }, uColour: { value: of.colour }, uNormal: { value: of.normal }, uLimb: { value: of.limbs } }, life, swayOf(m), figureTone);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
 attribute vec2 cAt;
@@ -77,7 +78,8 @@ flat varying float vRow;
 flat varying float vLayer;
 ${HAIR_VERT_PARS}
 ${FOLD_VERT_PARS}
-${LIFE_SKINNED_PARS}`)
+${LIFE_SKINNED_PARS}
+${CLOTHES_VERT}`)
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${LIFE_SKINNED}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 vAt = cAt;
@@ -87,7 +89,7 @@ vSlot = cWhat.x > 30.5 && cWhat.x < 31.5 ? 31.0 : mod(cWhat.x, 16.0);
 vLayer = cWhat.y;
 ${hairVert('(skinMatrix * vec4(s, 0.0)).xyz')}
 ${FOLD_SKINNED}
-transformed = lifeMoved(transformed, uGaze.w);`);
+transformed = swayed(lifeMoved(transformed, uGaze.w));`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${CROWD_FRAG}\n${HAIR_FRAG}`)
       .replace('#include <color_fragment>', `${hairColour(CROWD_COLOUR, true)}\n#include <color_fragment>`) // before it: the paint look's splats come right after (world/paintOn.ts)
@@ -167,6 +169,7 @@ async function layOut(i: number, skeleton: THREE.Skeleton): Promise<Shape> {
     }
     geo.setAttribute('restAt', new THREE.BufferAttribute(p, 3));
     geo.setAttribute('restN', new THREE.BufferAttribute(n, 3));
+    shareClothes(geo, i, (b) => arms.some((a) => a.bones.has(b)));
     made.push(geo);
   }
   return { near: made[0], mid: made[1], inverses, shoes: SHOES[i], limbs: limbWays(meshes[0].userData.joints as number[][] | undefined) };

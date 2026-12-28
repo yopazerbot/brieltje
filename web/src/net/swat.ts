@@ -783,6 +783,16 @@ export function bodyReady(i: number): Promise<boolean> {
   () => false,
   ));
 }
+/** Which points of a body's two nearest meshes hang loose, once they and net/looseGear.ts are in. */
+function hangGear(t: Template | null): void {
+  if (!t || !gear) return;
+  const names = (t.scene.getObjectByName('SwatFigure') as THREE.SkinnedMesh).skeleton.bones.map((b) => b.name);
+  for (const [whole, seated] of [[t.near, t.seated.near], [t.hero, t.seated.hero]]) {
+    if (!whole || whole.getAttribute('cSway')) continue;
+    gear.shareGear(whole, names);
+    seated!.setAttribute('cSway', new THREE.BufferAttribute(whole.getAttribute('cSway').array.slice(0, seated!.attributes.position.count * 4), 4, true)); // the same points without the last ones (withoutPack)
+  }
+}
 const heroes: boolean[] = [];
 /** Body `i`'s finest mesh (three times the full one's triangles), fetched once; without it the full one stays. */
 function fetchHero(i: number): void {
@@ -797,6 +807,7 @@ function fetchHero(i: number): void {
     asFloats(mesh.geometry);
     t.seated.hero = withoutPack(mesh);
     t.hero = mesh.geometry;
+    hangGear(t);
   }, () => undefined);
 }
 /** Starts loading at once; resolves false if the model can't be loaded (block figures are used then). */
@@ -894,7 +905,7 @@ export function previewMaps(body = 0): FigureMaps & { ready: Promise<unknown> } 
  */
 export function tinted(m: THREE.MeshStandardMaterial, tint: THREE.Texture): void {
   m.onBeforeCompile = (shader) => {
-    if (look && !lowDetail) look(shader);
+    if (look && !lowDetail) look(shader, m);
     shader.uniforms.figWind = m.userData.figWind ??= { value: new THREE.Vector2() };
     shader.uniforms.tintMap = { value: tint };
     shader.fragmentShader = shader.fragmentShader
@@ -905,7 +916,9 @@ export function tinted(m: THREE.MeshStandardMaterial, tint: THREE.Texture): void
 }
 
 /** The close look (net/figureLook.ts), once it is in: fetched on Medium and up only. */
-let look: ((shader: THREE.WebGLProgramParametersWithUniforms) => void) | null = null;
+let look: typeof import('./figureLook').figureLook | null = null;
+/** What hangs loose on them (net/looseGear.ts): it comes in with the look. */
+let gear: typeof import('./looseGear') | null = null;
 let looking = false;
 /** The materials of the figures there are now: made again when the look comes in or goes (setFigureDetail). */
 const paints = new Set<THREE.Material>();
@@ -937,8 +950,10 @@ function wantFinest(): void {
   templates.forEach((t, i) => t && fetchHero(i));
   if (looking) return;
   looking = true;
-  void import('./figureLook').then((m) => {
+  void Promise.all([import('./figureLook'), import('./looseGear')]).then(([m, g]) => {
     look = m.figureLook;
+    gear = g;
+    templates.forEach(hangGear);
     repaint();
   }, () => (looking = false));
 }
@@ -1776,6 +1791,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let close = false; // the finest mesh (HERO)
   let clock = 0;
   const turns = new PoseTurns();
+  const ofBody = shape;
+  let hanging: import('./looseGear').Loose | null = null; // what hangs on them goes along with a little weight: Medium and up
   turns.watch(figure);
   if (person) turns.watch(person);
   const q = new THREE.Quaternion();
@@ -1962,6 +1979,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     },
     animate(dtFrame, p) {
       body.footfall = false;
+      if (gear && !lowDetail) (hanging ??= new gear.Loose(figure, person, ofBody)).passed += dtFrame;
       // Far away, or out of the picture: not for every picture (net/poseTurns.ts).
       const passed = turns.next(dtFrame, p.far, !!p.waits, p.alive === wasDead || flashTime > 0);
       if (passed < 0) return;
@@ -1985,6 +2003,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       const riding = p.seat !== null && alive;
       const flying = p.flying && alive && !riding;
       const swimming = !!p.swim && alive && !flying && !riding;
+      if (hanging) hanging.free = alive && !swimming && !(riding && p.car);
       swimIn += ((swimming ? 1 : 0) - swimIn) * k(swimming ? 9 : SWIM.stands);
       swimW += (swimIn - swimW) * k(swimming ? 9 : SWIM.stands);
       swimGo += ((swimming ? smooth(0.15, 0.6, p.speed) : 0) - swimGo) * k(3);

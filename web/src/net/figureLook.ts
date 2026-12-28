@@ -12,6 +12,7 @@
 import * as THREE from 'three';
 import { figureTone } from '../world/figureTone';
 import { fineRelief } from './figureFine';
+import { GEAR_VERT, swayOf } from './looseGear';
 
 figureTone.figFine.value = fineRelief();
 
@@ -141,12 +142,12 @@ const COOLED = '#define RE_IndirectDiffuse( i, p, n, v, cn, m, l ) RE_IndirectDi
  */
 export const figureLights = fits ? TONE + LIGHTS.replace(FALL, FALL.replace('dotNL', 'dotNL * figTurned( directLight.direction )')).replace(SPEC, SKIN_SPEC).replace(SUM, SKIN_SUM).replace(SKY, TONED).replace(FILL, COOLED) : `float figHair = 0.0, figOil = 1.0;\nvec3 figPlain = vec3( 0.0 ), figEven = vec3( 0.0 );\n${LIGHTS}`;
 
-/** Puts the look into a figure's shader (net/swat.ts tinted, after the tint). */
-export function figureLook(shader: THREE.WebGLProgramParametersWithUniforms): void {
-  Object.assign(shader.uniforms, figureTone);
+/** Puts the look into a figure's shader (net/swat.ts tinted, before the tint), and what hangs loose on it (net/looseGear.ts). */
+export function figureLook(shader: THREE.WebGLProgramParametersWithUniforms, m: THREE.Material): void {
+  Object.assign(shader.uniforms, figureTone, swayOf(m));
   shader.vertexShader = shader.vertexShader
-    .replace('#include <common>', '#include <common>\nvarying vec3 vRest;\nvarying vec3 vRestN;' + FLAP)
-    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position;\nvRestN = normal;\n#ifdef USE_MAP\nfloat figPart = floor( vMapUv.x * 16.0 );\nif ( figWind.x > 0.0 && ( figPart == 0.0 || figPart == 1.0 || figPart == 5.0 || figPart == 6.0 ) ) transformed += objectNormal * ( figFlap( position ) + 0.002 * figWind.x );\n#endif');
+    .replace('#include <common>', '#include <common>\nvarying vec3 vRest;\nvarying vec3 vRestN;' + FLAP + GEAR_VERT)
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position;\nvRestN = normal;\n#ifdef USE_MAP\nfloat figPart = floor( vMapUv.x * 16.0 );\nif ( figWind.x > 0.0 && ( figPart == 0.0 || figPart == 1.0 || figPart == 5.0 || figPart == 6.0 ) ) transformed += objectNormal * ( figFlap( position ) + 0.002 * figWind.x );\n#endif\ntransformed = swayed( transformed );');
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', `#include <common>\n${PARS}\n${FLAP}`)
     .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${DETAIL}`)
