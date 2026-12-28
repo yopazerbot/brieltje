@@ -3,7 +3,8 @@ sizes: no maker's name, no logo, no registration, no operator's look, no text at
 
 Run (Blender 5, no window):
   blender -b -P tools/helicopter.py -- <out.glb> [preview_dir] [--views a,b] [--livery A|B|C] [--manifest path]
-  [--beauty]
+  [--beauty] [--cabin <cabin.glb>]
+With --cabin: the cabin as the people in it see it too, in a file of its own (tools/heli_cabin.py).
 With preview_dir: small Eevee review renders there (--views picks some). With --beauty as well: one Cycles
 picture instead (beauty.png, 1920 x 1080, 128 samples, denoised): a three-quarter front view in evening light.
 The run fails, before anything is written, when a check fails or a budget is broken (65,000 triangles near,
@@ -66,7 +67,7 @@ i_ = 0
 while i_ < len(argv):
     a = argv[i_]
     if a.startswith("--"):
-        if i_ + 1 < len(argv) and not argv[i_ + 1].startswith("--") and a in ("--views", "--livery", "--manifest"):
+        if i_ + 1 < len(argv) and not argv[i_ + 1].startswith("--") and a in ("--views", "--livery", "--manifest", "--cabin"):
             opts[a[2:]] = argv[i_ + 1]
             pos.remove(argv[i_ + 1])
             i_ += 1
@@ -1786,6 +1787,9 @@ if size > 1_900_000:
     os.remove(TMP)
     fail([f"{size} bytes, over the 1,900,000 budget"])
 os.replace(TMP, OUT)
+if "cabin" in opts:
+    import heli_cabin  # noqa: E402
+    heli_cabin.build(globals(), os.path.abspath(opts["cabin"]))
 
 if "manifest" in opts:
     man = {"nodes": {}, "triangles": {}, "anchors": {}}

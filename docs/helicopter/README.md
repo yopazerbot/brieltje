@@ -22,6 +22,25 @@ cap and the blade tip bands in `PaintC`. The game colours the three
 materials per machine: A evening blue, sunny yellow, chalk; B sunny yellow, evening blue, chalk; C chalk, evening
 blue, sunny yellow.
 
+## The cabin from its seats
+
+`web/public/models/helicopter_cabin.glb` is a second file, for Medium and up only: what you see from the seats. The same
+tool builds it on the same skin (`tools/heli_cabin.py`), with its light baked in the corners by rays (how much sky each
+one sees, and how much of the panel's and the lamp's light reaches it at night):
+
+    blender -b -P tools/helicopter.py -- <somewhere>/helicopter.glb --cabin web/public/models/helicopter_cabin.glb
+
+(The first file comes out as before, but for the exporter's own version in its header: leave the one in the repository
+unless the outside changed.) It fails over 130,000 triangles or 3,600,000 bytes. `web/src/world/heliCockpit.ts` fetches
+it within 60 m of a machine and puts it in the one you sit in and look out of; everybody else sees the plain cabin.
+
+- Meshes are named `<part>_<material>`: parts `Body`, `Seats`, `Pane`, `Card` (the compass), `Cyclic`, `Collective`,
+  `PedalL`, `PedalR` and `Needle_<dial>`; materials `Grain`, `Cloth`, `Metal`, `Keys` (lit marks), `ScreenP` (the flight
+  screens), `ScreenC` (the middle one) and `Glass`.
+- The root's extras: `moves` (each moving part's place, axis, where it is held), `atlas` (where each dial, key and lamp
+  has its picture on the one plate `heliScreens.ts` paints), `skin` (half widths of the machine, `insideSkin`),
+  `uvPicture`, `texSpan` and `glowMax` (the scales the values are stored in).
+
 ## The interface for the flight code, as built
 
 Metres; nose to -z, +x right, +y up; the origin on the ground under the main rotor's hub.
