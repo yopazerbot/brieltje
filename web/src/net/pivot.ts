@@ -18,8 +18,8 @@ export const PIVOT = {
   least: 0.2, rate: 6,
   /** The body sinks and comes up over these (s) */
   down: 0.09, up: 0.16,
-  /** Sprinting: how far the hips go down (m) and the body over to the new way (rad); less slower */
-  drop: 0.1, lean: 0.15, full: 3.4,
+  /** Sprinting: how far the hips go down (m); less slower. (The body's lean to the new way: net/swat.ts LEAN.) */
+  drop: 0.1, full: 3.4,
   /** The stride's place (0..1) where the one foot pushes off behind and the other comes down ahead: turning on the left foot, on the right */
   left: 0.44, right: 0.94,
   /** The strides go on as at this share of the pace it had, while it goes through standing still */
@@ -49,7 +49,7 @@ export class Pivot {
   x = 0;
   z = 0;
   round: -1 | 1 = 1;
-  /** How far the body is into it (0..1), and how much of a sprint it is (0..1): for the hips and the lean */
+  /** How far the body is into it (0..1), and how much of a sprint it is (0..1): for the hips */
   w = 0;
   size = 0;
   /** How far along the footwork is (0..1) */

@@ -112,6 +112,8 @@ export interface Pose {
    * passenger, whose hands lie flat on their thighs (LAP) instead of where `hands` says
    */
   car?: { feet: [THREE.Vector3, THREE.Vector3]; hands: [THREE.Vector3, THREE.Vector3]; head: number; knees: number; frame?: THREE.Quaternion; bars?: [Bar, Bar]; lap?: boolean } | null;
+  /** In a drop: a parachute's pack is on the back instead of their own (world/harness.ts). */
+  chute?: boolean;
   /** On a horse (world/horses.ts, with `seat`): its stirrups and how its saddle moves */
   horse?: RiderFeel | null;
   /** Getting on or off a horse (net/avatars.ts): how far into the saddle, 0 standing beside it .. 1 seated */
@@ -127,6 +129,10 @@ export interface Pose {
   look?: { yaw: number; pitch: number } | null;
   /** The ground's height under a point (x, z) near the floor `y` the figure stands on: each foot on its own step or slope (FOOTING). Null: the floor under both. */
   ground?: ((x: number, z: number, y: number) => number) | null;
+  /** The speed they are going for (m/s, the world), where that is known (yours: from the keys): they run from the first step and lean before the feet follow. Not known: both from how they gain speed */
+  wish?: { x: number; z: number };
+  /** Going down in the knees for a jump (player.ts COIL) */
+  coil?: boolean;
   /** Coming to a stand, or standing: where (world). Yours: no key is held (world/footCam.ts); another's: their newest state doesn't move on. Null: they go on. Not known: standing once they hardly move (HALT) */
   rest?: { x: number; z: number } | null;
   /** Out of their depth in a pond or ditch (world/water.ts FLOAT): swimming (SWIM), not walking on the bottom */
@@ -300,28 +306,40 @@ const REINS = { ahead: 0.33, up: 0.15, apart: 0.055, one: 0.02, along: [0.2, -0.
 /** The chest turned aside behind a long gun, so that the left arm reaches (rad; the shotgun's pump lies furthest out). The head turns back, `neck` of it in the neck: the eyes stay on the mark. */
 const ASIDE = { gun: 0.55, shotgun: 0.85, neck: 0.5 };
 /**
- * Leaning, as the third-person games do it (an additive on the clips, the feet left where they are): into a bend the
- * whole body by `share` of what a runner's balance asks (atan(speed x turn / g)), up to `bend` rad, turned about the
- * ground between the feet as a runner leans, so a planted foot stays put (turned about the hips the feet swung out up
- * to 22 cm; Yoshi, 18 Dec 2026: "the tilt to the right is really weird"); ahead setting off and back stopping by
- * `start` rad per m/s^2, up to `surge` rad, in the spine only (`spread` of it in the hips, the belly, the chest), so
- * the legs keep their stride and a foot swinging forward isn't pressed into the ground. Both follow a spring
- * (`spring` 1/s^2, `damping` of the critical): a little past and settling, as a body does after a stop. The full
- * physical lean reads as too much on a figure that already runs in an exaggerated way: half of it.
+ * Leaning. Into a bend the whole body by `share` of what a runner's balance asks (atan(speed x turn / g)), up to `bend` rad,
+ * turned about the ground between the feet as a runner leans, so a planted foot stays put (turned about the hips the feet
+ * swung out up to 22 cm; Yoshi, 18 Dec 2026: "the tilt to the right is really weird"). It is slow and small (Yoshi, 23 Dec
+ * 2026: "tilting sideways, feels a bit weird"): the bend counts as it goes on (`curve` 1/s: a change of direction is hardly a
+ * lean, a long bend is), from a jog on (`pace` m/s: none to all of it), and the body goes over and comes up without swinging
+ * (`roll` 1/s^2, critically damped). The neck takes `level` of it back: the eyes stay level, as people's do.
  *
- * Until 22 Dec 2026 it went the wrong way round: measured from the hips to the neck, the trunk straightened from 9 to 1
- * degree setting off and went over to 31 stopping. Now over the toes setting off, upright braking. The neck takes `head`
- * of it back, so the eyes stay on the way. In a running jump the chest comes up as they rise and goes over the landing
- * as they come down: `air` rad per m/s.
+ * Towards where their speed is gaining (28 Dec 2026; Yoshi: "character movement still needs a serious improvement"): a body
+ * that sets off falls ahead of its feet and pushes itself on, one that stops sits back behind them, one that turns round is
+ * over to the new way before it has turned. `start` rad per m/s^2 (balance asks 0.1), at most `ahead` and `back` rad, a third
+ * of it sideways (`aside`), no more there with the bend's own lean than the larger of the two. Yours goes by the keys: what
+ * is wanting to the speed they ask for, `push` 1/s of it, at most `most` 1/s of their pace (a walk leans 6 degrees, a jog
+ * 10): the body goes first and is back over the feet as they come to a stand. Against a wall it gives up (`tries` s).
+ * Others' goes by the gain itself, taken from their speed at `sees` 1/s. From your own eyes `eyes` of it, in the spine. `whole` of it is the whole body about the
+ * ground, its feet left where the clips have them (they came along, the front one into the ground, so until then it was the
+ * spine alone, 7 degrees, that bent); the rest in the spine (`spread`: the hips, the belly, the chest). Stopping, all of it is
+ * the whole body, and the spine comes `sits` of it back up over the hips: people sit into it, they don't fall over backwards. `low`: m the hips go
+ * down over the knees, all of it ahead and all of it back. A spring (`spring` 1/s^2, `damping` of the critical): a little past
+ * and settling, as a body does after a stop. The neck takes `head` of it back, so the eyes stay on the way.
  *
- * Sideways it is slow and small (Yoshi, 23 Dec 2026: "the main character's movement, especially tilting sideways, feels a
- * bit weird"): measured, each tap of a sideways key tipped a walker 10 to 14 degrees within a tenth of a second and past
- * upright again, as the way they went turned at once and the spring swung. Now the bend counts as it goes on (`curve` 1/s:
- * a change of direction is hardly a lean, a long bend is), from a jog on (`pace` m/s: none to all of it), and the body
- * goes over and comes up without swinging (`roll` 1/s^2, critically damped). The neck takes `level` of it back: the eyes
- * stay level, as people's do.
+ * In a running jump the chest comes up as they rise and goes over the landing as they come down: `air` rad per m/s, at most `chest`.
  */
-const LEAN = { share: 0.4, bend: 0.13, curve: 5, pace: [1.2, 4.5], roll: 60, level: 0.75, path: 0.6, start: 0.012, surge: 0.13, spread: [0.4, 0.35, 0.25], spring: 110, damping: 0.55, head: 0.6, air: 0.03 };
+const LEAN = {
+  share: 0.4, bend: 0.13, curve: 5, pace: [1.2, 4.5], roll: 60, level: 0.75, path: 0.6,
+  start: 0.036, ahead: 0.23, back: 0.17, aside: 0.35, push: 3.2, most: 2, tries: [0.12, 0.35], sees: 22, eyes: 0.3, whole: 0.65, sits: 0.75, spread: [0.4, 0.35, 0.25], low: [0.02, 0.05], spring: 170, damping: 0.7, head: 0.7,
+  air: 0.03, chest: 0.13,
+};
+/**
+ * PUSH: pushing off, the leg at its full length behind the body: the heel comes up over the ball of the foot, which stays on
+ * the ground, up to `most` rad more than the clip has it. Until 28 Dec 2026 the leg ended there and the whole foot was pulled
+ * off the ground after it, flat. It begins `soft` m before the leg's end, for a foot `behind` m behind the hip (none of it to
+ * all of it): a leg that stands straight under the body keeps its heel down.
+ */
+const PUSH = { most: 1, soft: 0.006, behind: [0.04, 0.16] };
 const FAR_ARMS = 60; // m: past this the hands, the arms' own weight and the thighs' room for them are left as the clips have them
 const TWIST = 1.05; // rad the upper body turns before the legs step round (standing)
 /** Looking round (Pose.look): the most the head, neck and chest turn together (rad), past where the head comes back to the front, and how fast (1/s). */
@@ -345,7 +363,9 @@ const HARD_LAND = { from: 6, most: 0.45, time: 0.8, bend: 0.75, hand: 16 };
  * in 0,4 s. (It dipped only from 2,5 m/s on, and a jump comes down at 2,47 as the fall speed is eased: never. Yoshi,
  * 25 Dec 2026: "proper leg movement at all speeds and all movements".)
  */
-const LAND = { from: 1.2, ease: 10, share: 1, aim: 0.4 };
+const LAND = { from: 1.2, ease: 8.5, share: 1, aim: 0.4, bend: 1.6 };
+/** COIL (player.ts): down for a jump by `drop` m in the knees, at `ease` 1/s, the trunk `bend` rad over them, the arms `arms` rad back. */
+const COIL = { drop: 0.16, ease: 34, up: 16, bend: 0.32, arms: 0.7 };
 /**
  * Out of their depth (world/water.ts FLOAT) a swimmer, as in GTA, instead of the walk (Yoshi, 18 Dec 2026: "I really
  * need this to be high end"; filmed, the figure stood upright in the pond and crept along its bottom). Swimming along,
@@ -417,7 +437,9 @@ const PLAY = { ease: 9, lift: 0.045, step: 0.5, tip: 0.021, back: [0.62, 0.23, 0
 /**
  * Turning over in the air above a trampoline (toys/toys.ts): tucked in from `in` of the way round to `out`, as a gymnast
  * turns: the knees up to the chest, the ankles `ahead` m before the hips and `below` m under them, the back `bend` rad over,
- * the chin down, the hands round the shins. Opened out again to land. (The caller turns the figure.)
+ * the chin down, the hands round the shins. Opened out again to land. (The caller turns the figure.) As it opens the hands
+ * let go of the shins where they are before the chest: held on to them, they came past the shoulders, the arms folded shut
+ * and an elbow went across at 10 m/s in one frame (28 Dec 2026).
  */
 const ROLL = { in: [0, 0.4], out: [0.72, 0.94], ahead: 0.2, below: 0.12, bend: 0.8, chin: 0.35 } as const;
 /**
@@ -531,15 +553,17 @@ const START = { right: 0.3, left: 0.8 };
  * The stride's weight against standing comes up at `rise` and goes at `fall` per second (Yoshi, 19 Dec 2026; measured:
  * turning round on the run, the speed went through nought in a few frames, the stride dropped to standing in two frames
  * and the hips turned 27°, then START began it again from standing and they turned back). A short dip in speed leaves
- * the stride going; stopping, it goes over to standing in a quarter of a second.
+ * the stride going; it goes over to standing in a quarter of a second, stopping (HALT) in a third (`halts`). Others' figures go for the speed they
+ * will have `ahead` s from now, as they gain it.
  */
-const GO = { rise: 8, fall: 4 };
+const GO = { rise: 8, fall: 4, halts: 3, ahead: 0.2 };
 /**
  * HALT: coming to a stand (25 Dec 2026). The foot in the air hung 4 cm over the ground for up to half a second while the
  * stride faded out under it, and two or three steps came after that, the last up to 0,9 s after the key. Now, as soon as
  * they no longer mean to go on (Pose.rest: where they will stand), the stride lets go of the feet. The one in the air
- * comes down where it will stand under the body once that is there (distance matching, as Paragon has it), `ahead` m
- * further from a jog on: it takes the body's way. That takes `time` s, and `by` s more for each metre it goes and is up.
+ * comes down where it will stand under the body once that is there (distance matching, as Paragon has it), further on the
+ * faster they came (`ahead`: m from a walk, a jog, a sprint): it takes the body's way. (6 cm until 28 Dec 2026: the body
+ * stopped upright over both feet, as if it had walked into a wall.) If both are in the air, only the first. That takes `time` s, and `by` s more for each metre it goes and is up.
  * The other steps beside it if it is LOCK.reach off, once the first is `next` of the way. Both in the air: the one behind
  * `after` s later. The hips come round to where they look with the steps, if they are over `turn` rad off. A step goes
  * `lift` m high, less under `far` m long. `ease` s after setting off again the feet are the stride's.
@@ -547,7 +571,7 @@ const GO = { rise: 8, fall: 4 };
  * `again` m off), also one that stands more than `poor` m off such a place: in a riser, or half over an edge. It stands on the
  * ground `mid` m ahead of its ankle: its heel may stick out.
  */
-const HALT = { time: 0.1, by: 0.27, ahead: 0.06, next: 0.8, after: 0.1, turn: 0.35, lift: 0.05, far: 0.2, ease: 0.12, mid: 0.05, again: 0.05, poor: 0.04 } as const;
+const HALT = { time: 0.1, by: 0.27, ahead: [0.03, 0.16, 0.22], next: 0.8, after: 0.1, turn: 0.35, lift: 0.05, far: 0.2, ease: 0.12, mid: 0.05, again: 0.05, poor: 0.04 } as const;
 /**
  * The strides' mix (walk, jog, run, and to the side and back) goes over to the one for the speed at `ease` per second,
  * all at the same rate, so the mix stays whole and the stride's length stays the one of the pose shown. Taken straight
@@ -1371,6 +1395,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     ball: 0.13,
     /** AIR: how much it pushes off now (0..1) */
     push: 0,
+    /** PUSH: how far the heel is up over the ball beyond what the clip has (rad) */
+    heel: 0,
   }));
   /** LOCK: from a foot's ankle to its toes over the ground, as drawn (turned with the heading it is held by); in swimT. */
   const toeOver = (l: (typeof legs)[number], legsYaw: number, hold: number) => {
@@ -1389,7 +1415,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   };
   /** The moment of the stride they set off with whose feet are nearest to that (net/gait.ts); `first`: the foot to go first where it makes no difference. */
   const matched = (first: number): number => {
-    const n: Loco = crouchClips && crouchW > 0.5 ? (facing.back ? 'Crouch_Back' : 'Crouch_Walk') : facing.back ? 'Walk_Back' : 'Walk';
+    const n: Loco = crouchClips && crouchW > 0.5 ? (facing.back ? 'Crouch_Back' : 'Crouch_Walk') : facing.back ? 'Walk_Back' : gait.run ? (loco.get('Run')!.w > 0.5 ? 'Run' : 'Jog') : 'Walk';
     const l = loco.get(n)!;
     return phaseFor(l.feet, strideAt(WAYS[n], GAIT[n]) / l.stride, feetAhead[0], feetAhead[1], first);
   };
@@ -1713,6 +1739,10 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let surge = 0;
   let bankV = 0; // how fast the lean changes (rad/s): LEAN's spring
   let surgeV = 0;
+  let gainX = 0, gainZ = 0, goesX = NaN, goesZ = NaN; // LEAN: where their speed is gaining (m/s^2, world), the speed it is taken from
+  let triesFor = 0; // LEAN: s they have been wanting on without getting there
+  const coilE = { w: 0, v: 0 }; // COIL
+  let tipX = 0, tipZ = 0, tipVX = 0, tipVZ = 0; // LEAN: how far over that way (rad, world), and how fast that changes
   let lockW = 0; // LOCK: how much the feet may hold their places (on foot, on the ground)
   const lockAt = { x: NaN, z: NaN }; // LOCK: where the figure was, posed last
   let lockSpeed = 0; // LOCK: the speed a frame ago (setting off: no standing step)
@@ -1785,6 +1815,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   let wadeLine = 0; // WADE: the water's height over their feet (m)
   let sitSlope = 0; // SIT: its slope where they last were (rad)
   let rollW = 0; // ROLL
+  const rollHeld = [new THREE.Vector3(), new THREE.Vector3()]; // where the hands had the shins, in the chest's frame
   let swingW = 0; // SWING: 1 on a swing, 0 on the slide
   let swingKick = 0;
   let swingA = 0;
@@ -1809,9 +1840,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   const swimA = new THREE.Vector3();
   const swimB = new THREE.Vector3();
   const swimT = new THREE.Vector3();
+  const leanQ = new THREE.Quaternion(), leanBack = new THREE.Quaternion(); // LEAN: how far the whole body is over (in the root's frame), and back up again (in the world)
   const swimQ = new THREE.Quaternion();
   const swimX = new THREE.Vector3(1, 0, 0);
-  let speedWas = 0;
   let distant = false;
   let close = false; // the finest mesh (HERO)
   let clock = 0;
@@ -2019,7 +2050,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       const alive = p.alive;
       const edge = lowDetail ? FAR_FROM.low : FAR_FROM.full;
       distant = p.far > (distant ? edge * 0.9 : edge);
-      const shape = p.seat !== null && p.car ? t.seated : t; // no pack between the back and a seat
+      const shape = (p.seat !== null && p.car) || p.chute ? t.seated : t; // no pack between the back and a seat, or under a parachute's
       close = !lowDetail && !!shape.hero && p.far < (close ? HERO * 1.1 : HERO);
       figure.geometry = distant ? shape.far : close ? shape.hero! : shape.near;
       if (person) {
@@ -2088,7 +2119,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       }
       ladW = settle(ladE, lad ? lad.hold : 0, LADDER.takes, dt);
       if (lad) Object.assign(ladS, { up: lad.up, rung: lad.rung, slant: lad.slant, off: lad.off, rail: lad.rail, grab: lad.grab, top: lad.top, rails: !!lad.rails });
-      const inAir = alive && !flying && !riding && !swimming && !lad && !sit && (p.air > 0.2 || (p.air > 0.06 && Math.abs(p.vy) > 1.5));
+      const onLegs = alive && !flying && !riding && !swimming && !lad && !sit;
+      const inAir = onLegs && (p.air > 0.2 || (p.air > 0.06 && Math.abs(p.vy) > 1.5));
       const wasInAir = airW > 0.5;
       crouchW = settle(crouchS, p.crouch && alive && !riding && !sit ? 1 : 0, POSE.ease, dt); // on the slide they sit (SIT), not crouch
       for (let left = dt, K = inAir ? AIR.up : AIR.down; left > 1e-6; left -= 1 / 120) {
@@ -2118,6 +2150,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         }
         fall = 0;
       }
+      const coilW = settle(coilE, p.coil && onLegs ? 1 : 0, p.coil ? COIL.ease : COIL.up, dt);
       const falling = inAir ? smooth(-FALL.from, -FALL.full, -p.vy) : 0;
       fallW = settle(fallE, falling, inAir ? FALL.up : FALL.down, dt);
       fallT = fallW > 0.01 ? fallT + dt * FALL.rate : 0;
@@ -2222,33 +2255,64 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       const pathRate = p.speed > LEAN.path && !Number.isNaN(headingWas) ? wrap(heading - headingWas) / dt : 0;
       headingWas = p.speed > LEAN.path ? heading : NaN;
       bendRate += (Math.max(-6, Math.min(6, pathRate)) - bendRate) * k(LEAN.curve);
-      const gain = (p.forward - speedWas) / dt;
       const spun = Number.isNaN(yawWas) || !p.look || !onFoot ? 0 : wrap(p.yaw - yawWas) / Math.max(dt, 1e-3);
       turnRate += (Math.max(-12, Math.min(12, spun)) - turnRate) * k(ROUND.ease);
       yawWas = p.yaw;
-      speedWas += (p.forward - speedWas) * k(12);
       const bankTo = onFoot ? Math.max(-LEAN.bend, Math.min(LEAN.bend, Math.atan((bendRate * p.speed) / 9.81) * LEAN.share * smooth(LEAN.pace[0], LEAN.pace[1], p.speed))) : 0;
-      const surgeTo = onFoot ? Math.max(-LEAN.surge, Math.min(LEAN.surge, gain * LEAN.start))
-        : inAir ? Math.max(-LEAN.surge, Math.min(LEAN.surge, -p.vy * LEAN.air * smooth(1, 2.5, p.forward))) : 0;
+      const surgeTo = !onFoot && inAir ? Math.max(-LEAN.chest, Math.min(LEAN.chest, -p.vy * LEAN.air * smooth(1, 2.5, p.forward))) : 0;
+      // Towards where their speed is gaining, whichever way they face (theirs, turned round on the spot, is the same way still).
+      if (Number.isNaN(goesX) || !onFoot || dt <= 0) (goesX = vx), (goesZ = vz);
+      gainX = (vx - goesX) * LEAN.sees;
+      gainZ = (vz - goesZ) * LEAN.sees;
+      goesX += (vx - goesX) * k(LEAN.sees);
+      goesZ += (vz - goesZ) * k(LEAN.sees);
+      let tipToX = 0, tipToZ = 0;
+      if (onFoot && !p.crouch && !swimming && !lad && !sit && !play) {
+        let ax = gainX, az = gainZ;
+        if (p.wish) {
+          ax = p.wish.x - vx;
+          az = p.wish.z - vz;
+          const far = Math.hypot(ax, az);
+          triesFor = far > 0.4 && gainX * ax + gainZ * az < far ? triesFor + dt : 0;
+          const by = far > 1e-3 ? (Math.min(LEAN.push * far, LEAN.most * Math.max(p.speed, Math.hypot(p.wish.x, p.wish.z))) / far) * (1 - smooth(LEAN.tries[0], LEAN.tries[1], triesFor)) : 0;
+          ax *= by;
+          az *= by;
+        }
+        const own = p.headless ? LEAN.eyes : 1;
+        const s = Math.sin(p.yaw), c = Math.cos(p.yaw);
+        const on = Math.max(-LEAN.back, Math.min(LEAN.ahead, (-ax * s - az * c) * LEAN.start)) * own;
+        let over = Math.max(-LEAN.back, Math.min(LEAN.back, (ax * c - az * s) * LEAN.start)) * LEAN.aside * own; // to the right; the bank: to the left
+        over = over > 0 ? Math.max(0, over - Math.max(0, -bank)) : Math.min(0, over + Math.max(0, bank));
+        tipToX = -s * on + c * over;
+        tipToZ = -c * on - s * over;
+      }
       // The spring, in steps of at most 1/60 s (far figures are updated less often).
       const damp = 2 * Math.sqrt(LEAN.spring) * LEAN.damping;
+      const chestDamp = 2 * Math.sqrt(110) * 0.55;
       for (let left = dt; left > 1e-5; left -= 1 / 60) {
         const h = Math.min(left, 1 / 60);
         bankV += (LEAN.roll * (bankTo - bank) - 2 * Math.sqrt(LEAN.roll) * bankV) * h;
-        surgeV += (LEAN.spring * (surgeTo - surge) - damp * surgeV) * h;
+        surgeV += (110 * (surgeTo - surge) - chestDamp * surgeV) * h;
+        tipVX += (LEAN.spring * (tipToX - tipX) - damp * tipVX) * h;
+        tipVZ += (LEAN.spring * (tipToZ - tipZ) - damp * tipVZ) * h;
+        tipX += tipVX * h;
+        tipZ += tipVZ * h;
         bank += bankV * h;
         surge += surgeV * h;
       }
       model.rotation.set(0, Math.PI - twist, 0);
       // Into a bend about the ground between the feet (the model's origin); setting off and stopping, in the spine below.
       model.position.set(0, 0, 0);
-      if (Math.abs(bank) > 1e-3) model.quaternion.premultiply(_q.setFromEuler(_e.set(0, 0, bank)));
-      if (roundW > 1e-3) {
-        // PIVOT: over to the new way, about the ground too (that way in the figure's own frame).
+      leanQ.identity(); // in the root's frame: how far the whole body is over, about the ground
+      if (Math.abs(bank) > 1e-3) leanQ.setFromEuler(_e.set(0, 0, bank));
+      const tip = Math.hypot(tipX, tipZ);
+      const tipBack = smooth(0, 0.06, tipX * Math.sin(p.yaw) + tipZ * Math.cos(p.yaw));
+      const tipWhole = p.headless ? 0 : (LEAN.whole + (1 - LEAN.whole) * tipBack) * lockW;
+      if (tip * tipWhole > 1e-3) {
         const c = Math.cos(p.yaw), n = Math.sin(p.yaw);
-        const ax = pivot.x * c - pivot.z * n, az = pivot.x * n + pivot.z * c;
-        model.quaternion.premultiply(_q.setFromAxisAngle(v.set(az, 0, -ax), PIVOT.lean * pivot.size * roundW));
+        leanQ.premultiply(_q.setFromAxisAngle(v.set((tipX * n + tipZ * c) / tip, 0, -(tipX * c - tipZ * n) / tip), tip * tipWhole));
       }
+      model.quaternion.premultiply(leanQ);
       // SWIM: lying forward about the water line (the model's own right; its forward is +z), the chest up as the hands sweep in.
       const breathe = swimGo * Math.sin(Math.PI * smooth(0.25, 0.7, stroke));
       lie = swimW * (SWIM.tread + (SWIM.lie - SWIM.tread) * swimGo - SWIM.breathe * breathe);
@@ -2269,15 +2333,18 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         veer = Math.min(1, Math.abs(want - backW) * 3);
       }
       // Walking or running, any way they go (net/gait.ts); ahead, the jog (the move keys' own pace, 2.45 m/s), then the sprint.
-      const run = gait.step(dt, pace) ? 1 : 0;
+      // By the pace they are going for, where that is more: a run begins as one, and a turn on the way is no walk.
+      const gains = p.speed > 0.05 ? (gainX * vx + gainZ * vz) / p.speed : 0;
+      const wants = halt ? pace : Math.max(pace, p.wish ? Math.hypot(p.wish.x, p.wish.z) : p.speed + Math.max(0, gains) * GO.ahead);
+      const run = halt ? (gait.run ? 1 : 0) : gait.step(dt, wants) ? 1 : 0;
       const jogIn = run;
-      const jogOut = smooth(2.75, 3.3, pace);
+      const jogOut = smooth(2.75, 3.3, wants);
       const slow = (1 - smooth(0.75, 1.2, pace)) * (1 - wadeW); // short steps: crouching, creeping (wading deep: a slow upright walk)
       const fw = 1 - backW;
       // Turning on the spot: a few small steps. With legs that reach their feet, the held feet step round instead (LOCK).
       const stepW = stepping && !ikLegs ? Math.min(0.55, Math.abs(turned) / dt / 6) : 0;
       const goWant = halt ? 0 : Math.max(moving, stepW);
-      goEase = goWant > goEase ? Math.min(goWant, goEase + dt * GO.rise) : Math.max(goWant, goEase - dt * GO.fall);
+      goEase = goWant > goEase ? Math.min(goWant, goEase + dt * GO.rise) : Math.max(goWant, goEase - dt * (halt ? GO.halts : GO.fall));
       const go = goEase * (1 - deathW) * (1 - swimW) * (1 - ladW) * (1 - sitW); // no stride in the water, on a ladder or a slide
       const wantLoco: Record<Loco, number> = {
         Walk: fw * (1 - jogIn) * (1 - slow),
@@ -2308,7 +2375,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       for (let i = 0; i < LOCO.length; i++) {
         const n = LOCO[i];
         const l = loco.get(n)!;
-        l.w = mixed ? l.w + (wantLoco[n] - l.w) * k(MIX.ease) : wantLoco[n];
+        l.w = mixed && goLast > 0.02 ? l.w + (wantLoco[n] - l.w) * k(MIX.ease) : wantLoco[n]; // (standing: at once the one they set off with)
         if (l.w < 1e-4) continue;
         stride += l.w * l.stride;
         asked += l.w * strideAt(WAYS[n], pace);
@@ -2372,7 +2439,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           stairOut -= by;
           ground += by * stairW;
         }
-        phase = (((phase + ground / stride) % 1) + 1) % 1;
+        if (!(round > 0)) phase = (((phase + ground / stride) % 1) + 1) % 1; // (turning over, no steps)
       }
       rateWas = dt > 0 ? ((((phase - before) % 1) + 1.5) % 1 - 0.5) / dt : 0;
       if (go > 0.3 && airW < 0.5 && !halt && (Math.floor(before * 2) !== Math.floor(phase * 2) || phase < before)) body.footfall = true;
@@ -2452,9 +2519,23 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       const runs = loco.get('Run')!.w * go * (1 - airW * (1 - armedW));
       if (Math.abs(surge) > 1e-3) {
         for (let i = 0; i < leanBones.length; i++) rotateWorld(leanBones[i], right, -surge * LEAN.spread[i]), leanBones[i].updateMatrixWorld(true); // minus: over the toes
-        rotateWorld(neck, right, surge * LEAN.head);
+        rotateWorld(neck, right, surge * 0.6);
+      }
+      if (tip > 1e-3) {
+        const own = tip * (1 - tipWhole - LEAN.sits * tipBack) * (1 - deathW);
+        swimT.set(tipZ / tip, 0, -tipX / tip);
+        for (let i = 0; i < leanBones.length; i++) rotateWorld(leanBones[i], swimT, own * LEAN.spread[i]), leanBones[i].updateMatrixWorld(true);
+        rotateWorld(neck, swimT, -tip * (LEAN.head - LEAN.sits * tipBack) * (1 - deathW));
       }
       if (Math.abs(bank) > 1e-3) rotateWorld(neck, fwd, bank * LEAN.level); // the eyes level in a bend
+      // COIL, LAND: over the knees as they give, the eyes ahead.
+      const stoop = (COIL.bend * coilW + (hardLand && landT >= 0 ? 0 : LAND.bend * give)) * (1 - aimW) * (1 - deathW);
+      if (stoop > 1e-3) {
+        for (let i = 0; i < leanBones.length; i++) rotateWorld(leanBones[i], right, -stoop * LEAN.spread[i]), leanBones[i].updateMatrixWorld(true);
+        rotateWorld(neck, right, stoop * 0.7);
+        const back = COIL.arms * coilW * (1 - armedW);
+        if (back > 1e-3) for (const a of armList) rotateWorld(a.upper, right, -back), a.upper.updateMatrixWorld(true);
+      }
 
       // Lower body: hips down (crouching, landing), legs reaching their feet (or tucked, hanging, in
       // the stirrups). Standing, walking and running the clips' legs are left as they are.
@@ -2500,9 +2581,22 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       // Where the clips have the feet, and where a stride as long as the pace asks has them (net/gait.ts): the whole foot
       // nearer to the hips or further from them along the way the strides go, and swung that much lower or higher.
       if (ikLegs) {
+        // LEAN: the body is over, its feet are not.
+        const upright = lockW > 0.01 && Math.abs(leanQ.w) < 1 - 1e-8;
+        if (upright) leanBack.copy(rootQ).multiply(_q.copy(leanQ).invert()).multiply(_p.copy(rootQ).invert()), leanBack.slerp(_q.identity(), 1 - lockW);
+        const ground = worldPos(root, under);
         for (let i = 0; i < legs.length; i++) {
           const l = legs[i];
           worldPos(l.ankle, l.clip);
+          if (upright) {
+            l.clip.sub(ground).applyQuaternion(leanBack).add(ground);
+            const above = l.foot.parent!;
+            worldPos(l.foot, _c).sub(ground).applyQuaternion(leanBack).add(ground);
+            l.foot.getWorldQuaternion(_p).premultiply(leanBack);
+            l.foot.position.copy(above.worldToLocal(_c));
+            l.foot.quaternion.copy(above.getWorldQuaternion(_q).invert()).multiply(_p);
+            l.foot.updateMatrixWorld(true);
+          }
           l.planted.copy(l.clip);
           if (l.toe) worldPos(l.toe, l.clipToe);
           if (moved) {
@@ -2806,7 +2900,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           if ((wet >= 0.5 || onSeat || play?.hang !== undefined) && Math.abs(l.off) > 0.005) footing = true;
         }
       }
-      if (ikLegs && deathW < 0.99 && (crouchW > 0.005 || airW > 0.005 || flyW > 0.005 || swimW > 0.005 || ladW > 0.005 || sitW > 0.005 || riding || dip > 0 || footing || lockW > 0.01 || playW > 0.005 || kick)) {
+      if (ikLegs && deathW < 0.99 && (coilW > 0.005 || crouchW > 0.005 || airW > 0.005 || flyW > 0.005 || swimW > 0.005 || ladW > 0.005 || sitW > 0.005 || riding || dip > 0 || footing || lockW > 0.01 || playW > 0.005 || kick)) {
         const live = 1 - deathW;
         if (sit && !swingW && !benchW) slideY = root.matrixWorld.elements[13];
         seatY = root.matrixWorld.elements[13];
@@ -2843,7 +2937,10 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         const even = e0[13] - level.to(e0[13] - step, rests, dt);
         step = even + (step - even) * (onSeat ? smooth(0, 0.3, sitW) : smooth(0, 0.1, play?.hang ?? 0)); // (the way up onto a seat is no stair, nor the way down off a rope: the hips waited under it, and over it)
         if (crouchW > 0.01 && kneeMost < step) step += (kneeMost - step) * crouchW;
-        const drop = (CROUCH_DROP * crouchW * ownCrouch + dip + sitDrop + step + PIVOT.drop * pivot.size * roundW + recoil.sink + jolt.sink + (playOf?.drop ?? 0) * playW + (kick?.sink ?? 0) - hipsUp) * live;
+        // LEAN: down over the knees, setting off and more so stopping.
+        const lean1 = (-tipX * Math.sin(p.yaw) - tipZ * Math.cos(p.yaw)) * lockW;
+        const leans = lean1 > 0 ? LEAN.low[0] * Math.min(1, lean1 / LEAN.ahead) : LEAN.low[1] * Math.min(1, -lean1 / LEAN.back);
+        const drop = (CROUCH_DROP * crouchW * ownCrouch + dip + COIL.drop * coilW + sitDrop + step + PIVOT.drop * pivot.size * roundW + leans + recoil.sink + jolt.sink + (playOf?.drop ?? 0) * playW + (kick?.sink ?? 0) - hipsUp) * live;
         const ride = riding ? 1 : 0;
         const bob = flyW * Math.sin(clock * 1.7) * 0.04;
         // IDLE: the weight from one leg to the other, the hips a little lower over the one that takes it.
@@ -2958,7 +3055,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           if (sets && halt && !halted) {
             const up = legs.filter((l) => l.step < 0 && !l.held && !l.toeHeld);
             const behind = up.length === 2 && (legs[0].target.x - legs[1].target.x) * vx + (legs[0].target.z - legs[1].target.z) * vz > 0 ? legs[1] : legs[0];
-            for (const l of up) setDown(l, up.length === 2 && l === behind ? HALT.after : 0, HALT.ahead / Math.max(GAIT.Jog, p.speed));
+            const brake = HALT.ahead[0] + (HALT.ahead[1] - HALT.ahead[0]) * smooth(1.2, 2.45, p.speed) + (HALT.ahead[2] - HALT.ahead[1]) * smooth(2.45, 3.5, p.speed);
+            for (const l of up) setDown(l, up.length === 2 && l === behind ? HALT.after : 0, up.length === 2 && l === behind ? 0 : brake / Math.max(1e-3, p.speed));
           }
           if (rounding) {
             // PIVOT: the one foot stays where it is drawn now, the other comes round to the front.
@@ -3284,6 +3382,24 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
             const past = 1 - long / (l.strain + l.long);
             if (past > 0) l.target.lerp(v, past * stairW);
           }
+          // PUSH: at its full length behind the body, the heel up over the ball of the foot.
+          l.heel = 0;
+          const bears = held && l.toe && !riding ? Math.max(l.step < 0 ? smooth(0, 1, l.w) : 0, smooth(0, 1, l.toeW)) * lockW * live * (1 - stairW) : 0;
+          if (bears > 0.01 && l.strain > -PUSH.soft) {
+            toeOver(l, legsYaw, lockW * live); // in swimT: from the ankle to the ball, over the ground
+            const long = swimT.length(), high = l.planted.y - l.clipToe.y; // the ankle behind the ball and over it
+            const r = Math.max(0.05, Math.hypot(long, high)), at = Math.atan2(high, long);
+            swimT.divideScalar(Math.max(1e-6, long));
+            swimA.copy(l.target).addScaledVector(swimT, long).y -= high; // the ball
+            v.copy(worldPos(l.upper, v)).sub(swimA);
+            const ahead = v.dot(swimT), up = v.y;
+            const trails = smooth(PUSH.behind[0], PUSH.behind[1], ahead - long);
+            const far = l.long - PUSH.soft, side = v.lengthSq() - ahead * ahead - up * up;
+            const m = (ahead * ahead + up * up + r * r - (far * far - side)) / (2 * r * Math.hypot(ahead, up));
+            const to = Math.atan2(up, -ahead) - Math.acos(Math.max(-1, Math.min(1, m)));
+            l.heel = Math.max(0, Math.min(PUSH.most, to - at)) * bears * trails;
+            if (l.heel > 1e-4) l.target.copy(swimA).addScaledVector(swimT, -r * Math.cos(at + l.heel)).y += r * Math.sin(at + l.heel);
+          }
           reach(l.upper, l.lower, l.ankle, l.target, pole, LEG_SOFT);
           if (l.last.x > -Infinity) l.moves.copy(l.target).sub(l.last).divideScalar(Math.max(dt, 1e-3));
           l.last.copy(l.target);
@@ -3318,7 +3434,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           }
           if (!riding) {
             // In the air the toes hang; up on the ball of the foot the toes stay flat.
-            const heel = l.sign > 0 ? 0.6 * kneel : 0;
+            const heel = (l.sign > 0 ? 0.6 * kneel : 0) + l.heel;
             // Pushing off, the toes stay on the ground as the heel comes up over them; coming down they touch it first, never go in.
             const room = Math.asin(Math.max(0, Math.min(1, (l.target.y - floorY + p.air - l.rest) / l.ball)));
             const hang = -(heel + l.point + Math.min(room, Math.max(l.push * AIR.toes, airW * (l.sign < 0 ? 0.25 : 0.7))) + swimW * 0.8 + (playOf?.hang ?? 0) * playW * 0.8); // swimming or hanging by the hands, the toes pointed
@@ -3829,9 +3945,14 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       }
       if (rollW > 0.01 && !shownGun) {
         // ROLL: a hand round each shin, just under the knee.
+        const lets = over > ROLL.out[0] || !rollWant;
         for (const [arm, s] of [[arms.l, -1], [arms.r, 1]] as const) {
-          const l = legs.find((e) => e.sign === s)!;
-          target.copy(worldPos(l.lower, swimT)).lerp(worldPos(l.ankle, swimA), 0.38).addScaledVector(fwd, 0.07).addScaledVector(right, s * 0.05);
+          const l = legs.find((e) => e.sign === s)!, held = rollHeld[s < 0 ? 0 : 1];
+          if (lets) chest!.localToWorld(target.copy(held));
+          else {
+            target.copy(worldPos(l.lower, swimT)).lerp(worldPos(l.ankle, swimA), 0.38).addScaledVector(fwd, 0.07).addScaledVector(right, s * 0.05);
+            chest!.worldToLocal(held.copy(target));
+          }
           // (The elbow out and back: never in line with the hand, which goes from ahead of the chest to under the shoulder as the knees open.)
           worldPos(arm.upper, pole).addScaledVector(UP, -0.15).addScaledVector(right, s * 0.5).addScaledVector(fwd, -0.4);
           armTo(arm, target, pole, rollW);
