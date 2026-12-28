@@ -21,6 +21,7 @@ import { AS_TOLD, BEND, Lean, leanFor, legsAt, scrubs, sharpest } from './bikeLe
 import { Effort, gearAt, NARROW, sprintShare } from './bikeRider';
 import { BikeSound, ringBell } from './bikeSound';
 import { pedalTilt, STAND, StandFoot } from './bikeStand';
+import { alongside, pivoted, WALL, walkedRound } from './bikeWalls';
 import { WHEELS, Wheels } from './bikeWheels';
 import { mood } from './mood';
 import { helmet } from './helmet';
@@ -281,6 +282,9 @@ class Bike {
   readonly tail = new Tail();
   brakes = 0;
   legs = 1;
+  /** s since it last touched a wall (world/bikeWalls.ts), and how loud it rubs along one (0..1) */
+  touched = 9;
+  scrapes = 0;
   /** Where its back tyre last laid its mark, while it does */
   mark: { x: number; y: number; z: number } | null = null;
   /** Someone else's: how it turns (rad/s) as of its newest state, which is drawn a moment from now, and where that goes on to; that state */
@@ -1073,22 +1077,25 @@ export class Bikes {
     const ahead = fenced(x, z, yaw);
     if (!ahead) this.atEdge = true;
     let impact = 0;
+    k.touched += dt;
     if (can(x, z, yaw, ahead)) Object.assign(k, { x, z, yaw });
-    else if (can(k.x, k.z, yaw)) {
-      impact = Math.abs(v); // turning on the spot is free, going on isn't
-      k.yaw = yaw;
-      v = 0;
-    } else if (can(x, k.z, k.yaw) && Math.abs(x - k.x) > Math.abs(z - k.z)) {
-      impact = Math.abs(v) * 0.5; // glancing along a wall: it slows
-      k.x = x;
-      v *= 0.6;
-    } else if (can(k.x, z, k.yaw) && Math.abs(z - k.z) >= Math.abs(x - k.x)) {
-      impact = Math.abs(v) * 0.5;
-      k.z = z;
-      v *= 0.6;
-    } else {
-      impact = Math.abs(v);
-      v = 0;
+    else {
+      // Off it with the back wheel still there, or at a slant along it, rubbing (bikeWalls.ts); head-on it stops, and only
+      // turns where it stands.
+      const off = pivoted(x, z, k.yaw, yaw, HALF_L, can);
+      const on = !off && v > 0 ? alongside(k, way, yaw, v, dt, k.touched, -input.steer, can) : null;
+      if (off) Object.assign(k, off);
+      else if (on) {
+        Object.assign(k, { x: on.x, z: on.z, yaw: angle(on.yaw), touched: 0 });
+        ({ v, impact } = on);
+        k.scrapes = Math.max(k.scrapes, Math.min(1, v / 6));
+      } else {
+        impact = Math.abs(v);
+        v = 0;
+        if (can(k.x, k.z, yaw)) k.yaw = yaw;
+        else if (input.steer && input.throttle > 0) Object.assign(k, walkedRound(k, k.yaw, yaw, can));
+        if (impact > WALL.jolt) this.jolt(k, impact);
+      }
     }
     k.speed = v;
     // On the big ramp: never off its edge, and down its run straight along the middle.
@@ -1101,6 +1108,13 @@ export class Bikes {
       if (led.run && k.springs) k.ramp = true;
     }
     return impact;
+  }
+
+  /** Stopped dead against something at `v` m/s: the back wheel comes up, the fork goes in and the rider onto the bars. */
+  private jolt(k: Bike, v: number): void {
+    k.wheels?.kick(v);
+    k.springs?.knock(v);
+    k.body.thrown(v);
   }
 
   /**
@@ -1323,6 +1337,7 @@ export class Bikes {
     k.lastZ = k.z;
     k.lastYaw = k.yaw;
     k.lastSpeed = v;
+    k.scrapes *= Math.exp(-d * 9);
   }
 
   /** What its tyres roll on, and the knock of each wheel over a joint between the slabs (world/roadFeel.ts). `mat`: the ground's. */

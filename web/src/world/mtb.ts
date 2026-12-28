@@ -218,6 +218,13 @@ export class Springs {
     this.bow += (to(0.34 + (STANCE.lean + 0.16 * tuck + 0.85 * steep + 0.4 * clamp(down, 0, 0.5) - 0.34) * w, race.lean) - this.bow) * ease;
   }
 
+  /** Stopped dead at `v` m/s: the front in, the back up, the rider down onto arms and legs. */
+  knock(v: number): void {
+    this.end[0].v -= clamp(v * 0.16, 0, 1.5);
+    this.end[1].v += clamp(v * 0.12, 0, 1.1);
+    this.body.v -= clamp(v * 0.12, 0, 1);
+  }
+
   /** The hips' own give on arms and legs (m), only as far as the rider stands. */
   get give(): number {
     return this.body.q * (0.12 + 0.88 * this.stand);

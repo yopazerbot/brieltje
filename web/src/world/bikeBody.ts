@@ -75,6 +75,11 @@ export class RiderBody {
     this.climbs = false;
   }
 
+  /** Stopped dead at `v` m/s: onto the bars, and back. */
+  thrown(v: number): void {
+    this.bow.by += clamp(v * 0.45, 0, 3.6);
+  }
+
   /** rad further over the bars than they sit. */
   get over(): number {
     return this.bow.at + this.low.at;
