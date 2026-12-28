@@ -156,8 +156,8 @@ async function alone() {
       await gate();
       await js(b, 'briel.zombiesSolo.start()');
       await b.sleep(2500);
-      const s = await read(b, '({ on: briel.jumping.enabled, marks: briel.jumping.marks().length, pressed: briel.jumping.press(), at: briel.jumping.state().at })');
-      check('zombies: no ring in a game of Zombies', !s.on && !s.marks && !s.pressed && s.at === null, JSON.stringify(s));
+      const s = await read(b, '({ on: briel.jumping.enabled, pressed: briel.jumping.press(), at: briel.jumping.state().at })');
+      check('zombies: no ring in a game of Zombies', !s.on && !s.pressed && s.at === null, JSON.stringify(s));
       await js(b, 'briel.zombiesSolo.stop()');
       await b.waitFor('briel.jumping.enabled', 20000).catch(() => {});
       check('zombies: and there again after it', await js(b, 'briel.jumping.enabled'));

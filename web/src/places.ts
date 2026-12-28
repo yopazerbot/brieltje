@@ -55,6 +55,8 @@ export const fold = (s: string): string => s.normalize('NFD').replace(/\p{M}/gu,
 function names(d: Destination): string[] {
   return (d.street ? [d.name] : [d.id, ...(d.words ?? []), ...portalNames(d)]).map(fold);
 }
+/** Whether a name typed whole is a portal's own: then it is that place, and no thing of the same name (main.ts command: /track, a track light). */
+export const portalsOwn = (typed: string): boolean => PORTALS.some((p) => names(p).includes(fold(typed)));
 /** What finds it by its start: those, and each later word of its names ("glorieux" for Stefaan Glorieuxstraat). */
 function starts(d: Destination): string[] {
   const whole = d.street ? [d.name] : [d.name, ...portalNames(d)];
@@ -101,8 +103,8 @@ export const placeName = (d: Destination): string => (d.street ? d.name : portal
 
 /** The short word for a portal in the chat, in the current language, where its name is longer (both languages' words always work). */
 const PORTAL_WORDS: Record<'nl' | 'en', Record<string, string>> = {
-  nl: { house: 'huis', molenhoek_mid: 'midden', molenhoek_end: 'einde' },
-  en: { house: 'house', molenhoek_mid: 'mid', molenhoek_end: 'end' },
+  nl: { house: 'huis', molenhoek_mid: 'midden', molenhoek_end: 'einde', track: 'parcours' },
+  en: { house: 'house', molenhoek_mid: 'mid', molenhoek_end: 'end', jumping: 'jump', track: 'track' },
 };
 /** A portal in the list: its name, with its short word where that is quicker to type ("Middle of Molenhoek (/mid)"). */
 function portalEntry(p: Destination): string {

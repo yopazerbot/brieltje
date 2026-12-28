@@ -130,7 +130,8 @@ const PLACES: Place[] = [
   { name: 'place.lan', sub: 'place.lanSub', x: 481.7, z: -809.6, color: '#5b7bd5', small: true }, // the hall beside the school (world/lanHall.ts)
   { name: 'place.football', sub: 'place.footballSub', x: FC.centre[0], z: FC.centre[1], color: '#e53935', portal: portal('football') },
   { name: 'place.horses', sub: 'place.horsesSub', x: herd.reduce((a, p) => a + p[0], 0) / herd.length, z: herd.reduce((a, p) => a + p[1], 0) / herd.length, color: '#8a5a3a', small: true },
-  { name: 'place.track', sub: 'place.trackSub', x: -329, z: -112, color: '#8a5a3a', small: true }, // the bikes and quads at the track in the woods (shared/trail.mjs)
+  { name: 'jump.name', sub: 'place.jumpingSub', x: -52, z: 382, color: '#e040fb', portal: portal('jumping') }, // the jumping course's ring (shared/jumping.json)
+  { name: 'portal.track', sub: 'place.trackSub', x: -329, z: -112, color: '#c6ff00', portal: portal('track') }, // the bikes and quads at the track in the woods (shared/trail.mjs)
 ];
 /** A place's line under its name: the village (a name in both languages) or a text to translate. */
 const subOf = (p: Place) => (p.sub.startsWith('place.') ? t(p.sub as PlainKey) : p.sub);

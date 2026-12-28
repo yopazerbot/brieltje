@@ -235,7 +235,7 @@ import { MoodAdmin, moodNotice } from './ui/moodAdmin';
 import { Portals } from './world/portals';
 import { TravelPanel } from './ui/travel';
 import { PlacesList } from './ui/places';
-import { destination, DESTINATIONS, findPlace, fold, foundLine, placeLines, type Destination } from './places';
+import { destination, DESTINATIONS, findPlace, fold, foundLine, placeLines, portalsOwn, type Destination } from './places';
 import { BigMap, type Mark } from './ui/bigmap';
 import { pressOnce } from './controls/pressOnce';
 import { key } from './shortcuts';
@@ -3883,6 +3883,7 @@ async function travel(to: Destination, via: 'portal' | 'chat'): Promise<void> {
   warp.style.setProperty('--warp', to.color);
   warp.classList.add('on');
   portals.pulse(player.x, player.feet, player.z, to.color, 'here');
+  const there = jumping.expect(to.out[0], to.out[1]);
   // Whatever happens on the way (the village failing to load, say), the flash goes and you can travel
   // again: once it stayed on screen for good. Together the server has you there already, so you arrive all the same.
   let ready = false;
@@ -3897,6 +3898,7 @@ async function travel(to: Destination, via: 'portal' | 'chat'): Promise<void> {
       await Promise.race([streetBakes, new Promise((r) => setTimeout(r, 6000))]);
     }
     await new Promise((r) => setTimeout(r, 180)); // the flash at its brightest (together too: the answer came before it)
+    await Promise.race([there, new Promise((r) => setTimeout(r, 3000))]); // the jumping course's ring
     ready = true;
   } catch (e) {
     console.error('travel failed', e);
@@ -3933,7 +3935,7 @@ function command(text: string): void {
   const words = text.slice(1).trim().toLowerCase().split(/\s+/).filter(Boolean);
   // Spawning (src/spawn.ts): /spawn lists everything, /spawn sofa or just /sofa spawns one, /remove
   // takes away what you look at. A bare name only when every word is a whole word of a thing's name
-  // (else it is a place: /church), and never after a travel word (/ga naar ...).
+  // (else it is a place: /church), and never after a travel word (/ga naar ...) or for a portal's own word (/track, not a track light).
   if (words.length === 1 && REMOVE_WORDS.has(words[0])) return removeThing();
   if (words.length === 1 && CHUTE_WORDS.has(words[0])) return chuteCommand();
   if (words.length && SPAWN_WORDS.has(words[0])) {
@@ -3942,7 +3944,7 @@ function command(text: string): void {
     const thing = findThing(rest);
     return thing ? spawnThing(thing) : chat.system(() => t('spawn.unknown', { name: rest }));
   }
-  const exact = words.length && !TRAVEL_WORDS.has(words[0]) ? findThing(words.join(' '), true) : null;
+  const exact = words.length && !TRAVEL_WORDS.has(words[0]) && !portalsOwn(words.join('')) ? findThing(words.join(' '), true) : null;
   if (exact) return spawnThing(exact);
   while (words.length && TRAVEL_WORDS.has(words[0])) words.shift();
   const typed = words.join(' ');
@@ -6418,7 +6420,6 @@ renderer.setAnimationLoop((now: number) => {
       ...downedMates().map((a) => ({ ...a, color: '#d43d34', kind: 'down' as const })),
       ...games.coinSpots().map((c) => ({ x: c.x, z: c.z, color: '#f2c14e', kind: 'coin' as const })),
       ...goals.marks(),
-      ...jumping.marks(),
       ...stallOnMap().map((s) => ({ ...s, color: '#d0382e', name: t('stall.map'), kind: 'stall' as const })),
       ...flagWorld.marks(flagCarrier).map((f) => ({ x: f.x, z: f.z, color: f.color, carried: f.carried, name: f.name, kind: 'flag' as const })), // Steal the flag's, the carrier named
       ...flagRacks.marks(flagTeam()).map((r) => ({ x: r.x, z: r.z, color: r.color, away: r.away, name: t(paintball.on ? 'fbz.mapPaint' : 'fbz.map'), kind: 'rack' as const })), // your team's bazooka

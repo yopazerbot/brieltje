@@ -72,7 +72,10 @@ export interface FrameInput {
   fireHeld: boolean;
   /** Weapon key 1 to 4 pressed this frame (0: none) */
   weaponSlot: number;
-  /** The number keys 0 to 9, a bit each: down now, and gone down since the last frame (the keyboard in the café, toys/keys.ts) */
+  /**
+   * The number keys 0 to 9, a bit each: down now, and gone down since the last frame (the keyboard in the café, toys/keys.ts);
+   * gone down twice, as an 11 typed during one slow picture (ui/typedNumber.ts): the bit ten higher too.
+   */
   digits: number;
   digitsPressed: number;
   /** X or Delete (Circle on the controller): back out of the menu with a controller, close the feedback card */
@@ -189,7 +192,7 @@ export class Input {
       if (digit && !e.repeat) {
         const n = Number(digit[1]);
         if (n >= 1 && n <= 8) this.slot = n;
-        this.digits |= 1 << n;
+        this.digits |= this.digits & (1 << n) ? 1024 << n : 1 << n;
       }
       if (e.code === 'KeyQ' && !e.repeat) this.cycle = 2;
       if (e.code === 'KeyG' && !e.repeat) this.keyThrow = true;

@@ -31,7 +31,6 @@ const SEEN = 330, SEEN_LOW = 190, SOLID = 75, GATE_M = 15;
 /** ms: a pole without a round is back up; the end of a round stays on the line; what happened, too; the server's word on a pole awaited. */
 const UP_MS = 20000, DONE_MS = 9000, SAID_MS = 2600, WORD_MS = 2500;
 const BEST_KEY = 'briel.jumps';
-const COLOUR = '#d6453d';
 
 /** The horse you ride, as the page has it. */
 export interface Rides {
@@ -114,7 +113,7 @@ export class Jumping {
   private ring: JumpRing | null = null;
   private life: JumpLife | null = null;
   private sounds: typeof import('./jumpLife') | null = null;
-  private job = false;
+  private job: Promise<void> | null = null;
   private again = 0;
   private plain = false;
   private solids = new Map<string, number>();
@@ -409,7 +408,7 @@ export class Jumping {
       this.ring.dispose();
       this.ring = null;
     }
-    if (!this.ring && far < seen && !this.job && performance.now() > this.again) void this.fetch(low);
+    if (!this.ring && far < seen && !this.job && performance.now() > this.again) this.job = this.fetch(low);
     const ring = this.ring;
     if (!ring) return;
     ring.group.visible = far < seen + 15;
@@ -426,8 +425,13 @@ export class Jumping {
     this.life?.update(dt, !!rider && !low && this.enabled, rider);
   }
 
+  /** On the way to (x, z), through a portal or from the chat (main.ts travel): the ring made ready, so it is there as you come out. */
+  async expect(x: number, z: number): Promise<void> {
+    const low = this.o.low();
+    if (!this.ring && Math.hypot(x - X, z - Z) < (low ? SEEN_LOW : SEEN)) await (this.job ??= this.fetch(low));
+  }
+
   private async fetch(low: boolean): Promise<void> {
-    this.job = true;
     try {
       const [ring, life] = await Promise.all([import('./jumpRing'), import('./jumpLife')]);
       const made = new ring.JumpRing(this.o.ground, low);
@@ -441,7 +445,7 @@ export class Jumping {
     } catch {
       this.again = performance.now() + 10000; // offline for a moment
     } finally {
-      this.job = false;
+      this.job = null;
     }
   }
 
@@ -475,11 +479,6 @@ export class Jumping {
     if (!this.near || COURSE.fences.some((f) => Math.hypot(f.x - x, f.z - z) < HINT_M)) return text;
     if (!m) return mode === 'touch' ? text : t('jump.offer', { key: key('race', mode) });
     return m.at === 'ready' && this.jumps < 4 ? t('jump.how', { key: key('jump', mode) }) : text;
-  }
-
-  /** On the maps. */
-  marks(): { x: number; z: number; color: string; name?: string; kind: 'coin' }[] {
-    return this.enabled ? [{ x: COURSE.gate.x, z: COURSE.gate.z, color: COLOUR, name: t('jump.name'), kind: 'coin' }] : [];
   }
 
   /** For the checks (tools/dev/jumping.mjs): where the round is. */

@@ -151,8 +151,12 @@ function labelTexture(p: Portal): THREE.CanvasTexture {
   g.arc(64, 64, 20, 0, Math.PI * 2);
   g.fill();
   g.fillStyle = '#f4efe6';
-  g.font = '700 54px Bahnschrift, "Arial Narrow", "Segoe UI", sans-serif';
   g.textBaseline = 'middle';
+  // A long name in smaller letters, not in narrower ones.
+  for (let size = 54; size > 30; size -= 2) {
+    g.font = `700 ${size}px Bahnschrift, "Arial Narrow", "Segoe UI", sans-serif`;
+    if (g.measureText(portalName(p)).width <= 380) break;
+  }
   g.fillText(portalName(p), 104, 66, 380);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;

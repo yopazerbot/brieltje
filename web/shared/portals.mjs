@@ -59,6 +59,22 @@ export const PORTALS = [
     id: 'football', name: 'Football ground', sub: 'Smetlede', color: '#e53935', words: ['voetbal', 'voetbalveld', 'soccer', 'pitch', 'fc', 'fcsmetlede', 'terrein', 'wellebeek'], village: true,
     x: -288.54, z: -1195.52, yaw: 1.297, out: [-292.15, -1191.52, 1.297], car: [-282.5, -1222.0, Math.PI],
   },
+  // The jumping course for horses (Yoshi, 28 Dec 2026: "also a portal teleport at horse jumping track"; shared/jumping.json):
+  // the pad in the meadow before the ring, 7 m to the side of the way riders come in; you come out with the way in on your
+  // right and the fences before you; the car on the field lane, the ring ahead of it. It is there from the start, not with
+  // the village.
+  {
+    id: 'jumping', name: 'Jumping course', sub: 'Briel', color: '#e040fb', words: ['jump', 'jumps', 'springen', 'springwei', 'paardenspringen', 'horse', 'horses', 'paard', 'paarden', 'piste'],
+    x: -30.2, z: 327.69, yaw: 2.979, out: [-30.82, 331.56, 2.979], car: [-13.89, 331, 2.914],
+  },
+  // The track in the woods for mountain bikes and quads (Yoshi, 28 Dec 2026: "and wood bike/quad parcour"; shared/trail.mjs):
+  // the pad on the open grass between the bikes' deck and the farm track, off the loop, off the farm track's ruts and
+  // behind the rack; you come out with the bikes on your right, the quads on your left and the start gate behind them, the
+  // sky free above you for a parachute; a car or a quad on the farm track, facing the start gate.
+  {
+    id: 'track', name: 'Track in the woods', sub: 'Briel', color: '#c6ff00', words: ['parcours', 'bosparcours', 'trail', 'woods', 'bos', 'mtb', 'mountainbike', 'mountainbikes', 'quad', 'quads', 'ramp', 'schans'], village: true,
+    x: -328.6, z: -126.6, yaw: -2.559, out: [-325.6, -123.9, 2.897], car: [-313.5, -118.9, 2.19],
+  },
   // The friends' house, on open ground by the country road west of Briel (Yoshi, 20 Dec 2026: a friend's house, not a
   // house of the village; tools/friends_house.py): the pad on the far verge of the country road, opposite the front
   // door, 21 m before the house's front (Yoshi, 20 Dec 2026: on the grass in front it stood in the view of the house);

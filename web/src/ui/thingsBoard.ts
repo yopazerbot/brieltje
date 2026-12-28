@@ -77,7 +77,7 @@ const TILES: Tile[] = [
   {
     id: 'jumps', title: 'todo.jumps.title', where: 'todo.jumps.where', lead: () => t('todo.jumps.lead'),
     tips: (c) => [
-      { text: t('todo.jumps.horse') }, { key: k('jump', c), text: t('todo.jumps.jump') },
+      { text: t('todo.byPortal', { place: t('portal.jumping') }) }, { text: t('todo.jumps.horse') }, { key: k('jump', c), text: t('todo.jumps.jump') },
       c === 'touch' ? { text: t('todo.jumps.startTouch') } : { key: k('race', c), text: t('todo.jumps.start') },
       { text: t('todo.jumps.size') },
     ],
@@ -86,7 +86,7 @@ const TILES: Tile[] = [
   {
     id: 'track', title: 'todo.track.title', where: 'todo.track.where', lead: () => t('todo.track.lead'),
     tips: (c) => [
-      { key: k('use', c), text: t('todo.track.ride') }, { text: t('todo.track.two') }, { text: t('todo.track.jumps') }, { text: t('todo.track.ramp') },
+      { text: t('todo.byPortal', { place: t('portal.track') }) }, { key: k('use', c), text: t('todo.track.ride') }, { text: t('todo.track.two') }, { text: t('todo.track.jumps') }, { text: t('todo.track.ramp') },
       c === 'touch' ? { text: t('todo.race.startTouch') } : { key: k('race', c), text: t('todo.track.race') },
     ],
     way: { x: -323.6, z: -113.9 }, // between the bikes' deck and the quads (shared/trail.mjs)

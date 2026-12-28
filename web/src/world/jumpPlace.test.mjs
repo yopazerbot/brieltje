@@ -1,8 +1,9 @@
 // Where things stand at the jumping course (world/jumpPlace.ts): nothing solid in a horse's way round it, a way in wide
-// enough to ride through, the hearts near by free, and everybody who watches outside the rail.
+// enough to ride through, the portal clear of all of it, the hearts near by free, and everybody who watches outside the rail.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { PORTALS, REACH } from '../../shared/portals.mjs';
 import { ridingLine } from '../../shared/testRide.mjs';
 import { COURSE, jumpLamps, jumpSolids, place, WATCHERS, worn } from './jumpPlace.ts';
 
@@ -51,6 +52,15 @@ test('who watches, the lamps and the solids: outside the ring, and apart', () =>
     else assert.ok(nearest(...place(...at)) === 0, `${at} sits on a bale`);
   }
   for (const l of jumpLamps(() => 0)) assert.ok(!COURSE.inRing(l.x, l.z, 0.2) && nearest(l.x, l.z) > 0.2, `${l.x} ${l.z}`);
+});
+
+test('the portal: its pad, and where you and a car come out, clear of the ring and the way in', () => {
+  const p = PORTALS.find((q) => q.id === 'jumping');
+  for (const [x, z, free] of [[p.x, p.z, REACH + 0.5], [...p.out.slice(0, 2), 2], [...p.car.slice(0, 2), 3]]) {
+    assert.ok(nearest(x, z) > free, `${x} ${z}: ${nearest(x, z).toFixed(1)} m`);
+    assert.ok(!COURSE.inRing(x, z, 3) && Math.abs(COURSE.toRing(x, z)[1]) > 4, 'off the way in');
+  }
+  assert.ok(Math.hypot(p.x - p.out[0], p.z - p.out[1]) > REACH, 'you come out off the pad');
 });
 
 test('the grass is worn where they take off and land, inside the ring', () => {
