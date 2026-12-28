@@ -152,9 +152,10 @@ export class Springs {
   /**
    * One frame of its springs and its rider, as drawn: `y` where the bike is, `ground` under the front and the back wheel,
    * `pitch` its nose up, `v` m/s, `ridden`, `pedals` (they pedal), `soft` (off the road), `down` how steep it goes (rise per m),
-   * `sprint` how far they are up over the bars for one (0..1).
+   * `sprint` how far they are up over the bars for one (0..1), `gains` the speed it wins or loses (m/s2): braking, the
+   * weight goes forward and the fork dives, pulling away the back sinks.
    */
-  feel(dt: number, y: number, ground: readonly [number, number], v: number, ridden: boolean, pedals: boolean, soft: boolean, down: number, sprint = 0): void {
+  feel(dt: number, y: number, ground: readonly [number, number], v: number, ridden: boolean, pedals: boolean, soft: boolean, down: number, sprint = 0, gains = 0): void {
     const line = (ground[0] + ground[1]) / 2;
     const flying = y - line > 0.05;
     const vy = Number.isNaN(this.lastY) ? 0 : clamp((y - this.lastY) / dt, -9, 9);
@@ -168,11 +169,10 @@ export class Springs {
     this.flew = flying;
     const up = (y - this.lastY) / dt;
     this.lastY = y;
-    const sag = ridden ? SPRING.sag : 0;
     const n = Math.max(1, Math.ceil(dt * 240));
     const h = dt / n;
     for (const i of [0, 1] as const) {
-      const e = this.end[i];
+      const e = this.end[i], sag = ridden ? Math.max(0.006, SPRING.sag + (i ? 0.0025 : -0.0065) * clamp(gains, -8, 4)) : 0;
       const wheel = flying ? y : ground[i];
       const from = wheel - up * dt;
       for (let s = 1; s <= n; s++) {

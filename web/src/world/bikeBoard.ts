@@ -110,6 +110,7 @@ function keep(dst: BikeSeat, s: BikeSeat): void {
   b.stands = now.stands;
   b.lean = now.lean; // (a mountain bike's rider: up on the pedals, further over the bars)
   b.out = now.out;
+  b.head = now.head;
   for (const i of [0, 1] as const) b.pedals[i].copy(now.pedals[i]), (b.tilt![i] = now.tilt?.[i] ?? 0);
 }
 

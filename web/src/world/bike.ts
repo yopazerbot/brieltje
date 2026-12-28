@@ -16,6 +16,7 @@ import type { Brush, Point, World } from './collision';
 import { behind } from './behindWalls';
 import { SADDLE_FAST, SADDLE_NEAR, Saddling, type BikeSeat, type Stood } from './bikeBoard';
 import { FIRM, soilOf, Tail, TAIL, type Soil } from './bikeGround';
+import { BODY, RiderBody } from './bikeBody';
 import { AS_TOLD, BEND, Lean, leanFor, legsAt, scrubs, sharpest } from './bikeLean';
 import { Effort, gearAt, NARROW, sprintShare } from './bikeRider';
 import { BikeSound, ringBell } from './bikeSound';
@@ -327,6 +328,8 @@ class Bike {
   pedalling = false;
   /** Its rider's sprint, and whether they are at it this frame (bikeRider.ts) */
   readonly effort = new Effort();
+  /** Its rider's knees, back and head (world/bikeBody.ts) */
+  readonly body = new RiderBody();
   sprints = false;
   /** The ground under it: its rise along the bike (per metre), and which line of the track in the woods it is (null: none) */
   slope = 0;
@@ -602,6 +605,7 @@ export class Bikes {
     k.springs?.rest();
     k.wheels?.rest();
     k.effort.rest();
+    k.body.rest();
     k.bends.rest();
     k.tail.rest();
     k.brakes = 0;
@@ -939,7 +943,7 @@ export class Bikes {
   /** Whether the legs go round. After a sprint they do so without pushing, until it is back at its pace; not where a hill has it roll faster. */
   private pedals(k: Bike, input: PedalInput, slope: number): boolean {
     const cap = paceOf(k, slope);
-    return k.legs > 0.5 && k.brakes < 0.3 && input.throttle > 0.05 && k.speed > -0.1 && k.speed < (k.sprints || slope > -0.025 ? Math.max(cap, sprintCap(k, slope)) : cap) + 0.3;
+    return k.legs > (k.pedalling ? 0.35 : 0.6) && k.brakes < 0.3 && input.throttle > 0.05 && k.speed > -0.1 && k.speed < (k.sprints || slope > -0.025 ? Math.max(cap, sprintCap(k, slope)) : cap) + 0.3;
   }
 
   /** Off the big ramp's lip and down again: how far, for whoever wants to know (`flew`). */
@@ -1232,7 +1236,7 @@ export class Bikes {
     const c = k.kind;
     const jump = k.fresh || Math.hypot(k.x - k.lastX, k.z - k.lastZ) > 3 + c.max * dt * 1.5;
     k.fresh = false;
-    if (jump) k.springs?.rest(), k.wheels?.rest(), k.effort.rest(), k.bends.rest(), k.tail.rest();
+    if (jump) k.springs?.rest(), k.wheels?.rest(), k.effort.rest(), k.body.rest(), k.bends.rest(), k.tail.rest();
     if (jump) k.yawRate = 0;
     else k.yawRate += (turned / dt - k.yawRate) * ease(10);
     const v = k.speed;
@@ -1246,7 +1250,7 @@ export class Bikes {
       k.legs = legsAt(k.bend);
       k.effort.watch(dt, k.y, k.soil.roll + DRAG * v * v, { v, cap, pulls: Math.min(c.accel, c.power / (MASS * Math.max(v, 1))) });
       k.sprints = !!k.rider && !k.fall && k.effort.sprints && !(k.springs && k.y - k.line > 0.05);
-      k.pedalling = !!k.rider && k.legs > 0.5 && v > 0.5 && v - k.lastSpeed > -0.6 * dt && v < (k.sprints || k.slope > -0.025 ? sprintCap(k, k.slope) : cap) + 0.5 && !(k.springs && k.springs.air > 0.05);
+      k.pedalling = !!k.rider && k.legs > (k.pedalling ? 0.35 : 0.6) && v > 0.5 && v - k.lastSpeed > -0.6 * dt && v < (k.sprints || k.slope > -0.025 ? sprintCap(k, k.slope) : cap) + 0.5 && !(k.springs && k.springs.air > 0.05);
     }
     // Standing with someone on it: on their left foot (bikeStand.ts).
     if (k.rider && !k.fall) k.foot.move(d, v, k.lastSpeed, k, (x, z) => this.world.groundAt(x, z, k.y + CLEAR, CLEAR).y);
@@ -1274,9 +1278,13 @@ export class Bikes {
     if (!k.tail.locked) k.spinR -= spun;
     const strokes = k.pedalling ? Math.min(Math.abs(turn) / gearAt(c.gear, v), CRANK_STEP) : 0;
     if (k.pedalling) k.crank -= Math.sign(turn) * strokes;
-    else if (k.springs && Math.abs(v) > 0.8) k.crank += (Math.round(k.crank / Math.PI) * Math.PI - k.crank) * ease(9); // level, for a rider who stands on them
-    else k.crank += k.foot.brings(k.crank, d);
-    k.effort.feel(d, k.sprints, k.crank, strokes / dt, k.bend, k.foot.rests);
+    // Rolling, the pedals level, the outer one down through a bend; standing, the right one up to push off with.
+    if (Math.abs(v) > 0.8) k.crank = k.body.cranks(k.crank, k.pedalling, k.bend, d);
+    else if (!k.pedalling) k.crank += k.foot.brings(k.crank, d);
+    // Out of the saddle for a sprint, as long as the legs push, and up a steep hill.
+    k.effort.feel(d, (k.sprints && k.legs > 0.4) || k.body.climbs, k.crank, strokes / dt, k.bend, k.foot.rests);
+    const gains = jump ? 0 : clamp((v - k.lastSpeed) / dt, -9, 6);
+    k.body.feel(d, { v, gains, bend: k.rider && !k.fall ? k.bend : 0, turns: mine ? -k.bends.tip * k.sharp : k.ahead, slope: k.slope, pedals: k.pedalling, up: k.effort.up, fat: !!k.springs });
     // The nose up or down with the ground under the wheels.
     const [fx, fz] = k.forward;
     if (k.shown || mine) {
@@ -1302,7 +1310,7 @@ export class Bikes {
         const near = clamp((k.y - line) / 0.5, 0, 1);
         const flown = clamp(Math.atan2(vy, Math.max(4, Math.abs(v))) * 0.7, -0.5, 0.45);
         k.pitch += ((flies ? lies + (flown - lies) * near : clamp(lies, -0.75, 0.75)) - k.pitch) * ease(flies ? 6 : 16);
-        k.springs.feel(d, flies ? k.y : line, [front.y, back], v, !!k.rider, k.pedalling, front.mat !== 'road' && front.mat !== 'paving', clamp((front.y - back) / c.wb, -1, 1), k.effort.up);
+        k.springs.feel(d, flies ? k.y : line, [front.y, back], v, !!k.rider, k.pedalling, front.mat !== 'road' && front.mat !== 'paving', clamp((front.y - back) / c.wb, -1, 1), k.effort.up, gains);
       }
       this.rolls(k, flies ? undefined : front.mat);
       if (k.wheels && k.rider) for (const axle of [0, 1] as const) this.knocks(k, k.wheels.hit[axle], axle);
@@ -1505,12 +1513,14 @@ export class Bikes {
     const w = k.springs?.stand ?? k.effort.up;
     const wide = k.springs ? 0.3 * w * (1 - 0.7 * k.effort.up) : 0.08 * w;
     if (w > 0) root.lerp(k.hips, w);
-    // From the hips down to the figure's floor, as the figure itself is turned (its nose goes up and down less than the bike's).
-    const pitch = k.pitch * (1 - 0.7 * w);
-    root.add(_h.set(0, -HIPS, 0).applyEuler(_e.set(pitch, k.yaw, -k.lean, 'YXZ')));
+    // From the hips down to the figure's floor, as the figure itself is turned (its nose goes up and down less than the
+    // bike's, and it leans into a bend a little less).
+    const pitch = k.pitch * (1 - 0.7 * w), roll = -k.lean + k.bend * (1 - BODY.leans[k.springs ? 1 : 0]);
+    root.add(_h.set(0, -HIPS, 0).applyEuler(_e.set(pitch, k.yaw, roll, 'YXZ')));
+    const knees: [number, number] = [Math.max(wide, k.body.out[0]), Math.max(wide, k.body.out[1])];
     return {
-      x: k.saddle.x, y: k.saddle.y, z: k.saddle.z, yaw: k.yaw - Math.PI, roll: -k.lean, pitch,
-      root: { x: root.x, y: root.y, z: root.z }, bike: { lean: k.springs?.bow ?? 0.3 + (k.kind.stands.lean - 0.3) * w, out: w > 0 ? [wide, wide] : undefined, pedals: k.pedals, tilt: k.tilt, stands: rests, grips: k.grips, bars: k.bars, helmet: k.springs ? helmet(`#${k.paint.getHexString()}`) : undefined, at: { x: k.x, y: k.y, z: k.z, yaw: k.yaw, v: k.speed } },
+      x: k.saddle.x, y: k.saddle.y, z: k.saddle.z, yaw: k.yaw - Math.PI, roll, pitch,
+      root: { x: root.x, y: root.y, z: root.z }, bike: { lean: (k.springs?.bow ?? 0.3 + (k.kind.stands.lean - 0.3) * w) + k.body.over, out: knees[0] + knees[1] > 0.005 ? knees : undefined, head: k.body.head, pedals: k.pedals, tilt: k.tilt, stands: rests, grips: k.grips, bars: k.bars, helmet: k.springs ? helmet(`#${k.paint.getHexString()}`) : undefined, at: { x: k.x, y: k.y, z: k.z, yaw: k.yaw, v: k.speed } },
     };
   }
 
