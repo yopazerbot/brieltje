@@ -186,7 +186,7 @@ STRAIGHT = dict(
 )
 # The same for the shoulders, by the skeleton a pack was fitted to: (back, up). Its collarbones point 10 degrees further back with
 # the arms out, or lower, than ours, which are modelled with the arms half down: turned as recorded, ours hung low and forward.
-HANG = dict(male=(10.6, 7.7), rifle=(10.6, 7.7))
+HANG = dict(male=(10.6, 7.7), rifle=(10.6, 7.7), people=(0.0, 0.0))  # (`people` has them as far as they are from that person's own stand)
 HANG_ELSE = (0.0, 5.7)
 
 
@@ -543,27 +543,21 @@ ROCKETBOX = os.path.join(HERE, ".bin", "rocketbox", "moves.npz")
 # rifle; with the game's own turn on top the shoulders stood square to the side and the figure leaned over sideways.
 GUN = (-24.0, -4.0)
 CAPTURED = dict(
-    # The walk and the slow walk from the pack `walk`: the library's standard walk fitted to this figure, its speed, stride
-    # and pace set in the library's own tool to the game's walk (recorded 1,38 m/s, a stride of 1,47 m in 1,07 s) and to
-    # a slow walk (0,75 m/s, 1,05 m in 1,40 s). Before, both came from one walk recorded at 1,67 m/s on another body,
-    # its stride made 14% and 47% shorter.
-    # Since 25 Dec 2026 the legs and the pelvis of these two, the jog and the run are Rocketbox's, recorded at the game's own
-    # paces with a person's own steps: 74 cm at 1,39 m/s, 56 at 0,71, 95 at 2,48 and 121 at 3,17 (web/src/net/gait.ts holds
-    # how long people step). The walk before them put its foot down flat and dragged its toes, the jog took a sprinter's
-    # strides (104 cm at 2,45 m/s, 141 steps a minute) and the run was 15% longer on one leg than on the other.
-    Walk=dict(src=("walk", "std_s77_t46_o51"), legs="m_walk_neutral_02", speed=1.4, period=1.057, deep=0.78, tuck=(9, 0.5), floor=True, even=True),
-    Walk_Slow=dict(src=("walk", "std_s18_t13_o55"), legs="m_walk_stroll_01", speed=0.7, period=1.537, deep=0.78, tuck=(9, 0.5), floor=True, even=True),
+    # Walking, strolling, jogging, running and standing are whole people since 28 Dec 2026 (Yoshi: "character movement still
+    # needs a serious improvement"): the feet, the hips, the back, the arms and the head of one recording, a man's for the man
+    # and a woman's for the woman (`people` below). Before, the legs of one recording went under the back and the arms of
+    # another, every moment was averaged with its mirror image, and the hips were on rails: measured on the jog, the hips
+    # moved 0 cm sideways (people 1 to 7), the feet landed 22 cm apart (1 to 12), a hand never came behind the shoulder
+    # (12 cm) and the pelvis turned 3 degrees walking and 5 sprinting (13 to 30). Two names and a number: between two strides
+    # of the same person, so much of the way to the second (a run at 3,5 m/s lies between the two they were recorded at).
+    Walk=dict(src=("people", dict(man="m_walk_neutral", woman="f_walk_neutral")), speed=1.4, period=1.057, deep=0.85, floor=True),
+    Walk_Slow=dict(src=("people", dict(man="m_walk_stroll_01", woman="f_walk_slow_01")), speed=0.7, period=1.537, deep=0.85, floor=True),
     # Backwards: the back from the pack `side` (the library's walk with a rifle held, fitted to this figure), the legs a
     # walk's, played backwards: that is how people walk backwards, joint for joint (the toes come down first and the heel
     # leaves last). The pack's own took steps of 73 and 53 cm, a limp.
     Walk_Back=dict(src=("side", "back_st100_sp25_o85"), legs="m_walk_neutral_01", back=True, speed=1.2, period=1.0, deep=0.8, arms=False, lean=0.3, stance=GUN, floor=True, even=True),
-    # The jog and the run from the pack `own`: the same library's clips fitted by its maker to this figure's own body
-    # (the figure was handed to it in its rest pose), and picked for their speed. The jog is recorded at 2,57 m/s and
-    # the run at 4,64: the stride is 3% and 10% shorter than recorded. Before, the jog came from a 1,94 m/s clip made
-    # 12% longer and the run from a 4,42 m/s sprint made 21% shorter, on another body: the knee landed 21 and 6 degrees
-    # more bent than recorded (now 3 and 1) and the planted foot slid 0,11 m/s (now 0,05 and 0,03).
-    Jog=dict(src=("own", "jog_forward"), legs="m_run_slow_01", speed=2.45, period=0.757, tuck=(9, 0.5), floor=True, even=True),
-    Run=dict(src=("own", "medium_run"), legs="m_run_neutral", speed=3.5, period=0.702, tuck=(9, 0.5), floor=True, even=True),
+    Jog=dict(src=("people", dict(man="m_run_neutral_01", woman=("f_run_slow_01", "f_run_neutral_02", 0.6))), speed=2.45, period=0.757, floor=True, fingers="EASY"),
+    Run=dict(src=("people", dict(man=("m_run_neutral_01", "m_run_fast_01", 0.35), woman=("f_run_neutral_02", "f_run_fast_01", 0.35))), speed=3.5, period=0.702, floor=True, fingers="EASY"),
     Run_Shoot=dict(src=("rifle", "run_forward"), speed=3.5, period=0.62, lean=0.3, stance=GUN, even=True),
     # The backward run from the pack `run`: the library's run backwards fitted to this figure (recorded at 2,74 m/s, a
     # stride of 1,46 m in 0,53 s; the game's backward sprint is 2,45), at its recorded stride. Before, the rifle pack's
@@ -571,7 +565,17 @@ CAPTURED = dict(
     # 0,12 m/s in it (now 0,03).
     Run_Back=dict(src=("run", "back_st100_sp50_o50"), speed=2.6, period=0.56, arms=False, lean=0.3, stance=GUN, even=True),
     # Standing: `still`, nothing covered; `keys`: so many moments of it, evenly spread (it moves slowly).
-    Idle_Neutral=dict(src=("male", "idle"), still=True, keys=100),
+    Idle_Neutral=dict(src=("people", dict(man="m_idle_neutral_01", woman="f_idle_neutral_02")), still=True, keys=90),
+    # What someone who stands a while does now and then; each begins and ends as the stand does (swat.ts plays one, then goes
+    # on standing): a look over the shoulder, the hair or the shoulder put right, the arms shaken loose, a hand to the face.
+    Idle_A=dict(src=("people", dict(man="m_idle_look_around_01", woman="f_idle_look_around_01")), still=True, keys=46),
+    Idle_B=dict(src=("people", dict(man="m_idle_shake_arms_01", woman="f_idle_shake_arms_01")), still=True, keys=46),
+    Idle_C=dict(src=("people", dict(man="m_idle_dust_01", woman="f_idle_touch_hair_01")), still=True, keys=52),
+    Idle_D=dict(src=("people", dict(man="m_idle_touch_face_01", woman="f_idle_move_01")), still=True, keys=56),
+    # The back under every pose that isn't on their feet: on a saddle, in a car, on a bench, a ladder, a rope, in the water. Those
+    # were fitted to this stand (the pack `male`): upright and even. On the living one above, its weight on one leg, a quad's
+    # second rider was 3 cm short of the rail and nodded at 14 m/s as the back gave way (net/barReach.ts).
+    Idle_Seat=dict(src=("male", "idle"), still=True, keys=100),
     # Crouching (the game's own was the hips let down over the walk: a deep squat, the arms hanging): down on one knee
     # standing still (the pack `rifle`), and the low walk ahead and back from the pack `side`: the library's crouched walk
     # set near its slowest (ahead recorded at 0,59 m/s, a stride of 1,26 m in 2,13 s; backwards 0,67 m/s, 1,12 m in
@@ -579,16 +583,19 @@ CAPTURED = dict(
     # recorded one stepped 11 and 20% further than the other). Before, the rifle pack's 2 m strides were made 60% shorter:
     # a shuffle, the knees together. `low`: the pelvis as recorded, that much lower, both at one height (the head comes
     # where the game's own crouch had it, 37 cm under standing). `bob`: its rise and fall 60% of the recorded one. `hands`:
-    # the arms without a gun, held ahead over the knees (swing, out, bend in degrees) instead of the pack's rifle.
+    # the arms without a gun, held ahead over the knees (swing, out, bend in degrees) instead of the pack's rifle. `plumb`: how
+    # much of what the trunk hangs to one side over the whole stride is taken out (as recorded 7 and 12 degrees to the right,
+    # over the rifle's stock: from behind, someone creeping along crooked).
     Crouch_Idle=dict(src=("rifle", "idle_crouching"), still=True, keys=32, arms=False, hands=(26, 8, 78), low=-0.045, lean=0.6, stance=GUN, eyes=5),  # 4,5 cm up: the knee on the ground, not in it
-    Crouch_Walk=dict(src=("side", "cfwd_st0_sp7_o50"), speed=0.63, period=2.0, arms=False, hands=(-2, 10, 88), low=0.07, lean=0.55, bob=0.6, stance=GUN, eyes=5, even=True),
-    Crouch_Back=dict(src=("side", "cback_st0_sp10_o50"), speed=0.63, period=1.78, arms=False, hands=(-2, 10, 88), low=0.15, lean=0.55, bob=0.6, stance=GUN, eyes=5, even=True),
+    Crouch_Walk=dict(src=("side", "cfwd_st0_sp7_o50"), speed=0.63, period=2.0, arms=False, hands=(-2, 10, 88), low=0.07, lean=0.55, bob=0.6, plumb=0.85, stance=GUN, eyes=5, even=True),
+    Crouch_Back=dict(src=("side", "cback_st0_sp10_o50"), speed=0.63, period=1.78, arms=False, hands=(-2, 10, 88), low=0.15, lean=0.55, bob=0.6, plumb=0.85, stance=GUN, eyes=5, even=True),
 )
 # Backwards a figure without a gun turns and walks forward (swat.ts), so those gaits show with a gun up: from recordings
 # with a rifle held (the packs `rifle` and `side`), the same stance ahead and back.
 # Sideways had recordings of its own until 25 Dec 2026 (strafes, one foot crossing behind the other): their shins went
 # through each other and one step was longer than the next. Now the legs walk (web/src/net/gait.ts, Facing).
 # A hand at rest: the fingers a little bent (degrees per bone), the thumb beside the first finger.
+EASY = dict(Index=(30, 70, 98), Middle=(36, 80, 110), Ring=(41, 86, 116), Pinky=(45, 90, 118), Thumb=((0.72, -0.4, 0.55), (0.88, -0.05, 0.46), (0.93, 0.1, 0.36)))  # running
 LOOSE = dict(Index=(20, 52, 74), Middle=(26, 62, 86), Ring=(31, 68, 94), Pinky=(35, 72, 98), Thumb=((0.78, -0.42, 0.46), (0.9, -0.12, 0.42), (0.93, 0.08, 0.36)))
 SPINE = dict(Body="Hips", Hips="Hips", Abdomen="Spine", Torso="Spine1", Chest="Spine2", Neck="Neck", Head="Head")
 ARM = dict(Shoulder="Shoulder", UpperArm="Arm", LowerArm="ForeArm", Wrist="Hand")
@@ -651,10 +658,17 @@ class Capture:
         if still:
             k0 = 0
         self.Q, self.R = np.roll(Q, -k0, 0), np.roll(R[:N], -k0, 0)
+        # Where in the stride the right foot lands (0..1), the same way.
+        f = self.Q[:, self.i["RightFoot"]]
+        over = np.linalg.norm(np.roll(f, -1, 0) - f + step, axis=1)
+        down = (over < 0.45 * np.linalg.norm(step)) & (f[:, 1] < f[:, 1].min() + 0.06)
+        starts = [k for k in range(N) if down[k] and not down[k - 1]]
+        self.half = max(starts, key=lambda k: next((j for j in range(N) if not down[(k + j) % N]), N)) / N if starts and not still else 0.5
         self.v, self.T, self.N = step * FPS, N / FPS, N
         ahead = {b: R[:N, self.i[b]] @ Z for b in ("Hips", "Spine2")}  # how far the pelvis and the chest stand turned, over the stride
         self.yaw = {b: math.degrees(math.atan2(a[:, 0].mean(), a[:, 2].mean())) for b, a in ahead.items()}
         r, i = self.rest, self.i
+        self.sides = {}  # what each bone of the trunk hangs to one side over the stride (captured: `plumb`)
         self.leg = {s: float(np.linalg.norm(r[i[n + "UpLeg"]] - r[i[n + "Leg"]]) + np.linalg.norm(r[i[n + "Leg"]] - r[i[n + "Foot"]])) for s, n in SIDE.items()}
 
     def at(self, k, b):
@@ -668,6 +682,11 @@ class Capture:
         k = math.floor(u)
         a = self.turn(k, b)
         return part(self.turn(k + 1, b) @ a.T, u - k) @ a
+
+    def put(self, u, b):
+        """A joint's place at a moment `u` that need not be a frame."""
+        k = math.floor(u)
+        return self.at(k, b) * (1 - u + k) + self.at(k + 1, b) * (u - k)
 
     def even(self):
         """Left and right alike: every moment halfway to its mirror image half a stride on."""
@@ -687,33 +706,107 @@ class Capture:
         return self
 
 
-def rocketbox(d, clip):
-    """A Rocketbox recording's pelvis and legs as the other packs have them: y up, each bone's turn from standing straight,
-    and where the joints are then (`rest_P`, the legs' own lengths over a foot flat on the ground)."""
-    C = np.array([[1.0, 0, 0], [0, 0, 1], [0, -1, 0]])  # (Blender's axes, facing -y)
+# How the bones of a Rocketbox recording lie (x along the bone, y) in someone who stands straight with the arms out, the palms
+# down (z up, facing -y; as in tools/recorded.py), and what the other packs call them.
+def lies(x, y):
+    return np.stack([np.array(x, float), np.array(y, float), np.cross(x, y)], 1)
+
+
+TURNED = np.array([[1.0, 0, 0], [0, 0, 1], [0, -1, 0]])  # from Blender's axes to ours
+SPINAL = ("Spine", "Spine1", "Spine2", "Neck", "Head")
+PEOPLE = {"Pelvis": ("Hips", lies((0, 0, 1), (0, -1, 0)))}
+PEOPLE.update({b: (b, lies((0, 0, 1), (0, -1, 0))) for b in SPINAL})
+for _s, _out in (("L", (1, 0, 0)), ("R", (-1, 0, 0))):
+    PEOPLE.update({f"{_s} {b}": (SIDE[_s] + n, lies(x, y)) for b, n, x, y in (
+        ("Clavicle", "Shoulder", _out, (0, 1, 0)), ("UpperArm", "Arm", _out, (0, 1, 0)), ("Forearm", "ForeArm", _out, (0, 1, 0)), ("Hand", "Hand", _out, (0, 0, -1)),
+        ("Thigh", "UpLeg", (0, 0, -1), (0, -1, 0)), ("Calf", "Leg", (0, 0, -1), (0, -1, 0)), ("Foot", "Foot", (0, 0, -1), (0, -1, 0)), ("Toe0", "ToeBase", (0, -1, 0), (0, 0, 1)))})
+DRAWN = 0.8  # who runs draws the shoulders up, in a jumper a shrug: so much of what they are off the stand all the way round goes off again
+
+
+def nearest(m):
+    """The turn nearest to a mean of turns."""
+    u, _, v = np.linalg.svd(m)
+    return u @ v
+
+
+def on_their_feet(P, at):
+    """The way of the root put back. The library took it out to a straight line at one speed, so in its walks and runs the hips
+    stand still sideways and the planted foot slides from under them. Someone's planted foot stands: how it slides is how the
+    body went over it, 2 to 5 cm from side to side and 1 to 9 ahead. In the air, where no foot tells, what lies between.
+    `P`: frames, joints, places (y up), a closed stride."""
+    N, pelvis = len(P) - 1, P[:, at["Pelvis"]]
+    way = float(np.linalg.norm((pelvis[-1] - pelvis[0]) * [1, 0, 1])) / N * FPS
+    sure, move = np.zeros(N), np.zeros((N, 3))
+    for s in "LR":
+        for b in ("Foot", "Toe0"):
+            q = P[:, at[f"{s} {b}"]]
+            v, low = (q[1:] - q[:-1]) * FPS, (q[1:, 1] + q[:-1, 1]) / 2
+            w = np.exp(-((low - low.min()) / 0.02) ** 2 - (np.linalg.norm(v * [1, 0, 1], axis=1) / (0.45 * way)) ** 2)
+            sure, move = sure + w, move + v * w[:, None]
+    move /= np.maximum(sure, 1e-9)[:, None]
+    k = np.flatnonzero(sure > 0.15)
+    for c in (0, 2):
+        move[:, c] = np.interp(np.arange(N), np.concatenate([k - N, k, k + N]), np.tile(move[k, c], 3))
+    off = -np.cumsum((move - move.mean(0)) * [1, 0, 1], 0) / FPS  # as much one way as the other over a stride
+    off = np.roll(off, 1, 0)
+    off = (np.roll(off, 1, 0) + 2 * off + np.roll(off, -1, 0)) / 4
+    off -= off.mean(0)
+    return P + np.concatenate([off, off[:1]])[:, None]
+
+
+def people(d, clip):
+    """A Rocketbox recording, the whole person, as the other packs have theirs: y up, each bone's turn from standing straight
+    with the arms out, and where the joints are then (`rest_P`: the legs' own lengths over a foot flat on the ground). The back,
+    the neck and the shoulders are turned from how that person holds them standing at ease, which is how our figures do."""
     at = {str(b): k for k, b in enumerate(d["bones"])}
-
-    def lies(x, y):
-        return np.stack([x, y, np.cross(x, y)], 1)
-
-    down, ahead, up = np.array([0, 0, -1.0]), np.array([0, -1.0, 0]), np.array([0, 0, 1.0])
-    # How the recording's bones lie in someone who stands straight (as in tools/recorded.py); a flat foot is pitched up 1 degree.
-    stands = dict(Pelvis=lies(up, ahead), Spine2=lies(up, ahead), Thigh=lies(down, ahead), Calf=lies(down, ahead), Foot=lies(down, ahead), Toe0=lies(ahead, up))
-    names = [("Hips", "Pelvis"), ("Spine2", "Spine2")] + [(SIDE[s] + n, f"{s} {b}") for s in "LR" for n, b in (("UpLeg", "Thigh"), ("Leg", "Calf"), ("Foot", "Foot"), ("ToeBase", "Toe0"))]
-    P, R = d["P_" + clip].astype(float) @ C.T, d["R_" + clip].astype(float)
-    turns = np.stack([C @ R[:, at[b]] @ stands[b.split()[-1]].T @ C.T for _, b in names], 1)
-    for j, (n, _) in enumerate(names):
-        if n.endswith(("Foot", "ToeBase")):
-            turns[:, j] = turns[:, j] @ rx(1)
+    ours = lambda R, b: TURNED @ R @ PEOPLE[b][1].T @ TURNED.T
+    P, R = d["P_" + clip].astype(float) @ TURNED.T, d["R_" + clip].astype(float)
+    if np.linalg.norm((P[-1, at["Pelvis"]] - P[0, at["Pelvis"]]) * [1, 0, 1]) > 0.4:
+        P = on_their_feet(P, at)
+    ease = d[f"R_{clip[0]}_idle_neutral_01"].astype(float).mean(0)
+    turn = {b: np.stack([ours(r, b) for r in R[:, at[b]]]) for b in PEOPLE}
+    chest = turn["Spine2"]
+    for b in SPINAL:
+        up = ease[at[b]][:, 0]
+        turn[b] = turn[b] @ rx(-math.degrees(math.atan2(-up[1], up[2])))
+    for s in "LR":
+        b = f"{s} Clavicle"
+        hung = nearest(ours(ease[at["Spine2"]], "Spine2").T @ ours(ease[at[b]], b))
+        on = np.stack([c.T @ t @ hung.T for c, t in zip(chest, turn[b])])
+        mean = nearest(on.mean(0))
+        turn[b] = np.stack([c @ part(mean, 1 - DRAWN) @ mean.T @ o for c, o in zip(turn["Spine2"], on)])
+        for b in (f"{s} Foot", f"{s} Toe0"):
+            turn[b] = turn[b] @ rx(1)  # a flat foot is pitched up 1 degree in them
     far = lambda a, b: float(np.linalg.norm(P[:, at[a]] - P[:, at[b]], axis=1).mean())
-    rest, ankle = {}, 0.106
+    rest, ankle = {n: (0.0, 1.0, 0.0) for n, _ in PEOPLE.values()}, 0.106
     for s, g in (("L", 1), ("R", -1)):
         n, x = SIDE[s], g * far("L Thigh", "R Thigh") / 2
         knee = ankle + far(f"{s} Calf", f"{s} Foot")
         rest.update({n + "Foot": (x, ankle, 0), n + "ToeBase": (x, 0.007, 0.137), n + "Leg": (x, knee, 0), n + "UpLeg": (x, knee + far(f"{s} Thigh", f"{s} Calf"), 0)})
-    hips = rest["LeftUpLeg"][1] + float((P[:, at["Pelvis"], 1] - (P[:, at["L Thigh"], 1] + P[:, at["R Thigh"], 1]) / 2).mean())
-    rest.update(Hips=(0, hips, 0), Spine2=(0, hips + 0.4, 0))
-    return {"bones": [n for n, _ in names], "rest_P": np.array([rest[n] for n, _ in names]), "P_" + clip: P[:, [at[b] for _, b in names]], "R_" + clip: turns}
+    rest["Hips"] = (0, rest["LeftUpLeg"][1] + float((P[:, at["Pelvis"], 1] - (P[:, at["L Thigh"], 1] + P[:, at["R Thigh"], 1]) / 2).mean()), 0)
+    names = [n for n, _ in PEOPLE.values()]
+    return {"bones": names, "rest_P": np.array([rest[n] for n in names]), "P_" + clip: P[:, [at[b] for b in PEOPLE]], "R_" + clip: np.stack([turn[b] for b in PEOPLE], 1)}
+
+
+class Mixed(Capture):
+    """Between two strides of one person: `w` of the way from `a` to `b`, moment by moment, each foot's landing on the other's."""
+
+    def __init__(self, a, b, w):
+        self.__dict__.update(a.__dict__)
+        self.N = N = int(round(a.N * (1 - w) + b.N * w))
+        self.half = a.half * (1 - w) + b.half * w
+        self.T, self.v = N / FPS, (a.v * a.T * (1 - w) + b.v * b.T * w) / (N / FPS)
+
+        def when(c, t):
+            return (t / self.half * c.half if t < self.half else c.half + (t - self.half) / (1 - self.half) * (1 - c.half)) * c.N
+
+        self.Q, self.R = np.zeros((N, len(a.i), 3)), np.zeros((N, len(a.i), 3, 3))
+        for k in range(N):
+            u, v = when(a, k / N), when(b, k / N)
+            for n, j in self.i.items():
+                self.Q[k, j] = a.put(u, n) * (1 - w) + b.put(v, n) * w
+                r = a.between(u, n)
+                self.R[k, j] = part(b.between(v, n) @ r.T, w) @ r
 
 
 class Joined(Capture):
@@ -783,9 +876,19 @@ def captured(rig, cap, k, c, g, rise=0.0):
     # `stance`: the pelvis and the chest turned to stand as that says over the stride, the back between them its share.
     lo, hi = (c["stance"][0] - cap.yaw["Hips"], c["stance"][1] - cap.yaw["Spine2"]) if "stance" in c else (0.0, 0.0)
     round_ = dict(Body=lo, Hips=lo, Abdomen=lo + 0.4 * (hi - lo), Torso=lo + 0.75 * (hi - lo), Chest=hi, Neck=0.0, Head=0.0)
-    p.D["Body"] = ry(round_["Body"]) @ upright(cap.turn(k, "Hips"), lean)
+    def back(b, src):
+        """A bone of the trunk as recorded; with `plumb`, what it hangs to one side over the whole stride taken out."""
+        q = lambda j: ry(round_[b]) @ upright(cap.turn(j, src), lean)
+        if "plumb" not in c:
+            return q(k)
+        if (b, c["plumb"]) not in cap.sides:
+            up = sum((q(j)[:, 1] for j in range(cap.N)), np.zeros(3))
+            cap.sides[(b, c["plumb"])] = math.degrees(math.atan2(up[0], up[1])) * c["plumb"]
+        return rz(cap.sides[(b, c["plumb"])]) @ q(k)
+
+    p.D["Body"] = back("Body", "Hips")
     for b in ("Hips", "Abdomen", "Torso", "Chest", "Neck", "Head"):
-        p.set(b, ry(round_[b]) @ upright(cap.turn(k, SPINE[b]), lean) @ rig.straight(b))
+        p.set(b, back(b, SPINE[b]) @ rig.straight(b))
     chest, legs = p.D["Chest"], {}
     for s in "LR":
         side = SIDE[s]
@@ -891,18 +994,24 @@ def recorded(rig):
     out, packs = {}, {}
     for n, c in CAPTURED.items():
         pack, clip = c["src"]
-        path = os.path.join(MOCAP, pack + ".npz")
+        path = ROCKETBOX if pack == "people" else os.path.join(MOCAP, pack + ".npz")
         if not os.path.exists(path):
             continue
         packs.setdefault(pack, np.load(path))
         g = GAITS.get(n, GAITS["Walk"])
-        cap = up = Capture(packs[pack], clip, c.get("still", False), c.get("cut"), c.get("floor", False) and "legs" not in c)
+        if pack == "people":
+            clip = clip[rig.body]
+            one = clip if isinstance(clip, tuple) else (clip,)
+            two = [Capture(people(packs[pack], x), x, c.get("still", False), floor=c.get("floor", False)) for x in one[:2]]
+            cap = up = Mixed(*two, one[2]) if len(two) > 1 else two[0]
+        else:
+            cap = up = Capture(packs[pack], clip, c.get("still", False), c.get("cut"), c.get("floor", False) and "legs" not in c)
         if "legs" in c:
             if not os.path.exists(ROCKETBOX):
                 print(f"  {n:10s} not made: {ROCKETBOX} is not on this machine (tools/recorded.py)")
                 continue
             packs.setdefault(ROCKETBOX, np.load(ROCKETBOX))
-            cap = Capture(rocketbox(packs[ROCKETBOX], c["legs"]), c["legs"], floor=c.get("floor", False), back=c.get("back", False))
+            cap = Capture(people(packs[ROCKETBOX], c["legs"]), c["legs"], floor=c.get("floor", False), back=c.get("back", False))
         elif c.get("even"):
             cap = Capture(packs[pack], clip, cut=c.get("cut"), floor=c.get("floor", False))
         if c.get("even"):
@@ -953,12 +1062,13 @@ def movements(rig, old):
     clips.update(airborne(rig))
     # The hands at rest in every gait and standing (a gun in them is the game's own grip): not held flat and spread.
     seen = set()
-    for T, ps in clips.values():
+    for n, (T, ps) in clips.items():
+        fingers = globals()[CAPTURED.get(n, {}).get("fingers", "LOOSE")]
         for p in ps:
             if id(p) not in seen:
                 seen.add(id(p))
                 for s in "LR":
-                    close_hand(rig, p, s, LOOSE)
+                    close_hand(rig, p, s, fingers)
     base = old.clip("Idle_Neutral")[0]["Body"][0]
     for n in ("Death", "HitRecieve"):
         ps = [old_moment(rig, q, base) for q in old.clip(n)]

@@ -1,34 +1,11 @@
 /**
- * The body on the run and hands with nothing in them (24 Dec 2026). What the recorded strides lack, measured over whole
- * strides against how people run: at a jog the trunk was 19 degrees over (5 to 8 is how one jogs), at a sprint 20 (10 to
- * 15), all of the back with it (7 and 27 degrees where standing it is -11 and 9), the neck 40 ahead and the eyes 9 down:
- * an old man's shuffle. (Part of that was our body's own stoop, counted twice in every clip: since 25 Dec 2026 the clips
- * have it once, tools/player_rig.py. What is left here is the recorded runner's.) The elbows went as straight as 33
- * degrees, the heel came no higher at a sprint than at a jog, and every finger was straight but for 26 degrees at the
- * knuckles, in every gait: hands like paddles.
+ * Hands with nothing in them, and a running fist beside a thigh (24 Dec 2026). Until 28 Dec 2026 this also took the back up on
+ * the run, held the elbows about square and lifted the heels at a sprint, against the faults of the strides of then; the
+ * strides are whole recorded people now (tools/player_rig.py), who do all that as people do.
  *
  * Plain numbers and no three.js, so it has a test of its own; net/swat.ts turns the bones by them, weighed by how much of
  * the jog and of the sprint shows. Everyone sees the same: it follows from the strides alone.
  */
-
-/** How far the bones of the lower back (Hips, Abdomen, Torso) come up from each stride's own stoop, and the chin down again after them (rad). */
-export const UPRIGHT = {
-  Jog: { back: [0.12, 0.08, 0.05], chin: 0.13 },
-  Run: { back: [0.08, 0.06, 0.06], chin: 0.12 },
-} as const;
-
-/** The elbows on the run: `about` degrees, and how much of their own swing round `mean` they `keep`; the wrists go `wrist` of the way to straight. */
-export const ELBOW = { about: 92, mean: 76, keep: 0.5, wrist: 0.5 } as const;
-/** How much further an elbow bends (rad), bent `flex` rad now. */
-export const elbowMore = (flex: number): number => ((ELBOW.about - ELBOW.mean * ELBOW.keep) * Math.PI) / 180 - (1 - ELBOW.keep) * flex;
-
-/** At a sprint the heel comes up behind: `most` m more, once the ankle is `from` m off the ground, all of it at `to`. */
-export const HEEL = { from: 0.18, to: 0.38, most: 0.1, shin: 0.43 } as const;
-/** How much higher the ankle goes (m), `h` m over where it stands. */
-export function heelMore(h: number): number {
-  const x = Math.min(1, Math.max(0, (h - HEEL.from) / (HEEL.to - HEEL.from)));
-  return HEEL.most * x * x * (3 - 2 * x);
-}
 
 /**
  * Empty hands, by how far a finger's three joints are bent (degrees: at the knuckle, in the middle, before the tip).
@@ -38,7 +15,7 @@ export function heelMore(h: number): number {
  * lies along the trigger and whose thumb stands off: on the run that was an open claw, and at the wheel a loose hook.
  * `ease`: how fast they change (1/s); past `far` m nobody sees it. (The people in everyday clothes have their last joint
  * some 10 degrees straighter than its bone.) `clear`: how much further out from the hips an arm hangs (rad; the man, the
- * woman): as the clips have it, the fingers were 4 to 5 cm inside the thigh. `play`: the half open hand, from the thumb on, that
+ * woman): with less the fingers come into the thigh (0.07 and 0.085 until 28 Dec 2026, when arms of another recording hung in it; the elbows stood off the body). `play`: the half open hand, from the thumb on, that
  * the games' curls count from (toys/held.ts; how far from the strides' flat hand to the fist round a gun): their fingertips are
  * set by it.
  */
@@ -46,7 +23,7 @@ export const HANDS = {
   rest: { Index: [30, 35, 20], Middle: [35, 38, 22], Ring: [39, 42, 24], Pinky: [43, 45, 26] },
   run: { Index: [62, 82, 42], Middle: [66, 84, 44], Ring: [69, 85, 45], Pinky: [72, 84, 45] },
   bar: { Index: [56, 84, 24], Middle: [65, 85, 27], Ring: [53, 80, 28], Pinky: [31, 69, 27] },
-  ease: 5, far: 30, clear: [0.07, 0.085], play: [0.15, 0.24, 0.32, 0.38, 0.42],
+  ease: 5, far: 30, clear: [0.02, 0.045], play: [0.15, 0.24, 0.32, 0.38, 0.42],
 };
 export type Finger = keyof typeof HANDS.rest;
 /**

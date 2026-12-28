@@ -1,36 +1,9 @@
 // node --test src/net/runPose.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bendOf, bent, ELBOW, elbowMore, HEEL, heelMore, offThigh, THIGH, thumbAt, UPRIGHT } from './runPose.ts';
+import { bendOf, bent, offThigh, THIGH, thumbAt } from './runPose.ts';
 
 const D = 180 / Math.PI;
-test('on the run the elbows stay about square, and still swing', () => {
-  const at = (deg) => deg + elbowMore(deg / D) * D;
-  const [low, high] = [at(33), at(117)]; // the straightest and the most bent of the sprint's clip
-  assert.ok(low > 65 && low < 80, `straightest ${low.toFixed(0)}`);
-  assert.ok(high > 100 && high < 120, `most bent ${high.toFixed(0)}`);
-  assert.ok(Math.abs(at(ELBOW.mean) - ELBOW.about) < 1e-6);
-  for (let d = 10; d < 140; d++) assert.ok(at(d + 1) > at(d), 'never the other way round');
-});
-
-test('the heel comes up behind only once it is off the ground, and not above the knee', () => {
-  assert.equal(heelMore(0), 0);
-  assert.equal(heelMore(HEEL.from), 0);
-  assert.ok(Math.abs(heelMore(0.45) - HEEL.most) < 1e-9);
-  let last = 0;
-  for (let h = 0; h < 0.6; h += 0.01) { assert.ok(heelMore(h) >= last); assert.ok(heelMore(h) - last < 0.012, 'no jump'); last = heelMore(h); }
-});
-
-test('the back comes up by what the strides stoop too much, the chin with less', () => {
-  const sum = (a) => a.reduce((x, y) => x + y, 0) * D;
-  // Measured on the man's clips: the upper back 21 (jog) and 24 (sprint) degrees over, 2 standing (the woman's 17, 20, -2).
-  for (const [stands, jogs, runs] of [[2, 21, 24], [-2, 17, 20]]) {
-    const jog = jogs - sum(UPRIGHT.Jog.back) - stands, run = runs - sum(UPRIGHT.Run.back) - stands;
-    assert.ok(jog > 0 && jog < 7 && run > 5 && run < 12, `${jog.toFixed(1)} ${run.toFixed(1)}`);
-  }
-  for (const s of Object.values(UPRIGHT)) assert.ok(s.chin < s.back.reduce((x, y) => x + y, 0));
-});
-
 test('fingers bend more towards the little finger, more on the run, never to a tight fist', () => {
   const order = ['Index', 'Middle', 'Ring', 'Pinky'];
   const all = (f, run) => [0, 1, 2].reduce((sum, j) => sum + bent(f, j, run), 0) * D;

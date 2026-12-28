@@ -52,6 +52,8 @@ export const STAIR = {
   going: 0.4,
   /** The hips so much lower (m) for each metre up or down per metre ahead, and more for each m/s over a walk: the legs reach the treads before and behind. */
   low: 0.1, lower: 0.05,
+  /** ... and this much (part) of the stride's own rise and fall: they climb, they don't bounce. */
+  bob: 0.45,
   /** A swinging foot is kicked up `flat` less where it goes half a metre up or down, and comes no nearer under the hips than `fold` m (eased over the last `soft`). */
   flat: 0.55, fold: 0.33, soft: 0.1,
   /** A foot leaves its tread as soon as its leg is `reach` m short of it, from this part of its time on the ground on. */

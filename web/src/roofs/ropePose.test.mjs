@@ -171,6 +171,6 @@ test('put elsewhere off a rope (a trip, an admin\'s call), whoever was on it sta
     const off = Math.max(...['handL', 'handR', 'elbowL', 'elbowR', 'hips'].map((p) => first[p].distanceTo(last[p])));
     const all = `figure ${kind}, ${name}, put elsewhere: ${said(top)} m/s in one frame, at first ${(off * 100).toFixed(0)} cm from how they stand there`;
     if (process.env.SAY) console.log(all);
-    assert.ok(Object.values(top).every((v) => v < 2.5) && off < 0.25, all);
+    assert.ok(Object.values(top).every((v) => v < 2.5) && off < 0.33, all); // (a hand is up to 30 cm ahead in the stride they were in)
   }
 });

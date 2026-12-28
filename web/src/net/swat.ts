@@ -18,11 +18,11 @@ import { FAR, PoseTurns } from './poseTurns';
 import { posing, quick, type Quick } from './quickBones';
 import { Pivot, PIVOT } from './pivot';
 import { Recoil } from './recoil';
-import { evenArms } from './armSwing';
 import { Hang, Heft, KILOS, Pulls } from './armWeight';
+import { Fidget, FIDGETS } from './fidget';
 import { CarryOver, comeRound } from './carryOver';
 import { Inertia } from './inertia';
-import { bendOf, bent, ELBOW, elbowMore, HANDS, HEEL, heelMore, offThigh, THIGH, thumbAt, UPRIGHT, wrapped, type Finger } from './runPose';
+import { bendOf, bent, HANDS, offThigh, THIGH, thumbAt, wrapped, type Finger } from './runPose';
 import { kickAt, type Kick } from './kickPose';
 import type { AtPlay, Holding, OnBench, OnSwing } from '../toys/held';
 import { SITS } from '../toys/swingArc';
@@ -322,7 +322,7 @@ const ASIDE = { gun: 0.55, shotgun: 0.85, neck: 0.5 };
  * stay level, as people's do.
  */
 const LEAN = { share: 0.4, bend: 0.13, curve: 5, pace: [1.2, 4.5], roll: 60, level: 0.75, path: 0.6, start: 0.012, surge: 0.13, spread: [0.4, 0.35, 0.25], spring: 110, damping: 0.55, head: 0.6, air: 0.03 };
-const FAR_ARMS = 60; // m: past this the run's elbows and wrists are left as the clips have them (net/runPose.ts)
+const FAR_ARMS = 60; // m: past this the hands, the arms' own weight and the thighs' room for them are left as the clips have them
 const TWIST = 1.05; // rad the upper body turns before the legs step round (standing)
 /** Looking round (Pose.look): the most the head, neck and chest turn together (rad), past where the head comes back to the front, and how fast (1/s). */
 const LOOK = { max: 1.3, behind: 2.1, ease: 6 };
@@ -507,8 +507,8 @@ const STROKE_LEG: readonly (readonly [number, number, number, number])[] = [
  */
 const FOOTING = { most: 0.5, ease: 18, ahead: 0.12, up: 2.5, rise: 0.25, keep: 0.3, fold: 0.22, knee: 0, stay: 0.03, settle: 0.6, behind: 0.15 };
 const MAX_TWIST = 1.4;
-/** How far short of straight a leg starts to stretch more slowly (m: `reach`'s `soft`; at 0.025 a walking foot stood up to 1.6 cm over the ground as the body passed over it) */
-const LEG_SOFT = 0.012;
+/** How far short of straight a leg starts to stretch more slowly (m: `reach`'s `soft`; at 0.025 a walking foot stood up to 1.6 cm over the ground as the body passed over it, and at 0.012 the leg they stand on, 173 degrees in the recording, was 167) */
+const LEG_SOFT = 0.005;
 /** The same for the arms on the gun (changing guns it goes down and out: an arm met its full stretch in one frame, 12 to 14 rad/s). */
 const ARM_SOFT = 0.03;
 /** The knee bends to the front of the line from the hip to the ankle: the point it bends towards at least this far (m) over that line, where the foot is ahead of the hip. */
@@ -767,7 +767,6 @@ export function bodyReady(i: number): Promise<boolean> {
   return (bodyLoads[i] ??= new GLTFLoader().loadAsync(`/models/${BODY_FILES[i]}.glb`).then(
   (gltf) => {
     const clips = new Map(gltf.animations.map((c) => [c.name, c]));
-    evenArms(clips, gltf.scene);
     // The hit reaction, played on top of whatever the body is doing (rotations only, so it doesn't slide).
     const hit = clips.get('HitRecieve');
     let flinch: THREE.AnimationClip | null = null;
@@ -1352,8 +1351,6 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     lag: new THREE.Vector3(), lagYaw: 0, fade: 0.1, toeLag: new THREE.Vector3(), toeFade: 0.1,
     /** CLEAR: how far it had to go as it was let go (its toes too), where its toes were drawn last, how much it is lifted now */
     gap: 0, toeGap: 0, wasX: NaN, wasZ: NaN, clear: 0,
-    /** How much further its heel is up behind at a sprint (m: net/runPose.ts) */
-    heel: 0,
     /** The ankle's height over the floor standing (m, from the model as it is made) */
     rest: 0,
     /** LOCK, moving: the ball of the foot held (where), how much (and as it was held anew), the toes' height standing and where the clips have them */
@@ -1573,6 +1570,11 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   }
   const idleArmed = action(CLIPS.armedIdle);
   const idleFree = action('Idle_Neutral');
+  const idleSeat = t.clips.has('Idle_Seat') ? action('Idle_Seat') : null; // the back in a seat, on a ladder, a rope, in the water: even and upright
+  // What they do now and then as they stand (net/fidget.ts): the clip goes by its own clock.
+  const fidgets = FIDGETS.filter((n) => t.clips.has(n)).map(action);
+  for (const a of fidgets) a.timeScale = 0;
+  const fidget = new Fidget(fidgets.map((a) => a.getClip().duration));
   // Crouching from recorded clips (down on one knee, a low walk); a model without them keeps the hips let down over the walk.
   const crouchClips = ['Crouch_Idle', 'Crouch_Walk', 'Crouch_Back'].every((n) => t.clips.has(n));
   const idleCrouch = crouchClips ? action('Crouch_Idle') : null;
@@ -2389,14 +2391,22 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         const at = now * (l.rise.length - 1);
         const i = Math.floor(at);
         const rise = l.rise[i] + (l.rise[Math.min(i + 1, l.rise.length - 1)] - l.rise[i]) * (at - i);
-        const bob = bobOf(running, longer, stride / Math.max(0.1, pace) / T);
+        const bob = bobOf(running, longer, stride / Math.max(0.1, pace) / T) * (1 - (1 - STAIR.bob) * stairW);
         hipsUp += l.w * go * lockW * (rise * (bob - 1) + (running ? BOB.run : BOB.walk) * l.stride * l.stride * (1 - longer * longer));
       }
       const still = (1 - go) * (1 - deathW);
       legLow = Math.max(lowW, legLow - dt / LOW_LEGS);
       const relaxed = armedW * Math.max((held ?? p.weapon) === 'pistol' ? smooth(0, 1, legLow) : 0, swapT < 1 ? Math.sin(Math.PI * swapT) ** 2 : 0); // ONE_HAND, SWAP: the free arm hangs
       weigh(idleArmed, still * (armedW - relaxed) * (1 - duck));
-      weigh(idleFree, still * (1 - armedW + relaxed) * (1 - duck));
+      const atEase = still * (1 - armedW + relaxed) * (1 - duck);
+      fidget.step(dt, idleW > 0.7 && armedW < 0.01 && Math.abs(p.look?.yaw ?? 0) < 0.5 && !noticing && !p.hold && p.far < 40);
+      const placed = !idleSeat ? 0 : riding ? 1 : Math.max(flyW, swimW, ladW, sitW, playW);
+      weigh(idleFree, atEase * (1 - fidget.w) * (1 - placed));
+      if (idleSeat) weigh(idleSeat, atEase * placed);
+      for (let i = 0; i < fidgets.length; i++) {
+        weigh(fidgets[i], i === fidget.which ? atEase * fidget.w * (1 - placed) : 0);
+        if (i === fidget.which) fidgets[i].time = fidget.at;
+      }
       if (idleCrouch) weigh(idleCrouch, still * duck); // down on one knee
       weigh(death, deathW);
       if (airUp && airDown) {
@@ -2438,19 +2448,11 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       armAx.copy(UP).multiplyScalar(Math.cos(reachOut)).addScaledVector(fwd, Math.sin(reachOut));
       armFr.copy(fwd).multiplyScalar(Math.cos(reachOut)).addScaledVector(UP, -Math.sin(reachOut));
       // LEAN ahead or back: the spine's lower half bends over the hips, each bone its share (about the legs' right).
-      // On the run: up out of the clips' stoop, the chin level (net/runPose.ts).
       const jogs = loco.get('Jog')!.w * go * (1 - airW * (1 - armedW));
       const runs = loco.get('Run')!.w * go * (1 - airW * (1 - armedW));
-      if (Math.abs(surge) > 1e-3 || jogs + runs > 1e-3) {
-        for (let i = 0; i < leanBones.length; i++) {
-          const b = leanBones[i];
-          q.setFromAxisAngle(right, UPRIGHT.Jog.back[i] * jogs + UPRIGHT.Run.back[i] * runs - surge * LEAN.spread[i]); // minus: over the toes
-          b.getWorldQuaternion(_p);
-          b.quaternion.multiply(_r.copy(_p).invert().multiply(q).multiply(_p));
-          b.updateMatrixWorld(true);
-        }
-        rotateWorld(neck, right, surge * LEAN.head - UPRIGHT.Run.chin * runs); // at a sprint the neck leans with the trunk
-        rotateWorld(head, right, -UPRIGHT.Jog.chin * jogs);
+      if (Math.abs(surge) > 1e-3) {
+        for (let i = 0; i < leanBones.length; i++) rotateWorld(leanBones[i], right, -surge * LEAN.spread[i]), leanBones[i].updateMatrixWorld(true); // minus: over the toes
+        rotateWorld(neck, right, surge * LEAN.head);
       }
       if (Math.abs(bank) > 1e-3) rotateWorld(neck, fwd, bank * LEAN.level); // the eyes level in a bend
 
@@ -2845,7 +2847,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         const ride = riding ? 1 : 0;
         const bob = flyW * Math.sin(clock * 1.7) * 0.04;
         // IDLE: the weight from one leg to the other, the hips a little lower over the one that takes it.
-        const sway = idleW > 0.01 && lockW > 0.5 ? Math.sin((Math.PI * 2 * clock) / IDLE.period + idleSeed) * IDLE.sway * idleW : 0;
+        const sway = idleW > 0.01 && lockW > 0.5 ? Math.sin((Math.PI * 2 * clock) / IDLE.period + idleSeed) * IDLE.sway * idleW * armedW : 0; // (without a gun the recorded stand has a sway of its own)
         if (Math.abs(drop) > 1e-3 || bob !== 0 || sway !== 0) {
           worldPos(hips, v);
           v.y -= drop - bob + Math.abs(sway) * 0.3;
@@ -3185,9 +3187,6 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
               l.clear += (Math.max(0, want) - l.clear) * k(want > l.clear ? CLEAR.up : CLEAR.down);
               if (l.clear > 1e-4) l.target.y += l.clear * lockW * live;
             }
-            // At a sprint the heel comes up higher behind (net/runPose.ts), the foot turning with the shin.
-            l.heel = runs > 0.01 && !pivot.on ? heelMore(l.target.y - floorY - l.off - l.rest) * runs * live : 0;
-            l.target.y += l.heel;
             const give = jolt.knee(l.sign < 0) * live; // hit in that leg: it gives
             if (give > 1e-3) l.target.addScaledVector(UP, 0.12 * give).addScaledVector(fwd, -0.16 * give);
             if (swimW > 0.005) {
@@ -3322,7 +3321,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
             const heel = l.sign > 0 ? 0.6 * kneel : 0;
             // Pushing off, the toes stay on the ground as the heel comes up over them; coming down they touch it first, never go in.
             const room = Math.asin(Math.max(0, Math.min(1, (l.target.y - floorY + p.air - l.rest) / l.ball)));
-            const hang = -(heel + l.point + Math.min(room, Math.max(l.push * AIR.toes, airW * (l.sign < 0 ? 0.25 : 0.7))) + swimW * 0.8 + (playOf?.hang ?? 0) * playW * 0.8 + l.heel / HEEL.shin); // swimming or hanging by the hands, the toes pointed
+            const hang = -(heel + l.point + Math.min(room, Math.max(l.push * AIR.toes, airW * (l.sign < 0 ? 0.25 : 0.7))) + swimW * 0.8 + (playOf?.hang ?? 0) * playW * 0.8); // swimming or hanging by the hands, the toes pointed
             if (hang < -1e-3) {
               rotateWorld(l.foot, footRight, hang);
               l.foot.updateMatrixWorld(true);
@@ -3541,22 +3540,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         if (turn > 1e-3) rotateWorld(arm.upper, v.copy(right).multiplyScalar(along / turn).addScaledVector(fwd, (way * out) / turn), turn), arm.upper.updateMatrixWorld(true);
       }
       if (armRun > 0.01 && p.far < FAR_ARMS) {
-        // On the run the elbows about square, the wrists nearly straight.
         for (let i = 0; i < 2; i++) {
           const arm = i ? arms.l : arms.r, knuckle = knuckles[i], finger = curled[i], leg = legs[1 - i];
-          const e = worldPos(arm.lower, swimA);
-          v.copy(e).sub(worldPos(arm.upper, swimT)).normalize();
-          swimT.copy(worldPos(arm.wrist, swimB)).sub(e).normalize();
-          const flex = Math.acos(Math.max(-1, Math.min(1, v.dot(swimT))));
-          if (flex > 0.2) rotateWorld(arm.lower, v.cross(swimT).normalize(), elbowMore(flex) * armRun);
           if (!knuckle) continue;
-          arm.lower.updateMatrixWorld(true);
-          worldPos(arm.wrist, swimB);
-          swimT.copy(swimB).sub(worldPos(arm.lower, swimA)).normalize();
-          v.copy(worldPos(knuckle, swimA)).sub(swimB).normalize();
-          const off = Math.acos(Math.max(-1, Math.min(1, v.dot(swimT))));
-          if (off > 0.05) rotateWorld(arm.wrist, v.cross(swimT).normalize(), off * ELBOW.wrist * armRun);
-          arm.wrist.updateMatrixWorld(true);
           // The fist over and round the thigh that comes up beside it (not down over both knees: HARD_LAND).
           const hip = worldPos(leg.upper, swimT), fist = worldPos(arm.wrist, swimB).lerp(worldPos(knuckle, swimA), 0.6);
           if (finger) fist.lerp(worldPos(finger, swimA), 0.5);
@@ -4052,6 +4038,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       target.copy(gunAt).add(gripOffsets[0]);
       pole.copy(shoulder).addScaledVector(UP, -0.5).addScaledVector(across > 0.001 ? flatSide : side, 0.35).addScaledVector(across > 0.001 ? flatFwd : barrel, -0.2);
       if (across > 0.001) pole.lerp(v2.copy(shoulder).addScaledVector(flatSide, PORT.elbow[0]).addScaledVector(UP, PORT.elbow[1]).addScaledVector(flatFwd, PORT.elbow[2]), across);
+      if (one > 0.001) pole.lerp(worldPos(arms.r.lower, v2), one); // ONE_HAND: the elbow where the clip has it too (held out it stood off 45 to 64 degrees, their left one 20)
       reach(arms.r.upper, arms.r.lower, arms.r.wrist, target, pole, ARM_SOFT);
       alignHand(arms.r.wrist, gripFrame, anchors.right.turn);
       // On a horse the left hand has the reins while the right one holds the gun (a pistol always; MOUNT_GUN).
