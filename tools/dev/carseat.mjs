@@ -1,5 +1,5 @@
 // The view from behind the wheel (web/src/world/carCockpit.ts) on a running dev server: V in both Teslas and in a parked
-// hatchback, estate and van, alone, with pictures ahead, down at the wheel, to the sides and up, and what was fitted in each.
+// hatchback, estate and van, alone, with pictures ahead, down at the wheel, to the sides and up, and whether its cabin was there.
 //   node tools/dev/carseat.mjs --url http://localhost:5321/ --port 9731 --out <folder> [--which teslas|street|all] [--quality high]
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -21,7 +21,7 @@ try {
   await ev(`briel.three.holdQuality?.(true); briel.three.weather.setSolo('sunny')`);
   const views = async (n) => {
     await key('KeyV'); await b.sleep(900);
-    console.log(n, await ev(`(()=>{const k=briel.cockpit;const c=briel.currentCar();return JSON.stringify({model:c.spec.model,on:k.on,inside:c.inside,fitted:k.fitted.length,wheel:k.fitted.filter(f=>f.split).map(f=>f.obj.userData.part+':'+f.split.turn.length/3),dash:!!k.dash,lines:k.lines.length})})()`));
+    console.log(n, await ev(`(()=>{const k=briel.cockpit;const c=briel.currentCar();return JSON.stringify({model:c.spec.model,on:k.on,inside:c.inside,sat:k.sat})})()`));
     await set(`${n}_ahead`, 0, 0); await set(`${n}_down`, 0, -0.45); await set(`${n}_side`, 1.2, 0); await set(`${n}_right`, -0.9, -0.1); await set(`${n}_up`, 0, 0.6);
     await key('KeyV'); await b.sleep(500); await shot(`${n}_back`);
     await ev(`briel.getOut?.()`); await b.sleep(1500);

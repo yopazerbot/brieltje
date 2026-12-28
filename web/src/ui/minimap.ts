@@ -271,6 +271,29 @@ export class Minimap {
     this.now = { feet, blips, shapes, portals, waypoint, route, indoors };
   }
 
+  /** The ground round (x, z) and the way to go, for a screen in a car (world/carScreens.ts): `scale` pixels a metre, `yaw` up, you a third up from its foot. False: no map here yet. */
+  chart(g: CanvasRenderingContext2D, w: number, h: number, x: number, z: number, yaw: number, scale: number): boolean {
+    const ground = this.piece;
+    if (!ground) return false;
+    g.fillStyle = BEYOND;
+    g.fillRect(0, 0, w, h);
+    g.save();
+    g.translate(w / 2, h * 0.68);
+    g.rotate(yaw);
+    g.drawImage(ground.image, (ground.x - x - ground.half) * scale, (ground.z - z - ground.half) * scale, ground.half * 2 * scale, ground.half * 2 * scale);
+    const { waypoint, route } = this.now ?? {};
+    if (waypoint && route && route.line.length > 1) {
+      g.beginPath();
+      route.line.forEach(([rx, rz], i) => (i ? g.lineTo : g.moveTo).call(g, (rx - x) * scale, (rz - z) * scale));
+      g.lineJoin = g.lineCap = 'round';
+      g.strokeStyle = '#4aa3ff';
+      g.lineWidth = 9;
+      g.stroke();
+    }
+    g.restore();
+    return true;
+  }
+
   /** The map as you stand at (x, y, z) and look (`yaw`: the view's heading, ui/viewHeading.ts) in this frame. */
   draw(x: number, y: number, z: number, yaw: number): void {
     if (!this.now || this.canvas.classList.contains('hidden')) return;

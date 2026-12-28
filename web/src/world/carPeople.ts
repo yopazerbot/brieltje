@@ -24,15 +24,19 @@ export interface Cabin {
   lap: { up: number; ahead: number };
   /** m from the car's middle to each seat's, when not SEAT_X */
   x?: number;
+  /** The driver's seat while you look out of the car with your own eyes: closer to the wheel, so the hands are on it */
+  close?: { y: number; z: number; recline: number };
+  /** rad your eyes look down at rest, where the wheel lies far under them (0.07: world/carCockpit.ts) */
+  down?: number;
   /** rad the steering wheel's plane leans back from upright, when not the Teslas' */
   tilt?: number;
 }
 const CABINS: Record<string, Cabin> = {
   // The village's everyday cars (world/streetCar.ts; their seats and wheels: tools/car_details.py, tools/car_van.py).
-  'proc:street-hatch': { seat: { y: 0.41, z: 0.2, recline: 0.36 }, ankle: { y: 0.36, z: -0.62, spread: 0.12 }, hub: new THREE.Vector3(-0.37, 0.92, -0.325), rim: 0.182, grip: 0, short: 0.06, lap: { up: 0.24, ahead: 0.28 }, x: 0.36 },
-  'proc:street-estate': { seat: { y: 0.41, z: 0.04, recline: 0.36 }, ankle: { y: 0.36, z: -0.78, spread: 0.12 }, hub: new THREE.Vector3(-0.37, 0.92, -0.475), rim: 0.182, grip: 0, short: 0.06, lap: { up: 0.24, ahead: 0.28 }, x: 0.36 },
-  'proc:street-van': { seat: { y: 0.96, z: -0.78, recline: 0.12 }, ankle: { y: 0.62, z: -1.45, spread: 0.12 }, hub: new THREE.Vector3(-0.47, 1.22, -1.205), rim: 0.182, grip: 0, short: 0.06, lap: { up: 0.24, ahead: 0.28 }, x: 0.47, tilt: 0.838 },
-  '/models/model-y.glb': { seat: { y: 0.53, z: 0, recline: 0.15 }, ankle: { y: 0.45, z: -0.76, spread: 0.12 }, hub: new THREE.Vector3(-0.37, 0.905, -0.375), rim: 0.185, grip: 0, short: 0.06, lap: { up: 0.24, ahead: 0.08 } },
+  'proc:street-hatch': { seat: { y: 0.41, z: 0.2, recline: 0.36 }, close: { y: 0.42, z: 0.09, recline: 0.27 }, ankle: { y: 0.36, z: -0.62, spread: 0.12 }, hub: new THREE.Vector3(-0.37, 0.92, -0.325), rim: 0.182, grip: 0, short: 0.06, lap: { up: 0.24, ahead: 0.28 }, x: 0.36 },
+  'proc:street-estate': { seat: { y: 0.41, z: 0.04, recline: 0.36 }, close: { y: 0.42, z: -0.06, recline: 0.27 }, ankle: { y: 0.36, z: -0.78, spread: 0.12 }, hub: new THREE.Vector3(-0.37, 0.92, -0.475), rim: 0.182, grip: 0, short: 0.06, lap: { up: 0.24, ahead: 0.28 }, x: 0.36 },
+  'proc:street-van': { seat: { y: 0.96, z: -0.78, recline: 0.12 }, ankle: { y: 0.62, z: -1.45, spread: 0.12 }, hub: new THREE.Vector3(-0.47, 1.22, -1.205), rim: 0.182, grip: 0, short: 0.06, lap: { up: 0.24, ahead: 0.28 }, x: 0.47, tilt: 0.838, down: 0.2 },
+  '/models/model-y.glb': { seat: { y: 0.53, z: 0, recline: 0.15 }, ankle: { y: 0.45, z: -0.76, spread: 0.12 }, hub: new THREE.Vector3(-0.37, 0.905, -0.375), rim: 0.185, grip: 0, short: 0.06, lap: { up: 0.24, ahead: 0.08 }, down: 0.13 },
   '/models/model-3.glb': { seat: { y: 0.38, z: 0.1, recline: 0.3 }, ankle: { y: 0.39, z: -0.66, spread: 0.12 }, hub: new THREE.Vector3(-0.37, 0.86, -0.26), rim: 0.18, grip: 0, short: 0.06, lap: { up: 0.26, ahead: 0.05 } },
 };
 /** m from the car's middle to each seat's (the driver on the left) */
@@ -128,11 +132,13 @@ function darkGlass(car: Car): THREE.Mesh[] | null {
 }
 
 /** Both seats of a cabin drawn in frame `m` (the model's frame in the world), the wheel turned by `turn`, the heads by `look`. */
-function seatPlaces(places: [Place, Place], cabin: Cabin, m: THREE.Matrix4, yaw: number, turn: number, look: number, round = HAND_TURN): void {
+function seatPlaces(places: [Place, Place], cabin: Cabin, m: THREE.Matrix4, yaw: number, turn: number, look: number, own = false): void {
   m.decompose(_p, _q, _s);
-  const { seat: s, ankle: a } = cabin;
-  _tilt.setFromAxisAngle(X_AXIS, s.recline); // leaning back: the head goes to the back (+z)
+  const { ankle: a } = cabin;
+  const round = own ? HAND_TURN_IN : HAND_TURN;
   for (let i = 0; i < 2; i++) {
+    const s = (own && !i && cabin.close) || cabin.seat;
+    _tilt.setFromAxisAngle(X_AXIS, s.recline); // leaning back: the head goes to the back (+z)
     const { seat, head } = places[i];
     const x = (i ? 1 : -1) * (cabin.x ?? SEAT_X);
     _w.set(x, s.y, s.z);
@@ -253,7 +259,7 @@ export class CarPeople {
       this.occupied.set(car, o);
       o.ok = true;
       o.look += (HEAD_TURN * car.wheelTurn - o.look) * (1 - Math.exp(-dt * HEAD_EASE));
-      seatPlaces(o.places, cabin, frame, car.yaw, car.wheelTurn, o.look, car.inside ? HAND_TURN_IN : HAND_TURN);
+      seatPlaces(o.places, cabin, frame, car.yaw, car.wheelTurn, o.look, car.inside);
       if (someone !== o.lit) this.light(o, someone);
       const r = o.places[0].seat.root;
       const far = eye.distanceTo(_v.set(r.x, r.y, r.z));

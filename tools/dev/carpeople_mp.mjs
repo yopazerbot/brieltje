@@ -125,6 +125,19 @@ try {
     ok('the lighter glass on both pages', a.glass === 0.82 && b.glass === 0.82);
     await shot('1_both_in');
   }
+  {
+    // V: each looks out of their own seat, in the cabin's own inside (world/carCockpit.ts), beside the other.
+    const press = (b) => b.evaluate("briel.cockpit.on || briel.cockpit.toggle()", false);
+    await Promise.all([press(alice), press(bob)]);
+    const inIt = "(() => { const k = briel.cockpit; return !!k?.sat && !!k.root?.visible; })()";
+    const sat = await Promise.all([alice, bob].map((b) => b.waitFor(inIt, 20000).then(() => true, () => false)));
+    ok('both look out of their own seat, in the real cabin', sat[0] && sat[1], JSON.stringify(sat));
+    const [ea, eb] = await Promise.all([alice, bob].map((b) => b.evaluate("(() => { const c = briel.currentCar(), e = briel.three.composer.passes.find((p) => p.camera && p.scene).camera.position; return [(e.x - c.x) * Math.cos(c.yaw) - (e.z - c.z) * Math.sin(c.yaw), e.y - c.y]; })()")));
+    ok('Alice on the left, Bob on the right', ea[0] < -0.2 && eb[0] > 0.2, JSON.stringify([ea, eb].map((l) => l.map((v) => +v.toFixed(2)))));
+    await shot('1b_from_the_seats');
+    await Promise.all([alice, bob].map((b) => b.evaluate('briel.cockpit.toggle()', false)));
+    await alice.sleep(500);
+  }
 
   await out(bob);
   {

@@ -134,6 +134,10 @@ try {
     await step('into the car', use, 3000);
     await step('driving', 'briel.hold({ throttle: 1 });', 8000);
     await step('a slide', 'briel.hold({ brake: 1, handbrake: true, steer: 1 });', 2500);
+    await step('from the driver\'s seat', 'briel.hold({}); once({ viewPressed: true });', 5000);
+    await step('looking about in it', 'const k = briel.cockpit; if (k) { k.idle = -99; [[1.2, 0], [-0.8, -0.1], [-1.9, 0], [0, -0.6], [0, 0.4]].forEach(([y, p], i) => setTimeout(() => { k.yaw = y; k.pitch = p; }, i * 700)); }', 4000);
+    await step('rain on its glass', `briel.three.weather.setSolo('rain'); if (briel.cockpit) briel.cockpit.yaw = briel.cockpit.pitch = 0;`, 8000);
+    await step('from behind it again', `briel.three.weather.setSolo('sunny'); once({ viewPressed: true });`, 3000);
     await step('out of the car', use, 3000);
     await step('to the bike', beside(`briel.bikes.bikes.find((k) => k.id === 'house')`, 1), 2500);
     await step('on the bike', use, 2500);

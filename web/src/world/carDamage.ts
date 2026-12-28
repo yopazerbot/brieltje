@@ -94,7 +94,7 @@ let crackMap: THREE.CanvasTexture | null = null;
  * and forking, and broken rings round the star. Red is the crack, green how soon it shows (near the star first), so one
  * picture shows a few cracks after a lighter hit and the whole web after a hard one. From a fixed seed.
  */
-function crackTexture(): THREE.CanvasTexture {
+export function crackTexture(): THREE.CanvasTexture {
   if (crackMap) return crackMap;
   const S = 512;
   const c = document.createElement('canvas');
@@ -558,6 +558,11 @@ export class CarDamage {
     this.uTailOut.value.set(this.lamps[2], this.lamps[3]);
     this.pull = PULL * (smooth(0.4, 1, l[FRONT_RIGHT]) - smooth(0.4, 1, l[FRONT_LEFT]));
     if (shape) this.dirty = true;
+  }
+
+  /** The windscreen's cracks as you see them from the seat (world/carRain.ts): how much of the web shows (0 to 1), and where it starts (m across from the middle). */
+  get windscreen(): [number, number] {
+    return [this.uCrack.value.x, this.uFront.value.x];
   }
 
   /** A pane cracked since the last frame (world/car.ts plays the sound). */

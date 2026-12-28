@@ -3653,7 +3653,16 @@ let leftCar: { car: Car; passenger: boolean; t: number; x: number; z: number } |
 const _leftFrom = new THREE.Vector3();
 function boardStart(): void {
   if (!phone && !cockpit && !car.rig) {
-    void import('./world/carCockpit').then((m) => (cockpit ??= new m.CarCockpit(() => settings.value.motion === 'off' || matchMedia('(prefers-reduced-motion: reduce)').matches)));
+    void Promise.all([import('./world/carCockpit'), import('./world/carMirrors')]).then(([m, { CarMirrors }]) => {
+      if (cockpit) return;
+      const hide = [camera, weather.rain.mesh, weather.snowfall.mesh];
+      const mirrors = new CarMirrors({ scene, camera, hide, fine: () => (quality === 'low' ? 0 : quality === 'medium' ? 1 : 1.5), samples: () => (quality === 'medium' ? 0 : 4) });
+      composer.insertPass(mirrors, composer.passes.indexOf(wetMirror) + 1); // before the scene, as the puddles' picture is
+      cockpit = new m.CarCockpit({
+        calm: () => settings.value.motion === 'off' || matchMedia('(prefers-reduced-motion: reduce)').matches, mirrors, prepare: precompile, notInGlass, fine: () => quality !== 'low',
+        chart: (...at) => minimap.chart(...at), heading: () => minimap.heading(camera), haze: () => (scene.fog as THREE.FogExp2).color,
+      });
+    });
   }
   boardIn.from.set(player.x, player.feet, player.z);
   boardIn.t = Math.hypot(player.x - car.x, player.z - car.z) < BOARD_NEAR + 1 ? 0 : boardS();
@@ -5300,8 +5309,11 @@ const roundYou = (() => {
     ['the cockpit', () => {
       const astride = (driving || riding) && !!car.rig; // on a quad
       if ((!driving && !riding) || astride) cockpit?.leave();
-      else if (cockpit?.on && boardIn.t >= BOARD_S && !jacks.mine(car)) cockpit.place(camera, dt, riding, camWeight.shake); // your eyes in the cabin, as it is drawn now
-      cabin = astride ? quadPeople.eyes && boardIn.t >= QUAD_BOARD_S : !!cockpit?.on && boardIn.t >= BOARD_S;
+      else if (cockpit?.on && boardIn.t >= BOARD_S && !jacks.mine(car)) {
+        cockpit.mine = carPeople.mine;
+        cockpit.place(camera, dt, riding, camWeight.shake); // your eyes in the cabin, as it is drawn now
+      }
+      cabin = astride ? quadPeople.eyes && boardIn.t >= QUAD_BOARD_S : !!cockpit?.inside(car) && boardIn.t >= BOARD_S;
     }],
     ['the sound of your hands', () => prepare()], // what your hands and body sound like, one of them a frame (handlingSound.ts)
     ['the view gliding', () => {
@@ -5347,7 +5359,7 @@ const roundYou = (() => {
     ['the church', () => church?.update(dt, camera, mood.night, !phone && quality !== 'low', indoorLight)], // the church's (world/churchRooms.ts)
     ['the homes', () => insides.update(camera.position, mood.night, !phone && quality !== 'low', indoorLight, camera.getWorldDirection(villagerLook))], // the homes' rooms with their light (world/homeRooms.ts)
     ["the corners' shade", () => {
-      ao.soften(cafes.some((c) => c.inside) || church?.inside ? 0.45 : insides.inRooms ? 0.12 : 1, dt); // a home's own light has its corners in it: on top of that this drew steps along the ceilings
+      ao.soften(cockpit?.sat ? 0.1 : cafes.some((c) => c.inside) || church?.inside ? 0.45 : insides.inRooms ? 0.12 : 1, dt); // a home's own light has its corners in it: on top of that this drew steps along the ceilings
       ao.spare(insides.lookedInto); // nor any in the lit rooms you look into from outside
     }],
     ['the sun indoors', () => sunShadow.inside(insides.inRooms, player.x, player.z)],
