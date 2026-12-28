@@ -290,13 +290,18 @@ def steer():
         # The lever and its clamp.
         b.block(g - d * 0.085 + Vector((0, 0.012, 0.004)), (0.017, 0.022, 0.016), D["dark"], None, 0.005)
         b.tube([g - d * 0.085 + Y * 0.03, g - d * 0.04 + Y * 0.058 - Z * 0.006, g + d * 0.07 + Y * 0.052 - Z * 0.012], [0.007, 0.0055, 0.006], D["steel"], n=6, steps=3)
-        # The hand guard, in the quad's colour.
+        # The hand guard, in the quad's colour right through (from the saddle you look into it), its corners round, a black
+        # bead rolled round its edge and a rib of alloy along its inside.
         rows = []
-        for f in (0, 0.2, 0.45, 0.7, 0.9, 1.0):
+        for f in (0, 0.03, 0.09, 0.2, 0.34, 0.48, 0.62, 0.76, 0.88, 0.95, 0.985, 1.0):
             c = g + d * (-0.075 + 0.175 * f) + Y * (0.088 - 0.045 * max(0, f - 0.55) ** 1.4 * 2.2)
-            h = 0.03 + 0.02 * math.sin(math.pi * min(1, f + 0.15))
-            rows.append([c + Vector((0, -0.012 * abs(k) ** 2, k * h + 0.004)) for k in (1.05, 0.5, 0, -0.5, -1)])
-        shell(b, rows, PAINT, 0.005, D["plastic"], g)
+            h = (0.03 + 0.02 * math.sin(math.pi * min(1, f + 0.15))) * max(0.45, (1 - abs(2 * f - 1) ** 7) ** 0.5)
+            rows.append([c + Vector((0, -0.012 * abs(k) ** 2, k * h + 0.004)) for k in (1.05, 0.75, 0.4, 0, -0.4, -0.75, -1)])
+        shell(b, rows, PAINT, 0.004, None, g)
+        inn = Vector((0, -0.002, 0))
+        edge = [r[0] for r in rows] + rows[-1][1:-1] + [r[-1] for r in rows[::-1]] + rows[0][-2:0:-1]
+        b.tube([p + inn for p in edge + edge[:2]], 0.0042, D["plastic"], n=6)
+        b.tube([r[3] - Y * 0.009 for r in rows[1:-1]], 0.0055, D["steel"], n=6)
         b.tube([g - d * 0.09 + Y * 0.01, g - d * 0.075 + Y * 0.08], 0.006, D["black"], n=6)
         b.tube([g + d * 0.072, g + d * 0.092 + Y * 0.03], 0.006, D["black"], n=6)
         # Cables, down behind the clocks.

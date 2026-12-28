@@ -100,6 +100,7 @@ SEATM = mat("Saddle", "#2e2219", 0.6)
 LAMP = mat("Lamp", "#f2efe0", 0.15)
 RED = mat("Reflector", "#9c1414", 0.3)
 GUARD = mat("Guard", "#2a2c2f", 0.4, 0.4)
+ALLOY = mat("Alloy", "#85898e", 0.35, 0.9)  # the bars, the stem, the bell: before your eyes as you ride, where METAL went white in the sun
 
 
 class Builder:
@@ -299,25 +300,38 @@ def fork_paint():
     return b.done(STEER_ORIGIN, STEER_ROT)
 
 
+def rounded(pts, steps=3):
+    """Points along a smooth curve through `pts`, `steps` a span: a bent tube without corners."""
+    pts, out = [Vector(p) for p in pts], []
+    for i in range(len(pts) - 1):
+        a, p, q, d = pts[max(i - 1, 0)], pts[i], pts[i + 1], pts[min(i + 2, len(pts) - 1)]
+        for k in range(steps):
+            t = k / steps
+            out.append(0.5 * (2 * p + (q - a) * t + (2 * a - 5 * p + 4 * q - d) * t * t + (3 * p - a - 3 * q + d) * t ** 3))
+    return out + [pts[-1]]
+
+
 def steer():
     b = Builder("Steer")
     # The steerer up through the head tube, the stem, the swept-back bars and their grips.
-    b.tube([HT_TOP + U_HEAD * 0.005, STEM], 0.014, METAL, n=6)
+    b.tube([HT_TOP + U_HEAD * 0.005, STEM + U_HEAD * 0.012], 0.014, ALLOY, n=8)
     b.tube([HT_TOP + U_HEAD * 0.0, HT_TOP + U_HEAD * 0.025], 0.02, DARK, n=8)  # the headset's top cup
     bar_mid = STEM + Vector((0, 0.035, 0.01))
-    b.tube([STEM, bar_mid], 0.012, METAL, n=6)
+    b.tube([STEM, bar_mid], 0.015, ALLOY, n=8)
     for sx in (-1, 1):
         grip0 = Vector((sx * GRIP_X, GRIP_Y + 0.05, GRIP_Z))
-        b.tube([bar_mid, Vector((sx * 0.09, bar_mid.y, bar_mid.z)), Vector((sx * 0.22, bar_mid.y - 0.06, GRIP_Z + 0.005)), grip0], 0.011, METAL, n=6)
+        b.tube(rounded([bar_mid, Vector((sx * 0.09, bar_mid.y, bar_mid.z)), Vector((sx * 0.22, bar_mid.y - 0.06, GRIP_Z + 0.005)), grip0]), 0.011, ALLOY, n=6)
         b.tube([grip0, Vector((sx * (GRIP_X + 0.01), GRIP_Y - 0.06, GRIP_Z - 0.005))], 0.017, DARK, n=8)
         # A brake lever under each hand.
-        b.tube([Vector((sx * (GRIP_X - 0.06), GRIP_Y + 0.04, GRIP_Z)), Vector((sx * (GRIP_X - 0.03), GRIP_Y - 0.06, GRIP_Z - 0.03))], 0.005, METAL, n=4)
+        b.tube([Vector((sx * (GRIP_X - 0.06), GRIP_Y + 0.04, GRIP_Z)), Vector((sx * (GRIP_X - 0.03), GRIP_Y - 0.06, GRIP_Z - 0.03))], 0.005, ALLOY, n=5)
     # The bell, on the left inside the grip.
     bell = Vector((-(GRIP_X - 0.1), GRIP_Y + 0.07, GRIP_Z + 0.03))
     rows = []
-    for r, z in ((0.0, 0.025), (0.018, 0.022), (0.026, 0.008), (0.028, -0.004), (0.0, -0.004)):
-        rows.append([bell + Vector((r * math.cos(2 * math.pi * j / 10), r * math.sin(2 * math.pi * j / 10), z)) for j in range(10)])
-    b.grid(rows, METAL, closed=True)
+    for r, z in ((0.0, 0.026), (0.010, 0.0245), (0.019, 0.019), (0.025, 0.010), (0.028, -0.002), (0.0, -0.002)):
+        rows.append([bell + Vector((r * math.cos(2 * math.pi * j / 12), r * math.sin(2 * math.pi * j / 12), z)) for j in range(12)])
+    b.grid(rows, ALLOY, closed=True)
+    b.tube([bell - Vector((0, 0, 0.002)), bell - Vector((0.012, 0.0, 0.026))], 0.009, DARK, n=6)  # on its clamp
+    b.box(bell.x + 0.018, bell.x + 0.03, bell.y - 0.036, bell.y - 0.018, bell.z - 0.006, bell.z + 0.0, DARK)  # its thumb lever
     # The lamp on the front of the head tube, its lens forwards.
     lamp = HT_BOT + N_HEAD * 0.045 + U_HEAD * 0.03
     b.box(-0.03, 0.03, lamp.y - 0.04, lamp.y + 0.02, lamp.z - 0.028, lamp.z + 0.028, DARK)
