@@ -1,12 +1,13 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import HELIS from '../../shared/heli.json';
 import type { World } from './collision';
 
 /**
  * The helicopters' landing pads (shared/heli.json pads): each machine's home and the church's platform. Listed for
  * the minimap's rings while you fly, the landing magnet (shared/heli.mjs env.pad) and the dev tools. A pad on the
- * ground is drawn here: a 10 m disc of pale pavers 3 cm over the meadow, a yellow circle 5 m across and a white "H",
- * thin geometry with no texture. The church's platform is the church's own model (tools/church.py draws it, its deck,
+ * ground is drawn here: a round slab of pale concrete 10 m across, 3 cm over the meadow, a yellow circle 5 m across and a
+ * white "H", thin geometry with no texture; from Medium up its concrete has the game's own texture and joints (pavePads). The church's platform is the church's own model (tools/church.py draws it, its deck,
  * nets and rails are the church's blocks: tools/church_access.py); the dev hook testDeck is kept as a fallback for a
  * page without the village.
  */
@@ -23,6 +24,9 @@ export interface Pad {
 /** The pads that are there: a `planned` one (nothing built there yet) has no ring and no pull. */
 export const PADS: Pad[] = HELIS.pads.filter((p) => !('planned' in p && p.planned)).map((p) => ({ id: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw, long: 'l' in p }));
 
+/** Straight pieces round a circle: with 40 one saw its corners */
+const ROUND = 96;
+
 /** The nearest pad within `reach` m on the plan, or null. */
 export function padNear(x: number, z: number, reach = 12): Pad | null {
   let best: Pad | null = null;
@@ -35,6 +39,17 @@ export function padNear(x: number, z: number, reach = 12): Pad | null {
     }
   }
   return best;
+}
+
+/** A round slab, its outline within 3 mm of the circle: the top (y 0, pictures in metres) and the side down into the grass. */
+export function slab(radius: number, deep = 0.12): THREE.BufferGeometry {
+  const top = new THREE.CircleGeometry(radius, ROUND).rotateX(-Math.PI / 2);
+  const uv = top.getAttribute('uv');
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) - 0.5) * 2 * radius, (uv.getY(i) - 0.5) * 2 * radius);
+  const side = new THREE.CylinderGeometry(radius, radius, deep, ROUND, 1, true).translate(0, -deep / 2, 0);
+  const suv = side.getAttribute('uv');
+  for (let i = 0; i < suv.count; i++) suv.setXY(i, suv.getX(i) * 2 * Math.PI * radius, suv.getY(i) * deep);
+  return mergeGeometries([top, side])!;
 }
 
 /** The pads on the ground (`marked`), drawn: one group, five draw calls each. */
@@ -56,15 +71,16 @@ export function groundPads(groundY: (x: number, z: number) => number): THREE.Gro
     const y = groundY(spec.x, spec.z);
     pad.position.set(spec.x, y + 0.03, spec.z);
     pad.rotation.y = spec.yaw;
-    const lay = (g: THREE.BufferGeometry, m: THREE.Material, lift: number) => {
-      const mesh = new THREE.Mesh(g.rotateX(-Math.PI / 2), m);
+    const lay = (g: THREE.BufferGeometry, m: THREE.Material, lift: number, flat = true) => {
+      const mesh = new THREE.Mesh(flat ? g.rotateX(-Math.PI / 2) : g, m);
       mesh.position.y = lift;
       mesh.receiveShadow = true;
       mesh.userData.ignoreRay = true;
       pad.add(mesh);
+      return mesh;
     };
-    lay(new THREE.CircleGeometry(5, 40), pavers, 0);
-    lay(new THREE.RingGeometry(2.3, 2.5, 40), yellow, 0.005);
+    lay(slab(5), pavers, 0, false).name = 'pad slab';
+    lay(new THREE.RingGeometry(2.3, 2.5, ROUND), yellow, 0.005);
     // The H: two uprights and a bar, across the machine's way.
     const bar = (w: number, l: number, x: number, z: number) => new THREE.PlaneGeometry(w, l).translate(x, -z, 0);
     lay(bar(0.28, 2.2, -0.65, 0), white, 0.006);
@@ -73,6 +89,29 @@ export function groundPads(groundY: (x: number, z: number) => number): THREE.Gro
     group.add(pad);
   }
   return group;
+}
+
+/**
+ * From Medium up: the slabs in `concrete` (a material with the game's own concrete picture, already on the chip for the
+ * house's drive), with the joints it was poured in: a ring and eight straight ones, a finger wide. One draw call more a pad.
+ */
+export function pavePads(pads: THREE.Object3D, concrete: THREE.MeshStandardMaterial): void {
+  concrete.polygonOffset = true;
+  concrete.polygonOffsetFactor = concrete.polygonOffsetUnits = -2;
+  const dark = new THREE.MeshStandardMaterial({ color: '#77736b', roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const joints: THREE.BufferGeometry[] = [new THREE.RingGeometry(2.893, 2.907, ROUND)];
+  for (let k = 0; k < 8; k++) joints.push(new THREE.PlaneGeometry(0.014, 2.1).translate(0, 3.95, 0).rotateZ(((k + 0.5) * Math.PI) / 4));
+  const lines = mergeGeometries(joints)!.rotateX(-Math.PI / 2);
+  pads.traverse((o) => {
+    if (!(o instanceof THREE.Mesh) || o.name !== 'pad slab') return;
+    o.material = concrete;
+    const mesh = new THREE.Mesh(lines, dark);
+    mesh.name = 'pad joints';
+    mesh.position.y = 0.003;
+    mesh.receiveShadow = true;
+    mesh.userData.ignoreRay = true;
+    o.add(mesh);
+  });
 }
 
 /**

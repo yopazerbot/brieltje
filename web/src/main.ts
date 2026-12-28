@@ -26,6 +26,7 @@ import { Speedometer } from './ui/speedometer';
 import { HorseBreath } from './ui/horseBreath';
 import { SEAT_WAIT_MS, SeatAsk, SeatClock, seatStep, Sunk } from './carSeat';
 import { HeliPilot, heliView } from './heliPilot';
+import { pavePads } from './world/heliPads';
 import { heliModel, setHeliDetail } from './world/heli';
 import { fillScreen, input, joinPending, me, menu, onAccount, onSession, sessionAccount, sessionAdmin, setAccount, startIntent, startName } from './start';
 import { TouchControls } from './controls/touch';
@@ -1686,6 +1687,7 @@ const helis = new HeliPilot(world, heliCrowns, (x, z) => treesLeftOut.has(treeKe
   dropView.handover(camera, at.x, at.feet, at.z, at.side);
 }, at: () => (player.jumped ? { x: player.x, z: player.z, feet: player.feet } : null) });
 scene.add(helis.group);
+if (!phone && quality !== 'low') pavePads(helis.pads, tintedMaterial('microcement', '#c4beb2', renderer)); // the pad's slab in the drive's concrete
 weather.cover(world, heliCrowns, (x, z) => treesLeftOut.has(treeKey(x, z))); // what the rain and snow stop at: roofs, canopies, crowns (world/coverMap.ts)
 helis.chuteRule = () => rules.parachute !== false; // together, the jump only with the admin's parachute rule on
 // Cars and helicopters taking damage in a team match (world/vehicleWear.ts; the rules: server/vehicleDamage.mjs).
