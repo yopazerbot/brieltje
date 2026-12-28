@@ -20,6 +20,7 @@ import { AS_TOLD, BEND, Lean, leanFor, legsAt, scrubs, sharpest } from './bikeLe
 import { Effort, gearAt, NARROW, sprintShare } from './bikeRider';
 import { BikeSound, ringBell } from './bikeSound';
 import { pedalTilt, STAND, StandFoot } from './bikeStand';
+import { WHEELS, Wheels } from './bikeWheels';
 import { mood } from './mood';
 import { helmet } from './helmet';
 import { before } from './quad';
@@ -362,6 +363,8 @@ class Bike {
   readonly kind: BikeKind;
   /** A mountain bike's height, springs and rider's stance (world/mtb.ts) */
   readonly springs: Springs | null;
+  /** A city bike's two wheels, each at its own height (world/bikeWheels.ts) */
+  readonly wheels: Wheels | null;
   /** The hips of a rider standing on its pedals (world) */
   readonly hips = new THREE.Vector3();
   shown = false;
@@ -375,6 +378,7 @@ class Bike {
     this.ready = !spec.village;
     this.kind = spec.kind === 'mtb' ? MTB : CITY;
     this.springs = this.kind === MTB ? new Springs() : null;
+    this.wheels = this.springs ? null : new Wheels();
     this.lean = this.bend = this.kind.parked;
     this.paint = new THREE.Color(spec.paint);
   }
@@ -596,6 +600,7 @@ export class Bikes {
     k.speed = 0;
     k.track.clear();
     k.springs?.rest();
+    k.wheels?.rest();
     k.effort.rest();
     k.bends.rest();
     k.tail.rest();
@@ -901,7 +906,7 @@ export class Bikes {
     const near = [...others, ...this.trees.filter((o) => Math.abs(o.x - k.x) < reach && Math.abs(o.z - k.z) < reach)];
     // The slope under the wheels: the rise from the back wheel to the front one.
     const [fx, fz] = k.forward;
-    if (k.springs) return this.rideMtb(k, k.springs, dt, input, near);
+    if (k.springs || !k.wheels) return this.rideMtb(k, k.springs!, dt, input, near);
     const front = this.world.groundAt(k.x + fx * WB / 2, k.z + fz * WB / 2, k.y + CLEAR + 0.2, CLEAR + 0.2).y;
     const back = this.world.groundAt(k.x - fx * WB / 2, k.z - fz * WB / 2, k.y + CLEAR + 0.2, CLEAR + 0.2).y;
     const slope = clamp((front - back) / WB, -0.3, 0.3);
@@ -911,10 +916,18 @@ export class Bikes {
     this.press(k, dt, input, slope);
     for (let i = 0; i < steps; i++) impact = Math.max(impact, this.step(k, dt / steps, input, near, slope));
     k.pedalling = this.pedals(k, input, slope);
-    const g = this.world.groundAt(k.x, k.z, k.y + CLEAR, CLEAR);
-    k.y += (g.y - k.y) * (1 - Math.exp(-dt * 14));
+    this.stands(k, k.wheels, dt);
+    k.y = (k.wheels.y[0] + k.wheels.y[1]) / 2;
+    k.speed -= Math.sign(k.speed) * Math.min(Math.abs(k.speed), 0.1 * (k.wheels.hit[0] + k.wheels.hit[1])); // a kerb costs a little
     if (impact > 1.5) k.noise.thump(k.x, k.y, k.z, impact);
     return impact;
+  }
+
+  /** A city bike's wheels on the ground under them (world/bikeWheels.ts). */
+  private stands(k: Bike, w: Wheels, dt: number): void {
+    const [fx, fz] = k.forward, at = (d: number) => this.world.groundAt(k.x + fx * d, k.z + fz * d, k.y + CLEAR + 0.2, CLEAR + 0.2).y;
+    const front = at(WB / 2);
+    w.step(dt, k.speed, front, at(-WB / 2), k.speed > 0.5 ? at(WB / 2 + WHEELS.ahead) : front);
   }
 
   /** The sprint key and the legs this frame: a sprint while they push, not braking, and not rolling faster than legs go. */
@@ -1110,7 +1123,7 @@ export class Bikes {
     const race = sway.by * k.effort.up; // at a sprint a little lower and wider
     const tilt = this.camPitch - 0.07 * race;
     const dist = k.kind.far + k.kind.farther * Math.abs(k.speed);
-    const soft = k.springs ? 1 - Math.exp(-Math.min(dt, 0.1) * 7) : 1;
+    const soft = 1 - Math.exp(-Math.min(dt, 0.1) * 7); // (a kerb and a root are the wheels', not the view's)
     this.camY = Number.isNaN(this.camY) || Math.abs(k.y - this.camY) > 3 ? k.y : this.camY + (k.y - this.camY) * soft;
     const target: Point = { x: k.x, y: this.camY + k.kind.over, z: k.z };
     const want: Point = {
@@ -1219,7 +1232,7 @@ export class Bikes {
     const c = k.kind;
     const jump = k.fresh || Math.hypot(k.x - k.lastX, k.z - k.lastZ) > 3 + c.max * dt * 1.5;
     k.fresh = false;
-    if (jump) k.springs?.rest(), k.effort.rest(), k.bends.rest(), k.tail.rest();
+    if (jump) k.springs?.rest(), k.wheels?.rest(), k.effort.rest(), k.bends.rest(), k.tail.rest();
     if (jump) k.yawRate = 0;
     else k.yawRate += (turned / dt - k.yawRate) * ease(10);
     const v = k.speed;
@@ -1274,8 +1287,16 @@ export class Bikes {
       k.slope = clamp((front.y - back) / c.wb, -c.slope, c.slope);
       if (!flies) k.trail = front.name === 'Trail' ? trailAt(k.x, k.z)?.line ?? 'ramp' : null;
       const lies = Math.atan2(front.y - back, c.wb);
-      if (!k.springs) k.pitch += (clamp(lies, -0.3, 0.3) - k.pitch) * ease(12);
-      else {
+      if (!k.springs) {
+        // Ridden, its nose goes as its two wheels do: up a kerb first the one, then the other.
+        const w = k.rider && !k.fall ? k.wheels : null;
+        if (w && (!mine || Number.isNaN(w.y[0]))) {
+          this.stands(k, w, dt);
+          const y = (w.y[0] + w.y[1]) / 2;
+          if (Math.abs(y - k.y) < 0.3) k.y = y; // (told twenty times a second, a kerb was a ramp)
+        }
+        k.pitch += (clamp(w ? Math.atan2(w.y[0] - w.y[1], c.wb) : lies, -0.35, 0.35) - k.pitch) * ease(w ? 30 : 12);
+      } else {
         // In the air the nose follows the way it flies, and near the ground the ground it comes down on.
         const vy = (k.y - k.lastY) / dt;
         const near = clamp((k.y - line) / 0.5, 0, 1);
@@ -1284,6 +1305,7 @@ export class Bikes {
         k.springs.feel(d, flies ? k.y : line, [front.y, back], v, !!k.rider, k.pedalling, front.mat !== 'road' && front.mat !== 'paving', clamp((front.y - back) / c.wb, -1, 1), k.effort.up);
       }
       this.rolls(k, flies ? undefined : front.mat);
+      if (k.wheels && k.rider) for (const axle of [0, 1] as const) this.knocks(k, k.wheels.hit[axle], axle);
       if (!flies) soilOf(k.tread, k.trail, mood.wet, mood.snow, !!k.springs, k.soil);
       this.scuffs(k, dt, flies || jump || !!k.fall || !k.rider ? null : back, front.mat);
       this.onRoll?.(k, k.x, front.y, back, k.z, k.yaw, !k.fall && !k.lie && !flies);
@@ -1308,6 +1330,13 @@ export class Bikes {
       k.noise.joint(v, axle === 1);
       k.beat = Math.min(1, v / 8);
     }
+  }
+
+  /** One of a city bike's wheels knocked up a kerb or dropped off one, at `hit` m/s: heard, and felt by its rider. */
+  private knocks(k: Bike, hit: number, axle: 0 | 1): void {
+    if (!(hit > WHEELS.felt)) return;
+    k.noise.kerb(hit, axle === 1);
+    k.beat = Math.max(k.beat, Math.min(1, hit / 2.4));
   }
 
   /** What its tyres do to the ground they are on (`y`; null: on none): the mark of a back wheel that slides, and dust, clods, spray or powder. */
@@ -1469,7 +1498,7 @@ export class Bikes {
   private seatOf(k: Bike): BikeSeat {
     const rests = k.foot.rests;
     const [fx, fz] = k.forward;
-    const root = _v.copy(k.saddle).addScaledVector(k.up, SIT_UP - STAND.slide[1] * rests);
+    const root = _v.copy(k.saddle).addScaledVector(k.up, SIT_UP - STAND.slide[1] * rests + (k.wheels?.bump ?? 0));
     root.x += (fz * STAND.slide[0] + fx * STAND.slide[2]) * rests;
     root.z += (-fx * STAND.slide[0] + fz * STAND.slide[2]) * rests;
     // Up on the pedals (a mountain bike's over rough ground, anyone's at a sprint): the hips where their own balance has them.

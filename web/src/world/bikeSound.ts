@@ -131,6 +131,28 @@ export class BikeSound {
     if (this.loop) beat(this.loop.at, v, rear, 0.7);
   }
 
+  /** A wheel knocked up a kerb or dropped off one at `v` m/s: the tyre's thud, and the mudguard and the bell jumping. */
+  kerb(v: number, rear: boolean): void {
+    if (!this.loop) return;
+    const loud = Math.min(1, v / 2.6);
+    beat(this.loop.at, 6 + 6 * loud, rear, 0.9 + 0.8 * loud);
+    const c = this.loop.at.context, t = c.currentTime + 0.012;
+    for (const [hz, q, gain, long] of [[2700, 6, 0.05, 0.09], [4700, 16, 0.022, 0.2]] as const) {
+      const src = c.createBufferSource();
+      src.buffer = noiseBuffer(c as AudioContext);
+      const band = c.createBiquadFilter();
+      band.type = 'bandpass';
+      band.frequency.value = hz * (0.94 + 0.12 * Math.random());
+      band.Q.value = q;
+      const g = c.createGain();
+      g.gain.setValueAtTime(gain * loud, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + long);
+      src.connect(band).connect(g).connect(this.loop.at);
+      src.start(t, Math.random() * 0.5);
+      src.stop(t + long + 0.02);
+    }
+  }
+
   /** Two fat tyres and their springs coming down on earth at `v` m/s: a dull thud, a breath of oil, a rattle when it is hard. */
   land(x: number, y: number, z: number, v: number): void {
     const c = sound.context();
