@@ -5591,7 +5591,7 @@ const roundYou = (() => {
       parachutes.far = quality === 'low' ? 15 : 35;
       // Your own figure while filmed from behind: its own animation first (as the others'), then the parachute poses it.
       ownFigure = dropView.own(myColour(), player.chute !== null);
-      if (ownFigure?.root.visible) {
+      if (ownFigure && (ownFigure.root.visible || player.chute !== null)) { // unseen too: its harness is cut to it as it is dressed for a drop, without a soldier's own pack
         // Down, it walks the glide out and comes to a stand as your figure on foot does (standing still its feet slid along).
         const v = player.chute === null ? player.velocity : { x: 0, z: 0 }, sin = Math.sin(faces), cos = Math.cos(faces);
         ownFigure.animate(dt, {
