@@ -99,7 +99,15 @@ export interface Sticks {
   fwd: number;
   side: number;
   lift: number;
+  /** In the fine cabin (world/heliCockpit.ts), whose stick stands a little nearer: where it is held, how far it goes (rad); the right pedal forward (-1 to 1) */
+  cyclic?: readonly [number, number, number];
+  throw?: number;
+  pedal?: number;
 }
+/** rad the pilot leans over the sticks when you look from your own eyes: next to nothing, or your shoulders are before them */
+const UPRIGHT = 0.03;
+/** m a foot goes with its pedal at full turn */
+const PEDAL_WAY = 0.02;
 
 const X_AXIS = new THREE.Vector3(1, 0, 0);
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
@@ -132,10 +140,11 @@ function place(i: number): Place {
 /** Where a grip is with its stick turned about its pivot (the model's frame): the cyclic forward and right, the lever up. */
 export function gripAt(which: 'cyclic' | 'collective', sticks: Sticks, out: THREE.Vector3): THREE.Vector3 {
   const pivot = vec(which === 'cyclic' ? POINTS.pivotCyclic : POINTS.pivotCollective);
-  out.copy(vec(which === 'cyclic' ? POINTS.gripCyclic : POINTS.gripCollective)).sub(pivot);
+  out.copy(vec(which === 'cyclic' ? sticks.cyclic ?? POINTS.gripCyclic : POINTS.gripCollective)).sub(pivot);
   if (which === 'cyclic') {
-    out.applyAxisAngle(X_AXIS, -CYCLIC_THROW * clamp(sticks.fwd, -1, 1)); // the top to the nose
-    out.applyAxisAngle(Z_AXIS, -CYCLIC_THROW * clamp(sticks.side, -1, 1)); // the top to the right
+    const most = sticks.throw ?? CYCLIC_THROW;
+    out.applyAxisAngle(X_AXIS, -most * clamp(sticks.fwd, -1, 1)); // the top to the nose
+    out.applyAxisAngle(Z_AXIS, -most * clamp(sticks.side, -1, 1)); // the top to the right
   } else out.applyAxisAngle(X_AXIS, COLLECTIVE_THROW * clamp(sticks.lift, 0, 1)); // the front end up
   return out.add(pivot);
 }
@@ -175,6 +184,7 @@ export function seatPlaces(places: Place[], seatAt: (i: number) => THREE.Vector3
       for (let f = 0; f < 2; f++) {
         c.feet[f].copy(vec(POINTS.pedals[f])).add(vec(PILOT.heel));
         if (f === 0) c.feet[f].x -= PILOT.out; // the left on its pedal's outer half: that knee clear of the cyclic beside it
+        c.feet[f].z += PEDAL_WAY * (sticks.pedal ?? 0) * (f ? -1 : 1);
         c.feet[f].applyMatrix4(m);
       }
       gripAt('collective', sticks, c.hands[0]);
@@ -291,7 +301,7 @@ export class HeliPeople {
       const want = clamp(LOOK_TURN * turn + LOOK_PATH * Math.min(1, (speed - 3) / 7) * clamp(path, -1, 1), -LOOK_MAX, LOOK_MAX);
       o.look += (want - o.look) * (1 - Math.exp(-dt * LOOK_EASE));
       o.clock += dt;
-      const sticks = this.sticksMove ? { fwd: s.pitch / TILT, side: s.roll / TILT, lift: s.coll } : STILL;
+      const sticks = heli.sticks ?? (this.sticksMove ? { fwd: s.pitch / TILT, side: s.roll / TILT, lift: s.coll } : STILL);
       seatPlaces(o.places, (i) => heli.seatPoint(i), frame, s.yaw, o.look, o.clock, sticks);
       const r = o.places[0].seat.root;
       const far = eye.distanceTo(_v.set(r.x, r.y, r.z));
@@ -326,9 +336,11 @@ export class HeliPeople {
     }
     if (ownAt) {
       if (!this.own || colour !== this.ownColour || (!this.ownSwat && hasSwat()) || this.ownWears !== this.wears()) this.build(colour);
-      this.seatBody(this.own!, ownAt, ownYaw, ownFar, dt);
-      // From the pilot's seat your figure isn't drawn: leant over the sticks, its shoulders would be in front of the eye.
-      if (eye.distanceTo(ownAt.head) < TOO_CLOSE) this.own!.root.visible = false;
+      // In the fine cabin you see yourself from your own eyes: upright, up to the collar (world/heliCockpit.ts).
+      const eyes = !!mine?.heli.sticks;
+      this.seatBody(this.own!, ownAt, ownYaw, ownFar, dt, eyes);
+      // In the plain one your figure isn't drawn from the pilot's seat: leant over the sticks, its shoulders would be in front of the eye.
+      if (!eyes && eye.distanceTo(ownAt.head) < TOO_CLOSE) this.own!.root.visible = false;
     } else if (this.own) this.own.root.visible = false;
   }
 
@@ -496,7 +508,7 @@ export class HeliPeople {
   }
 
   /** Pose a figure in its seat (`yaw`: the machine's heading). */
-  private seatBody(body: Body, at: Place, yaw: number, far: number, dt: number): void {
+  private seatBody(body: Body, at: Place, yaw: number, far: number, dt: number, eyes = false): void {
     const s = at.seat;
     body.root.position.set(s.root.x, s.root.y, s.root.z);
     body.root.quaternion.copy(s.quat);
@@ -506,7 +518,9 @@ export class HeliPeople {
     p.pitch = s.pitch ?? 0;
     p.far = far;
     p.car = s.car;
+    if (s.bike) s.bike.lean = eyes ? UPRIGHT : undefined;
     p.bike = s.bike ?? null;
+    p.headless = eyes;
     body.animate(dt, p);
   }
 

@@ -21,11 +21,11 @@ const near = (a, b, eps = 1e-6) => a.every((v, i) => Math.abs(v - b[i]) < eps);
 /**
  * The figure's own measures, as seated by heliPeople.ts (measured in the game by heliPeople.report, tools/dev/helipeople.mjs):
  * its arm and leg lengths, and its shoulders and hip joints (left, right) from the seat's point in the model's frame, the
- * pilot's (leant over the sticks) and a passenger's. Measure again when FITS or the figure changes.
+ * pilot's (leant over the sticks), your own seen from your own eyes (nearly upright) and a passenger's. Measure again when FITS or the figure changes.
  */
 const ARM = 0.529;
 const LEG = 0.858;
-const SHOULDERS = { pilot: [[-0.187, 0.522, -0.067], [0.175, 0.502, -0.041]], passenger: [[-0.187, 0.562, 0.043], [0.175, 0.535, 0.061]] };
+const SHOULDERS = { pilot: [[-0.187, 0.522, -0.067], [0.175, 0.502, -0.041]], eyes: [[-0.187, 0.542, 0.016], [0.175, 0.515, 0.042]], passenger: [[-0.187, 0.562, 0.043], [0.175, 0.535, 0.061]] };
 const HIPS = { pilot: [[-0.121, 0.052, -0.004], [0.117, 0.064, 0.019]], passenger: [[-0.121, 0.076, -0.019], [0.117, 0.087, 0.005]] };
 
 test("the points are the model's own (docs/helicopter/manifest.json)", () => {
@@ -49,6 +49,26 @@ test('the sticks: still at rest, a full throw moves a grip under 15 cm, the leve
   assert.ok(P.gripAt('cyclic', { fwd: 0, side: 1, lift: 0 }, v).x > grip.x, 'right: to the right');
   for (const s of [{ fwd: 1, side: 1, lift: 0 }, { fwd: -1, side: -1, lift: 0 }, { fwd: 9, side: -9, lift: 0 }]) assert.ok(P.gripAt('cyclic', s, v).distanceTo(grip) < 0.15);
   assert.ok(P.gripAt('collective', { fwd: 0, side: 0, lift: 1 }, v).y > node('Grip_Collective')[1] + 0.05);
+});
+
+test('in the fine cabin: the hand where its own stick is held and as far as that goes, the feet along with the pedals', () => {
+  // The new cabin's file says where its stick is held (helicopter_cabin.glb, heliReadings.test.mjs); world/heliCockpit.ts how far it goes.
+  const cyclic = [0.376, 1.212, -1.628], v = new THREE.Vector3(), w = new THREE.Vector3();
+  const still = { fwd: 0, side: 0, lift: 0, cyclic, throw: 0.09, pedal: 0 };
+  assert.ok(near(P.gripAt('cyclic', still, v).toArray(), cyclic));
+  assert.ok(near(P.gripAt('collective', still, v).toArray(), node('Grip_Collective')), 'the lever stands where it stood');
+  const most = P.gripAt('cyclic', { ...still, fwd: 1 }, v).distanceTo(w.set(...cyclic));
+  assert.ok(most > 0.03 && most < 0.06, `a full throw moves it ${most.toFixed(3)} m`);
+  const m = new THREE.Matrix4();
+  const feet = (pedal) => places(m, { ...still, pedal })[0].seat.car.feet.map((f) => f.clone());
+  const [rest, right, left] = [feet(0), feet(1), feet(-1)];
+  assert.ok(right[1].z < rest[1].z - 0.01 && right[0].z > rest[0].z + 0.01, 'to the right: the right foot to the nose, the left one back');
+  assert.ok(near(left[0].toArray(), [rest[0].x, rest[0].y, rest[0].z - (right[0].z - rest[0].z)]), 'and the other way round as far');
+  for (const fwd of [-1, 0, 1]) for (const side of [-1, 0, 1]) for (const pedal of [-1, 1]) {
+    const { seat } = places(m, { ...still, fwd, side, pedal, lift: 0.5 })[0], at = seatAt(0);
+    seat.car.hands.forEach((h, i) => assert.ok(h.distanceTo(w.set(...SHOULDERS.eyes[i]).add(at)) <= ARM + 0.03, `hand ${i}: ${h.distanceTo(w).toFixed(3)} m; the trunk gives way by 3 cm at most (net/barReach.ts)`));
+    seat.car.feet.forEach((f, i) => assert.ok(f.distanceTo(w.set(...HIPS.pilot[i]).add(at)) <= LEG + 0.02, `foot ${i} within a leg, but for the last 2 cm of a full turn, where the leg is straight and the toes follow (${f.distanceTo(w).toFixed(3)} m)`));
+  }
 });
 
 /** All four places in frame `m` at the sticks' `sticks`. */

@@ -11,6 +11,7 @@ import { homeAt, inEndGarden } from '../../shared/homes.mjs';
 import { findLamps, HeliLights } from './heliLights';
 import { HeliSound } from './heliSound';
 import { padNear } from './heliPads';
+import type { Sticks } from './heliPeople';
 import { twice } from './keptFile';
 import { mood } from './mood';
 import { mustReplace } from './shaderText';
@@ -87,6 +88,10 @@ const HEAD = { up: 0.7, down: 1.05, yaw: 1.92 };
 /** A passenger's view from their own seat: the eye this far over the seat's hip point (m), and at most 100 degrees to either side */
 const SEAT_EYE = 0.76;
 const SEAT_YAW = (100 * Math.PI) / 180;
+/** In the fine cabin (world/heliCockpit.ts): m the head goes along to the side it looks, and rad the pilot's eyes rest under the horizon, on the top of the panel */
+const HEAD_ASIDE = 0.07;
+const HEAD_AHEAD = 0.04;
+const EYES_DOWN = 0.11;
 const _eye = new THREE.Vector3();
 const _seat = new THREE.Quaternion();
 const _head = new THREE.Quaternion();
@@ -447,6 +452,8 @@ export class Heli {
   leaving = false;
   private from = new THREE.Vector3();
   private keep = { fwd: 0, side: 0 };
+  /** While you look from a seat in the fine cabin (world/heliCockpit.ts): how its stick, lever and pedals stand (world/heliPeople.ts puts the hands there) */
+  sticks: Sticks | null = null;
   /** Who sits in its four seats (Seat_0 the pilot's, 1 beside it, 2 and 3 behind): a name ('' for you alone) or null (world/heliPeople.ts) */
   readonly seats: (string | null)[] = [null, null, null, null];
   private seatAt = [0, 1, 2, 3].map((i) => new THREE.Vector3(i % 2 ? -0.37 : 0.37, SIZE.seat, i < 2 ? -1.28 : 0.55));
@@ -616,6 +623,15 @@ export class Heli {
   /** The hip point of seat `i` (0 to 3) in the model's frame (world/heliPeople.ts). */
   seatPoint(i: number): THREE.Vector3 {
     return this.seatAt[i];
+  }
+
+  /** Its near model, once in, and what carries it: the fine cabin hangs there (world/heliCockpit.ts). */
+  get model(): THREE.Object3D | null {
+    return this.near;
+  }
+
+  get frame(): THREE.Object3D {
+    return this.body;
   }
 
   /** The model's frame in the world while its near model is drawn (the people aboard sit in it: world/heliPeople.ts), else null. */
@@ -1216,13 +1232,18 @@ export class Heli {
     this.lookYaw -= this.lookYaw * back;
     this.body.updateMatrixWorld(true);
     const hip = seat > 0 ? this.seatAt[seat] : undefined;
-    const at = hip ? _eye.set(hip.x, hip.y + SEAT_EYE, hip.z) : this.eye;
+    const at = hip ? _eye.set(hip.x, hip.y + SEAT_EYE, hip.z) : _eye.copy(this.eye);
+    // In the fine cabin the head goes along with the look, a little towards the window, and rests with the eyes just over the panel.
+    if (this.sticks) {
+      at.x -= HEAD_ASIDE * Math.sin(this.lookYaw);
+      at.z -= HEAD_AHEAD + 0.07 * Math.max(0, -Math.sin(this.lookPitch)) * Math.cos(this.lookYaw); // bent down it comes forward, over the chest
+    }
     camera.position.copy(at).applyMatrix4(this.body.matrixWorld);
     const s = this.s;
     // The head turns in the cabin: the machine's lean, then the look.
     const lean = Math.min(1, sway.by);
     _seat.setFromEuler(_euler.set(-s.pitch * lean, s.yaw, -s.roll * lean, 'YXZ'));
-    camera.quaternion.copy(_seat).multiply(_head.setFromEuler(_euler.set(this.lookPitch, this.lookYaw, 0, 'YXZ')));
+    camera.quaternion.copy(_seat).multiply(_head.setFromEuler(_euler.set(this.lookPitch - (this.sticks && !seat ? EYES_DOWN : 0), this.lookYaw, 0, 'YXZ')));
     this.fovScale += (1 - this.fovScale) * (1 - Math.exp(-Math.min(dt, 0.1) * 1.5));
     this.camHeading = s.yaw;
   }

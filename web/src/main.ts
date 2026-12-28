@@ -112,6 +112,7 @@ import { CarJacks } from './world/carJack';
 import { CarPeople } from './world/carPeople';
 import { QUAD_BOARD_S, QuadPeople } from './world/quadPeople';
 import type { CarCockpit } from './world/carCockpit';
+import type { HeliCockpit } from './world/heliCockpit';
 import { isStreet, StreetRide } from './streetRide';
 import { warmStreet } from './world/streetCar';
 import { STREET_KINDS } from '../shared/streetCars.mjs';
@@ -518,6 +519,7 @@ const besidesWorld = (): Promise<unknown>[] => (besides ??= [
   loadVillage().then(() => villageAfter),
   life.load(precompile), // the gardens' things, birds and the mower
   heliModel(), // the helicopter's model: the machine shows only once it is in (world/heli.ts)
+  heliCabinIn(), // its cabin's shaders with the world's; its file comes as you come near one
   startCountryside(),
   // The leaf cards' pictures, when the preset asks for them (world/leafCards.ts).
   treesMayPaint(renderer, (textures) => {
@@ -1665,6 +1667,12 @@ scene.add(carPeople.group);
 const quadPeople = new QuadPeople((c) => avatars.figure(me?.username ?? '', c)); // and who rides the quads (world/quadPeople.ts)
 scene.add(quadPeople.group);
 let cockpit: CarCockpit | null = null; // V in a car: from its seat (world/carCockpit.ts), fetched the first time you get into one; a phone keeps the view from behind
+let heliCabin: HeliCockpit | null = null; // the helicopter from its seats, on Medium and up (world/heliCockpit.ts)
+const heliCabinIn = async (): Promise<void> => {
+  if (phone || quality === 'low') return;
+  const m = await import('./world/heliCockpit');
+  heliCabin ??= new m.HeliCockpit(renderer, scene, camera, sun, { paint: (g, k, x, z, half) => bigMap.paintGroundGame(g, k, x, z, half), version: () => bigMap.groundVersion }, () => !phone && quality !== 'low');
+};
 const heliPeople = new HeliPeople((c) => avatars.figure(me?.username ?? '', c)); // who sits in the helicopters (world/heliPeople.ts)
 scene.add(heliPeople.group);
 // The helicopter on the meadow beside the main house (src/heliPilot.ts, world/heli.ts); the trees' crowns slow it.
@@ -5313,7 +5321,7 @@ const roundYou = (() => {
         cockpit.mine = carPeople.mine;
         cockpit.place(camera, dt, riding, camWeight.shake); // your eyes in the cabin, as it is drawn now
       }
-      cabin = astride ? quadPeople.eyes && boardIn.t >= QUAD_BOARD_S : !!cockpit?.inside(car) && boardIn.t >= BOARD_S;
+      cabin = helis.heli ? helis.heli.view === 'cockpit' : astride ? quadPeople.eyes && boardIn.t >= QUAD_BOARD_S : !!cockpit?.inside(car) && boardIn.t >= BOARD_S;
     }],
     ['the sound of your hands', () => prepare()], // what your hands and body sound like, one of them a frame (handlingSound.ts)
     ['the view gliding', () => {
@@ -5323,6 +5331,10 @@ const roundYou = (() => {
     ["the quads' riders", () => quadPeople.update(dt, cars, mySeat, myColour(), camera)],
     ["the cars' people", () => carPeople.update(dt, cars, mySeat, myColour(), camera)], // seated as the cars are drawn, or on the way in or out
     ['the helicopters', () => helis.update(dt, camera, !menu.open && combat.alive)], // the helicopters and, flying, their instruments
+    ['the helicopter from its seats', () => {
+      if (!heliCabin && helis.heli) void heliCabinIn(); // from Low to a higher preset in play
+      heliCabin?.update(dt, helis.machines, helis.heli, camera.position);
+    }],
     ['the motion blur', () => motionBlur.follow(dt, rideFrame(driving || riding ? car : null, helis.heli), () => ridesNear(camera.position, cars, car, roadLife.traffic))],
     ['the downwash', () => rotorWash.update(dt, helis.machines, camera.position, !phone && quality !== 'low')], // their downwash (world/rotorWash.ts): on Low and phones the dust only
     ["the helicopters' people", () => heliPeople.update(dt, helis.machines, helis.heli ? { heli: helis.heli, seat: helis.seat ?? 0 } : null, myColour(), camera)], // seated as the machines are drawn
@@ -5359,7 +5371,7 @@ const roundYou = (() => {
     ['the church', () => church?.update(dt, camera, mood.night, !phone && quality !== 'low', indoorLight)], // the church's (world/churchRooms.ts)
     ['the homes', () => insides.update(camera.position, mood.night, !phone && quality !== 'low', indoorLight, camera.getWorldDirection(villagerLook))], // the homes' rooms with their light (world/homeRooms.ts)
     ["the corners' shade", () => {
-      ao.soften(cockpit?.sat ? 0.1 : cafes.some((c) => c.inside) || church?.inside ? 0.45 : insides.inRooms ? 0.12 : 1, dt); // a home's own light has its corners in it: on top of that this drew steps along the ceilings
+      ao.soften(cockpit?.sat || heliCabin?.on ? 0.1 : cafes.some((c) => c.inside) || church?.inside ? 0.45 : insides.inRooms ? 0.12 : 1, dt); // a home's own light has its corners in it: on top of that this drew steps along the ceilings
       ao.spare(insides.lookedInto); // nor any in the lit rooms you look into from outside
     }],
     ['the sun indoors', () => sunShadow.inside(insides.inRooms, player.x, player.z)],
@@ -7408,6 +7420,9 @@ if (import.meta.env.DEV) {
       car,
       cars,
       carPeople, quadPeople,
+      get heliCabin() {
+        return heliCabin;
+      },
       get cockpit() {
         return cockpit;
       },
