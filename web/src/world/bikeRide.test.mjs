@@ -4,57 +4,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { registerHooks, stripTypeScriptTypes } from 'node:module';
+import { Bikes, CITY, DT, MOUNTAIN, on, pedalCap, plain, terrain, woods } from './bikeTestBed.mjs';
+import { LAND_TO, LANDING, LIP, onRun, PLATFORM, runWay } from '../../shared/bigRamp.mjs';
+import { trailLine } from '../../shared/trail.mjs';
 
-registerHooks({
-  resolve(specifier, context, next) {
-    if (/^\.\.?\//.test(specifier) && !/\.(m?js|ts|json)$/.test(specifier)) specifier += '.ts';
-    return next(specifier, context);
-  },
-  load(url, context, next) {
-    if (url.endsWith('.json')) return { format: 'module', source: `export default ${fs.readFileSync(new URL(url), 'utf8')}`, shortCircuit: true };
-    if (url.endsWith('.ts')) return { format: 'module', source: stripTypeScriptTypes(fs.readFileSync(new URL(url), 'utf8'), { mode: 'transform' }), shortCircuit: true };
-    return next(url, context);
-  },
-});
-const nothing = () => new Proxy(function () {}, { get: (_, k) => (k === Symbol.toPrimitive ? () => 0 : k === 'then' ? undefined : nothing()), set: () => true, apply: nothing, construct: nothing });
-Object.assign(globalThis, { window: globalThis, self: globalThis, document: nothing(), location: { search: '', pathname: '/' }, addEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }), localStorage: { getItem: () => null, setItem() {} } });
-const { Bikes, pedalCap } = await import('./bike.ts');
 const { EFFORT, Effort, gearAt, hard } = await import('./bikeRider.ts');
-const { sound } = await import('../sound.ts');
-sound.context = () => null;
-Object.assign(Bikes.prototype, { fetchModel() {} }); // (no page, no models)
-const { makeTerrain } = await import('../../shared/terrain.mjs');
-const { trailAt, trailLine } = await import('../../shared/trail.mjs');
-const { guided, LAND_TO, LANDING, LIP, onRun, PLATFORM, raisedAt, runWay } = await import('../../shared/bigRamp.mjs');
 const BIKES = JSON.parse(fs.readFileSync(new URL('../../shared/bike.json', import.meta.url), 'utf8'));
-const terrain = makeTerrain(JSON.parse(fs.readFileSync(new URL('../../shared/terrain.json', import.meta.url), 'utf8')));
 
-const DT = 1 / 60, CITY = 'house', MOUNTAIN = 'track1';
-const plain = (slope = 0, mat = 'road') => ({ groundAt: (x, z) => ({ y: -z * slope, mat }), boxFree: () => true, boxInBounds: () => true, setMoving() {}, bounds: null, touching: () => null, led: () => null, onRamp: () => false });
-/** The track in the woods and the big ramp over it, as world/collision.ts has them. */
-const woods = {
-  ...plain(),
-  groundAt(x, z, feet = 1e9, up = 0) {
-    const spot = trailAt(x, z), g = { y: terrain.height(x, z), mat: 'forest', name: 'Garden' };
-    if (spot?.on) Object.assign(g, { name: 'Trail', mat: spot.on === 'planks' ? 'old_wood' : spot.on === 'mud' ? 'mud' : 'track_damp' });
-    const wood = raisedAt(x, z);
-    if (wood && wood.y <= feet + up && wood.y > g.y) Object.assign(g, { y: wood.y, name: 'Trail', mat: 'old_wood' });
-    return g;
-  },
-  led: guided,
-  onRamp: (x, z, y) => { const w = raisedAt(x, z); return !!w && y > w.y - 0.6 && y < w.y + 1.6; },
-};
-/** You on bike `id`, at the origin with its nose to -z; `ride(input)`: one frame. */
-function on(id, world = plain(), dt = DT) {
-  const bikes = new Bikes(world, [], () => null);
-  bikes.villageReady();
-  const k = bikes.byId.get(id);
-  Object.assign(k, { x: 0, z: 0, y: 0, yaw: 0, speed: 0, rider: 'me' });
-  bikes.mounted = id;
-  k.springs?.rest();
-  return { bikes, k, ride: (input) => { const hit = bikes.ride(dt, { throttle: 0, brake: 0, steer: 0, sprint: false, ...input }, []); bikes.feel(k, dt, true); return hit; } };
-}
 /** Flat out for 20 s: the speed at the end, and the seconds to each of `marks` (km/h). */
 function flatOut(id, input, world = plain(), marks = []) {
   const { k, ride } = on(id, world), to = {};

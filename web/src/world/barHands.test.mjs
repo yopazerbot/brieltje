@@ -54,7 +54,7 @@ async function until(ready, frame) {
   assert.ok(ready(), 'its model came in');
 }
 
-/** Someone who rides round the track: steers for the line a little ahead, holds `top` m/s. */
+/** Someone who rides round the track: steers for the line a little ahead, holds `top` m/s, brakes when a bend gets away from them. */
 const pts = Array.from({ length: Math.round(loop.long * 2) }, (_, i) => [...loop.at(i / 2), loop.bank(i / 2)]);
 const point = (d) => pts[((Math.round(d * 2) % pts.length) + pts.length) % pts.length];
 function rides(k, s, top) {
@@ -66,7 +66,7 @@ function rides(k, s, top) {
   const ahead = 1.6 + 0.42 * Math.max(1, k.speed), p = point(on + ahead), q = point(on + ahead + 0.5), w = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, out = p[2] * 0.6;
   const want = Math.atan2(-(p[0] - ((q[1] - p[1]) / w) * out - k.x), -(p[1] + ((q[0] - p[0]) / w) * out - k.z));
   const off = Math.atan2(Math.sin(want - k.yaw), Math.cos(want - k.yaw));
-  return { on, input: { steer: Math.max(-1, Math.min(1, -off * 2.6)), throttle: k.speed < top ? 1 : 0, brake: k.speed > top + 1 ? 0.7 : 0, handbrake: false, sprint: top > 8 } }; // (a bike gets to 11 at a sprint only)
+  return { on, input: { steer: Math.max(-1, Math.min(1, -off * 2.6)), throttle: k.speed < top ? 1 : 0, brake: k.speed > top + 1 || (Math.abs(off) > 0.35 && k.speed > 5) ? 0.7 : 0, handbrake: false, sprint: top > 8 } }; // (a bike gets to 11 at a sprint only)
 }
 const start = (k) => {
   const [x, z] = point(0), [a, b] = point(0.5);

@@ -15,6 +15,7 @@ import type { Obstacle } from './car';
 import type { Brush, Point, World } from './collision';
 import { behind } from './behindWalls';
 import { SADDLE_FAST, SADDLE_NEAR, Saddling, type BikeSeat, type Stood } from './bikeBoard';
+import { AS_TOLD, BEND, Lean, leanFor, sharpest } from './bikeLean';
 import { Effort, gearAt, NARROW, sprintShare } from './bikeRider';
 import { BikeSound, ringBell } from './bikeSound';
 import { pedalTilt, STAND, StandFoot } from './bikeStand';
@@ -129,9 +130,8 @@ const MASS = 95; // kg, rider and bike
 const ROLL = 0.05; // m/s2: the tyres' rolling resistance
 const DRAG = 0.0035; // 1/m: the air, times v squared
 const BRAKE = 4.5; // m/s2 at full brake
-const STEER = 0.6; // rad: the bars at full lock (less at speed, see step)
 const TURN_SLOW = 1.4; // rad/s: walking it round, standing
-const LEAN_MAX = 0.55; // rad
+const LEAN_MAX = 0.62; // rad: as far as it goes over, 7 m round at 25 km/h and 18 at 40
 const PARK_LEAN = -0.09; // rad: on its stand, leaning a little to the left
 // The stand's leg from its pivot, down and out to the left (tools/bike.py stand(), in the GLB's axes), and folded up
 // back along the chainstay: riding, it turns from the one to the other.
@@ -168,7 +168,7 @@ const CITY: BikeKind = {
   model: '/models/bike.glb', parts: PARTS, painted: ['FramePaint', 'ForkPaint'], shadows: ['FramePaint', 'Frame', 'WheelF', 'WheelR'],
   wb: WB, wheel: WHEEL_R, gear: GEAR, crank: CRANK, sole: 0.014, pedal: PEDAL, max: MAX, accel: ACCEL, power: POWER, brake: BRAKE,
   sprint: { top: SPRINT, accel: SPRINT_ACCEL, power: SPRINT_POWER }, stands: { y: 1.075, back: 0.17, lean: 1 },
-  slope: 0.3, lean: LEAN_MAX, parked: PARK_LEAN, far: 3.6, farther: 0.07, over: 1.7,
+  slope: 0.3, lean: LEAN_MAX, tips: [16, 10], parked: PARK_LEAN, far: 3.6, farther: 0.07, over: 1.7,
 };
 
 const angle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -266,6 +266,13 @@ class Bike {
   /** Its lean (rad, + to the right), and that without its rider's foot on the ground (bikeStand.ts) */
   lean = PARK_LEAN;
   bend = PARK_LEAN;
+  /** Yours: how far into a bend it is, the sharpest one there is at its speed (rad/s), and what is left of the lean you found it with */
+  readonly bends = new Lean();
+  sharp = 0;
+  over = 0;
+  /** Someone else's: how it turns (rad/s) as of its newest state, which is drawn a moment from now, and where that goes on to; that state */
+  ahead = 0;
+  newest = { t: NaN, yaw: 0, rate: 0 };
   /** Nose up (rad), from the ground under its wheels */
   pitch = 0;
   spin = 0;
@@ -558,6 +565,7 @@ export class Bikes {
   onSaddle: (at: { x: number; y: number; z: number }, up: boolean, mine: boolean) => void = () => {};
   private riddenBy(k: Bike, name: string | null): void {
     if (k.rider !== name && k.shown) this.onSaddle(k, !!name, false);
+    if (k.rider !== name) k.bends.rest(), (k.ahead = 0);
     k.rider = name;
   }
 
@@ -573,6 +581,7 @@ export class Bikes {
     k.track.clear();
     k.springs?.rest();
     k.effort.rest();
+    k.bends.rest();
     this.camY = NaN;
     this.standUp(k); // a lying one stands up as you get on
     this.camHeading = k.yaw;
@@ -678,7 +687,13 @@ export class Bikes {
         if (s.lie !== k.lie || Math.hypot(s.x - k.x, s.z - k.z) > 0.05) this.put(k, s.x, s.y, s.z, s.yaw, s.lie);
         continue;
       }
-      k.track.push(st - s.age, [s.x, s.y, s.z, s.yaw], null, false, !s.rider);
+      const t = st - s.age, was = k.newest, gone = (t - was.t) / 1000;
+      if (!(gone <= 0)) {
+        const rate = gone > 0.02 && gone < 0.3 ? angle(s.yaw - was.yaw) / gone : 0;
+        k.ahead = rate + clamp(rate - was.rate, -0.5, 0.5);
+        k.newest = { t, yaw: s.yaw, rate };
+      }
+      k.track.push(t, [s.x, s.y, s.z, s.yaw], null, false, !s.rider);
     }
   }
 
@@ -1000,11 +1015,13 @@ export class Bikes {
     // Standing or at a crawl with nothing pressed: a foot goes down (it doesn't roll off by itself).
     if (input.throttle <= 0 && input.brake <= 0 && Math.abs(v) < 0.4) v *= Math.exp(-dt * 6);
     v = clamp(v, -BACK, k.ramp ? RAMP_MAX : Math.max(c.max, k.speed - 3 * dt));
-    // Full lock at a crawl, about a third of it at 15 km/h: sharp round a gate, steady along a road.
-    const lock = (STEER / (1 + (Math.abs(v) / 3.5) ** 1.5)) * (1 + 1.7 * Math.max(0, -bank * Math.sign(input.steer)));
-    k.steer += (-input.steer * lock - k.steer) * (1 - Math.exp(-dt * 10));
-    let yaw = angle(k.yaw + (v / c.wb) * Math.tan(k.steer) * dt);
-    if (Math.abs(v) < 0.5) yaw = angle(yaw - input.steer * TURN_SLOW * (1 - Math.abs(v) / 0.5) * dt); // walked round, standing
+    // It leans into the bend, and its path follows (bikeLean.ts): sharp round a gate, steady along a road.
+    k.bends.step(dt, input.steer, v, c.tips);
+    k.sharp = sharpest(v, c.wb, c.lean, 1, Math.max(0, -bank * Math.sign(k.bends.path)));
+    const rate = -k.bends.path * k.sharp * Math.sign(v);
+    k.steer = k.bends.bars(v, rate, c.wb);
+    let yaw = angle(k.yaw + rate * dt);
+    if (Math.abs(v) < 0.5) yaw = angle(yaw - k.bends.path * TURN_SLOW * (1 - Math.abs(v) / 0.5) * dt); // walked round, standing
     const x = k.x - Math.sin(yaw) * v * dt;
     const z = k.z - Math.cos(yaw) * v * dt;
     // Already in something (a door swung into it): let it ride out. The edge of the game stops it like a wall.
@@ -1178,13 +1195,13 @@ export class Bikes {
     const c = k.kind;
     const jump = k.fresh || Math.hypot(k.x - k.lastX, k.z - k.lastZ) > 3 + c.max * dt * 1.5;
     k.fresh = false;
-    if (jump) k.springs?.rest(), k.effort.rest();
+    if (jump) k.springs?.rest(), k.effort.rest(), k.bends.rest();
     if (jump) k.yawRate = 0;
     else k.yawRate += (turned / dt - k.yawRate) * ease(10);
     const v = k.speed;
     if (!mine) {
       // The others': the bars from the turn, the pedals turning while it speeds up or holds its speed.
-      k.steer += (clamp(Math.atan((k.yawRate * c.wb) / Math.max(Math.abs(v), 1.5)), -STEER, STEER) - k.steer) * ease(8);
+      k.steer += (clamp(Math.atan((k.yawRate * c.wb) / Math.max(Math.abs(v), 1.5)), -BEND.lock, BEND.lock) - k.steer) * ease(8);
       const cap = (pedalCap(k.slope) * c.pedal) / PEDAL;
       k.effort.watch(dt, k.y, ROLL + DRAG * v * v, { v, cap, pulls: Math.min(c.accel, c.power / (MASS * Math.max(v, 1))) });
       k.sprints = !!k.rider && !k.fall && k.effort.sprints && !(k.springs && k.y - k.line > 0.05);
@@ -1193,16 +1210,20 @@ export class Bikes {
     // Standing with someone on it: on their left foot (bikeStand.ts).
     if (k.rider && !k.fall) k.foot.move(d, v, k.lastSpeed, k, (x, z) => this.world.groundAt(x, z, k.y + CLEAR, CLEAR).y);
     else k.foot.clear();
-    // Leaning into the turn as much as the speed and the turn ask; on its stand when nobody rides it.
+    // Leaning into the turn as much as the speed and the turn ask: yours a moment before its path, someone else's as their
+    // newest state has it, a tenth of a second before it is drawn there. On its stand when nobody rides it.
     // (Turning right the heading goes down: a negative yaw rate leans it right.)
     // Knocked over: falling, its lean is the fall's; lying, on its side, turned with the ground across it.
     if (!k.fall) {
       // A mountain bike has no stand: out of its rack it is laid on its left side, its chain up.
       const laidDown = !!k.springs && !k.rider && !k.lie && Math.hypot(k.x - k.park.x, k.z - k.park.z) > 0.5;
-      const want = k.rider ? clamp(-Math.atan((v * k.yawRate) / G), -c.lean, c.lean) * Math.min(1, Math.abs(v) / 1.5)
-        : k.lie || laidDown ? (k.lie || -1) * KNOCK.lie + this.across(k) : c.parked;
-      const was = k.rider ? k.bend : k.lean;
-      k.bend = was + (want - was) * ease(k.rider ? 7 : k.lie ? 12 : 3);
+      if (k.rider) {
+        if (!mine) k.bends.step(d, -leanFor(v, k.ahead), 0, AS_TOLD);
+        k.bend = clamp(mine ? leanFor(v, k.bends.tip * k.sharp) : k.bends.tip, -c.lean - 0.2, c.lean + 0.2) + (k.over -= k.over * ease(6));
+      } else {
+        const want = k.lie || laidDown ? (k.lie || -1) * KNOCK.lie + this.across(k) : c.parked;
+        k.over = k.bend = k.lean + (want - k.lean) * ease(k.lie ? 12 : 3);
+      }
       k.lean = k.bend - STAND.lean * k.foot.rests; // and onto the foot on the ground
     }
     k.fold += ((k.rider || k.lie || k.fall ? 1 : 0) - k.fold) * ease(k.rider || k.fall ? 10 : 4);

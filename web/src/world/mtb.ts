@@ -41,7 +41,9 @@ export interface BikeKind {
   brake: number;
   /** The steepest slope it feels, as rise per metre */
   slope: number;
+  /** The furthest it leans into a bend (rad), and how soon: at a walking pace and at a sprint (1/s, bikeLean.ts) */
   lean: number;
+  tips: readonly [number, number];
   /** On its stand (or in its rack) */
   parked: number;
   /** The camera behind it: m away, and more per m/s; over its ground */
@@ -55,7 +57,7 @@ export const MTB_PARTS = ['FramePaint', 'Frame', 'SwingPaint', 'Swing', 'Shock',
 export const MTB: BikeKind = {
   model: '/models/mtb.glb', parts: MTB_PARTS, painted: ['FramePaint', 'SwingPaint'], shadows: ['FramePaint', 'SwingPaint', 'Steer', 'Lower', 'WheelF', 'WheelR'],
   wb: 1.2, wheel: 0.372, gear: [1.6, 2.95], crank: 0.17, sole: 0.012,
-  pedal: 7.8, max: 13.5, accel: 2.8, power: 520, brake: 6, slope: 0.62, lean: 0.8, parked: 0,
+  pedal: 7.8, max: 13.5, accel: 2.8, power: 520, brake: 6, slope: 0.62, lean: 0.8, tips: [20, 14], parked: 0,
   sprint: { top: 12.2, accel: 4.4, power: 1700 }, stands: { y: 1.1, back: 0.22, lean: 1.05 },
   far: 3.7, farther: 0.1, over: 1.55,
 };
