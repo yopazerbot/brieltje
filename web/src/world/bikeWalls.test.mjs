@@ -118,3 +118,11 @@ test('past a tree it brushes, and stops against one straight ahead', () => {
   assert.ok(straight.k.z > -6 && straight.hit > 5, 'stopped');
   assert.ok(WALL.same < 0.5);
 });
+
+test('its nose stays out of a wall it is steered into, however long, forward or walked back', () => {
+  for (const id of [CITY, MOUNTAIN]) for (const input of [{ throttle: 1, steer: 1 }, { brake: 1, steer: 1 }, { brake: 1, steer: -1 }]) {
+    const { rows } = into(id, 1.45, 2.5, 6, () => input), nose = rows.map((r) => (r.yaw - Math.PI / 2) * DEG);
+    assert.ok(rows.every((r) => corners(r.x, r.z, r.yaw).every(([, z]) => z > -10.001)), `${id} ${JSON.stringify(input)}`);
+    if (input.throttle) assert.ok(Math.min(...nose.slice(30)) > -12, `${id}: its nose ${Math.min(...nose.slice(30)).toFixed(0)} degrees towards it`);
+  }
+});

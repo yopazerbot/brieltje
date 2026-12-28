@@ -74,13 +74,12 @@ export function alongside(k: { x: number; z: number; yaw: number }, way: number,
 }
 
 /**
- * The same bike, `half` m long to either end, turned from `was` to `yaw` at (x, z): where it fits when not its middle but its
- * back wheel (or walking back, its front one) stays on its line; or null.
+ * The same bike turned from `was` to `yaw` at (x, z): where it fits when not its middle but its end `half` m behind that stays
+ * on its line (walking back its nose: below 0), or null.
  */
 export function pivoted(x: number, z: number, was: number, yaw: number, half: number, can: Fits): { x: number; z: number; yaw: number } | null {
-  const dx = -Math.sin(yaw) + Math.sin(was), dz = -Math.cos(yaw) + Math.cos(was);
-  for (const l of [half, -half]) if (can(x + dx * l, z + dz * l, yaw)) return { x: x + dx * l, z: z + dz * l, yaw };
-  return null;
+  const to = { x: x + (Math.sin(was) - Math.sin(yaw)) * half, z: z + (Math.cos(was) - Math.cos(yaw)) * half, yaw };
+  return can(to.x, to.z, yaw) ? to : null;
 }
 
 /** Standing with its nose to a wall, steered: walked round from `was` to `yaw`, pulled back as much as that takes; or null. */

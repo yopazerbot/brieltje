@@ -287,9 +287,9 @@ class Bike {
   gains = 0;
   /** s since it last touched a wall (world/bikeWalls.ts), and how loud it rubs along one (0..1) */
   touched = 9;
+  scrapes = 0;
   /** The wall it goes along: at its right (1) or its left (-1); 0: none */
   wall = 0;
-  scrapes = 0;
   /** Where its back tyre last laid its mark, while it does */
   mark: { x: number; y: number; z: number } | null = null;
   /** Someone else's: how it turns (rad/s) as of its newest state, which is drawn a moment from now, and where that goes on to; that state */
@@ -1104,7 +1104,7 @@ export class Bikes {
     else {
       // Off it with the back wheel still there, or at a slant along it, rubbing (bikeWalls.ts); head-on it stops, and only
       // turns where it stands.
-      const off = pivoted(x, z, k.yaw, yaw, HALF_L, can);
+      const off = pivoted(x, z, k.yaw, yaw, v < 0 ? -HALF_L : HALF_L, can);
       const on = !off && v > 0 ? alongside(k, way, yaw, v, dt, k.touched, -input.steer, can) : null;
       if (off) Object.assign(k, off);
       else if (on) {
