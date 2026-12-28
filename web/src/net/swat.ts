@@ -323,7 +323,8 @@ const ASIDE = { gun: 0.55, shotgun: 0.85, neck: 0.5 };
  * of it sideways (`aside`), no more there with the bend's own lean than the larger of the two. Yours goes by the keys: what
  * is wanting to the speed they ask for, `push` 1/s of it, at most `most` 1/s of their pace (a walk leans 6 degrees, a jog
  * 10): the body goes first and is back over the feet as they come to a stand. Against a wall it gives up (`tries` s).
- * Others' goes by the gain itself, taken from their speed at `sees` 1/s. From your own eyes `eyes` of it, in the spine. `whole` of it is the whole body about the
+ * Others' goes by the gain itself, taken from their speed at `sees` 1/s, and no further: who plays from their own eyes is
+ * at a walk in 0.14 s, and nodded over by 16 degrees. From your own eyes `eyes` of it, in the spine. `whole` of it is the whole body about the
  * ground, its feet left where the clips have them (they came along, the front one into the ground, so until then it was the
  * spine alone, 7 degrees, that bent); the rest in the spine (`spread`: the hips, the belly, the chest). Stopping, all of it is
  * the whole body, and the spine comes `sits` of it back up over the hips: people sit into it, they don't fall over backwards. `low`: m the hips go
@@ -2281,7 +2282,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       goesZ += (vz - goesZ) * k(LEAN.sees);
       let tipToX = 0, tipToZ = 0;
       if (onFoot && !p.crouch && !swimming && !lad && !sit && !play) {
-        let ax = gainX, az = gainZ;
+        // Another's: the same at most as yours, by the pace they go at or came from.
+        const gains = Math.hypot(gainX, gainZ), much = Math.min(1, (LEAN.most * Math.max(p.speed, Math.hypot(goesX, goesZ))) / Math.max(1e-3, gains));
+        let ax = gainX * much, az = gainZ * much;
         if (p.wish) {
           ax = p.wish.x - vx;
           az = p.wish.z - vz;
