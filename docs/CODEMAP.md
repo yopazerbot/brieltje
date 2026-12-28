@@ -160,6 +160,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/partTwo.ts`: What the evening's part for sixteen and older adds to a page: horror night (world/horror.ts) and blood (world/blood.ts), each with a tick of the host's...
 - `web/src/pause.test.mjs`: The loading's pauses go on in a hidden tab (src/pause.ts).
 - `web/src/pause.ts`: The pauses the loading takes between two pieces of work (Yoshi, 20 Dec 2026: "this freezes": the bar stood at 53% and the start took two minutes, the game's...
+- `web/src/placedCars.test.mjs`: The Teslas you placed alone (/tesla) come back at the next visit: read once main.ts has its connection, which setPlaced asks.
 - `web/src/places.ts`: Where /location goes (Yoshi, 1 Nov 2026): the portals (shared/portals.mjs) and a spot on every named street (shared/places.json, tools/places.py).
 - `web/src/player.ts`: The player on foot: walking, sprinting, jumping, crouching and flying, with collision against the world.
 - `web/src/recordings.test.mjs`: As the bundler does: a module without its ending, and json as a module.

@@ -2015,7 +2015,6 @@ function saveLocalCars(): void {
     // private window: they last for this visit
   }
 }
-loadLocalCars();
 // Removing all the furniture, for everyone, asks a second click (a stray Enter or ✕ in the menu took it all once).
 {
   const clear = document.getElementById('clearfurn-btn')!;
@@ -2194,6 +2193,7 @@ window.addEventListener('keydown', (e) => {
 
 // ---- Multiplayer: join on the start screen; the players (16 at once unless the admin allows fewer) share the house.
 const net = new Net();
+loadLocalCars(); // here and not sooner: it asks `net` whether you play together
 /** Alone, live, or joined with the connection down and reconnecting (src/net/linkMode.ts): down is never alone. */
 const link = () => linkMode(!!me || watching, net.connected);
 const alone = () => link() === 'alone';
