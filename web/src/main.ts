@@ -5949,7 +5949,7 @@ renderer.setAnimationLoop((now: number) => {
       const still = games.blindfolded ? NO_INPUT : { ...NO_INPUT, mouseX: frame.mouseX, mouseY: frame.mouseY, lookX: frame.lookX, lookY: frame.lookY };
       player.facing = footCam.facing; // seen from behind: a climb standing still goes the way your figure faces
       player.ownWay = footCam.facing !== null; // from behind, not aiming: the figure runs every way at full pace
-      player.filmed = footCam.third;
+      player.filmed = footCam.films;
       lan?.keys(dt, frame, toys?.rest); // at a computer of the LAN party: its little game's keys (world/lanGame.ts)
       if (lan?.seated && !footCam.third) player.pitch = lan.look(player.pitch, camera.fov, dt); // at a computer of the LAN party: no further down than your hands
       player.braking(frame); // the brake held down to the ground is no step back

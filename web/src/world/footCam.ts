@@ -255,6 +255,11 @@ export class FootCam {
     return this.active && (this.mix > 0.45 || (this.film?.w ?? 0) > 0.45);
   }
 
+  /** Playing from behind, with the room for it: your figure's weight shows in how it goes (player.ts filmed). With a wall at your back it is in your eyes. */
+  get films(): boolean {
+    return this.third && this.outside;
+  }
+
   /** How far behind you it films: 0 in your eyes, 1 all the way (camWeight.ts, with the two below). */
   get behind(): number {
     return this.active ? ease(this.mix) : 0;

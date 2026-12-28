@@ -50,7 +50,7 @@ function behind(world, x, z) {
   Object.assign(p, { canFly: false });
   return { p, cam, camera, step(keys) {
     const input = { ...NONE, ...keys };
-    Object.assign(p, { facing: cam.facing, ownWay: cam.facing !== null, filmed: cam.third });
+    Object.assign(p, { facing: cam.facing, ownWay: cam.facing !== null, filmed: cam.films });
     p.braking(input);
     p.update(DT, input, camera, 0);
     cam.wish = p.asked(input);
@@ -78,6 +78,31 @@ test('braked down to the ground, your figure keeps facing the way it glides', ()
     }
     assert.ok(after === 90 && off < 0.05, `${JSON.stringify(keys)}: ${((off * 180) / Math.PI).toFixed(0)} degrees round`);
   }
+});
+
+test('with a wall at your back the view is in your eyes, and you go and jump as from your own eyes', () => {
+  // (28 Dec 2026: in a narrow passage you got the body's weight and the jump's bend of the knees, without seeing them.)
+  const flat = behind(new World([], 0), 0, 14);
+  for (let i = 0; i < 30; i++) flat.step({});
+  const G = flat.p.feet, block = (x0, z0, x1, z1, y0, y1) => ({ m: 'concrete', y0, y1, p: [[[x0, z0], [x1, z0], [x1, z1], [x0, z1]]] });
+  // A passage 0.8 m wide, you look across it.
+  const narrow = [block(-20, 14.4, 20, 14.6, G - 1, G + 3), block(-20, 13.4, 20, 13.6, G - 1, G + 3), block(-20, 13.4, 20, 14.6, G + 2.3, G + 2.6)];
+  const goes = (blocks) => {
+    const { p, cam, step } = behind(new World(blocks, 0), 0, 14);
+    p.place(0, 14, G, 0, 0);
+    for (let i = 0; i < 90; i++) step({});
+    const seen = cam.films;
+    for (let i = 0; i < 6; i++) step({ moveX: 1 });
+    const v = Math.hypot(p.vx, p.vz);
+    for (let i = 0; i < 90; i++) step({});
+    let frames = 1;
+    step({ jumpPressed: true, jumpHeld: true });
+    for (; !(p.vy > 0) && frames < 30; frames++) step({ jumpHeld: true });
+    return { seen, v, frames };
+  };
+  const open = goes([]), shut = goes(narrow);
+  assert.ok(open.seen && open.v < 0.7 && open.frames > 5, JSON.stringify(open));
+  assert.ok(!shut.seen && shut.v > 0.8 && shut.frames === 1, JSON.stringify(shut));
 });
 
 test('braked down to the ground and held on: a few steps on, a stand, and not back', () => {
