@@ -71,3 +71,61 @@ for (const [after, jumps] of [[0.05, true], [0.3, false]]) test(`a jump pressed 
   p.update(DT, PRESS, camera);
   assert.equal(p.vy > 0, jumps);
 });
+
+/** Pictures from the press until they are off the ground, with these keys held; `seen`: filmed from behind, going their own way. */
+function offAfter(p, keys, seen = true) {
+  Object.assign(p, { filmed: seen, ownWay: seen });
+  p.update(DT, { ...PRESS, ...keys }, camera);
+  for (let i = 1; i < 30; i++) {
+    if (p.vy > 0) return i;
+    p.update(DT, { ...NONE, ...keys, jumpHeld: true }, camera);
+  }
+  return -1;
+}
+
+test('filmed from behind, a jump from standing goes down into the knees for 0.11 s first; from your own eyes and running it comes at once', () => {
+  const p = standing();
+  const frames = offAfter(p, {});
+  assert.ok(frames >= 6 && frames <= 8, `off the ground ${frames} pictures after the key`);
+  assert.equal(p.coils, false);
+  assert.equal(offAfter(standing(), {}, false), 1, 'from your own eyes at once');
+  const runs = standing();
+  Object.assign(runs, { filmed: true, ownWay: true });
+  for (let i = 0; i < 60; i++) runs.update(DT, { ...NONE, moveY: 1 }, camera);
+  assert.equal(offAfter(runs, { moveY: 1 }), 1, 'running at once');
+  // As high as ever, and once.
+  let top = 0, up = 0;
+  const q = standing(), from = q.feet;
+  offAfter(q, {});
+  for (let i = 0, was = 0; i < 90; i++) {
+    q.update(DT, NONE, camera);
+    top = Math.max(top, q.feet - from);
+    if (q.vy > 0 && was <= 0) up++;
+    was = q.vy;
+  }
+  assert.ok(top > 0.45 && top < 0.52, `${top.toFixed(2)} m high`);
+  assert.ok(up <= 1, 'one jump');
+});
+
+test('filmed from behind a body has weight as it sets off and stops; from your own eyes and close to an edge it stops as before', () => {
+  /** How far they still go (m) after the key is let go of at a jog. */
+  const stops = (seen, world) => {
+    const p = world ? new Player(world, { x: 0, z: 14, yaw: 0 }) : standing();
+    Object.assign(p, { canFly: false, filmed: seen, ownWay: seen });
+    for (let i = 0; i < 90; i++) p.update(DT, { ...NONE, moveY: 1 }, camera);
+    const [x, z, heavy] = [p.x, p.z, p.heavy];
+    for (let i = 0; i < 60; i++) p.update(DT, NONE, camera);
+    return { heavy, d: Math.hypot(p.x - x, p.z - z) };
+  };
+  const seen = stops(true), eyes = stops(false);
+  assert.ok(seen.heavy && !eyes.heavy);
+  assert.ok(seen.d > eyes.d * 1.3 && seen.d < 0.8, `${seen.d.toFixed(2)} m from behind, ${eyes.d.toFixed(2)} from your own eyes`);
+  // The ground gone a metre ahead of where you run, wherever you are: as if along the edge of a roof.
+  const edge = new World([], 0), ground = edge.groundAt.bind(edge);
+  let p = null;
+  edge.groundAt = (x, z, feet, up) => (p && Math.hypot(x - p.x, z - p.z) > 0.5 ? { ...ground(x, z, feet, up), y: feet - 3 } : ground(x, z, feet, up));
+  p = new Player(edge, { x: 0, z: 14, yaw: 0 });
+  Object.assign(p, { canFly: false, filmed: true, ownWay: true });
+  for (let i = 0; i < 60; i++) p.update(DT, { ...NONE, moveY: 1 }, camera);
+  assert.equal(p.heavy, false, 'before a drop no weight');
+});

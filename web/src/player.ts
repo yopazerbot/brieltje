@@ -6,7 +6,7 @@ import { DROP, dropStep, roomToOpen } from '../shared/parachute.mjs';
 import { FLOAT, wetGround, type Wet } from './world/water';
 import type { PlayTower, Ride } from './world/playground';
 import { ViewMotion } from './viewMotion';
-import { OVER, PACE, footStep, overPace, overWay, sprintShare, type OverWay } from './footMove';
+import { OVER, PACE, footStep, overPace, overWay, ownStep, sprintShare, type OverWay } from './footMove';
 import type { Toy } from './toys/held';
 import { FLIP_MID } from './toys/turnOver';
 
@@ -29,6 +29,14 @@ const FASTEST = 15.5;      // m/s: nobody falls faster (shared/falls.mjs FALL.to
 const RISE = 4;            // m/s: lifted out of a roof that came in round you
 const LIFT_MAX = 0.3;      // m: up onto a drawn roof at most this in one frame, however you got there
 const CUT = { x: 0, z: 0 }; // World.roofStep's answer, reused
+/**
+ * Jumping off from standing (under `pace` m/s), filmed from behind: `time` s down in the knees first, the arms back, then up
+ * (28 Dec 2026). A jump begins there in every body; without it the figure went up from straight legs in one picture. Running,
+ * from your own eyes and onto a ledge the jump comes at once, as before.
+ */
+const COIL = { time: 0.11, pace: 0.9 };
+/** A drop: ground more than `deep` m lower than your feet where you are `ahead` s from now. */
+const EDGE = { ahead: 0.35, deep: 0.6 };
 const VEL = { x: 0, z: 0 }; // the speed on foot for footMove.ts, reused
 const STUMBLE = 0.7;       // s a hard landing shakes you
 /**
@@ -106,6 +114,15 @@ export class Player {
    * every way is its forward and gets the full jog and sprint. Set by main.ts each frame.
    */
   ownWay = false;
+  /** The speed the keys or the stick ask for now (m/s, the world; none: 0) */
+  wantX = 0;
+  wantZ = 0;
+  /** You see your own figure from behind (main.ts): then it has a body's weight (footMove.ts OWN) and goes down before it jumps (COIL) */
+  filmed = false;
+  /** Now with the weight of a body seen from behind (footMove.ts OWN) */
+  heavy = false;
+  /** COIL: s until it jumps off, going down for it (0: not) */
+  private coiling = 0;
   flying = false;
   /** Off when the admin has turned flying off in multiplayer */
   canFly = true;
@@ -401,6 +418,8 @@ export class Player {
       const cos = Math.cos(this.yaw);
       let tx = (-sin * input.moveY + cos * input.moveX) * speed;
       let tz = (-cos * input.moveY - sin * input.moveX) * speed;
+      this.wantX = tx;
+      this.wantZ = tz;
       // Just out of a parachute: a few steps run the glide out, until you walk yourself.
       if (this.runOut > 0) {
         const left = this.runOut / RUN_OUT.time;
@@ -419,7 +438,9 @@ export class Player {
         this.vz += (tz - this.vz) * blend;
       } else {
         Object.assign(VEL, { x: this.vx, z: this.vz });
-        footStep(VEL, tx, tz, dt, (this.walkSpeed * this.turbo) / PACE, air); // in the air a quarter of the control, the speed kept
+        // Filmed from behind and not aiming, with more weight; not on a roof or before a drop: there they stop at once.
+        this.heavy = this.ownWay && this.filmed && !air && !this.ground.drawn && this.world.groundAt(this.x + this.vx * EDGE.ahead, this.z + this.vz * EDGE.ahead, this.feet, STEP_UP).y > this.feet - EDGE.deep;
+        (this.heavy ? ownStep : footStep)(VEL, tx, tz, dt, (this.walkSpeed * this.turbo) / PACE, air); // in the air a quarter of the control, the speed kept
         this.vx = VEL.x;
         this.vz = VEL.z;
       }
@@ -989,13 +1010,14 @@ export class Player {
         this.jumpWant = this.groundAt = -Infinity; // facing an edge: up onto it, no jump
       } else if (footing && !this.water?.swimming && !this.stooped) { // no jumping into the play tower's roof
         this.jumpWant = this.groundAt = -Infinity;
-        // Wading: the water holds you back, lower the deeper it is. Afloat there is nothing to jump off.
-        this.vy = Math.sqrt(2 * GRAVITY * JUMP_HEIGHT * (this.water ? Math.max(0.3, 1 - this.water.depth / FLOAT) : 1));
-        this.jumpFrom = this.ground.drawn ? { x: this.x, z: this.z } : null;
-        this.motion.jumped(); // the knees give a little as you go (only the drawing)
-        this.onJump();
+        if (grounded && this.filmed && this.ownWay && !this.water && this.coiling <= 0 && Math.hypot(this.vx, this.vz) < COIL.pace) this.coiling = COIL.time;
+        else if (this.coiling <= 0) this.jumpOff();
       }
       if (input.jumpPressed) this.lastJumpPress = this.clock;
+    }
+    if (this.coiling > 0) {
+      this.coiling = grounded && !this.water ? this.coiling - dt : 0; // the ground gone from under them: no jump
+      if (grounded && !this.water && this.coiling <= 0) this.jumpOff();
     }
     if (footing || this.flying) this.cord = this.noCord = false;
     else if (this.cord && this.vy < -CORD && !(input.jumpHeld && this.canFly) && !this.water && this.roomToOpen(dt + this.rest)) {
@@ -1050,6 +1072,22 @@ export class Player {
       if (this.flying && input.downHeld) this.flying = false; // landed
     }
     this.feet = next;
+  }
+
+  /** Up they go. */
+  private jumpOff(): void {
+    this.coiling = 0;
+    this.groundAt = -Infinity;
+    // Wading: the water holds you back, lower the deeper it is. Afloat there is nothing to jump off.
+    this.vy = Math.sqrt(2 * GRAVITY * JUMP_HEIGHT * (this.water ? Math.max(0.3, 1 - this.water.depth / FLOAT) : 1));
+    this.jumpFrom = this.ground.drawn ? { x: this.x, z: this.z } : null;
+    this.motion.jumped(); // the knees give a little as you go (only the drawing)
+    this.onJump();
+  }
+
+  /** Going down for a jump: on the way into the knees (COIL). */
+  get coils(): boolean {
+    return this.coiling > 0;
   }
 
   /** Over a trampoline that takes them. */

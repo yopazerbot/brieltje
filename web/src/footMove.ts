@@ -51,10 +51,87 @@ function close(gap: number, a: number, k: number, dt: number): number {
   return Math.max(0, (gap + c) * Math.exp(-k * dt) - c);
 }
 
-/** How far you still go (m) at `speed` m/s once no key is held: the stop of `footStep`, worked out (at walking pace's rates). */
-export function stopsIn(speed: number): number {
-  const c = STOP.a / STOP.k;
-  return Math.max(0, (speed - c * Math.log(1 + speed / c)) / STOP.k);
+/** How far you still go (m) at `speed` m/s once no key is held: the stop of `footStep`, or of `ownStep` (`own`), worked out (at walking pace's rates). */
+export function stopsIn(speed: number, own = false): number {
+  const { a, k } = own ? OWN.stop : STOP;
+  const c = a / k;
+  return Math.max(0, (speed - c * Math.log(1 + speed / c)) / k);
+}
+
+/**
+ * Filmed from behind and not aiming, running your own way (player.ts `ownWay`), a body has more weight (28 Dec 2026; Yoshi:
+ * "character movement still needs a serious improvement"). The rates above are a shooter's: a jog in 0.3 s and to a stand from
+ * it in 0.23 s and 26 cm, less than one step, and a turn in 0.2 s: seen from outside no body can do that, and the figure
+ * stood still between two frames of its stride. The open-world games take 0.4 to 0.6 s for each. Aiming, shooting and from your
+ * own eyes the rates above stay: there every tenth of a second counts.
+ *
+ * - `start`: the speed grows at `a` m/s2 (`walk` going for a walk) and `k` of itself, a push that grows with the first steps, and
+ *   goes over softly (`soft` 1/s, with `last` m/s2 so that it arrives) into the pace asked for: a jog to 85 % in 0.35 s.
+ * - `stop`: `a` and `k` as in STOP: from a jog in 0.39 s and 42 cm, from a sprint in 0.5 s and 74 cm: one long step.
+ * - `turn`: another way, up to `round` rad off, is taken in a bend: the way they go turns with at most `side` m/s2 aside and
+ *   `most` rad/s, softly at its end (`soft` 1/s), a little slower the sharper it is (`slow` of the pace, at a right angle).
+ *   Further round than that they stop, turn on a foot and push off (net/pivot.ts), at the rates above. Under `from` m/s
+ *   they just set off the new way.
+ */
+export const OWN = {
+  start: { a: 4.6, walk: 3, k: 2, soft: 9, last: 0.4 },
+  stop: { a: 4.4, k: 1.8 },
+  turn: { side: 13, most: 11, soft: 14, round: 2.2, slow: 0.25, from: 0.5 },
+} as const;
+
+/** `speed` m/s after `dt` s of building up to `want`. */
+function gather(speed: number, want: number, dt: number, scale: number): number {
+  const { a, walk, k, soft, last } = OWN.start;
+  const push = (want > 1.5 * scale ? a : walk) * scale;
+  const c = push / k;
+  const over = (soft * want - push) / (soft + k); // from here on the soft end
+  if (speed < over) {
+    const t = Math.log((over + c) / (speed + c)) / k;
+    if (t >= dt) return (speed + c) * Math.exp(k * dt) - c;
+    speed = over;
+    dt -= t;
+  }
+  return want - close(want - speed, last * scale, soft, dt);
+}
+
+/** As `footStep`, with the weight of a body seen from behind (OWN). */
+export function ownStep(v: { x: number; z: number }, tx: number, tz: number, dt: number, scale: number, air = false): void {
+  const want = Math.hypot(tx, tz);
+  if (air) return footStep(v, tx, tz, dt, scale, air);
+  for (let left = dt; left > 1e-6; left -= 1 / 120) {
+    const h = Math.min(left, 1 / 120);
+    const speed = Math.hypot(v.x, v.z);
+    if (want < 1e-9) {
+      const by = speed > 1e-9 ? close(speed, OWN.stop.a * scale, OWN.stop.k, h) / speed : 0;
+      v.x *= by;
+      v.z *= by;
+      continue;
+    }
+    const ux = tx / want, uz = tz / want;
+    if (speed < OWN.turn.from * scale) {
+      // From standing, or as good as: off the new way.
+      const now = gather(Math.max(0, v.x * ux + v.z * uz), want, h, scale);
+      const px = v.x - (v.x * ux + v.z * uz) * ux, pz = v.z - (v.x * ux + v.z * uz) * uz;
+      const across = Math.hypot(px, pz);
+      const keep = across > 1e-9 ? close(across, STOP.a * scale, STOP.k, h) / across : 0;
+      v.x = px * keep + ux * now;
+      v.z = pz * keep + uz * now;
+      continue;
+    }
+    const cos = (v.x * ux + v.z * uz) / speed, sin = (v.x * uz - v.z * ux) / speed;
+    const off = Math.atan2(sin, cos); // from the way they go to the way asked for
+    if (Math.abs(off) > OWN.turn.round) {
+      footStep(v, tx, tz, h, scale);
+      continue;
+    }
+    const turn = Math.sign(off) * Math.min(Math.abs(off), h * Math.min(OWN.turn.most, (OWN.turn.side * scale) / speed, 0.4 + Math.abs(off) * OWN.turn.soft));
+    const go = want * (1 - OWN.turn.slow * Math.min(1, Math.abs(off) / (Math.PI / 2)));
+    const now = speed < go ? gather(speed, go, h, scale) : go + close(speed - go, OWN.stop.a * scale, OWN.stop.k, h);
+    const c = Math.cos(turn), n = Math.sin(turn);
+    const x = v.x / speed, z = v.z / speed;
+    v.x = (x * c - z * n) * now;
+    v.z = (x * n + z * c) * now;
+  }
 }
 
 /**

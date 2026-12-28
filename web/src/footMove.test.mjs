@@ -2,7 +2,7 @@
 // the pace the keys ask for (the server's bound on running, server/game.mjs RUN_SPEED, is never in reach).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { OVER, SIDE, footStep, overWay, sprintShare, stopsIn } from './footMove.ts';
+import { OVER, SIDE, footStep, overWay, ownStep, sprintShare, stopsIn } from './footMove.ts';
 
 const WALK = 1.4;
 const SPRINT = 3.5;
@@ -133,6 +133,74 @@ test('the rates follow the walking speed and the admin\'s turbo: the same times 
   const dt = 1 / 60;
   const [t] = until({ x: 0, z: 0 }, WALK * 15, 0, dt, (v) => v.x >= WALK * 15 - 1e-9, 15);
   assert.ok(Math.abs(t - 0.2) <= dt + 1e-9, `turbo walking pace in ${t.toFixed(3)} s`);
+});
+
+/** `ownStep` for `secs` from `v`, going for (tx, tz): the speeds after each picture, and how far they got (m). */
+function own(v, tx, tz, secs, hz = 60) {
+  const speeds = [];
+  let d = 0;
+  for (let i = 0; i < Math.round(secs * hz); i++) {
+    ownStep(v, tx, tz, 1 / hz, 1);
+    speeds.push(Math.hypot(v.x, v.z));
+    d += speeds.at(-1) / hz;
+  }
+  return { speeds, d };
+}
+const JOG = 2.45;
+
+test('seen from behind a body has weight: off within a step or two, to a stand in one long step, the same at any frame rate', () => {
+  for (const hz of [30, 60, 144]) {
+    const at = (speeds, secs) => speeds[Math.round(secs * hz) - 1];
+    const jog = own({ x: 0, z: 0 }, JOG, 0, 1, hz).speeds, sprint = own({ x: 0, z: 0 }, SPRINT, 0, 1, hz).speeds, walk = own({ x: 0, z: 0 }, WALK, 0, 1, hz).speeds;
+    assert.ok(at(jog, 0.1) > 0.35 && at(jog, 0.1) < 0.7, `${hz} Hz: a jog after 0.1 s ${at(jog, 0.1).toFixed(2)} m/s`);
+    assert.ok(at(jog, 0.4) > 0.85 * JOG && at(jog, 0.6) > 0.97 * JOG, `${hz} Hz: ${at(jog, 0.4).toFixed(2)} after 0.4 s, ${at(jog, 0.6).toFixed(2)} after 0.6 s`);
+    assert.ok(at(sprint, 0.6) > 0.95 * SPRINT, `${hz} Hz: a sprint after 0.6 s ${at(sprint, 0.6).toFixed(2)} m/s`);
+    assert.ok(at(walk, 0.5) > 0.97 * WALK, `${hz} Hz: a walk after 0.5 s ${at(walk, 0.5).toFixed(2)} m/s`);
+    for (const l of [jog, sprint, walk]) assert.ok(l.every((v, i) => !i || v >= l[i - 1] - 1e-9), 'faster and faster, or as fast');
+    for (const [speed, secs, far] of [[WALK, 0.25, 0.16], [JOG, 0.39, 0.42], [SPRINT, 0.5, 0.74]]) {
+      const { speeds, d } = own({ x: speed, z: 0 }, 0, 0, 1, hz), stood = (speeds.findIndex((v) => v === 0) + 1) / hz;
+      assert.ok(Math.abs(stood - secs) < 0.04, `${hz} Hz: from ${speed} m/s to a stand in ${stood.toFixed(2)} s`);
+      assert.ok(Math.abs(d - far) < 0.06, `${hz} Hz: from ${speed} m/s to a stand in ${d.toFixed(2)} m`);
+    }
+  }
+  for (const speed of [WALK, JOG, SPRINT]) {
+    const { d } = own({ x: speed, z: 0 }, 0, 0, 1, 2000);
+    assert.ok(Math.abs(stopsIn(speed, true) - d) < 0.005, `${speed}: ${stopsIn(speed, true).toFixed(3)} for ${d.toFixed(3)} m`);
+  }
+});
+
+test('seen from behind they run round a corner in a bend, without stopping; turning right round they stop first', () => {
+  for (const pace of [JOG, SPRINT]) for (const deg of [30, 60, 90, 120]) {
+    const a = (deg * Math.PI) / 180, v = { x: pace, z: 0 }, tx = Math.cos(a) * pace, tz = Math.sin(a) * pace;
+    let least = pace, secs = 0;
+    for (; secs < 1.5 && Math.hypot(v.x - tx, v.z - tz) > 0.05 * pace; secs += 1 / 60) {
+      const was = Math.atan2(v.z, v.x);
+      ownStep(v, tx, tz, 1 / 60, 1);
+      least = Math.min(least, Math.hypot(v.x, v.z));
+      const turned = Math.atan2(v.z, v.x) - was;
+      assert.ok(turned > -1e-9 && turned < 0.2, `${deg} degrees at ${pace} m/s: ${turned.toFixed(3)} rad in one picture`);
+    }
+    assert.ok(least > 0.6 * pace, `${deg} degrees at ${pace} m/s: down to ${least.toFixed(2)} m/s`);
+    assert.ok(secs < 0.75, `${deg} degrees at ${pace} m/s: ${secs.toFixed(2)} s`);
+  }
+  const { speeds } = own({ x: JOG, z: 0 }, -JOG, 0, 1);
+  assert.ok(Math.min(...speeds) < 0.4 && speeds.at(-1) > 0.97 * JOG, 'right round: slowed to nought and off again');
+});
+
+test('with weight, too, never faster than the larger of where you were and where the keys go; in the air as before', () => {
+  let seed = 11;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let n = 0; n < 20000; n++) {
+    const v = { x: (rnd() - 0.5) * 7, z: (rnd() - 0.5) * 7 }, was = Math.hypot(v.x, v.z), a = rnd() * 2 * Math.PI, want = rnd() < 0.1 ? 0 : rnd() * SPRINT, dt = [1 / 144, 1 / 60, 1 / 30, 0.05][n % 4];
+    const tx = Math.cos(a) * want, tz = Math.sin(a) * want, w = { ...v }, air = n % 5 === 0;
+    ownStep(v, tx, tz, dt, 1, air);
+    assert.ok(Number.isFinite(v.x) && Number.isFinite(v.z));
+    assert.ok(Math.hypot(v.x, v.z) <= Math.max(was, want) + 1e-6, `${Math.hypot(v.x, v.z)} from ${was} for ${want}`);
+    if (air) {
+      footStep(w, tx, tz, dt, 1, true);
+      assert.deepEqual(v, w);
+    }
+  }
 });
 
 test('over a fence: up over its top before the body is at it, down past it, within the server\'s pace, at any height and speed', () => {

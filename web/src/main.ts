@@ -1624,7 +1624,7 @@ const footNow = (aimHeld: boolean): OnFoot => {
   const hold = play || roofs.busy ? null : toys?.treats.hold ?? null; // a mug from the Christmas market (toys/treats.ts)
   const armed = weapon.enabled && !games.peaceful && !play && !hold && !roofs.busy;
   return {
-    x: player.x, z: player.z, feet: player.feet, eyeY: player.eyeY, yaw: player.yaw, pitch: player.pitch, crouching: player.crouching, flying: player.flying,
+    x: player.x, z: player.z, feet: player.feet, eyeY: player.eyeY, yaw: player.yaw, pitch: player.pitch, crouching: player.crouching, flying: player.flying, wants: { x: player.wantX, z: player.wantZ }, heavy: player.heavy, coils: player.coils,
     air: Math.max(0, player.feet - player.ground.y), alive: combat.alive, armed, aiming: armed && aimHeld && combat.alive,
     firing: armed && performance.now() - lastShotAt < 1200,
     scope: weapon.current === 'sniper' || weapon.hasScope(weapon.current), weapon: weapon.current, touch: menu.mode === 'touch',
@@ -5940,6 +5940,7 @@ renderer.setAnimationLoop((now: number) => {
       const still = games.blindfolded ? NO_INPUT : { ...NO_INPUT, mouseX: frame.mouseX, mouseY: frame.mouseY, lookX: frame.lookX, lookY: frame.lookY };
       player.facing = footCam.facing; // seen from behind: a climb standing still goes the way your figure faces
       player.ownWay = footCam.facing !== null; // from behind, not aiming: the figure runs every way at full pace
+      player.filmed = footCam.third;
       lan?.keys(dt, frame, toys?.rest); // at a computer of the LAN party: its little game's keys (world/lanGame.ts)
       if (lan?.seated && !footCam.third) player.pitch = lan.look(player.pitch, camera.fov, dt); // at a computer of the LAN party: no further down than your hands
       player.update(dt, dead || games.blindfolded ? still : frame, camera, took - dt);

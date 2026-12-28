@@ -107,6 +107,12 @@ export interface OnFoot {
   flip?: number;
   /** In a landing roll (Player.rolling): how far through it, and the way it goes: the figure goes over (net/landRoll.ts) */
   roll?: { k: number; yaw: number } | null;
+  /** The speed the keys or the stick ask for (m/s, the world: player.ts) */
+  wants?: { x: number; z: number };
+  /** Going down in the knees for a jump (player.ts COIL) */
+  coils?: boolean;
+  /** Your speed has the weight of a body seen from behind (footMove.ts OWN) */
+  heavy?: boolean;
   /** At a game with a place of its own (toys/play.ts), on a rope: the figure faces its way, its hands at it */
   play?: AtPlay | null;
   /** What you carry from the Christmas market (toys/treats.ts) */
@@ -491,7 +497,7 @@ export class FootCam {
     const went = Math.hypot(s.x - this.at.x || 0, s.z - this.at.z || 0) * per;
     const rests = this.wish === null && !jumped && s.air <= 0 && !s.flying && !s.swimming && !s.ledge && !s.ladder && !s.slide && (went < 0.15 || went < this.went - 4 * dt);
     if (rests) {
-      const on = went > 0.01 ? (stopsIn(went) * per) / went : 0;
+      const on = went > 0.01 ? (stopsIn(went, s.heavy) * per) / went : 0;
       this.stand.x = s.x + (s.x - this.at.x) * on;
       this.stand.z = s.z + (s.z - this.at.z) * on;
     }
@@ -549,6 +555,8 @@ export class FootCam {
       crouch: s.crouching, flying: s.flying, pitch: withView ? s.pitch : 0, weapon: s.weapon, yaw: this.face, air: s.air, vy: this.v.y,
       look: withView ? null : { yaw: turnOf(s.yaw - this.face), pitch: s.pitch },
       ground: this.footing,
+      wish: s.wants,
+      coil: s.coils,
       rest: rests ? this.stand : null,
       swim: !!s.swimming && !s.flying,
       wade: s.flying ? 0 : s.wade ?? 0,
