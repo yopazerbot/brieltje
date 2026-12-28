@@ -1,8 +1,7 @@
 # Parachute arrival
 
-A steerable parachute for arriving on the map by air: on the first arrival and on eligible respawns.
-This folder holds the assets, their animation and an isolated preview, and since the gameplay work
-(see [In the game](#in-the-game)) how the game uses them.
+A drop from the sky: how you arrive on the map, and come back in some games. This page is about the parachute's
+model and its clips, the figure under it, and [how the game uses them](#in-the-game).
 
 ![Beauty render](beauty.jpg)
 
@@ -10,24 +9,28 @@ This folder holds the assets, their animation and an isolated preview, and since
 
 | File | What it is |
 |---|---|
-| `web/public/models/parachute.glb` | The runtime asset: canopy, lines, risers, toggles, harness and pack, rigged, six clips, LOD0 and LOD1 |
+| `web/public/models/parachute.glb` | The model: canopy, lines, risers, hand loops and pilot chute, rigged, six clips, LOD0 and LOD1. No figure, no harness |
 | `tools/parachute/parachute.py` | The Blender generator: builds, rigs, animates, checks, exports, writes the manifest |
 | `tools/parachute/renders.py` | The review renders (imported by the generator) |
 | `docs/parachute/manifest.json` | Generated: exported node names and transforms, materials, clips, bounds, budgets |
-| `web/parachute-preview.html`, `web/src/dev/parachutePreview.ts` | The separate preview page (dev server only) |
-| `web/src/world/parachutePilot.ts` | Pose adapter: the game's figure on the parachute's guides (the game and the preview) |
+| `web/src/world/bodyPose.ts` | A pose as the angles of a figure's joints, what each joint allows, and laying one on a figure |
+| `web/src/world/skydive.ts` | How the body moves, from the step out to the ground |
+| `web/src/world/harness.ts` | The harness and pack, cut to the figure that wears them |
+| `web/src/world/parachutes.ts` | Every drop you see, yours and the others': the figure, its harness and the model by it |
+| `web/src/world/dropView.ts`, `dropFrame.ts` | The camera in your own drop |
+| `web/shared/parachute.mjs` | The rules: speeds, heights and times, for the page and the server |
+| `web/parachute-preview.html`, `web/src/dev/parachutePreview.ts` | The preview page (dev server only) |
+| `tools/parachute/strips.mjs` | Film strips from the preview page |
 | `docs/parachute/*.jpg`, `turntable.mp4` | Review images |
 
-`web/public/` is copied into the build, so the GLB ships with the game but nothing loads it yet
-(0.13 MB over the wire if something does). The figure is not in the GLB. The preview uses the game's own player figure
-(`player.glb`); the renders use `tools/assets/swat.glb` (Quaternius, CC0, in `docs/CREDITS.md`). Everything else is our own work, made for Brieltje, with no brand
-marks, so no new credits are needed.
+Everything is our own work, made for Brieltje, with no brand marks, so it needs no credits.
 
 ## Design
 
 A soft rectangular ram-air canopy of nine inflated cells, cream with every other cell in the player's
-colour. Cascaded suspension lines, two risers per side, steering toggles in the player's colour, a
-harness fitted to the players' figure, and a slate pack with a flap in the player's colour.
+colour. Cascaded suspension lines, two risers per side, a hand loop on each back riser in the player's
+colour, and a small white pilot chute. The harness and the pack are not in the model: they are cut to each
+figure in the game ([The figure](#the-figure)).
 
 | Measure | Value |
 |---|---|
@@ -36,7 +39,7 @@ harness fitted to the players' figure, and a slate pack with a flap in the playe
 | Chord, centre / tip | 2.45 m / 0.77 m |
 | Thickness | 0.42 m, 17 % of the chord |
 | Canopy pivot over the foot origin | 5.50 m |
-| Riser length | 0.48 m |
+| Riser length | 0.50 m |
 | Trim | 7° nose down |
 
 Three colourings were rendered from below and from above (`variants.jpg`): A, a centre band with slate
@@ -48,7 +51,7 @@ bank angle, and it needs no third fabric colour.
 
 ## Reproduce
 
-Blender 5.2.3 LTS, from the repository root. The generator needs only Blender's own Python and numpy.
+Blender 5.3, from the repository root. The generator needs only Blender's own Python and numpy.
 
 ```
 blender -b -P tools/parachute/parachute.py --
@@ -63,23 +66,23 @@ blender -b -P tools/parachute/parachute.py -- --renders <dir> --samples 96 --tur
 blender -b -P tools/parachute/parachute.py -- --variants <dir>                  # the three colourings only
 ```
 
-`--out`, `--manifest` and `--avatar` change the paths, and `--variant A|B|C` the colouring (B).
+`--out` and `--manifest` change the paths, and `--variant A|B|C` the colouring (B).
 The editable `.blend` is not committed: the command above makes the same file.
 
-Renders: Cycles on the GPU (Metal here), ACES 1.3 view like the game, 96 samples for the beauty shot,
-32 for the views, 24 for the contact sheet and the LODs, 16 for the turntable, OpenImageDenoise on.
-Tiles are put together with ffmpeg. All renders with the turntable take about 4 minutes on an Apple M5 Pro.
+Renders: Cycles on the graphics chip, ACES 1.3 view like the game, 96 samples for the beauty shot, 32 for the
+views, 24 for the contact sheet and the LODs, 16 for the turntable, OpenImageDenoise on. Tiles are put together
+with ffmpeg. They show the parachute alone; the figure under it is in the strips and in the game.
 
 ## Conventions
 
 - Metres. glTF Y up. **Forward is -Z**, right is +X: the same as the game's figures (`Body` in
   `net/swat.ts`), so the parachute goes on the same spot as `Body.root` without a turn.
-- `ParachuteRoot` is the pilot's **foot origin**: where the feet stand. The game puts it at the
-  player's feet. In flight the legs are bent, so the feet hang 0.2 to 0.4 m above it.
+- `ParachuteRoot` is the **foot origin**: where the feet of whoever hangs under it would stand. The game hangs
+  the model by the shoulders of the figure: it leans and tips round those.
 - Unit scale everywhere. `ParachuteRoot` and `Parachute_Rig` are identity transforms. The exporter
   turns the `Root` joint -90° about X; joint transforms below it are in Blender's axes. Use world
   positions (`getWorldPosition`) rather than reading joint transforms by hand.
-- three.js keeps underscores in names, so `getObjectByName('Grip_L')` works. It drops dots, which is
+- three.js keeps underscores in names, so `getObjectByName('Toggle_L')` works. It drops dots, which is
   why no name here has one.
 - Two skinned meshes share one skeleton: `Parachute_LOD0` and `Parachute_LOD1`. Show one of them.
   GLTFLoader loads each as a group of one skinned mesh per material.
@@ -96,14 +99,11 @@ translation, rotation and scale and its index.
 | Node | Rest position | Use |
 |---|---|---|
 | `ParachuteRoot` | 0, 0, 0 | The foot origin. Place and turn this. |
-| `Pilot` | 0, 0.858, -0.026 | The pelvis: attachment for the pilot and the harness. The figure's pelvis follows it. |
-| `Grip_L` / `Grip_R` | -0.285 (L) or 0.285 (R), 1.485, -0.240 | Where the palms go: on the toggles while steering |
-| `Toggle_L` / `Toggle_R` | as the grips at rest | The steering toggles |
 | `Canopy` | 0, 5.50, 0.15 | The canopy's pivot |
-| `RiserFront_X`, `RiserRear_X` | -0.135 (L) or 0.135 (R), 1.36, -0.167 | The connector links on the harness |
-| `Thigh_X`, `Shin_X`, `Foot_X` | the figure's hip, knee and foot | Pose guides for the legs; the leg loops ride on the thighs |
-| `Elbow_X` | out, back and down from the shoulder | Where the elbows point |
-| `Pack`, `Cell_0..8`, `Brake_L`, `Brake_R` | | Inside the rig: the pack, the cells left to right, the trailing edges |
+| `RiserFront_X`, `RiserRear_X` | -0.112 (L) or 0.112 (R), 1.36, -0.16 | Where the risers leave the harness. The game moves them to the rings on its shoulders |
+| `Toggle_L` / `Toggle_R` | -0.215 (L) or 0.215 (R), 1.62, -0.075 | The hand loops, stowed on the back risers. The game moves them into the hands |
+| `Drogue` | 0, 5.66, 1.72 | The pilot chute, behind the canopy. The game has it in the right hand until it is thrown |
+| `Cell_0..8`, `Brake_L`, `Brake_R` | | Inside the rig: the cells left to right, the trailing edges |
 
 ## Materials
 
@@ -112,14 +112,14 @@ Three opaque glTF PBR materials, single-sided, vertex colours, no textures. Roug
 | Material | What | Emissive |
 |---|---|---|
 | `Parachute_Canopy` | The canopy's cream cells | cream × 0.28 |
-| `Parachute_Accent` | Coloured cells, toggles, pack flap | **the player's colour × 0.28** |
-| `Parachute_Gear` | Lines, risers, harness, pack, cell mouths | none |
+| `Parachute_Accent` | Coloured cells, hand loops, and in the game the flaps of the pack | **the player's colour × 0.28** |
+| `Parachute_Gear` | Lines, risers, cell mouths, and in the game the harness and the pack (a copy that the night darkens less) | none |
 
 **The player's colour:** clone `Parachute_Accent` once per colour, set `color` to the player's colour
 and `emissive` to the same colour times 0.28. Its vertex colours are white, so nothing else tints it.
 
 The faint emissive stands in for light coming through the fabric. Without it the underside, which the
-pilot sees when looking up, is lit only by the hemisphere light's ground colour and looks muddy.
+jumper sees when looking up, is lit only by the hemisphere light's ground colour and looks muddy.
 It is a constant (no textures, no extra pass) and far below the half-float limit.
 
 ## Clips
@@ -129,57 +129,68 @@ the game. Keys at 15 a second.
 
 | Clip | Length | Loop | Starts from | Ends in |
 |---|---|---|---|---|
-| `Deploy` | 1.8 s | once, clamp | packed (everything in the pack, arms out) | exactly `Glide_Idle` at 0 s |
+| `Deploy` | 1.8 s | once, clamp | packed (everything at the pack's place) | exactly `Glide_Idle` at 0 s |
 | `Glide_Idle` | 3.0 s | repeat | | the same pose (seam 0 mm) |
 | `Glide_Left` | 3.0 s | repeat | | the same pose (seam 0 mm) |
 | `Glide_Right` | 3.0 s | repeat | | the same pose (seam 0 mm) |
-| `Flare` | 0.8 s | once, clamp | `Glide_Idle` at 0 s | both toggles down, canopy pitched up, legs ready |
-| `Land_Collapse` | 2.4 s | once, clamp | `Flare`'s end | standing, all stowed (`Deploy` at 0 s, arms down) |
+| `Flare` | 0.8 s | once, clamp | `Glide_Idle` at 0 s | both back corners pulled down, the canopy pitched up |
+| `Land_Collapse` | 2.4 s | once, clamp | `Flare`'s end | the canopy flat on the ground, its lines slack |
 
-- **Deploy:** the pack opens, the bag goes out behind and up (0.4 s), the lines stretch and the canopy
-  spreads (0.75 s), it inflates with a surge (1.05 s) and settles. The hands take the toggles at about
-  1 s.
+- **Deploy:** the pilot chute goes out (0.2 s), the bag after it (0.35 s), the lines stretch (0.5 s), the canopy
+  spreads (0.75 s), inflates with a surge (1.05 s) and settles. The game plays its beginning more slowly, so the
+  arm has time to reach the handle and to throw: `unpacked` in `skydive.ts`, level with the clip again at 1.05 s.
 - **Steering:** play the three glide clips together at one time, weighted by the steering input
   s from -1 (left) to 1 (right): `Glide_Idle` 1 - |s|, `Glide_Left` max(0, -s), `Glide_Right`
-  max(0, s). They move in step, so any blend is a clean pose. Full left: the left toggle 0.38 m
-  down, the left trailing edge 38° down, the canopy banked 19° and the pilot leaning in.
-- **Transitions:** Deploy's end is Glide_Idle's start; cross-fade over 0.2 s anyway. Glide to Flare:
-  0.2 s. Flare to Land_Collapse: 0.12 s, on touchdown.
-- **Land_Collapse:** the legs reach the ground with a short knee dip, the canopy falls forward onto the
-  ground about 3 m in front of the pilot, then it is stowed over the head into the pack (a quick,
-  stylised stow). Its lowest point stays 3 cm above the foot origin's ground.
+  max(0, s). They move in step, so any blend is a clean pose. Full left: the left back corner down. The bank of
+  the whole is the game's (`skydive.ts`: up to 22 degrees).
+- **Transitions:** Deploy's end is Glide_Idle's start; the game crosses over in 0.45 s anyway. Glide to Flare:
+  0.35 s. Flare to Land_Collapse: 0.3 s, at the touchdown.
+- **Land_Collapse:** the canopy falls forward onto the ground, about 3 m in front of where the feet came down,
+  and stays there. The game brings it down to a side, out of your way.
 
 ![Deployment to landing](contact_sheet.jpg)
 
-## The pilot
+## The figure
 
-The game's figure keeps its own mesh and skeleton. The parachute carries **pose guides**, and a small
-adapter poses the figure on them after the parachute's mixer has run. The preview's adapter is
-`web/src/world/parachutePilot.ts`; the renders do the same in Blender (`renders.py`).
+The figure is not hung on the parachute: it moves by itself, and the parachute goes by it (28 December 2026; before,
+the model carried guides for the hands, knees and feet, and every figure took the same stiff poses).
 
-| Figure bone (three.js name) | Follows |
+- **A pose is the angles of the joints** (`bodyPose.ts`): 34 of them, as a doctor measures them. How far the arm is
+  lifted and in which plane, the elbow, the turn of the forearm, the wrist, the hip's bend, spread and spin, the knee,
+  the foot, the arch and twist of the back, the head. Each has the limits of a person's joint, and nothing goes past
+  them. So one pose fits all four figures, tall or broad, in a sweater or in a combat vest.
+- **The body moves on springs** (`skydive.ts`). What you ask for changes where each joint wants to be; the head goes
+  first, then the shoulders, then the legs. The air pushes on all of them, with a gust now and then, and no two
+  people move alike.
+
+| Moment | The body |
 |---|---|
-| `Body` (pelvis) | `Pilot`'s change from rest; the spine stays at rest above it |
-| `UpperLegX`, `LowerLegX` | two-bone IK: the end of the lower leg reaches `Foot_X`, the knee bends towards `Shin_X` |
-| `FootX` | `Foot_X`'s change from rest |
-| `UpperArmX`, `LowerArmX` | two-bone IK: the wrist reaches 5 cm short of `Grip_X`, the elbow bends towards `Elbow_X` |
-| fingers 1 to 3, thumb 1 to 2 | curled round the toggle |
-| `Head` | shrunk to nothing for a first-person camera |
+| Out | Half turned, knees drawn up, tipping forward onto the wind in the first second |
+| Hands off | The box: hips lowest, back arched, hands level with the head, knees bent, soles up |
+| Forward | A track: arms back along the body, legs long, head low |
+| Back | A slide back: arms ahead, legs drawn in |
+| Left, right | The low shoulder's arm pressed down, the knee on that side too, the head already there |
+| The view turned | The head looks there, the chest follows, the hips last |
+| The dive key | Head down, arms along the body |
+| Opening | The right hand to the handle at the bottom of the pack, the left arm ahead for balance, the throw. The lines pull the shoulders up, the legs swing through, a look up at the canopy, a hand in each loop |
+| Canopy | Hanging from the shoulders, legs loose. The inside hand pulls down to turn, both to brake; the legs swing out of the turn |
+| The last metres | Knees up a little, feet down, both hands to the hips at 3 m |
+| Down | The knees take it, and the figure's own walk goes on from there |
 
-The adapter starts from the figure's bind pose (`skeleton.pose()`), not the pose its nodes load in.
-It checks that the guides sit on the figure's joints at rest: the preview logs 0.0 mm.
+- **The harness** (`harness.ts`) is cut to the figure that wears it, as a tailor would: its own clothes are measured
+  once at rest, and the pack, the straps round shoulders, chest and thighs, the rings and the handle are laid a few
+  millimetres off them, on the same bones. So the pack bends with the back. A fine one within 12 m on Medium and up
+  (at most 9,000 triangles), a simple one further off and on Low (at most 1,600). Yours is cut behind the start
+  screen; the others' one at a time, 120 ms apart.
+- **The parachute by the figure** (`parachutes.ts`): the risers stand on the harness's rings, the loops are in the hands,
+  the pilot chute leaves the hand that throws it and the canopy the pack that is worn. After the touchdown the canopy
+  comes down beside you and the harness is shrugged off. Both lie there and sink away 3.7 to 4.6 s after the touchdown.
 
-No pilot clips for the figure's skeleton are included. They would only work for `swat.glb`'s bone
-names, and the guides keep the parachute independent of the figure. Drop-in compatibility with another
-skeleton is not claimed.
-
-One finding while fitting: `net/swat.ts` scales the figure to 1.8 m measured in the pose the file's
-nodes load in (1.820 m), not the bind pose (1.852 m), so in the bind pose a figure is 1.83 m tall and
-its pelvis is at 0.858 m. The generator computes that scale the same way (0.98922) so the harness fits
-the figure as the game draws it.
+`skydive.test.mjs` flies whole drops on all four figures and measures the bones: no joint past its limits, no hand, foot
+or head more than 20 cm on in a picture, the hands within 3 cm of their loops, the harness close to the cloth.
 
 Hit boxes and collision are not part of this. The parachute is decoration: it has no hit boxes, and the
-figure's own hit boxes are not touched by the adapter.
+figure's own hit boxes stay where they were.
 
 ## Bounds and clearance
 
@@ -187,62 +198,45 @@ Everything the clips reach, in `ParachuteRoot`'s space (glTF axes), from every k
 
 | Clip | min x, y, z | max x, y, z |
 |---|---|---|
-| `Deploy` | -3.05, 0.76, -1.66 | 2.95, 5.76, 1.57 |
-| `Glide_Idle` | -2.95, 0.77, -1.15 | 2.95, 5.76, 1.47 |
-| `Glide_Left` | -3.75, 0.77, -1.13 | 1.84, 5.84, 1.64 |
-| `Glide_Right` | -1.84, 0.77, -1.12 | 3.74, 5.86, 1.64 |
-| `Flare` | -2.86, 0.76, -1.08 | 2.95, 5.75, 2.38 |
-| `Land_Collapse` | -2.86, 0.04, -3.99 | 2.95, 5.65, 2.33 |
-| All | -3.75, 0.04, -3.99 | 3.74, 5.86, 2.38 |
+| `Deploy` | -2.94, 1.07, -1.66 | 3.04, 7.21, 2.07 |
+| `Glide_Idle` | -2.95, 1.35, -1.15 | 2.95, 5.82, 1.96 |
+| `Glide_Left` | -3.30, 1.35, -1.17 | 2.56, 5.80, 1.99 |
+| `Glide_Right` | -2.55, 1.35, -1.16 | 3.30, 5.79, 1.99 |
+| `Flare` | -2.86, 1.35, -1.08 | 2.95, 5.80, 2.76 |
+| `Land_Collapse` | -2.86, 0.04, -4.10 | 2.95, 6.15, 2.71 |
+| All | -3.30, 0.04, -4.10 | 3.30, 7.21, 2.76 |
 
-The figure adds its own 1.8 m below and around `Pilot`. For later checks:
+The highest point is the pilot chute in the opening; the canopy itself stays under 5.78 m.
 
-- **Overhead:** keep 6 m clear above the foot origin while gliding (5.86 m plus a margin).
-- **Width:** 3.8 m to either side while turning; 3.0 m flying straight.
-- **Landing:** the canopy comes down up to 4 m in front of the feet and 0.9 m to the sides of its
-  glide footprint. A landing spot needs that patch free of walls, or the canopy goes through them.
-- **Lines and the body:** the generator measures the lines against the head (a 14 cm sphere) and the
-  chest (17 cm) in every frame once the risers are out. The closest any line comes is 10 cm from the
-  head and 10 cm from the chest. Lines are tied to what they hang from, so they never come apart.
+- **Overhead:** keep 6 m clear above the foot origin while gliding (5.82 m plus a margin).
+- **Width:** 3.4 m to either side, and more with the game's own bank in a turn.
+- **Landing:** the canopy comes down up to 4.1 m from the feet and lies 6 m wide. Near a wall it goes through it.
+- **Lines and the head:** the generator measures the lines against a head (a 14 cm sphere) in every frame once the
+  risers are out. The closest any line comes is 10 cm gliding straight and 7 cm in a full turn. Lines are tied to
+  what they hang from, so they never come apart.
 
 ## Budgets, measured
 
 | | Target | Measured |
 |---|---|---|
-| LOD0 triangles | about 6,000 | 5,658 |
-| LOD1 triangles | about 1,500 | 1,064 |
+| LOD0 triangles | about 6,000 | 4,366 |
+| LOD1 triangles | about 1,500 | 642 |
 | Draw calls per parachute | 2 to 4 | 3 (one per material), plus 3 for its shadow |
-| GLB size | below 1.5 MB | 0.60 MB (597,460 bytes), 0.13 MB sent with brotli |
+| GLB size | below 1.5 MB | 0.45 MB (449,812 bytes), 0.10 MB sent with brotli |
 | Textures | at most 1024 px | none |
-| Bones | | 31 |
+| Bones | | 20 |
 
-The pilot figure is extra: one draw and one shadow draw, as in the game.
+The figure and its harness are extra: one draw for the figure, two for the harness (the gear, and what is in the
+player's colour), each once more for a shadow.
 
-## Tests run
+What a drop draws of itself, measured in the game (28 December 2026, your own figure with everything it wears):
 
-On an Apple M5 Pro (64 GB), macOS, in Chrome for Testing (Playwright's copy, headless, ANGLE on Metal),
-against the Vite dev server. No render jobs ran during the timings.
-Emulation is not a real phone or iPad: those were not tried.
-
-- `npm run build` in `web/` passes (tsc, then Vite). The preview is not in the build.
-- The GLB loads in three.js r186 with all six clips, both LODs and every guide node, and the adapter's
-  rest check gives 0.0 mm.
-- Loop seams of the three glide clips: 0 mm (measured on the skinned mesh in Blender).
-- Touch emulation, 844 × 390 with five touch points, Low: holding Right steers (0.99), releasing goes
-  back (0.03), tapping Flare flares, and the parachute lands and stows.
-- Low (pixel ratio 0.55, 1024 shadow map) and High, one and sixteen parachutes, alternating in one
-  session after a 4 s warm-up:
-
-| View | Preset | 1 parachute | 16 parachutes |
+| | Low on a phone | Medium | High |
 |---|---|---|---|
-| Third person, live (most of the 16 out of view) | Low | 0.3 ms CPU, 15 draws | 1.6 to 1.9 ms CPU, 19 draws |
-| Ground camera, all 16 in view, frozen pose, no frame cap | Low | 1.27 ms a frame, 15 draws, 23k triangles | 1.69 to 1.72 ms, 89 draws, 175k triangles |
-| Same | High | 1.28 to 1.31 ms | 1.69 to 1.78 ms |
+| Free fall | 3 draws, 16,226 triangles | 51 draws, 244,000 | 57 draws, 248,000 |
+| Under the canopy | 6 draws, 10,058 triangles | 56 draws, 219,000 | 62 draws, 234,000 |
 
-  Sixteen parachutes with their figures cost about 0.1 ms of CPU each (mixer and the pilot's IK),
-  and about 0.45 ms of frame time in view on this chip. A phone will be several times slower.
-- SwiftShader (`--use-angle=swiftshader`), which turns half-float overflow into infinity as Apple's
-  chips do: the preview renders normally, nothing turns black.
+On Medium and up the figure itself is most of that: its near body is drawn again for the shadows and the other passes.
 
 ## The preview
 
@@ -251,20 +245,22 @@ cd web
 npx vite --port 5274 --strictPort
 ```
 
-Open `http://localhost:5274/parachute-preview.html`. Left and Right (hold), Flare, Reset; cameras
-first person, third person and ground; x16 for sixteen parachutes; LOD auto, 0 or 1; Low or High.
-Keys: A or Q and D or the arrows steer, Space flares, R resets, 1 to 3 pick a camera. Drag to look
-round. URL options: `?cam=fp|tp|ground`, `?n=16`, `?q=low|high`, `?lod=auto|0|1`,
-`?clip=<name>&t=<seconds>` (freeze every parachute), `?pitch=<radians>`, `?hud=0`.
+Open `http://localhost:5274/parachute-preview.html`: a drop over some fields with the game's own figures, rules and
+drop camera, without the rest of the game. WASD or the arrows steer, Space opens, C dives, a drag looks round, V
+changes the camera, R starts again; buttons for the same, for sixteen at once and for the night. URL options:
+`?look=<a look's code>`, `?n=16`, `?cam=drop|side|front|ground`, `?q=low|high`, `?up=<m>` (where it starts), `?hud=0`.
 
-The falling, gliding and steering there are a **visual prototype** for showing the animations: 70 m
-start, 0.6 s packed, 8.5 m/s forward, 4.2 m/s down, a flare of its own at 3.2 m, flat ground. They are
-not proposed flight rules.
+How it moves is judged from film strips, a picture every so many moments on an even clock:
+
+```
+node tools/parachute/strips.mjs --url=http://localhost:5274 --out=<folder> --scenes=neutral,open,land --who=woman,soldier --views=drop,side
+```
+
+The scenes, figures and sides are listed at the top of that file.
 
 | | |
 |---|---|
-| ![First person](browser_first_person.jpg) | ![Third person, turning left](browser_third_person_left.jpg) |
-| ![Sixteen from the ground](browser_ground_16.jpg) | ![Phone, Low, touch](browser_phone_low.jpg) |
+| ![From the opening to the toggles](strip_open.jpg) | ![The four figures in the same moments](strip_figures.jpg) |
 
 More renders: `views.jpg` (front, side, rear and underside with a 1.8 m pole), `lods.jpg` (LOD0 and
 LOD1 from 25 m), `turntable.mp4`.
@@ -318,18 +314,21 @@ from behind. Our own version: no aircraft, the game's own figure and parachute.
   215 m (30 s); sliding the whole free fall, about 80 m to the side. The slowest legal drop (opened at once,
   braked all the way) takes 52 s. You land wherever you steer to inside the game's edge; roofs and trees
   are ground, as on foot. No jumping, flying, crouching or shooting; the gun is put away.
-- **Your camera** (`web/src/world/dropView.ts`): the drop is filmed from behind and a little above your
-  own figure, the map below. It leaves your eyes over 0.9 s at the start and comes back into them over
-  0.6 s on landing. In the free fall it is 3.6 m behind your hips; as the canopy opens it backs off to
-  7.5 m behind a point 3 m over your feet, so the canopy shows; near the ground it comes a little closer.
-  It sits 17 % of its distance above the line it looks along, so your figure is a little below the
-  middle, and stays 0.8 m over the ground under it. It turns with you; looking up and down swings it round
-  you. Until you look yourself it eases down at the ground in the free fall and ahead under the canopy.
-  The crosshair goes and the hints go low on the screen, clear of your figure. The knees give on touchdown
-  (0.3 m, 0.45 s). One extra skinned figure: nothing else on the graphics chip.
-- **Your figure** is the one the others see, in your colour, posed by the parachute as theirs are: made
-  at your first drop (`Avatars.figure`), with no hit boxes, and hidden whenever the camera is in your eyes.
-  The harness, grips and toggles hide then too.
+- **Your camera** (`web/src/world/dropView.ts`, the sums in `dropFrame.ts`): the drop is filmed from behind and a
+  little above your own figure, the map below. A drop that begins at once (a start, a respawn) is seen from outside
+  from its first picture, from the side first and round behind you in 1.8 s; a jump leaves your eyes over 0.9 s. The
+  camera looks at the point it turns round, so you stay in the middle: in the free fall your hips, 2.9 m away and up
+  to 1.2 m more the faster you go; as the canopy opens it backs off to 5.15 m from a point 3.45 m over your feet, so the
+  whole canopy shows (further on a narrow screen); near the ground it comes down and closer. It stays 0.9 m over the
+  ground under it and in front of walls. It turns with you; looking up and down swings it round you. Until you look
+  yourself it eases down at the ground in the free fall and ahead under the canopy. After the touchdown it goes back
+  into your eyes in 0.6 s, or stays on the figure until it stands, if you play from behind.
+  The crosshair goes and the hints go low on the screen, clear of your figure.
+- **Your figure** is the one the others see, in your colour, moving as theirs do: made at your first drop
+  (`Avatars.figure`), with no hit boxes, and hidden whenever the camera is in your eyes. The harness, risers and
+  loops hide then too: your own view stays free.
+- **Your torch** at night sits on the chest strap, out before your hands (`dropView.lamp`): high up it lights
+  nothing, in the last twenty metres it finds the ground where you come down.
 - **The hints** say what to do with the keys of the way you play (keyboard as printed, AZERTY or QWERTY,
   the controller, touch): in the free fall the move keys, the dive key and the opening key; under the
   canopy the move keys. On touch the free fall shows Open in the corner and Dive beside it; under the
@@ -357,67 +356,21 @@ from behind. Our own version: no aircraft, the game's own figure and parachute.
   hurts them, zombies and strongmen included. Landing gives the usual 2 s of protection.
 - **The others** see two flags in the tick (`FLAG.chute`, bit 8, in a drop; `FLAG.open`, bit 9, the canopy
   out; both above the teleport counter, so an older page reads the rest as before) and draw the parachute
-  on the figure in the player's colour (`web/src/world/parachutes.ts`), posed by the adapter. In the free
-  fall the figure lies face down in the box position (hands out level with the head, knees bent, feet
-  up), leans into how it moves (head lower and arms back tracking, head first and arms in diving, banked
-  sliding sideways: worked out from where it is drawn), and swings upright as the canopy pulls. The
-  canopy opens when the flag comes. Under the canopy it swings a little round the canopy: out of a turn
-  and back, and through once after the opening's surge. Every change of clip is an eased cross-fade
-  (Deploy to the glides 0.45 s, Flare 0.35 s, Land_Collapse 0.3 s), Land_Collapse plays at 0.8 of its
-  speed, the figure is handed back to its own animation over 0.7 s after landing, and the pack and harness
-  shrink away in the last 0.3 s. Someone first seen with the canopy out is drawn under it at once. The
-  figure doesn't blink while protected in a drop.
-- **The model** is fetched after the world is in (0.13 MB), before anyone drops.
+  on the figure in the player's colour (`web/src/world/parachutes.ts`). Their keys aren't sent: what they ask for is
+  worked out from how they move and pick up speed (ahead, back, aside, diving, turning), and moves their body as your
+  keys move yours. The canopy opens when the flag comes. Every change of clip is an eased cross-fade (Deploy to the
+  glides 0.45 s, Flare 0.35 s, Land_Collapse 0.3 s), and the figure is handed back to its own animation within
+  0.42 s after the touchdown. Someone first seen with the canopy out is drawn under it at once. Until the
+  harness is off their gun is put away, and the figure doesn't blink for being protected.
+- **The model** is fetched after the world is in (0.10 MB), before anyone drops.
 - **The admin's rule** "Players arrive by parachute" (on by default) turns it all off together.
 
 | | |
 |---|---|
-| ![The free fall, filmed from behind](game_free_fall.jpg) | ![Under the canopy, filmed from behind](game_canopy.jpg) |
-| ![Another player under a parachute, seen from the street](game_other_player.jpg) | |
-
-How the assets were meant to map to an arrival, as handed over before the gameplay work:
-
-- **First arrival:** place `ParachuteRoot` at the player's feet in the air, play `Deploy` at once (its
-  first frame is the packed state) or hold that frame for a short free fall first.
-- **Descent:** the game moves and turns `ParachuteRoot`; the glide clips blend by steering input.
-- **Steering:** the same input that turns the player drives the three glide weights. The toggle that
-  is pulled is the side the player turns to.
-- **Landing:** start `Flare` a little before touchdown (the preview uses 3.2 m), then `Land_Collapse`
-  on touchdown. Its end is the stowed state, so the parachute can be hidden then.
-- **First-person view:** hide the figure's head as the adapter does, and let the player look up: the
-  risers and the canopy's underside are above, the centre of the view stays clear.
-- **LOD:** LOD1 from about 35 m on Medium and up, and from about 15 m on Low, where LOD0's thin lines
-  break up on its coarse pixels.
-
-Respawns that could use it:
-
-- **Multiplayer, after a death:** the server picks the spot (`respawn()` in `web/server/game.mjs`),
-  with 2 s of protection. A parachute arrival could start above that spot.
-- **Zombies, a teammate's revive:** the player gets up where they fell (`up()` in
-  `web/server/zombies.mjs`). That is not an arrival: no parachute.
-- **Zombies, between waves:** players who were down come back at the house's outside spots when a
-  wave is cleared (`revive()` and `gather()`). That is the eligible Zombies return: they could float
-  down onto those spots during the break.
-- **Zombies, joining late:** `join()` gathers a player who is outside the edge; also eligible.
-
-## Decisions left for the gameplay work
-
-As listed before the gameplay work; [In the game](#in-the-game) says what was chosen. Still open:
-sounds (the wind in the free fall, the canopy opening), and whether roofs and trees should stay landing
-places (the game's ground includes them, so a freely steered drop lands on one where you steer to). The
-list as it was:
-
-- Server-authoritative descent: who moves a falling player, the speeds the server accepts (today it
-  caps vertical speed at 16 m/s and height at 120 m over the ground), and what the other players see.
-- Where drops start and land, within the map edge, the party edge and the Zombies arena edges.
-- Safe landing spots: roofs, trees, water and the canopy's 4 m landing patch.
-- Spawn protection while in the air, and when it ends.
-- Combat while airborne: whether a player under a canopy can shoot or be hit, and their hit boxes.
-- Which respawns use it in Zombies (the between-wave return above), and that revives stay on the ground.
-- Whether the first arrival replaces the portal arrival or adds to it, alone and together.
-- Sounds, a key or button to open early, and what happens in a car, on a horse or while flying.
+| ![Two friends in the free fall](game_free_fall.jpg) | ![Under the canopy, filmed from behind](game_canopy.jpg) |
+| ![Two friends over the football ground, each canopy in its player's colour](game_other_player.jpg) | |
 
 ## Licence
 
 The parachute, its generator and the preview code are our own work under the project's licence
-(CC BY-NC 4.0). The renders use `tools/assets/swat.glb` by Quaternius (CC0), already credited.
+(CC BY-NC 4.0).
