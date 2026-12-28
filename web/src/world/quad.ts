@@ -139,6 +139,8 @@ export class QuadRig {
   private lastV = 0;
   private motion: QuadMotion = { across: 0, speed: 0, air: false, y: 0, pitch: 0, along: 0, turn: 0 };
   readonly seats: [BikeSeat, BikeSeat] = [rider(), rider()];
+  /** rad its bars tremble in your own hands, seen from your own eyes (world/riderEyes.ts; world/quadPeople.ts sets it) */
+  shiver = 0;
   /** What both wear on their heads (world/helmet.ts; world/quadPeople.ts sets it) */
   helmet: BikeSeat['bike']['helmet'];
 
@@ -216,7 +218,7 @@ export class QuadRig {
         spring.scale.set(1, 1, long / SPRING);
       }
     }
-    this.bars?.quaternion.copy(this.barsRest).multiply(_q.setFromAxisAngle(Y, barsFor(this.motion)));
+    this.bars?.quaternion.copy(this.barsRest).multiply(_q.setFromAxisAngle(Y, barsFor(this.motion) + this.shiver));
   }
 
   /**
@@ -227,7 +229,7 @@ export class QuadRig {
   sit(frame: THREE.Matrix4, yaw: number): [BikeSeat, BikeSeat] {
     _e.setFromRotationMatrix(frame);
     const { x: pitch, z: roll } = _e;
-    _bars.compose(COLUMN, _q.copy(this.barsRest).multiply(_a.set(0, 0, 0) && _turn.setFromAxisAngle(Y, barsFor(this.motion))), _s.set(1, 1, 1)).multiply(this.barsBack).premultiply(frame);
+    _bars.compose(COLUMN, _q.copy(this.barsRest).multiply(_a.set(0, 0, 0) && _turn.setFromAxisAngle(Y, barsFor(this.motion) + this.shiver)), _s.set(1, 1, 1)).multiply(this.barsBack).premultiply(frame);
     for (let i = 0; i < 2; i++) {
       const seat = this.seats[i];
       const up = this.stand * (i ? 0.15 : 1); // (the one behind stays on the seat: standing, no hand reaches the rail)

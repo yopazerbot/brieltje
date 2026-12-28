@@ -19,7 +19,7 @@ import { pedalTilt, STAND, StandFoot } from './bikeStand';
 import { mood } from './mood';
 import { helmet } from './helmet';
 import { before } from './quad';
-import { RiderEyes, SPOTS, type Spot as Eyes } from './riderEyes';
+import { RiderEyes, SPOTS, Tremble, type Spot as Eyes } from './riderEyes';
 import { heldBack, lowered, MTB, postAt, shockAt, Springs, swung, type BikeKind, type MtbMarks } from './mtb';
 import { knock } from './propSound';
 import { Joints, laid, rattle, type Tread, treadOf } from './roadFeel';
@@ -389,6 +389,7 @@ export class Bikes {
   /** Seen from the rider's own eyes (V) */
   eyes = false;
   private head = new RiderEyes();
+  private tremble = new Tremble();
   private eyeBars: [Bar, Bar] = [newBar(), newBar()];
   /** Your hips from the bike (m: ahead, up, to the right), as last drawn: the eyes go with the bike of this frame */
   private hipsAt = { ahead: -0.35, up: 1.06, side: 0 };
@@ -1067,6 +1068,7 @@ export class Bikes {
    */
   update(dt: number, eye: THREE.Vector3, you: Stood | null = null): void {
     if (dt > 0) this.clock += Math.min(dt, 0.25);
+    if (this.eyes) this.tremble.step(dt, this.shakes, sway.by);
     for (const f of this.fleets.values()) f.n = 0; // how many are drawn
     for (const k of this.bikes) {
       const mine = k.id === this.mounted;
@@ -1219,7 +1221,8 @@ export class Bikes {
     // Leaning past a ridden bike's most (knocked over, falling or lying), it is lifted onto its bars and pedal; in the air thrown.
     const lean = Math.abs(angle(k.lean));
     const lift = Math.max(0, LIFT_FROM - Math.cos(lean)) * LIFT_PER + k.hop;
-    k.matrix.compose(_v.set(k.x, k.y + lift + (k.springs?.sink ?? 0), k.z), _q.setFromEuler(_e.set(k.pitch + (k.springs?.nod ?? 0), k.yaw, -k.lean, 'YXZ')), _s);
+    const shaken = this.eyes && k.id === this.mounted ? this.tremble : null; // seen from its saddle the road is in the bars
+    k.matrix.compose(_v.set(k.x, k.y + lift + (k.springs?.sink ?? 0) + (shaken?.up ?? 0), k.z), _q.setFromEuler(_e.set(k.pitch + (k.springs?.nod ?? 0), k.yaw, -k.lean, 'YXZ')), _s);
     k.up.set(0, 1, 0).applyQuaternion(_q);
     const fleet = this.fleets.get(k.kind)!;
     const rig = fleet.rig;
@@ -1228,7 +1231,7 @@ export class Bikes {
     set('FramePaint', _m.multiplyMatrices(k.matrix, rig.rest.FramePaint));
     set('Frame', _m.multiplyMatrices(k.matrix, rig.rest.Frame));
     // The steering: about the head tube's axis (the part's own y).
-    k.steerMatrix.multiplyMatrices(k.matrix, rig.rest.Steer).multiply(_n.makeRotationY(k.steer));
+    k.steerMatrix.multiplyMatrices(k.matrix, rig.rest.Steer).multiply(_n.makeRotationY(k.steer + (shaken?.turn ?? 0)));
     set('Steer', k.steerMatrix);
     // What turns with the bars, from its rest place: the front wheel, the grips.
     const bars = _n.copy(k.steerMatrix).multiply(rig.steerInv);

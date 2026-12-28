@@ -37,7 +37,7 @@ export const WEIGHT = {
   blow: { pitch: 1.3, roll: 1.1, back: 0.04, spring: 15 },
   /** A blast or a crash near you: how far it shakes at full strength, and how fast it dies away (1/s) */
   quake: { pitch: 1.35, yaw: 1.35, roll: 0.85, fade: 4 },
-  /** The road under a vehicle you are in, at its hardest (world/roadFeel.ts rattle): metres up and down, degrees; the beat of a joint in the slabs; from inside so much of it, as the cabin's springs carry you there */
+  /** The road under a vehicle you are in, at its hardest (world/roadFeel.ts rattle): metres up and down, degrees; the beat of a joint in the slabs; from inside so much of it, as the cabin's springs carry you there, and your own back and neck in a saddle */
   road: { up: 0.011, pitch: 0.17, roll: 0.13, follow: 6, joint: { up: 0.005, pitch: 0.09, spring: 26, most: 4 }, inside: 0.4 },
   /** Aiming, so much of the stride, the breath and the drag is left; in your own eyes so much of a shot */
   aimed: 0.25,
@@ -180,8 +180,8 @@ export class CamWeight {
     return this.shaking;
   }
 
-  /** Once a frame, before drawing. `feed` null: not on foot (a vehicle, watching): the knocks only. `quaking` false: that view shakes itself. */
-  step(dt: number, feed: WeightFeed | null, quaking = true): Knock {
+  /** Once a frame, before drawing. `feed` null: not on foot (a vehicle, watching): the knocks only. `quaking` false: that view shakes itself. `inside`: seen from a cabin or a saddle, less of the road. */
+  step(dt: number, feed: WeightFeed | null, quaking = true, inside = !quaking): Knock {
     const o = this.out;
     this.clock += dt;
     const behind = feed ? feed.behind : 0;
@@ -236,7 +236,7 @@ export class CamWeight {
       o.roll += Math.sin(t * 41) * Q.roll * DEG * this.shaking;
     }
     this.shaking = this.shaking > 0.002 ? this.shaking * Math.exp(-dt * WEIGHT.quake.fade) : 0;
-    this.roll(dt, o, quaking ? 1 : WEIGHT.road.inside);
+    this.roll(dt, o, inside ? WEIGHT.road.inside : 1);
     for (const k of ['up', 'back', 'pitch', 'yaw', 'roll', 'fov'] as const) o[k] = Math.abs(o[k]) < 1e-7 ? 0 : o[k] * this.strength;
     return o;
   }

@@ -5520,7 +5520,7 @@ const roundYou = (() => {
         camWeight.step(dt, afoot ? {
           behind: footCam.behind, vx: player.velocity.x, vz: player.velocity.z, yaw: player.yaw, grounded: !player.flying && !player.water?.swimming && player.feet <= player.ground.y + 0.05,
           hips: footCam.hips, aim: weapon.enabled ? weapon.aimAmount : 0, scoped: weapon.scoped, room: footCam.free,
-        } : null, !cockpit?.on);
+        } : null, !cockpit?.on, cabin || !!cockpit?.on || (!!bikes.mounted && bikes.eyes));
       }
     }],
     ['the bikes', () => bikes.update(dt, camera.position, bikes.leaving && combat.alive ? stoodAt() : null)],

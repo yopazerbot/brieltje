@@ -6,7 +6,7 @@ import { hasSwat, type Body, type Pose } from '../net/swat';
 import { bikeCopy, saddled, saddleTime, type BikeSeat } from './bikeBoard';
 import type { Car } from './car';
 import { helmet } from './helmet';
-import { RiderEyes, SPOTS } from './riderEyes';
+import { RiderEyes, SPOTS, Tremble } from './riderEyes';
 
 /** s: a leg over it and onto the seat, and off again (main.ts). */
 export const QUAD_BOARD_S = 1.3;
@@ -35,6 +35,8 @@ export class QuadPeople {
   /** What your figure wears, as a word that changes with it (main.ts). */
   wears: () => string = () => '';
   private head = new RiderEyes();
+  private tremble = new Tremble();
+  private shaken: Car['rig'] = null;
 
   constructor(private figure: (colour: string) => Body) {}
 
@@ -54,6 +56,8 @@ export class QuadPeople {
       car.rig.sit(frame, car.yaw);
       this.shown.add(car);
     }
+    if (this.shaken) this.shaken.shiver = 0;
+    this.shaken = null;
     if (!mine || !this.shown.has(mine.car)) {
       if (this.own) this.own.root.visible = false;
       return;
@@ -90,8 +94,11 @@ export class QuadPeople {
     p.headless = inside;
     p.arms = inside ? this.head.arms(SPOTS.quad) : null;
     this.own!.animate(dt, p);
-    if (inside) this.place(mine.car, seat, camera, dt);
-    else this.head.rest();
+    if (inside) {
+      this.place(mine.car, seat, camera, dt);
+      this.shaken = mine.car.rig!;
+      this.shaken.shiver = this.tremble.step(dt, mine.car.shakes, sway.by).turn; // (from the next frame on)
+    } else this.head.rest();
   }
 
   /** Where another player sits on a quad drawn this frame; null on none. */

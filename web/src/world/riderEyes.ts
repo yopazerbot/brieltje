@@ -40,14 +40,14 @@ export interface Spot {
 export const SPOTS = {
   bike: { ahead: -0.07, up: 0.66, near: [0.2, 0.7], down: 0.4, arms: 1.1, low: 0.8, sits: -0.9, seat: [0.426, 0.063], wrists: [0.1, 0.7], wide: 1.06, pitch: 0.7, roll: 0.45 },
   mtb: { ahead: -0.05, up: 0.66, near: [0.24, 0.68], down: 0.37, arms: 1.1, low: 0.8, sits: -0.9, seat: [0.55, 0.05], wrists: [0.6, 0], wide: 1.06, pitch: 0.7, roll: 0.45 },
-  quad: { ahead: -0.12, up: 0.6, near: [0.2, 0.7], down: 0.35, arms: 1.3, low: 0.35, sits: -0.9, seat: [0.315, -0.195], wrists: [0, 0], wide: 1.06, pitch: 0.7, roll: 0.5 },
+  quad: { ahead: -0.12, up: 0.6, near: [0.2, 0.7], down: 0.35, arms: 1.3, low: 0.35, sits: -1.25, seat: [0.315, -0.195], wrists: [0, 0], wide: 1.06, pitch: 0.7, roll: 0.5 },
   horse: { ahead: 0, up: 0.7, near: [0.14, 0.76], down: 0.34, arms: 1.25, low: 0.3, sits: -0.7, seat: [0.13, 0.06], wrists: [0, 0], wide: 1, pitch: 0.5, roll: 0.6 },
 } as const satisfies Record<string, Spot>;
 
-/** How soon the head follows (1/s): its height, the ground's own rise, the nose, the lean; and how far it may stay behind (m). Calm: for less motion. */
+/** How soon the head follows (1/s): its height, the ground's own rise, the nose, the lean; and how far it may stay behind (`most` m, `tips` rad: the bars don't leave the picture over a crest). Calm: for less motion. */
 export const STEADY = {
-  high: 7, climb: 9, nose: 5, lean: 7, most: 0.055,
-  calm: { high: 4, climb: 6, nose: 2.5, lean: 4, most: 0.09, roll: 0 },
+  high: 5, climb: 3, nose: 5, lean: 7, most: 0.08, tips: 0.13,
+  calm: { high: 3.5, climb: 2.5, nose: 2.5, lean: 4, most: 0.1, tips: 0.2, roll: 0 },
 } as const;
 /** Further than this in one frame (m) it was put somewhere else: no way there. */
 const PUT = 0.7;
@@ -57,14 +57,41 @@ const BOW = [0.12, 0.85] as const;
 const NEAR_ARMS = 1.1;
 /** Standing up, sliding back or leaning in, the eyes go this share of the way with the hips: the bars and your hands stay in the picture. */
 const FREE = 0.2;
-/** The body leans against the nose's pitch by so much of it. */
-const TIPS = 0.4;
+/** The body stays with the head, not with the nose: it leans back by so many times what the nose dips further than the head. */
+const WITH_HEAD = 1.3;
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 const smooth = (a: number, b: number, x: number) => {
   const t = clamp((x - a) / (b - a), 0, 1);
   return t * t * (3 - 2 * t);
 };
+
+/** The bars in your hands on rough ground, at its hardest: turned (rad) and up (m); `follow`: how soon another surface is felt (1/s). */
+export const TREMBLE = { turn: 0.013, up: 0.0032, follow: 6 };
+
+/** The road in the bars: they tremble under a view that hardly does. Only on your own, seen from your own eyes. */
+export class Tremble {
+  turn = 0;
+  up = 0;
+  private hard = 0;
+  private beats = 0;
+
+  /** `road`: how it shakes what you ride (world/roadFeel.ts rattle); `much`: the strength of Camera movement, 0 none. */
+  step(dt: number, road: { hard: number; rate: number } | null, much: number): this {
+    this.hard += ((road?.hard ?? 0) * Math.min(1, much) - this.hard) * (1 - Math.exp(-dt * TREMBLE.follow));
+    this.beats = (this.beats + dt * (road?.rate ?? 0) * Math.PI * 2) % 1e4;
+    if (this.hard < 0.002 || much <= 0) return this.rest();
+    const t = this.beats; // (beats that never line up)
+    this.turn = this.hard * TREMBLE.turn * (0.6 * Math.sin(t * 0.83) + 0.4 * Math.sin(t * 1.37 + 1));
+    this.up = this.hard * TREMBLE.up * (0.6 * Math.sin(t * 1.13 + 2) + 0.4 * Math.sin(t * 0.61));
+    return this;
+  }
+
+  rest(): this {
+    this.turn = this.up = 0;
+    return this;
+  }
+}
 
 /** What the head goes by this frame: the hips (m, world), the way (a camera's yaw), nose up and leant over to the right (rad). */
 export interface Rides {
@@ -101,9 +128,9 @@ export class RiderEyes {
   arms(s: Spot): { long: number; low: number; free: number } {
     return { long: s.arms + (NEAR_ARMS - s.arms) * this.bow, low: s.low, free: 1 - this.bow };
   }
-  /** `pitch`: how far the nose is up; its body goes back as it comes down, so that no chest tips into the picture. */
+  /** `pitch`: how far the nose is up; its body goes back as that dips under the head, so that no chest tips into the picture. */
   leans(lean: number, s: Spot, pitch = 0): number {
-    const sits = Math.max(-1.5, s.sits + pitch * TIPS);
+    const sits = Math.max(-1.5, s.sits + (pitch - this.nose) * WITH_HEAD);
     return sits + (lean - sits) * this.bow;
   }
 
@@ -136,7 +163,7 @@ export class RiderEyes {
       this.y += this.rise * dt;
       this.y += (r.y - this.y) * k(f.high);
       this.y = clamp(this.y, r.y - f.most, r.y + f.most);
-      this.nose += (pitch - this.nose) * k(f.nose);
+      this.nose = clamp(this.nose + (pitch - this.nose) * k(f.nose), pitch - f.tips, pitch + f.tips);
       this.lean += (roll - this.lean) * k(f.lean);
     }
     this.last = r.y;
