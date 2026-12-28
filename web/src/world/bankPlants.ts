@@ -7,6 +7,7 @@ import { leafLight } from './leaves';
 import { reflectionSkips } from './reflections';
 import type { GroundShadeUniforms } from './undergrowth';
 import { WASH_GLSL, washUniforms } from './washShader';
+import { TREAD_GLSL, treadUniforms } from './tread';
 import { waterLevel } from './water';
 import { PLANT_YEAR_GLSL, plantUniforms, wind } from './wind';
 import { FIELDS, insideRings, KINDS, layout, settle, VARIANTS, type Layout, type Ring } from './bankPlantsPlan';
@@ -160,7 +161,7 @@ export class BankPlants {
       Object.assign(shader.uniforms, { windDir: wind.dir, windSpeed: wind.speed });
       if (shade) Object.assign(shader.uniforms, { bpShade: shade.groundShade, bpShadeAll: shade.groundShadeAll, bpArea: shade.groundArea, bpAreaAll: shade.groundAreaAll,
         bpDusk: shade.groundContact, bpDuskAll: shade.groundContactAll, bpDuskK: shade.groundDuskK, bpDuskKAll: shade.groundDuskKAll });
-      Object.assign(shader.uniforms, washUniforms); // a helicopter's rotor wash (world/rotorWash.ts)
+      Object.assign(shader.uniforms, washUniforms, treadUniforms); // a helicopter's rotor wash (world/rotorWash.ts), who goes through (world/tread.ts)
       plantUniforms(shader.uniforms);
       shader.vertexShader = shader.vertexShader
         // Through the year (world/wind.ts PLANT_YEAR_GLSL; the models are of late November): the straw reed, the
@@ -171,6 +172,7 @@ export class BankPlants {
           `#include <common>
           ${PLANT_YEAR_GLSL}
           ${WASH_GLSL}
+          ${TREAD_GLSL}
           uniform float bpReach;
           uniform vec2 bpKind;
           uniform float windTime;
@@ -201,6 +203,7 @@ export class BankPlants {
             transformed.x += dot(w, c0) / dot(c0, c0);
             transformed.z += dot(w, c2) / dot(c2, c2);
             transformed.y -= 0.25 * lean * lean * bpKind.y * windStrength;
+            treadPlant((modelMatrix * instanceMatrix * vec4(transformed.x * 0.6, 0.0, transformed.z * 0.6, 1.0)).xz, instanceMatrix, 0.8, 0.55, transformed);
           }
           // Grown in towards the edge of the reach: nothing pops in or out.
           transformed *= smoothstep(bpReach, bpReach * 0.72, distance(cameraPosition, bpRoot));

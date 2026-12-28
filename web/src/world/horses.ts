@@ -570,6 +570,11 @@ export class Horses {
     return this.horses.filter((h) => h.state.rider !== null || h.state.i === this.mounted);
   }
 
+  /** Every horse within `r` m of `at`, each the same object from frame to frame: where it treads (world/treaders.ts). */
+  treading(at: { x: number; z: number }, r: number, by: (who: object, x: number, y: number, z: number) => void): void {
+    for (const h of this.horses) if (Math.abs(h.x - at.x) < r && Math.abs(h.z - at.z) < r) by(h, h.x, h.y + h.jump, h.z);
+  }
+
   blips(): { x: number; y: number; z: number }[] {
     return this.horses.map((h) => ({ x: h.x, y: h.y, z: h.z }));
   }

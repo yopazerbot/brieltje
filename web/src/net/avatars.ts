@@ -991,6 +991,14 @@ export class Avatars {
     return !!s && s.armed && s.alive && !a.killed && !s.safe && !s.d && !a.away; // a bike's rider is hit as on foot (server/carHits.mjs)
   }
 
+  /** The players on their own feet within `r` m of `at`, each the same object from frame to frame: where they tread (world/treaders.ts). */
+  treading(at: { x: number; z: number }, r: number, by: (who: object, x: number, y: number, z: number) => void): void {
+    for (const a of this.avatars.values()) {
+      const p = a.root.position, s = a.latest;
+      if (a.root.visible && s && !s.d && s.alive && !s.flying && !s.chute && Math.abs(p.x - at.x) < r && Math.abs(p.z - at.z) < r) by(a, p.x, p.y, p.z);
+    }
+  }
+
   /** Players on foot, for the car to stop against. */
   obstacles(): { x: number; z: number; r: number }[] {
     return [...this.avatars.values()].filter((a) => a.root.visible && a.latest && !a.latest.d && a.latest.alive).map((a) => ({ x: a.root.position.x, z: a.root.position.z, r: 0.3 }));

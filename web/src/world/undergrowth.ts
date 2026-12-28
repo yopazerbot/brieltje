@@ -10,6 +10,7 @@ import { withoutFallen } from './leafFall';
 import { barkPictures, CUT, leafAtlas, watchCards } from './leafCards';
 import { reflectionSkips } from './reflections';
 import { WASH_GLSL, washUniforms } from './washShader';
+import { TREAD_GLSL, treadUniforms } from './tread';
 
 /**
  * The woods' undergrowth round where you are: ferns (most of them turned bracken-brown at the start of
@@ -508,7 +509,7 @@ export class Undergrowth {
       Object.assign(shader.uniforms, { windDir: wind.dir, windSpeed: wind.speed });
       if (shade) Object.assign(shader.uniforms, { ugShade: shade.groundShade, ugShadeAll: shade.groundShadeAll, ugArea: shade.groundArea, ugAreaAll: shade.groundAreaAll,
         ugDusk: shade.groundContact, ugDuskAll: shade.groundContactAll, ugDuskK: shade.groundDuskK, ugDuskKAll: shade.groundDuskKAll });
-      if (sway) Object.assign(shader.uniforms, washUniforms);
+      if (sway) Object.assign(shader.uniforms, washUniforms, treadUniforms);
       if (season) plantUniforms(shader.uniforms);
       shader.vertexShader = shader.vertexShader
         .replace('#include <color_vertex>', `#include <color_vertex>\n${season}`)
@@ -516,7 +517,7 @@ export class Undergrowth {
           '#include <common>',
           `#include <common>
           ${season ? PLANT_YEAR_GLSL : ''}
-          ${sway ? WASH_GLSL : ''}
+          ${sway ? `${WASH_GLSL}\n${TREAD_GLSL}` : ''}
           uniform float ugReach;
           uniform float windTime;
           uniform float windStrength;
@@ -533,7 +534,9 @@ export class Undergrowth {
           // Grown in towards the edge of the reach: nothing pops in or out.
           transformed *= smoothstep(ugReach, ugReach * 0.72, distance(cameraPosition, ugRoot));
           ${sway ? `transformed.xz += windDir * sin(windTime * 1.6 + ugRoot.x * 0.4 + ugRoot.z * 0.3) * ${sway.toFixed(3)} * transformed.y * windStrength * windSpeed;` : ''}
-          ${sway ? `transformed.xz += washAt(ugRoot.xz).xy * ${(sway * 8).toFixed(3)} * transformed.y; // a helicopter's rotor wash (world/rotorWash.ts)` : ''}
+          ${sway ? `transformed.xz += washAt(ugRoot.xz).xy * ${(sway * 8).toFixed(3)} * transformed.y; // a helicopter's rotor wash (world/rotorWash.ts)
+          // Pushed aside by whoever goes through, each frond where it hangs (world/tread.ts).
+          treadPlant((modelMatrix * instanceMatrix * vec4(transformed.x * 0.75, 0.0, transformed.z * 0.75, 1.0)).xz, instanceMatrix, ${fern ? '0.85, 0.6' : '0.4, 0.3'}, transformed);` : ''}
           vUgLight = vec2(1.0);
           vUgOwn = fract(sin(dot(ugRoot.xz, vec2(12.9898, 78.233))) * 43758.5453); // a number of its own
           ${shade

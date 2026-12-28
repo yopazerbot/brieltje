@@ -157,12 +157,13 @@ const CLIPPINGS = ['#8f9a4c', '#a6a85c'];
 const GRIT = ['#8d877c', '#6e675d', '#a39c8f'];
 const EARTH_GRIT = ['#6a5540', '#7d6a50', '#56463a'];
 const DROPS = ['#dfe7e9', '#eef3f4'];
+const LITTER = ['#7a5434', '#63492f', '#775c3a', '#8b7540', '#534331', '#84582c']; // what lies in a wood: beech, oak, ochre, the odd yellow one
 const FLAKES = ['#ffffff', '#eef3f8'];
 const lin = (h: string) => new THREE.Color(h);
 const C = {
   dust: Object.fromEntries(Object.entries(DUST).map(([k, v]) => [k, lin(v)])) as Record<WashGround, THREE.Color>,
   spray: lin(SPRAY),
-  chaff: CHAFF.map(lin), leaves: LEAVES.map(lin), clippings: CLIPPINGS.map(lin), grit: GRIT.map(lin), earth: EARTH_GRIT.map(lin), drops: DROPS.map(lin), flakes: FLAKES.map(lin),
+  chaff: CHAFF.map(lin), leaves: LEAVES.map(lin), litter: LITTER.map(lin), clippings: CLIPPINGS.map(lin), grit: GRIT.map(lin), earth: EARTH_GRIT.map(lin), drops: DROPS.map(lin), flakes: FLAKES.map(lin),
 };
 const pick = <T>(a: T[]) => a[Math.floor(Math.random() * a.length)];
 
@@ -368,6 +369,24 @@ export class WashDust {
     }
   }
 
+  /** Dead leaves whirled up at (x, y, z) by a foot or a wheel that goes (vx, vz) m/s: `n` of them, wet ones low and few (world/tread.ts). */
+  kick(x: number, y: number, z: number, vx: number, vz: number, n: number, wet: number, shade: number): void {
+    const pace = Math.hypot(vx, vz);
+    for (let i = 0; i < n; i++) {
+      if (Math.random() < wet * 0.6) continue;
+      const a = Math.random() * Math.PI * 2;
+      const s = (0.3 + Math.random() * 0.8 + Math.min(1.6, pace * 0.1)) * (1 - 0.4 * wet);
+      const along = (0.2 + 0.35 * Math.random()) * Math.min(1, 6 / Math.max(pace, 1));
+      const c = pick(C.litter);
+      this.bit({
+        x: x + (Math.random() - 0.5) * 0.35, y: y + 0.04, z: z + (Math.random() - 0.5) * 0.35,
+        vx: vx * along + Math.cos(a) * s, vy: (0.7 + Math.random() * 1.3 + Math.min(1.5, pace * 0.12)) * (1 - 0.5 * wet), vz: vz * along + Math.sin(a) * s,
+        age: 0, life: 1.1 + Math.random() * 1.3, size: 0.055 + Math.random() * 0.05, ground: y, rot: Math.random() * 6.283,
+        spin: (Math.random() - 0.5) * 16, gravity: 3.4, drag: 1.7, r: c.r * shade, g: c.g * shade, b: c.b * shade,
+      });
+    }
+  }
+
   /** The sheen on grass under machine `i` (0 or 1): at (x, y, z) on the ground, `reach` m, strength `k` (0: none). */
   sheen(i: number, x: number, y: number, z: number, reach: number, k: number): void {
     const s = this.sheens[i];
@@ -462,7 +481,7 @@ export class WashDust {
     const BC = this.bAttr.color.array as Float32Array;
     for (let j = 0; j < bt.length; j++) {
       const b = bt[j];
-      BP.set([b.x, b.y, b.z, b.size], j * 4);
+      BP.set([b.x, b.y, b.z, b.size * Math.min(1, (b.life - b.age) * 4)], j * 4); // gone small, not at once
       BC.set([b.r, b.g, b.b, b.rot], j * 4);
     }
     for (const [a, count] of [[this.sAttr.pos, n], [this.sAttr.color, n], [this.sAttr.misc, n], [this.bAttr.pos, bt.length], [this.bAttr.color, bt.length]] as const) {

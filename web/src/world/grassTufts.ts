@@ -4,6 +4,7 @@ import { terrain } from './terrain';
 import { wind } from './wind';
 import { reflectionSkips } from './reflections';
 import { WASH_GLSL, washUniforms } from './washShader';
+import { TREAD_GLSL, treadUniforms } from './tread';
 import type { GroundShadeUniforms } from './undergrowth';
 import { spruceShareGlsl } from './cardTrees';
 import { grassWinter } from './groundShade';
@@ -473,13 +474,14 @@ export class GrassTufts {
             int n = int(gtSize) / ${GRID};
             ivec2 first = ivec2(gl_FragCoord.xy) * n;
             vec2 can = vec2(0.0);
+            float wood = 0.0; // the woods' floor, where leaves lie thick (leavesAt)
             for (int j = 0; j < n; j++) for (int i = 0; i < n; i++) {
               ivec2 at = first + ivec2(i, j);
               if (texelFetch(gtHeights, at, 0).a <= 0.0) continue;
               vec4 over = texelFetch(gtCover, at, 0);
               if (over.r < 0.75 || (over.b > 0.3 && over.b < 0.7)) can.x = 1.0;
               if (can.y > 0.0) continue;
-              if (over.b > 0.7) { can.y = 1.0; continue; }
+              if (over.b > 0.7) { can.y = wood = 1.0; continue; }
               if (over.r > 0.5 && at.x > 0 && at.y > 0) {
                 vec2 up = abs(over.g - vec2(texelFetch(gtCover, at - ivec2(1, 0), 0).g, texelFetch(gtCover, at - ivec2(0, 1), 0).g));
                 if (max(up.x, up.y) > 0.04 && min(up.x, up.y) < 0.17) { can.y = 1.0; continue; } // a kerb
@@ -493,7 +495,7 @@ export class GrassTufts {
               if (max(inFine.x, inFine.y) < 0.5) { float s = textureLod(ugShade, uvFine, 0.0).g; sky = abs(s - 0.5) < abs(sky - 0.5) ? s : sky; }
               if (sky > 0.09 && sky < 0.91) can.y = 1.0;
             }
-            gl_FragColor = vec4(can, 0.0, 1.0);
+            gl_FragColor = vec4(can, wood, 1.0);
           }`,
         depthTest: false, depthWrite: false,
       }),
@@ -523,7 +525,7 @@ export class GrassTufts {
         ugDusk: shade.groundContact, ugDuskAll: shade.groundContactAll, ugDuskK: shade.groundDuskK, ugDuskKAll: shade.groundDuskKAll,
       });
       if (!tufts) shader.uniforms.gtBare = wind.bare; // how many leaves have fallen (world/season.ts)
-      Object.assign(shader.uniforms, washUniforms); // a helicopter's rotor wash (world/rotorWash.ts)
+      Object.assign(shader.uniforms, washUniforms, treadUniforms); // a helicopter's rotor wash (world/rotorWash.ts); who trod where (world/tread.ts)
       if (!OLD) shader.uniforms.gtLiveOn = this.live.liveOn;
       if (blades) Object.assign(shader.uniforms, { lawnClumps: { value: lawnClumps() }, gtWet: wet.amount });
       shader.vertexShader = shader.vertexShader
@@ -568,6 +570,7 @@ export class GrassTufts {
           varying vec2 vGtLight;
           varying vec3 vGtTint;
           ${WASH_GLSL}
+          ${TREAD_GLSL}
           ${OLD && tufts ? '' : 'uniform float grassWinter;'}
           ${tufts ? '' : 'uniform float gtBare;'}
           ${blades ? `uniform float gtWet;\n${LAWN_AT_VERTEX}\n${GRASS_LOOK_GLSL}` : ''}`,
@@ -685,6 +688,15 @@ ${blades ? `          vec4 gtLawn = lawnAt(gtRoot); // as the ground under it: h
           vec3 gtWash = washAt(gtRoot);
           transformed.xz += (gtWash.xy * 1.5 + gtTurn(vec2(0.8, 0.0), gtPlace.z) * gtWash.z) * transformed.y * position.y;
           transformed.y *= 1.0 - 0.6 * min(1.0, length(gtWash.xy) + 0.6 * gtWash.z) * position.y;
+          // Legs and wheels: a blade bends over the way they push it, as a bow does, and lies where they trod (world/tread.ts).
+          // Each gives a little more or less than the next, and one in seven stands up from under a foot.
+          vec3 gtTread = treadAt(gtRoot) * (0.75 + 0.5 * fract(gtStray * 13.7));
+          gtTread *= 1.0 - 0.8 * step(0.86, fract(gtStray * 7.3)) * step(0.05, gtTread.z);
+          {
+            float gtLean = min(1.0, length(gtTread.xy));
+            transformed.xz += gtTread.xy / max(1.0, length(gtTread.xy)) * 0.95 * transformed.y * position.y;
+            transformed.y *= 1.0 - min(0.86, 0.4 * gtLean * gtLean + 0.75 * min(1.0, gtTread.z)) * smoothstep(0.0, 0.5, position.y);
+          }
           transformed += vec3(gtRoot.x, gtY + gtBase + (gtCovered > 0.5 ? gtLift * max(gtRough, gtOnHard) : max(gtLift, 0.0)), gtRoot.y);
           ${LIVE_SUN}
           // Its colour: the ground's own, yellower or greener with the ground's slow variation, drier in rough grass,
@@ -712,6 +724,7 @@ ${blades ? `          vec4 gtLawn = lawnAt(gtRoot); // as the ground under it: h
             * (0.82 + 0.36 * gtMake.z);
           // Pressed flat by a rotor's wash, the blades show their paler sides: a shimmering ring (world/rotorWash.ts).
           vGtTint *= 1.0 + 0.9 * min(1.0, length(gtWash.xy) + 0.3 * gtWash.z);
+          vGtTint *= treadShine(gtTread, normalize(gtRoot - cameraPosition.xz + 1e-4)); // as the ground between them (world/treadSheen.ts)
 ` : tufts ? `          float gtWild = clamp(1.0 - gs.a * 2.0, 0.0, 1.0);
           float gtMown = clamp(gs.a * 2.0 - 1.0, 0.0, 1.0);
           // How tall: a mown lawn a few centimetres, plain grass a hand, rough grass to the shin.
@@ -790,6 +803,10 @@ ${blades ? `          vec4 gtLawn = lawnAt(gtRoot); // as the ground under it: h
           vec3 gtWash = washAt(gtRoot);
           transformed.xz += gtWash.xy * (0.5 + 0.4 * gtMake.z);
           transformed.y += 0.04 * length(gtWash.xy) * (0.5 + 0.5 * sin(washTime * 13.0 + gtMake.w * 40.0));
+          // Kicked aside, each its own way, and stirred by legs that pass (world/tread.ts); those that fly are bits (world/washDust.ts).
+          vec3 gtTread = treadAt(gtRoot);
+          transformed.xz += vec2(cos(gtMake.w * 43.98), sin(gtMake.w * 43.98)) * 0.3 * gtMake.x * gtTread.z;
+          transformed.y += 0.05 * min(1.0, length(gtTread.xy)) * gtMake.z;
           // Yellow, orange or brown.
           vGtTint = gtMake.y < 0.35 ? vec3(0.5, 0.34, 0.03) : gtMake.y < 0.65 ? vec3(0.42, 0.16, 0.025) : vec3(0.16, 0.085, 0.03);
           // By mid December they have lain for weeks: wet, brown, hardly one still yellow.
@@ -970,6 +987,16 @@ ${blades ? `          vec4 gtLawn = lawnAt(gtRoot); // as the ground under it: h
     if (i0 < 0 || j0 < 0 || i1 >= GRID || j1 >= GRID) return true;
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (g.px[(j * GRID + i) * 4 + what]) return true;
     return false;
+  }
+
+  /** How thick dead leaves lie at (x, z), 0 to 1: in a wood all year, elsewhere where they gather once they have fallen (none known: 0). */
+  leavesAt(x: number, z: number): number {
+    const g = this.grid;
+    if (!g || !this.leaves?.visible || this.snow.value > 0.2) return 0;
+    const i = Math.floor((x - g.x0) / g.side), j = Math.floor((z - g.z0) / g.side);
+    if (i < 0 || j < 0 || i >= GRID || j >= GRID) return 0;
+    const at = (j * GRID + i) * 4, fallen = Math.min(1, wind.bare.value / 0.55);
+    return g.px[at + 2] ? 0.5 + 0.5 * fallen : g.px[at + 1] ? 0.35 * fallen : 0;
   }
 
   /** The images just drawn, in squares to the processor, without waiting for the chip. */

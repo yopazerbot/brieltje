@@ -263,6 +263,9 @@ import { looseProps, type Mover } from './world/looseProps';
 import { RotorWash } from './world/rotorWash';
 import { Crash } from './world/crash';
 import { Breakage } from './world/breakage';
+import { Tread } from './world/tread';
+import { TreadSheen } from './world/treadSheen';
+import { Treaders } from './world/treaders';
 import { CarWear } from './world/carDamage';
 import { TyreSpray } from './world/tyreSpray';
 import { clearCovers, clearFences, clearOpenGround, cutBlocks, cutOut, fitStreetModel, loadStreetModel } from './world/streetModel';
@@ -1100,6 +1103,7 @@ function placeShadow(): void {
 const snowPrints = new SnowPrints(scene, camera.position); // prints in the snow (world/snowPrints.ts), wired further down
 /** Samples a pixel for the scene (0: one). On Low the chip's own plain mean of them: no pass over the whole screen there. */
 function setSamples(n: number): void {
+const tread = new Tread(); // plants that give way to whoever goes through them (world/tread.ts), wired further down
   const fine = n > 0 && quality !== 'low';
   if (fine && !samplesPass.enabled) samplesPass.warm(renderer);
   composer.samples = n;
@@ -1121,6 +1125,7 @@ function applyQuality(q: Quality, from: Size | null = null): void {
   sun.castShadow = preset.shadowMap > 0;
   sun.shadow.radius = preset.shadowSoft; // softer edges on the bigger presets (graphics.ts)
   if (preset.shadowMap && sun.shadow.mapSize.x !== preset.shadowMap) {
+  tread.on = !snowPrints.low;
     sun.shadow.mapSize.set(preset.shadowMap, preset.shadowMap);
     sun.shadow.map?.dispose();
     sun.shadow.map = null; // rebuilt at the new size on the next frame
@@ -1396,7 +1401,23 @@ snowPrints.walks = async () => {
   const [{ Trails }, people] = await Promise.all([import('./world/snowPaths'), import('./data/villagers.json')]);
   return new Trails((people.default as unknown as { walks: number[][] }).walks, feetAtMarket());
 };
-Car.tracks = (c, wheels, turning, up) => snowPrints.car(c, wheels, turning, up);
+Car.tracks = (c, wheels, turning, up, dt) => {
+  if (mood.snow > 0) snowPrints.car(c, wheels, turning, up);
+  treaders.wheels(wheels, up, dt);
+};
+// The plants give way to everyone who goes through them (world/tread.ts, treaders.ts), and dead leaves whirl up.
+const treadSheen = phone ? null : new TreadSheen(house.ground); // their trail over a lawn
+if (treadSheen) scene.add(treadSheen.mesh);
+tread.leavesAt = (x, z) => grassTufts.leavesAt(x, z);
+tread.onLeaves = (x, y, z, vx, vz, n) => rotorWash.dust.kick(x, y, z, vx, vz, n, mood.wet, 0.75);
+const treaders = new Treaders(tread, {
+  me: () => (!driving && !riding && horses.mounted < 0 && !bikes.mounted && !helis.aboard && player.chute === null && combat.alive ? player : null),
+  people: [(...a) => avatars.treading(...a), (...a) => villagers.treading(...a), (...a) => zombies.treading(...a)],
+  horses: (...a) => horses.treading(...a),
+  cats: (...a) => cats.treading(...a),
+  bikes: () => bikes.riders(),
+  cars: () => cars,
+});
 // Hedges and light fences a car breaks at speed, the same gap for everyone (world/breakage.ts, server/carSmash.mjs).
 const breakage = new Breakage(world, tiles, crash);
 breakage.addBlocks(ringFirst, ringWalked, ringWalked.filter((p) => !ringModelled.has(p)));
@@ -3434,6 +3455,7 @@ function explode(at: THREE.Vector3, mine: boolean, w: 'bazooka' | 'grenade' = 'b
   looseProps.blast(at, radius); // bins and bikes thrown, posts bent (on this page only)
   if (!mine || down()) return; // reconnecting: nothing it breaks or fells is decided here
   spiritFight.blast(at, radius, w === 'grenade' ? GRENADE.damage : ROCKET.damage); // alone only (together the server's blast)
+  tread.blast(at.x, at.y, at.z, radius * 0.7); // the grass laid flat round it, dead leaves blown out
   for (const i of glass.near(at, radius * 0.7)) if (glass.break(i, at, at)) net.send({ t: 'glass', i });
   baubles.blast(at, radius * 0.8); // the Christmas baubles caught in it
   for (const i of cats.near(at, radius)) catHit(i, at, w);
@@ -5340,6 +5362,12 @@ const roundYou = (() => {
     ['prints in the snow', () => snowPrints.update(dt)], // and where feet and wheels went, they left a print
     ['the church café', () => keetLife.update(dt, camera.position, mood.night, !phone && quality !== 'low')], // the church café's two lights, its terrace (world/keet.ts)
     ['the cafés', () => { for (const c of cafes) c.update(dt, camera.position, mood.night, !phone && quality !== 'low', indoorLight); }], // the three cafés' rooms (world/cafeRooms.ts)
+    ['the plants giving way', () => { // under feet, hooves and wheels (world/tread.ts)
+      treaders.update(dt, camera.position);
+      if (!treadSheen) return;
+      treadSheen.follow(camera.position.x, camera.position.z);
+      treadSheen.mesh.visible = tread.on && mood.snow < 0.15; // snow keeps its own prints (world/snowPrints.ts)
+    }],
     ['the LAN party', () => lan?.update(dt, camera.position, driving || riding || horses.mounted >= 0 ? null : lanEye.set(player.x, player.feet + (toys?.rest.sitting ? 1.2 : 1.6), player.z), mood.night, !phone && quality !== 'low', hallShut())], // the LAN party in the hall (world/lanParty.ts)
     ['the church', () => church?.update(dt, camera, mood.night, !phone && quality !== 'low', indoorLight)], // the church's (world/churchRooms.ts)
     ['the homes', () => insides.update(camera.position, mood.night, !phone && quality !== 'low', indoorLight, camera.getWorldDirection(villagerLook))], // the homes' rooms with their light (world/homeRooms.ts)
@@ -7390,6 +7418,7 @@ if (import.meta.env.DEV) {
       jacks, carCrashes,
       streetRide,
       /** What cars break (world/breakage.ts): breakage.nearest('hedge', x, z), breakage.count. */
+      tread, // plants that give way (world/tread.ts)
       breakage,
       /** The people in the helicopters (world/heliPeople.ts): heliPeople.dummy(helis.machines[0], 1, '#d8452f') fills a seat, heliPeople.report(m) the fit. */
       heliPeople,

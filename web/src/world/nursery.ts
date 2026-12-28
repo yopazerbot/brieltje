@@ -8,6 +8,7 @@ import { reflectionSkips } from './reflections';
 import { terrain } from './terrain';
 import type { GroundShadeUniforms } from './undergrowth';
 import { WASH_GLSL, washUniforms } from './washShader';
+import { TREAD_GLSL, treadUniforms } from './tread';
 import { wind } from './wind';
 
 /**
@@ -416,14 +417,14 @@ export class Nursery {
         npRange: this.userData.range, npReach: this.userData.reach, npSway: this.userData.sway, npSpeckle: this.userData.speckle,
         windTime: wind.time, windStrength: wind.strength, windDir: wind.dir, windSpeed: wind.speed,
       });
-      if (!stub) Object.assign(shader.uniforms, washUniforms);
+      if (!stub) Object.assign(shader.uniforms, washUniforms, treadUniforms);
       if (shade) Object.assign(shader.uniforms, { ugShade: shade.groundShade, ugShadeAll: shade.groundShadeAll, ugArea: shade.groundArea, ugAreaAll: shade.groundAreaAll,
         ugDusk: shade.groundContact, ugDuskAll: shade.groundContactAll, ugDuskK: shade.groundDuskK, ugDuskKAll: shade.groundDuskKAll });
       shader.vertexShader = shader.vertexShader
         .replace(
           '#include <common>',
           `#include <common>
-          ${stub ? '' : WASH_GLSL}
+          ${stub ? '' : `${WASH_GLSL}\n${TREAD_GLSL}`}
           attribute vec4 npPlace;
           attribute vec4 npMake;
           attribute float npThin;
@@ -462,7 +463,7 @@ export class Nursery {
           // The wind: the top leans with it, more the higher, each plant in its own time.
           float npGust = sin(windTime * 1.4 + npRoot.x * 0.35 + npRoot.z * 0.27) * 0.7 + sin(windTime * 2.9 + npMake.w * 6.0) * 0.3;
           transformed.xz += windDir * npGust * npSway * transformed.y * transformed.y * windStrength * windSpeed;
-          ${stub ? '' : 'transformed.xz += washAt(npRoot.xz).xy * 0.15 * transformed.y; // a rotor wash (world/rotorWash.ts)'}
+          ${stub ? '' : 'transformed.xz += washAt(npRoot.xz).xy * 0.15 * transformed.y; // a rotor wash (world/rotorWash.ts)\ntransformed.xz += treadAt(npRoot.xz).xy * 0.28 * min(transformed.y, 0.9); // brushed by who goes between the rows (world/tread.ts)'}
           transformed *= npShow;
           transformed += npRoot;
           vUgLight = vec2(1.0);

@@ -987,6 +987,15 @@ export class Villagers {
     return f && this.boneTex && { picture: { tex: this.boneTex, at: f.at }, lines: f.lan, skins: f.skins, names: KINDS, tall: TALL };
   }
 
+  /** Everyone up and about within `r` m of `at`, each the same object from frame to frame: where they tread (world/treaders.ts). */
+  treading(at: { x: number; z: number }, r: number, by: (who: object, x: number, y: number, z: number) => void): void {
+    if (this.shown <= 0) return;
+    for (const v of this.order) {
+      if (v.fade < 0.5 || v.away || v.downAt >= 0 || v.sit || Math.abs(v.x - at.x) > r || Math.abs(v.z - at.z) > r) continue;
+      by(v, v.x, v.y, v.z);
+    }
+  }
+
   /** What the traffic stops for: villagers on a carriageway (crossing, cycling on the road). */
   obstacles(): Obstacle[] {
     const out: Obstacle[] = [];

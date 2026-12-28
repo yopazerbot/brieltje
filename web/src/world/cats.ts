@@ -227,6 +227,14 @@ export class Cats {
   }
 
   /** Cats that are up, for the minimap. */
+  /** Every cat within `r` m of `at`, each the same object from frame to frame: where it goes (world/treaders.ts). */
+  treading(at: { x: number; z: number }, r: number, by: (who: object, x: number, y: number, z: number) => void): void {
+    for (const c of this.cats) {
+      const p = c.group.position;
+      if (c.group.visible && Math.abs(p.x - at.x) < r && Math.abs(p.z - at.z) < r) by(c, p.x, p.y, p.z);
+    }
+  }
+
   blips(): { x: number; y: number; z: number }[] {
     const now = this.now;
     return this.cats.filter((c) => now >= c.deadUntil).map((c) => ({ x: c.group.position.x, y: c.group.position.y, z: c.group.position.z }));
