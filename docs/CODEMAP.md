@@ -71,8 +71,6 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/myLook.ts`: Your look (shared/look.mjs; Yoshi, 18 Dec 2026): chosen on the character screen (ui/character.ts), kept on this device and with your account (POST...
 - `web/src/net/apart.test.mjs`: Nobody is drawn standing in another, nor in you (net/apart.ts).
 - `web/src/net/apart.ts`: Figures standing in one another are drawn nudged apart, and one you walk into steps aside: a crowd at a door looks like people, not one body with eight heads.
-- `web/src/net/armSwing.test.mjs`: A model's bones and clips, from its file.
-- `web/src/net/armSwing.ts`: The arms of the recorded strides, set right once as a model comes in (Yoshi, 25 Dec 2026: "arm movement of characters should be better"); nothing of it is...
 - `web/src/net/armWeight.test.mjs`: Arms and long guns have weight (net/armWeight.ts): they stay behind, swing on, and come back to where they belong.
 - `web/src/net/armWeight.ts`: Arms have weight, and so has a gun carried in them (Yoshi, 25 Dec 2026: "arm movement of characters should be better, also when they are holding things").
 - `web/src/net/avatars.ts`: A player's part in a party game, shown on their figure for everyone: "it" in tag, a seeker in hide and seek.
@@ -87,6 +85,8 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/net/everyday.ts`: Players in everyday clothes (shared/look.mjs OUTFITS): a person with a real skin, hair and clothes in place of the figure in combat gear, on that figure's...
 - `web/src/net/faceLife.test.mjs`: Tests for faceLife, e.g. "a blink shuts within a tenth of a second and is over after three".
 - `web/src/net/faceLife.ts`: Small life in a figure close by, on Medium and up: it blinks, its eyes stay on whoever looks at it and wander off now and then, its mouth moves as it...
+- `web/src/net/fidget.test.mjs`: node --test src/net/fidget.test.mjs
+- `web/src/net/fidget.ts`: What someone who stands about does now and then (28 Dec 2026): a look over the shoulder, the arms shaken loose, the hair or the shoulder put right, a hand...
 - `web/src/net/figureFine.test.mjs`: Tests for figureFine, e.g. "the pores and the threads repeat without a seam".
 - `web/src/net/figureFine.ts`: The finest relief of the figures: pores and the lines between them, the softness under the skin, and the threads and the stitches of their clothes (Medium...
 - `web/src/net/figureLook.ts`: The close look of the players' figures, on Medium and up (net/swat.ts fetches it there; Low and phones keep the plain material): skin that light goes into,...
@@ -135,7 +135,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/net/recoil.ts`: A shot in the body of the one who fires it (net/swat.ts), 24 Dec 2026.
 - `web/src/net/remade.test.mjs`: A player's figure made again (another team, another look, a model that came in): it stays the same player.
 - `web/src/net/runPose.test.mjs`: node --test src/net/runPose.test.mjs
-- `web/src/net/runPose.ts`: The body on the run and hands with nothing in them (24 Dec 2026).
+- `web/src/net/runPose.ts`: Hands with nothing in them, and a running fist beside a thigh (24 Dec 2026).
 - `web/src/net/scopeGlint.test.mjs`: node --test src/net/scopeGlint.test.mjs
 - `web/src/net/scopeGlint.ts`: From here on (m) a sniper's scope that is on you catches the light, a fair warning.
 - `web/src/net/seeThrough.test.mjs`: Who is drawn as a thin screen, for a camera behind you (src/net/seeThrough.ts).
@@ -146,6 +146,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/net/stairs.ts`: Feet on stairs and kerbs (Yoshi, 25 Dec 2026: "proper leg movement at all speeds and all movements").
 - `web/src/net/steps.test.mjs`: As the bundler does: a module without its ending.
 - `web/src/net/steps.ts`: Runs a list of steps one by one, each on its own: one that throws is told by its name (tellFault.ts) and the others still run.
+- `web/src/net/strides.test.mjs`: How the figures walk, jog, run, crouch, set off and stop, measured as people are measured in a movement lab, on the figures as the game poses them.
 - `web/src/net/swat.ts`: The players' figures: a rigged, animated person in combat clothes and gear (public/models/player.glb and, the woman, player_woman.glb, fetched when someone...
 - `web/src/net/track.test.mjs`: Where another player comes to a stand is known as they are drawn there (net/track.ts rests, for the feet: net/swat.ts HALT).
 - `web/src/net/track.ts`: Drawing the others smoothly (shared/wire.mjs).
