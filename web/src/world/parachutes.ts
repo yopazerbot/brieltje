@@ -184,7 +184,8 @@ export class Parachutes {
   private glowing = new Set<THREE.MeshStandardMaterial>();
   /** The materials that don't glow (the gear: lines, risers, harness, pack), and how much of them the night takes */
   private gear = new Map<THREE.MeshStandardMaterial, number>();
-  /** Harnesses still to be cut for others, a little at a time (sweep) */
+  /** Harnesses still to be cut for others, one every `pace` ms (sweep): a whole room can jump at once */
+  pace = 120;
   private tailor: (() => void)[] = [];
   private sewn = 0;
 
@@ -479,7 +480,7 @@ export class Parachutes {
   /** After everyone's `fly`: parachutes stowed, or nobody flew for a second (the player left), are taken away. */
   sweep(): void {
     const now = performance.now();
-    if (this.tailor.length && now - this.sewn > 120) {
+    if (this.tailor.length && now - this.sewn >= this.pace) {
       this.sewn = now;
       this.tailor.shift()!();
     }

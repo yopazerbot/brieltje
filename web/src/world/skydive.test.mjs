@@ -284,7 +284,15 @@ test('on a slow page too, and as another player is seen (their keys unknown)', a
   for (const [per, own] of [[12, true], [20, false], [60, false]]) {
     const f = await figure(FIGURES[1]);
     await chutes.load();
-    fly(f, chutes, { per, own, each: (t, s) => s.down === null && joints(measure(f), `at ${per} pictures a second, ${t.toFixed(2)} s`) });
+    chutes.pace = 0; // another's harness is cut in its turn (sweep): here at once
+    fly(f, chutes, {
+      per, own,
+      each(t, s) {
+        if (s.down !== null) return;
+        joints(measure(f), `at ${per} pictures a second, ${t.toFixed(2)} s`);
+        assert.ok(t < 1.5 / per || chutes.wears(''), `at ${per} pictures a second, ${t.toFixed(2)} s: no harness on`);
+      },
+    });
   }
 });
 
