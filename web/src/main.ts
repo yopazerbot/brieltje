@@ -2338,6 +2338,7 @@ function beginDrop(at?: { x: number; z: number; yaw: number; feet?: number; sx?:
   player.place(start.x, start.z, (at ? at.feet ?? groundY(x, z) : player.feet) + size.height, yaw, player.pitch);
   player.startDrop();
   player.update(0, NO_INPUT, camera);
+  dropView.begin();
 }
 /** Your figure for your parachute (world/dropView.ts), from your first drop on. */
 let ownFigure: Body | null = null;
@@ -5957,6 +5958,7 @@ renderer.setAnimationLoop((now: number) => {
       footCam.film = lan?.film ?? toys?.film ?? null; // the darts' own camera, or your computer's screen at the LAN party
       footCam.follow(dt, camera, toys ? toys.calm(footNow(frame.aimHeld), dt) : footNow(frame.aimHeld));
     }
+    dropView.stays = footCam.third && !frame.aimHeld && !frame.fireHeld;
     filmDrop(dt); // in a drop: filmed from behind
     combat.showBoard(frame.scoreHeld && !!me);
     const onBike = bikes.mounted !== null;

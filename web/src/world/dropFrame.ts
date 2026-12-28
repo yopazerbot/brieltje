@@ -2,8 +2,9 @@
  * The sums of your own drop, apart from the drawing and the sound so the tests can check them (dropFrame.test.mjs).
  *
  * How it is framed (world/dropView.ts): which point the camera turns round and from how far. The figure is in the
- * middle of the picture in the free fall; under the canopy the figure and the canopy together are, so the canopy is
- * whole in view; for the touchdown the camera comes down and closer to the figure again.
+ * middle of the picture in the free fall, near enough to see it move, and further off the faster it goes; under the
+ * canopy the figure and the canopy together are, so the canopy is whole in view; for the touchdown the camera comes down
+ * and closer to the figure again.
  */
 
 /** The point filmed, over your feet, and how far the camera is from it (m). */
@@ -12,9 +13,12 @@ export interface Framing {
   dist: number;
 }
 
-const FALL: Framing = { height: 1.0, dist: 4.3 };
-const CANOPY: Framing = { height: 2.95, dist: 7 };
-const LANDING: Framing = { height: 1.25, dist: 4.4 };
+const FALL: Framing = { height: 1.0, dist: 2.9 };
+/** This much further off (m) at full speed across the ground (a track), and down it (a dive) */
+const FAST = { across: 0.45, down: 0.75 };
+/** As near as holds the whole canopy, in a turn too (measured on the model: dropFrame.test.mjs) */
+const CANOPY: Framing = { height: 3.45, dist: 5.15 };
+const LANDING: Framing = { height: 1.2, dist: 3.8 };
 /** From this high (m over the ground) down to the ground the canopy's framing becomes the landing's. */
 const LANDING_FROM = 14;
 /** Looking further down than this under the canopy (rad), the camera follows only this share: over the canopy it would hide you. */
@@ -24,14 +28,17 @@ const LEVEL = 0.45;
 export const ease = (u: number): number => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u));
 const lerp = (a: number, b: number, u: number): number => a + (b - a) * u;
 
-/** `open`: how far the canopy is open (0 to 1); `air`: m over the ground; `aspect`: the picture's width over its height. */
-export function framing(open: number, air: number, aspect = 1.6): Framing {
+/**
+ * `open`: how far the canopy is open (0 to 1); `air`: m over the ground; `aspect`: the picture's width over its height;
+ * `across`, `down`: how fast it goes, of the most in a track (0 to 1) and in a dive (0 to 1, over a flat fall).
+ */
+export function framing(open: number, air: number, aspect = 1.6, across = 0, down = 0): Framing {
   const high = ease(air / LANDING_FROM);
-  // A picture taller than wide (a phone held upright) needs more distance for the canopy's width.
-  const narrow = Math.min(1.7, Math.max(1, 1.15 / Math.max(0.3, aspect)));
+  // A narrower picture (a phone held upright) needs more distance for the canopy's width.
+  const narrow = Math.min(2.3, Math.max(1, 1.32 / Math.max(0.3, aspect)));
   return {
     height: lerp(FALL.height, lerp(LANDING.height, CANOPY.height, high), open),
-    dist: lerp(FALL.dist, lerp(LANDING.dist, CANOPY.dist * narrow, high), open),
+    dist: lerp(FALL.dist + FAST.across * ease(across) + FAST.down * ease(down), lerp(LANDING.dist, CANOPY.dist * narrow, high), open),
   };
 }
 
