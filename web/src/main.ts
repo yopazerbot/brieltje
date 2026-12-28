@@ -1675,6 +1675,7 @@ const sunk = new Sunk(); // how long the car you ride in has been well under the
 // The bikes (world/bike.ts): against the main house, at the bungalow, in racks by the village's portals.
 const bikes = new Bikes(world, trunks, () => avatars.figure(me?.username ?? '', myColour()));
 bikes.onRoll = (...on) => snowPrints.bike(...on);
+bikes.tyres = Car.tyres;
 bikes.light = () => phone || quality === 'low'; // the mountain bikes' simple model
 bikes.onSaddle = (at, up, mine) => saddle('bike', at, up, mine);
 scene.add(bikes.group);

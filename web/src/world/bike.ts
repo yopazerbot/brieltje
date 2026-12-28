@@ -15,7 +15,8 @@ import type { Obstacle } from './car';
 import type { Brush, Point, World } from './collision';
 import { behind } from './behindWalls';
 import { SADDLE_FAST, SADDLE_NEAR, Saddling, type BikeSeat, type Stood } from './bikeBoard';
-import { AS_TOLD, BEND, Lean, leanFor, sharpest } from './bikeLean';
+import { FIRM, soilOf, Tail, TAIL, type Soil } from './bikeGround';
+import { AS_TOLD, BEND, Lean, leanFor, legsAt, scrubs, sharpest } from './bikeLean';
 import { Effort, gearAt, NARROW, sprintShare } from './bikeRider';
 import { BikeSound, ringBell } from './bikeSound';
 import { pedalTilt, STAND, StandFoot } from './bikeStand';
@@ -27,7 +28,9 @@ import { RiderEyes, SPOTS, Tremble, type Spot as Eyes } from './riderEyes';
 import { heldBack, lowered, MTB, postAt, shockAt, Springs, swung, type BikeKind, type MtbMarks } from './mtb';
 import { knock } from './propSound';
 import { Joints, laid, rattle, type Tread, treadOf } from './roadFeel';
+import { skidMarks } from './skidMarks';
 import { waterLevel } from './water';
+import type { WheelFx, WheelTouch } from './wheelFx';
 
 /**
  * Bikes you can ride (shared/bike.json): one against the side wall of the main house, one at the
@@ -127,9 +130,8 @@ const SPRINT = BIKES.sprintSpeed; // m/s: a sprint adds nothing past 40 km/h
 const SPRINT_ACCEL = 3.8; // m/s2: its first strokes
 const SPRINT_POWER = 1400; // W, standing on the pedals: 25 km/h in about two seconds and 40 in under six
 const MASS = 95; // kg, rider and bike
-const ROLL = 0.05; // m/s2: the tyres' rolling resistance
 const DRAG = 0.0035; // 1/m: the air, times v squared
-const BRAKE = 4.5; // m/s2 at full brake
+const BRAKE = 5; // m/s2 with the brakes pulled all the way, on dry paving
 const TURN_SLOW = 1.4; // rad/s: walking it round, standing
 const LEAN_MAX = 0.62; // rad: as far as it goes over, 7 m round at 25 km/h and 18 at 40
 const PARK_LEAN = -0.09; // rad: on its stand, leaning a little to the left
@@ -181,6 +183,8 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 export function pedalCap(slope: number): number {
   return PEDAL * (1 - clamp(slope * 8, -0.3, 0.35));
 }
+/** Bike `k`'s pace on the ground it is on (bikeGround.ts). */
+const paceOf = (k: Bike, slope: number): number => ((pedalCap(slope) * k.kind.pedal) / PEDAL) * k.soil.pace;
 /** The same at a sprint: a hill does to it what it does to pedalling, and soft ground slows it (bikeRider.ts). */
 const sprintCap = (k: Bike, slope: number): number => Math.min(k.kind.max, (pedalCap(slope) / PEDAL) * k.kind.sprint.top * sprintShare(k.tread, k.trail));
 
@@ -270,12 +274,21 @@ class Bike {
   readonly bends = new Lean();
   sharp = 0;
   over = 0;
+  /** What the ground does to it, its back wheel stepping out (bikeGround.ts); how hard its brakes are pulled (0..1), and whether the legs can push, leant over as it is */
+  readonly soil: Soil = { ...FIRM };
+  readonly tail = new Tail();
+  brakes = 0;
+  legs = 1;
+  /** Where its back tyre last laid its mark, while it does */
+  mark: { x: number; y: number; z: number } | null = null;
   /** Someone else's: how it turns (rad/s) as of its newest state, which is drawn a moment from now, and where that goes on to; that state */
   ahead = 0;
   newest = { t: NaN, yaw: 0, rate: 0 };
   /** Nose up (rad), from the ground under its wheels */
   pitch = 0;
+  /** How far its wheels have turned: the front one, and the back one, which a hard brake can hold still */
   spin = 0;
+  spinR = 0;
   crank = 0;
   /** The stand: 0 down, 1 folded up */
   fold = 0;
@@ -411,6 +424,9 @@ export class Bikes {
   flew = 0;
   /** Where a bike's wheels stand, each frame of one near by: its tracks in the snow (main.ts) */
   onRoll: ((bike: object, x: number, front: number, back: number, z: number, yaw: number, down: boolean) => void) | null = null;
+  /** What the tyres throw up (world/wheelFx.ts), the cars' own; null: nothing */
+  tyres: WheelFx | null = null;
+  private touch: [WheelTouch, WheelTouch] = [{ x: 0, y: 0, z: 0, slip: 0, mat: undefined }, { x: 0, y: 0, z: 0, slip: 0, mat: undefined }];
   private bikes: Bike[];
   private byId = new Map<string, Bike>();
   private fleets = new Map<BikeKind, Fleet>();
@@ -582,6 +598,8 @@ export class Bikes {
     k.springs?.rest();
     k.effort.rest();
     k.bends.rest();
+    k.tail.rest();
+    k.brakes = 0;
     this.camY = NaN;
     this.standUp(k); // a lying one stands up as you get on
     this.camHeading = k.yaw;
@@ -907,8 +925,8 @@ export class Bikes {
 
   /** Whether the legs go round. After a sprint they do so without pushing, until it is back at its pace; not where a hill has it roll faster. */
   private pedals(k: Bike, input: PedalInput, slope: number): boolean {
-    const cap = (pedalCap(slope) * k.kind.pedal) / PEDAL;
-    return input.throttle > 0.05 && k.speed > -0.1 && k.speed < (k.sprints || slope > -0.025 ? Math.max(cap, sprintCap(k, slope)) : cap) + 0.3;
+    const cap = paceOf(k, slope);
+    return k.legs > 0.5 && k.brakes < 0.3 && input.throttle > 0.05 && k.speed > -0.1 && k.speed < (k.sprints || slope > -0.025 ? Math.max(cap, sprintCap(k, slope)) : cap) + 0.3;
   }
 
   /** Off the big ramp's lip and down again: how far, for whoever wants to know (`flew`). */
@@ -953,7 +971,7 @@ export class Bikes {
     for (let i = 0; i < steps; i++) {
       slope = clamp(this.under(k, k.x, k.z, k.yaw)[1], -k.kind.slope, k.kind.slope);
       const flies = m.air > 0.05;
-      impact = Math.max(impact, this.step(k, h, flies ? { throttle: 0, brake: 0, steer: input.steer * (k.ramp ? 0.07 : 0.35) } : k.ramp && k.speed > 3 ? { ...input, steer: input.steer * 0.07 } : input, near, flies ? 0 : slope, bank));
+      impact = Math.max(impact, this.step(k, h, flies ? { throttle: 0, brake: 0, steer: input.steer * (k.ramp ? 0.07 : 0.35) } : k.ramp && k.speed > 3 ? { ...input, steer: input.steer * 0.07 } : input, near, flies ? 0 : slope, bank, flies ? FIRM : k.soil));
       const [line, along] = this.under(k, k.x, k.z, k.yaw);
       k.y = m.rise(k.y, line, clamp(along, -k.kind.slope, k.kind.slope), k.speed, h);
       if (k.ramp) this.flight(k, m);
@@ -989,8 +1007,8 @@ export class Bikes {
     });
   }
 
-  /** `bank`: how the ground rises to its right (a mountain bike's: it turns in sharper on the outside of a banked bend). */
-  private step(k: Bike, dt: number, input: PedalInput, others: Obstacle[], slope: number, bank = 0): number {
+  /** `bank`: how the ground rises to its right (a mountain bike's: it turns in sharper on the outside of a banked bend); `soil`: what the ground does to it. */
+  private step(k: Bike, dt: number, input: PedalInput, others: Obstacle[], slope: number, bank = 0, soil: Readonly<Soil> = k.soil): number {
     const c = k.kind;
     let v = k.speed;
     // Pedalling: a rider's power (more pull at a crawl), easing off towards 25 km/h on the flat (less
@@ -1000,15 +1018,18 @@ export class Bikes {
     if (k.ramp && slope > 0 && v < 3 && input.throttle > 0) slope *= 0.3;
     let a = -G * slope;
     const hard = k.effort.push * (k.trail === 'side' ? NARROW : 1);
-    const along = (pedalCap(slope) * c.pedal) / PEDAL;
+    const along = paceOf(k, slope);
     const cap = along + Math.max(0, sprintCap(k, slope) - along) * hard;
     const pull = c.accel + (c.sprint.accel - c.accel) * hard, power = c.power + (c.sprint.power - c.power) * hard;
-    if (input.throttle > 0 && v < cap + 0.15) a += input.throttle * Math.min(pull, power / (MASS * Math.max(v, 1))) * Math.min(1, (cap + 0.15 - v) / 0.35);
-    a -= Math.sign(v) * (ROLL + DRAG * v * v);
-    if (input.brake > 0) {
-      if (v > 0.15) a -= c.brake * input.brake;
-      else if (v > -BACK) a -= 1.5 * input.brake; // standing: walking it back
-    }
+    // Leant right over the legs stop: a pedal would touch the ground. (On a bank it leans with the ground.)
+    const helps = () => Math.max(0, -bank * Math.sign(k.bends.path));
+    k.legs = legsAt(Math.max(0, Math.abs(leanFor(v, k.bends.path * k.sharp)) - Math.atan(helps())));
+    if (input.throttle > 0 && v < cap + 0.15) a += k.legs * input.throttle * Math.min(pull, power / (MASS * Math.max(v, 1))) * Math.min(1, (cap + 0.15 - v) / 0.35);
+    a -= Math.sign(v) * (soil.roll + DRAG * v * v + scrubs(v, k.bends.path, helps()) + TAIL.cost * Math.abs(k.tail.out));
+    // The brakes come on as a hand closes, and bite as the ground lets them.
+    k.brakes += (input.brake - k.brakes) * (1 - Math.exp(-dt * (input.brake > k.brakes ? 10 : 18)));
+    if (v > 0.15) a -= c.brake * soil.bite * k.brakes * (k.tail.locked ? TAIL.left : 1);
+    else if (input.brake > 0 && v > -BACK) a -= 1.5 * input.brake; // standing: walking it back
     const was = v;
     v += a * dt;
     if (was > 0 && v < 0 && input.brake > 0 && was > 0.15) v = 0; // braking stops it; walking back is a new start
@@ -1017,13 +1038,16 @@ export class Bikes {
     v = clamp(v, -BACK, k.ramp ? RAMP_MAX : Math.max(c.max, k.speed - 3 * dt));
     // It leans into the bend, and its path follows (bikeLean.ts): sharp round a gate, steady along a road.
     k.bends.step(dt, input.steer, v, c.tips);
-    k.sharp = sharpest(v, c.wb, c.lean, 1, Math.max(0, -bank * Math.sign(k.bends.path)));
-    const rate = -k.bends.path * k.sharp * Math.sign(v);
-    k.steer = k.bends.bars(v, rate, c.wb);
-    let yaw = angle(k.yaw + rate * dt);
-    if (Math.abs(v) < 0.5) yaw = angle(yaw - k.bends.path * TURN_SLOW * (1 - Math.abs(v) / 0.5) * dt); // walked round, standing
-    const x = k.x - Math.sin(yaw) * v * dt;
-    const z = k.z - Math.cos(yaw) * v * dt;
+    k.sharp = sharpest(v, c.wb, c.lean, soil.hold, helps());
+    let rate = -k.bends.path * k.sharp * Math.sign(v);
+    if (Math.abs(v) < 0.5) rate -= k.bends.path * TURN_SLOW * (1 - Math.abs(v) / 0.5); // walked round, standing
+    // The way it goes; and its nose, further into the bend while the back wheel slides (bikeGround.ts), the bars held against that.
+    let way = k.yaw - k.tail.out + rate * dt;
+    way += k.tail.step(dt, v, k.bends.path * clamp(1 - 2 * helps(), 0, 1), k.brakes, soil);
+    k.steer = clamp(k.bends.bars(v, rate, c.wb) - 0.8 * k.tail.out, -BEND.lock, BEND.lock);
+    const yaw = angle(way + k.tail.out);
+    const x = k.x - Math.sin(way) * v * dt;
+    const z = k.z - Math.cos(way) * v * dt;
     // Already in something (a door swung into it): let it ride out. The edge of the game stops it like a wall.
     const stuck = !this.free(k, k.x, k.z, k.yaw, others);
     const from = { x: k.x, z: k.z, yaw: k.yaw };
@@ -1195,17 +1219,21 @@ export class Bikes {
     const c = k.kind;
     const jump = k.fresh || Math.hypot(k.x - k.lastX, k.z - k.lastZ) > 3 + c.max * dt * 1.5;
     k.fresh = false;
-    if (jump) k.springs?.rest(), k.effort.rest(), k.bends.rest();
+    if (jump) k.springs?.rest(), k.effort.rest(), k.bends.rest(), k.tail.rest();
     if (jump) k.yawRate = 0;
     else k.yawRate += (turned / dt - k.yawRate) * ease(10);
     const v = k.speed;
     if (!mine) {
-      // The others': the bars from the turn, the pedals turning while it speeds up or holds its speed.
-      k.steer += (clamp(Math.atan((k.yawRate * c.wb) / Math.max(Math.abs(v), 1.5)), -BEND.lock, BEND.lock) - k.steer) * ease(8);
-      const cap = (pedalCap(k.slope) * c.pedal) / PEDAL;
-      k.effort.watch(dt, k.y, ROLL + DRAG * v * v, { v, cap, pulls: Math.min(c.accel, c.power / (MASS * Math.max(v, 1))) });
+      // The others': the back wheel from where its nose points and where it goes, the bars from the turn, the pedals turning
+      // while it speeds up or holds its speed.
+      const dx = k.x - k.lastX, dz = k.z - k.lastZ, gone = !jump && Math.hypot(dx, dz) > 0.02 && !!k.rider;
+      k.tail.watch(dt, gone ? angle(k.yaw - Math.atan2(-dx, -dz)) : 0, gone && !(k.springs && k.springs.air > 0.05) ? (k.lastSpeed - v) / dt : 0, v);
+      k.steer += (clamp(Math.atan((k.yawRate * c.wb) / Math.max(Math.abs(v), 1.5)) - 0.8 * k.tail.out, -BEND.lock, BEND.lock) - k.steer) * ease(8);
+      const cap = paceOf(k, k.slope);
+      k.legs = legsAt(k.bend);
+      k.effort.watch(dt, k.y, k.soil.roll + DRAG * v * v, { v, cap, pulls: Math.min(c.accel, c.power / (MASS * Math.max(v, 1))) });
       k.sprints = !!k.rider && !k.fall && k.effort.sprints && !(k.springs && k.y - k.line > 0.05);
-      k.pedalling = !!k.rider && v > 0.5 && v - k.lastSpeed > -0.6 * dt && v < (k.sprints || k.slope > -0.025 ? sprintCap(k, k.slope) : cap) + 0.5 && !(k.springs && k.springs.air > 0.05);
+      k.pedalling = !!k.rider && k.legs > 0.5 && v > 0.5 && v - k.lastSpeed > -0.6 * dt && v < (k.sprints || k.slope > -0.025 ? sprintCap(k, k.slope) : cap) + 0.5 && !(k.springs && k.springs.air > 0.05);
     }
     // Standing with someone on it: on their left foot (bikeStand.ts).
     if (k.rider && !k.fall) k.foot.move(d, v, k.lastSpeed, k, (x, z) => this.world.groundAt(x, z, k.y + CLEAR, CLEAR).y);
@@ -1228,7 +1256,9 @@ export class Bikes {
     }
     k.fold += ((k.rider || k.lie || k.fall ? 1 : 0) - k.fold) * ease(k.rider || k.fall ? 10 : 4);
     const turn = (v / c.wheel) * dt;
-    k.spin -= Math.sign(turn) * Math.min(Math.abs(turn), SPIN_STEP);
+    const spun = Math.sign(turn) * Math.min(Math.abs(turn), SPIN_STEP);
+    k.spin -= spun;
+    if (!k.tail.locked) k.spinR -= spun;
     const strokes = k.pedalling ? Math.min(Math.abs(turn) / gearAt(c.gear, v), CRANK_STEP) : 0;
     if (k.pedalling) k.crank -= Math.sign(turn) * strokes;
     else if (k.springs && Math.abs(v) > 0.8) k.crank += (Math.round(k.crank / Math.PI) * Math.PI - k.crank) * ease(9); // level, for a rider who stands on them
@@ -1254,6 +1284,8 @@ export class Bikes {
         k.springs.feel(d, flies ? k.y : line, [front.y, back], v, !!k.rider, k.pedalling, front.mat !== 'road' && front.mat !== 'paving', clamp((front.y - back) / c.wb, -1, 1), k.effort.up);
       }
       this.rolls(k, flies ? undefined : front.mat);
+      if (!flies) soilOf(k.tread, k.trail, mood.wet, mood.snow, !!k.springs, k.soil);
+      this.scuffs(k, dt, flies || jump || !!k.fall || !k.rider ? null : back, front.mat);
       this.onRoll?.(k, k.x, front.y, back, k.z, k.yaw, !k.fall && !k.lie && !flies);
     }
     k.lastX = k.x;
@@ -1276,6 +1308,25 @@ export class Bikes {
       k.noise.joint(v, axle === 1);
       k.beat = Math.min(1, v / 8);
     }
+  }
+
+  /** What its tyres do to the ground they are on (`y`; null: on none): the mark of a back wheel that slides, and dust, clods, spray or powder. */
+  private scuffs(k: Bike, dt: number, y: number | null, mat: string | undefined): void {
+    const slip = y === null ? 0 : k.tail.slips, half = k.kind.wb / 2;
+    if (y === null || Math.abs(k.speed) < 0.5) return void (k.mark = null);
+    const [fx, fz] = k.forward, [front, rear] = this.touch;
+    Object.assign(rear, { x: k.x - fx * half, y, z: k.z - fz * half, slip, mat });
+    Object.assign(front, { x: k.x + fx * half, y: y + k.slope * k.kind.wb, z: k.z + fz * half, slip: 0, mat });
+    this.tyres?.roll(k, dt, fx * k.speed, fz * k.speed, this.touch, 0.42);
+    // On a lawn and in the snow there is no line to see (the wheels' tracks in the snow are main.ts's).
+    if (slip < 0.15 || (k.tread === 'soft' && !k.trail) || mood.snow > 0.4) return void (k.mark = null);
+    const m = k.mark;
+    if (!m) return void (k.mark = { x: rear.x, y, z: rear.z });
+    const long = Math.hypot(rear.x - m.x, rear.z - m.z);
+    if (long < 0.2) return;
+    const loose = k.tread === 'gravel' || !!k.trail;
+    if (long < 2) skidMarks.lay(m.x, m.y, m.z, rear.x, y, rear.z, slip * (loose ? 0.5 : 0.9) * (1 - 0.6 * mood.wet), loose ? 0.075 : 0.045);
+    Object.assign(m, { x: rear.x, y, z: rear.z });
   }
 
   /** How the road shakes you on the bike you ride (camWeight.ts road): harder than in a car, there are no springs under you. */
@@ -1327,7 +1378,7 @@ export class Bikes {
       b.palm.set(-s * 0.75, -0.66, 0).transformDirection(bars);
       b.along.set(s * 0.66, -0.75, 0).transformDirection(bars);
     });
-    if (!k.springs) set('WheelR', _m.multiplyMatrices(k.matrix, rig.rest.WheelR).multiply(_n.makeRotationX(k.spin)));
+    if (!k.springs) set('WheelR', _m.multiplyMatrices(k.matrix, rig.rest.WheelR).multiply(_n.makeRotationX(k.spinR)));
     set('Crank', _m.multiplyMatrices(k.matrix, rig.rest.Crank).multiply(_n.makeRotationX(k.crank)));
     // The pedals go round with the cranks and stay level.
     const c = Math.cos(k.crank);
@@ -1372,7 +1423,7 @@ export class Bikes {
     set('WheelF', _m.multiplyMatrices(slide, rig.rest.WheelF).multiply(_r.makeRotationX(k.spin)));
     for (const p of ['SwingPaint', 'Swing', 'WheelR'] as const) {
       swung(marks, rig.rest[p], w.comp[1], _m).premultiply(k.matrix);
-      if (p === 'WheelR') _m.multiply(_r.makeRotationX(k.spin));
+      if (p === 'WheelR') _m.multiply(_r.makeRotationX(k.spinR));
       set(p, _m);
     }
     set('Shock', shockAt(marks, w.comp[1], _m).premultiply(k.matrix));

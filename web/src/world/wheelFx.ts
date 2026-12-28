@@ -46,20 +46,23 @@ export class WheelFx {
 
   constructor(private effects: () => Effects | null, private eye: THREE.Vector3) {}
 
-  /** One frame of `car` (its key), moving at (vx, vz) m/s, with its four wheels (front left, front right, rear left, rear right). */
-  roll(car: object, dt: number, vx: number, vz: number, wheels: readonly WheelTouch[]): void {
+  /**
+   * One frame of `car` (its key), moving at (vx, vz) m/s, with its four wheels (front left, front right, rear left, rear
+   * right), or a bike's two (front, rear). `size`: how much of what a car throws up, in number and in size.
+   */
+  roll(car: object, dt: number, vx: number, vz: number, wheels: readonly WheelTouch[], size = 1): void {
     const fx = this.effects();
-    if (!fx || !(WheelFx.amount > 0) || !(dt > 0) || wheels.length < 4) return;
+    if (!fx || !(WheelFx.amount > 0) || !(dt > 0) || wheels.length < 2) return;
     const far = Math.hypot(wheels[0].x - this.eye.x, wheels[0].y - this.eye.y, wheels[0].z - this.eye.z);
     if (far > FAR) return;
     const speed = Math.hypot(vx, vz);
     let owed = this.owed.get(car);
     if (!owed) this.owed.set(car, (owed = new Float32Array(4)));
-    const much = WheelFx.amount * Math.min(1, 2 - (2 * far) / FAR) * Math.min(dt, 0.05);
+    const much = size * WheelFx.amount * Math.min(1, 2 - (2 * far) / FAR) * Math.min(dt, 0.05);
     const dry = 1 - Math.min(1, mood.wet * 1.6);
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < wheels.length; i++) {
       const w = wheels[i];
-      const rear = i > 1;
+      const rear = i >= wheels.length / 2;
       const loose = w.mat !== undefined && LOOSE.test(w.mat);
       const green = w.mat === undefined || (!loose && GREEN.test(w.mat));
       const fast = Math.min(1, Math.max(0, (speed - 3) / 14));
@@ -72,15 +75,15 @@ export class WheelFx {
       else if (loose || green) {
         // Dry earth: dust the faster the more, a slide throws clods; wet earth and grass only the clods.
         [kind, rate] = ['dust', (loose ? (rear ? 20 : 7) * fast + 26 * slip : 5 * slip) * dry * (damp ? 0.6 : 1)];
-        if (slip > 0.05 && speed > 1.5 && Math.random() < slip * 26 * much) this.puff(fx, 'clod', w, vx, vz, slip);
+        if (slip > 0.05 && speed > 1.5 && Math.random() < slip * 26 * much) this.puff(fx, 'clod', w, vx, vz, slip, size);
       } else if (dry < 0.6 && fast > 0) [kind, rate] = ['spray', (rear ? 34 : 14) * fast * (1 - dry)];
-      else [kind, rate] = ['smoke', slip > 0 ? (10 + 26 * slip) * dry : 0];
+      else [kind, rate] = ['smoke', slip > 0 ? (10 + 26 * slip) * dry * (size < 1 ? 0.1 : 1) : 0]; // (a bike's thin tyre: a whiff)
       owed[i] = Math.min(4, owed[i] + rate * much);
-      for (; owed[i] >= 1; owed[i]--) this.puff(fx, kind, w, vx, vz, kind === 'smoke' ? slip : Math.max(fast, slip));
+      for (; owed[i] >= 1; owed[i]--) this.puff(fx, kind, w, vx, vz, kind === 'smoke' ? slip : Math.max(fast, slip), size);
     }
   }
 
-  private puff(fx: Effects, kind: 'smoke' | 'dust' | 'spray' | 'powder' | 'clod', w: WheelTouch, vx: number, vz: number, k: number): void {
+  private puff(fx: Effects, kind: 'smoke' | 'dust' | 'spray' | 'powder' | 'clod', w: WheelTouch, vx: number, vz: number, k: number, size: number): void {
     const r = () => Math.random() - 0.5;
     const wind = windAt(w.x, w.z);
     const p = this.p.set(w.x + r() * 0.25, w.y + 0.1, w.z + r() * 0.25);
@@ -88,7 +91,7 @@ export class WheelFx {
     if (kind === 'smoke') {
       // It hangs where the tyre burnt it, and swells.
       const v = this.v.set(vx * 0.12 + wind.x * 0.5 + r() * 0.7, 0.35 + Math.random() * 0.5, vz * 0.12 + wind.z * 0.5 + r() * 0.7);
-      fx.drift(p, v, SMOKE[0], SMOKE[1], { life: 1.1 + Math.random() * 1.3, size0: 0.35, size1: 1.5 + 1.3 * k, alpha: 0.1 + 0.2 * k, cell: PARTICLE.puff, ground: w.y, drag: 1.4, gravity: -0.35, spin });
+      fx.drift(p, v, SMOKE[0], SMOKE[1], { life: 1.1 + Math.random() * 1.3, size0: 0.35 * size, size1: (1.5 + 1.3 * k) * size, alpha: 0.1 + 0.2 * k, cell: PARTICLE.puff, ground: w.y, drag: 1.4, gravity: -0.35, spin });
     } else if (kind === 'dust') {
       const damp = DAMP.test(w.mat ?? '');
       const col = DUSTS.find(([re]) => re.test(w.mat ?? ''))?.[1] ?? DUSTS[DUSTS.length - 1][1];
@@ -98,10 +101,10 @@ export class WheelFx {
         this.col.copy(col).multiplyScalar(woodLight());
         p.set(p.x - vx * (0.05 + 0.05 * Math.random()), p.y, p.z - vz * (0.05 + 0.05 * Math.random()));
         v.y *= 0.5;
-        fx.drift(p, v, this.col, this.col, { life: 1.1 + Math.random() * 1.1, size0: 0.55, size1: 2 + 1.4 * k, alpha: 0.07 + 0.06 * k, cell: PARTICLE.puff, ground: w.y, drag: 1.5, gravity: -0.05, spin: spin * 0.5 });
+        fx.drift(p, v, this.col, this.col, { life: 1.1 + Math.random() * 1.1, size0: 0.55 * size, size1: (2 + 1.4 * k) * size, alpha: 0.07 + 0.06 * k, cell: PARTICLE.puff, ground: w.y, drag: 1.5, gravity: -0.05, spin: spin * 0.5 });
         return;
       }
-      fx.drift(p, v, col, col, { life: 1 + Math.random() * 1.4, size0: 0.3, size1: 1.3 + 1.5 * k, alpha: 0.12 + 0.14 * k, cell: PARTICLE.puff, ground: w.y, drag: 1.7, gravity: -0.08, spin });
+      fx.drift(p, v, col, col, { life: 1 + Math.random() * 1.4, size0: 0.3 * size, size1: (1.3 + 1.5 * k) * size, alpha: 0.12 + 0.14 * k, cell: PARTICLE.puff, ground: w.y, drag: 1.7, gravity: -0.08, spin });
     } else if (kind === 'clod') {
       const v = this.v.set(vx * -0.15 + r() * 2.2, 1.6 + Math.random() * 2, vz * -0.15 + r() * 2.2);
       fx.drift(p, v, CLOD[0], CLOD[1], { life: 0.6 + Math.random() * 0.3, size0: 0.05 + Math.random() * 0.05, size1: 0.05, alpha: 1, cell: PARTICLE.chip, drag: 0.3, gravity: 9.8, spin: r() * 14 });
@@ -109,7 +112,7 @@ export class WheelFx {
       // Water and powder: thrown up by the tread, carried along behind the car.
       const [c0, c1] = kind === 'spray' ? SPRAY : POWDER;
       const v = this.v.set(vx * 0.45 + r() * 1, 0.7 + 1.1 * k * Math.random(), vz * 0.45 + r() * 1);
-      fx.drift(p, v, c0, c1, { life: 0.45 + Math.random() * 0.55, size0: 0.22, size1: 0.8 + 0.9 * k, alpha: (kind === 'spray' ? 0.1 : 0.2) + 0.1 * k, cell: PARTICLE.puff, ground: w.y, drag: 2.2, gravity: 1.6, spin });
+      fx.drift(p, v, c0, c1, { life: 0.45 + Math.random() * 0.55, size0: 0.22 * size, size1: (0.8 + 0.9 * k) * size, alpha: (kind === 'spray' ? 0.1 : 0.2) + 0.1 * k, cell: PARTICLE.puff, ground: w.y, drag: 2.2, gravity: 1.6, spin });
     }
   }
 }

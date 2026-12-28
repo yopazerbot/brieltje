@@ -75,8 +75,8 @@ class SkidMarks {
     return mesh;
   }
 
-  /** A strip from (x0, y0, z0) to (x1, y1, z1) on the ground, `strength` 0 to 1. */
-  lay(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, strength: number): void {
+  /** A strip from (x0, y0, z0) to (x1, y1, z1) on the ground, `strength` 0 to 1, as wide as a car's tyre or `wide` m (a bike's, world/bike.ts). */
+  lay(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, strength: number, wide = WIDTH): void {
     const mesh = this.mesh;
     const dx = x1 - x0;
     const dy = y1 - y0;
@@ -99,9 +99,9 @@ class SkidMarks {
     // End to end: an overlap would show as a darker joint.
     const l = len;
     this.m.set(
-      sx * WIDTH, ux, ax * l, (x0 + x1) / 2,
+      sx * wide, ux, ax * l, (x0 + x1) / 2,
       0, uy, ay * l, (y0 + y1) / 2 + LIFT,
-      sz * WIDTH, uz, az * l, (z0 + z1) / 2,
+      sz * wide, uz, az * l, (z0 + z1) / 2,
       0, 0, 0, 1,
     );
     const i = this.next;

@@ -3,10 +3,9 @@
 // pictures a second; and someone else's bike leans with the bend it is drawn in, from its place alone.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Bikes, CITY, DT, MOUNTAIN, on, plain } from './bikeTestBed.mjs';
+import { CITY, DT, MOUNTAIN, on, plain, watched } from './bikeTestBed.mjs';
 
 const { BEND, leanFor, lock, sharpest } = await import('./bikeLean.ts');
-const { netClock } = await import('../net/track.ts');
 const G = 9.81, DEG = 180 / Math.PI;
 const turned = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 
@@ -101,23 +100,8 @@ test('a bank on the outside of a bend has it turn in sharper, one on the inside 
 test("someone else's bike leans with the bend as it is drawn, from its place alone, smooth between two states", () => {
   for (const [kmh, steer] of [[25, (t) => (t > 1 && t < 3 ? 1 : 0)], [40, (t) => (t > 1 && t < 3 ? -1 : 0)], [25, (t) => (t < 1 ? 0 : Math.floor((t - 1) / 0.7) % 2 ? -1 : 1)]]) {
     const { rows } = bend(CITY, kmh, steer, 5);
-    // Their page: a state every 50 ms, rounded as the server sends it, there 35 ms later, drawn 110 ms behind (net/track.ts).
-    const page = new Bikes(plain(), [], () => null), k = page.byId.get(CITY), states = [], drawn = [];
-    page.villageReady();
-    page.setAll([{ id: CITY, x: 0, y: 0, z: 0, yaw: 0, rider: 'ann' }], 'bob', true);
-    k.shown = true;
-    let sent = -Infinity;
-    for (const r of rows) {
-      const ms = r.t * 1000;
-      if (ms - sent >= 49.9) states.push({ at: (sent = ms), s: { id: CITY, age: 0, x: +r.x.toFixed(2), y: 0, z: +r.z.toFixed(2), yaw: +Math.atan2(Math.sin(r.yaw), Math.cos(r.yaw)).toFixed(3), rider: 'ann', lie: 0 } });
-      while (states.length && states[0].at + 35 <= ms) { const { at, s } = states.shift(); netClock.st = at; page.receive([s], at, 'bob'); }
-      if (!k.track.at(ms - 110, k.pose)) continue;
-      const [x, y, z, yaw] = k.pose, v = ((x - k.x) * -Math.sin(yaw) + (z - k.z) * -Math.cos(yaw)) / DT;
-      k.speed += (v - k.speed) * (1 - Math.exp(-DT * 8));
-      Object.assign(k, { x, y, z, yaw });
-      page.feel(k, DT, false);
-      drawn.push([rows[Math.max(0, Math.round((ms - 110) / 1000 / DT))].lean, k.lean]);
-    }
+    const drawn = [];
+    watched(CITY, rows, (k, i) => drawn.push([rows[i].lean, k.lean]));
     const off = drawn.slice(40).reduce((m, [a, b]) => m + Math.abs(a - b), 0) / (drawn.length - 40) * DEG;
     assert.ok(off < 4.5, `${kmh} km/h: ${off.toFixed(1)} degrees off on average (a bend of ${Math.max(...rows.map((r) => Math.abs(r.lean * DEG))).toFixed(0)})`);
     const jerks = drawn.slice(40).map(([, b], i, l) => (i > 1 ? Math.abs(b - 2 * l[i - 1][1] + l[i - 2][1]) * DEG : 0));
