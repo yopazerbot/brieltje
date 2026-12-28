@@ -313,7 +313,7 @@ export class Player {
   place(x: number, z: number, feet: number, yaw: number, pitch: number): void {
     this.toy?.drop();
     this.ways?.drop();
-    Object.assign(this, { x, z, feet, yaw, pitch, vx: 0, vz: 0, vy: 0, eyeY: feet + EYE, flying: false, chute: null, canopy: null, openAfter: undefined, openSoon: undefined, dip: -1, stumble: 0, roll: null, peak: feet, water: null, wetHere: null, ride: null, towerHint: null, glide: 0, offLadder: false, jumpFrom: null, mantle: null, thrown: false, unfold: { legs: 0, x: 0, y: 0, z: 0, tip: 0 } });
+    Object.assign(this, { x, z, feet, yaw, pitch, vx: 0, vz: 0, vy: 0, eyeY: feet + EYE, coiling: 0, flying: false, chute: null, canopy: null, openAfter: undefined, openSoon: undefined, dip: -1, stumble: 0, roll: null, peak: feet, water: null, wetHere: null, ride: null, towerHint: null, glide: 0, offLadder: false, jumpFrom: null, mantle: null, thrown: false, unfold: { legs: 0, x: 0, y: 0, z: 0, tip: 0 } });
   }
 
   /** Going down the play tower's slide: how fast (m/s along it); 0 off it. */
@@ -326,7 +326,7 @@ export class Player {
    * the helicopter (shared/parachute.mjs jumpStart): its speed along and the canopy opening by itself after a moment.
    */
   startDrop(jump?: { vx: number; vz: number; vy: number; openAfter: number; openSoon: number }): void {
-    Object.assign(this, { chute: 0, canopy: null, flying: false, mantle: null, vy: jump?.vy ?? 0, vx: jump?.vx ?? 0, vz: jump?.vz ?? 0, steer: 0, autoLook: true, lastStep: performance.now(), openAfter: jump?.openAfter, openSoon: jump?.openSoon });
+    Object.assign(this, { chute: 0, canopy: null, coiling: 0, flying: false, mantle: null, vy: jump?.vy ?? 0, vx: jump?.vx ?? 0, vz: jump?.vz ?? 0, steer: 0, autoLook: true, lastStep: performance.now(), openAfter: jump?.openAfter, openSoon: jump?.openSoon });
     this.air = Math.max(0, this.feet - this.world.groundAt(this.x, this.z, this.feet, 0).y);
   }
   /** No parachute after all (the server's word on `base`): on down as you were, a fall from where it began. */

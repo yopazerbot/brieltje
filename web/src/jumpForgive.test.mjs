@@ -107,6 +107,19 @@ test('filmed from behind, a jump from standing goes down into the knees for 0.11
   assert.ok(up <= 1, 'one jump');
 });
 
+test('put somewhere else while the knees bend for a jump: no jump there', () => {
+  for (const put of [(p) => p.place(5, 20, p.feet, 0, 0), (p) => (p.startDrop(), p.cutAway())]) {
+    const p = standing();
+    Object.assign(p, { filmed: true, ownWay: true });
+    p.update(DT, PRESS, camera);
+    assert.equal(p.coils, true);
+    put(p);
+    let up = 0;
+    for (let i = 0; i < 40; i++) p.update(DT, NONE, camera), (up = Math.max(up, p.vy));
+    assert.ok(up <= 0, `off the ground at ${up.toFixed(2)} m/s`);
+  }
+});
+
 test('filmed from behind a jump reaches as far as from your own eyes, from standing and out of the first steps', () => {
   const far = (seen, sprint, run, turn = 0) => {
     const p = standing(), keys = { moveY: 1, sprint };
