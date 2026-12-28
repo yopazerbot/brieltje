@@ -29,7 +29,12 @@ const SIDE = trailLine('side');
 
 test('the page\'s numbers copied here are still the page\'s (src/world/bike.ts, car.ts, main.ts)', () => {
   const bike = text('../src/world/bike.ts');
-  for (const k of ['ACCEL', 'POWER', 'MASS', 'ROLL', 'DRAG']) assert.equal(constant(bike, k), BIKE[k], `bike.ts ${k}`);
+  for (const k of ['ACCEL', 'POWER', 'MASS', 'DRAG']) assert.equal(constant(bike, k), BIKE[k], `bike.ts ${k}`);
+  // What the ground takes (src/world/bikeGround.ts): the floors count with the best there is, a dry road all the way.
+  const ground = text('../src/world/bikeGround.ts'), rows = [...ground.slice(ground.indexOf('const SOILS')).matchAll(/\[(0\.\d+), ([\d.]+), [\d.]+, [\d.]+, [\d.]+\]/g)];
+  assert.match(ground, new RegExp(`FIRM: Readonly<Soil> = \\{ roll: ${BIKE.ROLL}, pace: 1,`), 'bikeGround.ts FIRM');
+  assert.equal(rows.length, 14, 'every ground, for both kinds of bike');
+  for (const [row, roll, pace] of rows) assert.ok(+roll >= BIKE.ROLL && +pace <= 1, `bikeGround.ts ${row}: no ground rolls easier or lets them pedal faster`);
   assert.match(bike, /return PEDAL \* \(1 - clamp\(slope \* 8, -0\.3, 0\.35\)\);/, 'bike.ts pedalCap');
   assert.match(bike, /const SPRINT = BIKES\.sprintSpeed;/, 'bike.ts SPRINT');
   assert.match(bike, /Math\.min\(k\.kind\.max, \(pedalCap\(slope\) \/ PEDAL\) \* k\.kind\.sprint\.top \* sprintShare\(k\.tread, k\.trail\)\)/, 'bike.ts sprintCap');
