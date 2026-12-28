@@ -117,7 +117,7 @@ const KEYS = [
   [7.6, { open: true }], [7.7, {}], [11, { moveX: -1 }], [12.2, { moveX: 1 }], [13.4, { moveY: 1 }], [14.4, { moveY: -1 }], [15.4, {}],
 ];
 /** Flies it with the game's own Parachutes; `each(t, state)` after every picture. */
-function fly(f, chutes, { per = 60, end = 4.8, keys = KEYS, own = true, each }) {
+function fly(f, chutes, { per = 60, end = 4.8, keys = KEYS, own = true, eyes = false, each }) {
   const s = { t: 0, open: null, vx: 0, vz: 0, vy: 0, air: 150 }, eye = new THREE.Vector3(), step = 1 / per;
   let x = 0, z = 0, yaw = 0, down = null, held = {};
   for (let t = 0; down === null || t - down < end; t += step) {
@@ -138,8 +138,10 @@ function fly(f, chutes, { per = 60, end = 4.8, keys = KEYS, own = true, each }) 
     const speed = down === null ? 0 : Math.hypot(s.vx, s.vz);
     f.animate({ yaw, speed, forward: speed, air: s.air, chute: down === null || chutes.wears('') });
     eye.set(x, s.air + 2, z + 4);
-    chutes.fly('', f.holder, f.body, '#e0733a', down === null, down === null && s.open !== null, s.air, step, eye, -0.5, own ? { open: s.open, ahead: held.moveY ?? 0, side: held.moveX ?? 0, dive: !!held.dive, outside: true } : null);
-    each(t, { air: s.air, open: s.open, down: down === null ? null : t - down, yaw });
+    const inside = eyes && down !== null; // down, the camera goes from behind you back into your eyes (world/dropView.ts)
+    if (inside) eye.set(0, 1.6, Math.max(-0.1, 1.2 - (t - down) * 5)).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw).add(f.holder.position);
+    chutes.fly('', f.holder, f.body, '#e0733a', down === null, down === null && s.open !== null, s.air, step, eye, -0.5, own ? { open: s.open, ahead: held.moveY ?? 0, side: held.moveX ?? 0, dive: !!held.dive, outside: !inside } : null);
+    each(t, { eye, air: s.air, open: s.open, down: down === null ? null : t - down, yaw });
     chutes.sweep();
   }
 }
@@ -253,6 +255,24 @@ test('down and up again at once (a quick respawn): the second drop is as the fir
     });
     assert.ok(seen > 30);
   }
+});
+
+test('down and back in your own eyes: the harness you are out of is seen only once it lies behind you', async () => {
+  const f = await figure(FIGURES[0]);
+  await chutes.load();
+  let hidden = 0, seen = 0;
+  fly(f, chutes, {
+    keys: [[0, {}], [1, { open: true }], [1.05, {}]], end: 2, eyes: true,
+    each(t, s) {
+      const shed = chutes.flights.get('')?.shed;
+      if (s.down === null || !shed) return;
+      if (!shed.mesh.visible) return void hidden++;
+      seen++;
+      const ahead = (s.eye.x - shed.at.x) * Math.sin(s.yaw) + (s.eye.z - shed.at.z) * Math.cos(s.yaw);
+      assert.ok(ahead < -0.1, `${s.down.toFixed(2)} s down: the pack ${ahead.toFixed(2)} m before the camera`);
+    },
+  });
+  assert.ok(hidden > 5 && seen > 60, `hidden in ${hidden} pictures, seen in ${seen}`);
 });
 
 test('your torch at night: out before you from the step out to the ground, none of you in its beam', async () => {

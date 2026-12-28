@@ -240,7 +240,12 @@ export class Parachutes {
       f.worn.mesh.castShadow = near;
       if (f.phase === 'land' && (f.t > OFF || (own && !own.outside))) this.shrug(f, near);
     }
-    if (f.shed) this.drops(f.shed, dt, f.t);
+    if (f.shed) {
+      this.drops(f.shed, dt, f.t);
+      // The camera on its way back into your eyes goes past it: seen once it lies behind you.
+      const { mesh, at, yaw, t } = f.shed;
+      mesh.visible ||= !own || own.outside || t > 0.6 || (at.x - eye.x) * Math.sin(yaw) + (at.z - eye.z) * Math.cos(yaw) > 0.15;
+    }
     if (f.phase === 'land' && f.t >= LAND) f.done = true; // taken away in sweep
   }
 
@@ -343,6 +348,7 @@ export class Parachutes {
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.raycast = () => {};
     mesh.userData.ignoreRay = mesh.userData.noAO = true;
+    mesh.visible = false; // (`fly` shows it)
     holder.parent.add(mesh);
     f.shed = { mesh, at, v: f.vel.clone().setY(0).multiplyScalar(0.6), yaw: holder.rotation.y, high: at.y - holder.getWorldPosition(_v).y - 0.03, t: 0 };
   }
