@@ -310,7 +310,7 @@ try {
     report.racks = JSON.parse(await b.evaluate(`JSON.stringify(briel.bikes.bikes.map((k) => ({ id: k.id, ready: k.ready,
       x: k.park.x, z: k.park.z, dy: +(briel.world.groundAt(k.park.x, k.park.z, k.park.y + 0.5, 0.3).y - k.park.y).toFixed(2),
       free: briel.world.boxFree(k.park.x, k.park.z, k.park.yaw, 0.9, 0.3, k.park.y + 0.3, k.park.y + 1.2, k.key) })))`));
-    for (const r of report.racks) {
+    for (const r of report.racks.filter((k) => !/^flag/.test(k.id))) { // (Steal the flag's are in the game in that mode only)
       r.pad = +Math.min(...PORTALS.map((p) => Math.hypot(p.x - r.x, p.z - r.z))).toFixed(1);
       assert.ok(r.ready, `${r.id} in the game`);
       assert.ok(Math.abs(r.dy) < 0.12, `${r.id} on the ground: ${r.dy}`);
