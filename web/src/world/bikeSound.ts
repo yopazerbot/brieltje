@@ -1,4 +1,5 @@
 import { sound } from '../sound';
+import { silent, VOICES, voices, type Rubs, type Voices } from './bikeVoices';
 import { beat, stoneLoop } from './carSound';
 import { rolling, type Tread } from './roadFeel';
 
@@ -10,6 +11,7 @@ import { rolling, type Tread } from './roadFeel';
  * - the tyres on the road, a soft rush that rises with speed, by what is under them (world/roadFeel.ts): stones crunch on
  *   gravel, the mudguards rattle on clinkers, and each wheel knocks over a joint between two slabs;
  * - the freewheel ticking while it rolls without pedalling, faster with the speed;
+ * - a skidding back wheel, a wall it rubs along, the brakes, the chain, and on your own the wind (world/bikeVoices.ts);
  * - a knock when it runs into something.
  *
  * The rolling sound starts when the bike first moves (after a first click or key: browsers keep
@@ -78,6 +80,10 @@ export interface BikeNoise {
   tread: Tread;
   wet: number;
   snow: number;
+  /** Off the ground: its tyres are quiet */
+  air: boolean;
+  /** What else it does; null further off, where none of it is heard */
+  rubs: Rubs | null;
 }
 
 /** How much of its mudguards, chain and basket rattles on each of these. */
@@ -89,11 +95,14 @@ interface Loop {
   roll: BiquadFilterNode;
   road: GainNode;
   stones: { src: AudioBufferSourceNode; gain: GainNode } | null;
+  /** Its other voices, each made the first time it is heard, and how loud each was asked to be */
+  more: Partial<Record<keyof Voices, { band: BiquadFilterNode; gain: GainNode; was: number }>>;
 }
 
 export class BikeSound {
   private loop: Loop | null = null;
   private tick = 0;
+  private readonly voices = silent();
 
   /** Every frame the bike is in sight. */
   update(n: BikeNoise, dt: number): void {
@@ -109,12 +118,32 @@ export class BikeSound {
     // Thin tyres: lighter than a car's and brighter, and in the wet they hiss.
     const r = rolling(n.tread, v, n.wet, n.snow);
     a.roll.frequency.setTargetAtTime((240 + 1.5 * r.cut) * (1 + 0.6 * n.wet), t, 0.1);
-    a.road.gain.setTargetAtTime(Math.min(0.09, r.rush), t, 0.1);
-    const grit = Math.min(1, v / 6) * ((RATTLE[n.tread] ?? 0) * (1 - n.snow) + 0.8 * r.grit);
+    a.road.gain.setTargetAtTime(n.air ? 0 : Math.min(0.09, r.rush), t, n.air ? 0.03 : 0.1);
+    const slips = n.rubs && n.tread === 'gravel' ? 0.7 * n.rubs.slips : 0; // stones thrown up
+    const grit = n.air ? 0 : Math.min(1, v / 6) * ((RATTLE[n.tread] ?? 0) * (1 - n.snow) + 0.8 * r.grit + slips);
     if (grit > 0.03 && !a.stones) a.stones = stoneLoop(c, a.at, 2900);
     if (a.stones) {
       a.stones.gain.gain.setTargetAtTime(0.4 * grit, t, 0.1);
       a.stones.src.playbackRate.setTargetAtTime(Math.min(1.5, 0.5 + v / 9), t, 0.1);
+    }
+    if (n.rubs) voices(this.voices, n.rubs, v, n.tread, n.wet, n.snow);
+    for (const name of VOICES) {
+      const { hz, q, gain } = this.voices[name], loud = n.rubs && gain > 0.0006 ? gain : 0;
+      let m = a.more[name];
+      if (!m) {
+        if (!loud) continue;
+        const band = c.createBiquadFilter(), out = c.createGain();
+        band.type = 'bandpass';
+        band.frequency.value = hz;
+        out.gain.value = 0;
+        a.src.connect(band).connect(out).connect(a.at);
+        m = a.more[name] = { band, gain: out, was: 0 };
+      }
+      if (!loud && !m.was) continue;
+      m.band.frequency.setTargetAtTime(hz, t, 0.04);
+      m.band.Q.setTargetAtTime(q, t, 0.04);
+      m.gain.gain.setTargetAtTime(loud, t, loud > m.was ? 0.025 : 0.07);
+      m.was = loud;
     }
     // The freewheel: a click per pawl passing, about six a metre, at most twenty-five a second.
     if (n.coasting && v > 0.8) {
@@ -245,6 +274,6 @@ export class BikeSound {
     road.gain.value = 0;
     src.connect(roll).connect(road).connect(at);
     src.start();
-    return { at, src, roll, road, stones: null };
+    return { at, src, roll, road, stones: null, more: {} };
   }
 }

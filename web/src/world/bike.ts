@@ -19,6 +19,7 @@ import { FIRM, soilOf, Tail, TAIL, type Soil } from './bikeGround';
 import { BODY, RiderBody } from './bikeBody';
 import { AS_TOLD, BEND, Lean, leanFor, legsAt, scrubs, sharpest } from './bikeLean';
 import { Effort, gearAt, NARROW, sprintShare } from './bikeRider';
+import type { Rubs } from './bikeVoices';
 import { BikeSound, ringBell } from './bikeSound';
 import { pedalTilt, STAND, StandFoot } from './bikeStand';
 import { alongside, pivoted, WALL, walkedRound } from './bikeWalls';
@@ -471,6 +472,7 @@ export class Bikes {
   private camRoll = 0;
   /** A mountain bike's height as the camera follows it: a jump shows as one */
   private camY = NaN;
+  private readonly heard: Rubs = { slips: 0, scrapes: 0, brakes: 0, push: 0, own: false };
   /** How near a wall or a trunk has the camera, eased out again (share of its distance) */
   private camNear = 1;
   /** The view a little wider at speed (main.ts multiplies the player's field of view by it). */
@@ -1236,7 +1238,7 @@ export class Bikes {
         this.fetchModel(fleet);
         this.row(k, fleet, fleet.n++);
         this.place(k);
-        k.noise.update({ x: k.x, y: k.y, z: k.z, speed: Math.abs(k.speed), coasting: !k.pedalling && !!k.rider, tread: k.tread, wet: mood.wet, snow: mood.snow }, dt);
+        k.noise.update({ x: k.x, y: k.y, z: k.z, speed: Math.abs(k.speed), coasting: !k.pedalling && !!k.rider, tread: k.tread, wet: mood.wet, snow: mood.snow, air: !!k.springs && k.y - k.line > 0.05, rubs: this.rubs(k, mine, eye) }, dt);
       } else k.noise.stop();
       // Its block: ridden, in everyone's way (yours isn't in your own); standing, only in the way of people walking
       // (and of bikes: free), a car knocks it aside; lying, in nobody's way.
@@ -1405,6 +1407,13 @@ export class Bikes {
   /** How hard one of its wheels went over a joint this frame (0..1). */
   get beat(): number {
     return (this.mounted ? this.byId.get(this.mounted)?.beat : 0) ?? 0;
+  }
+
+  /** What a ridden bike near the `eye` is heard to do besides rolling (world/bikeVoices.ts). */
+  private rubs(k: Bike, mine: boolean, eye: THREE.Vector3): Rubs | null {
+    if (!k.rider || k.fall || Math.hypot(k.x - eye.x, k.z - eye.z) > 30) return null;
+    const push = k.pedalling ? (0.3 + 0.7 * k.effort.up) * (0.5 + 0.5 * Math.abs(Math.cos(k.crank))) : 0;
+    return Object.assign(this.heard, { slips: k.tail.slips, scrapes: k.scrapes, brakes: k.brakes, push, own: mine });
   }
 
   /** Each of the bike's parts where it is this frame, and where its rider sits, holds on and pedals. */
