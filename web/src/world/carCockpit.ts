@@ -4,7 +4,7 @@ import { insideLook, insideNow, lightCabin, type Inside } from './carInside';
 import type { CarMirrors } from './carMirrors';
 import { cabinOf, wheelAxes, HAND_TURN_IN, SEAT_X, type Cabin } from './carPeople';
 import { CarRain, rainLook } from './carRain';
-import { CarScreens, type Chart } from './carScreens';
+import { CarScreens, screenLook, type Chart } from './carScreens';
 import { glass } from './glassLook';
 
 /**
@@ -160,6 +160,8 @@ export class CarCockpit {
       const room = new THREE.Mesh(inside.room, insideLook());
       room.receiveShadow = room.castShadow = true;
       g.add(room, new THREE.Mesh(inside.panes[0].geometry, rainLook()), new THREE.Mesh(inside.mirrors[0].geometry, new THREE.MeshBasicMaterial({ map: new THREE.Texture(), fog: false })));
+      const flat = Object.values(inside.screens)[0];
+      if (flat) g.add(new THREE.Mesh(flat.geometry, screenLook(new THREE.Texture())));
       void this.deps.prepare(g).then(() => this.ready.add(inside));
     }
     return null;

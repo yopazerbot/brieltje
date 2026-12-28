@@ -32,6 +32,11 @@ const MAP_MS = 90;
 const INK = '#f3f5f8';
 const SOFT = '#8f98a6';
 
+/** A lit screen. */
+export const screenLook = (map: THREE.Texture): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({
+  name: 'CarScreen', color: '#000000', roughness: GLOSS, envMapIntensity: 0.12, emissive: '#ffffff', emissiveMap: map, emissiveIntensity: 0.6,
+});
+
 class Screen {
   readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   readonly g: CanvasRenderingContext2D;
@@ -49,7 +54,7 @@ class Screen {
     this.map = new THREE.CanvasTexture(c);
     this.map.colorSpace = THREE.SRGBColorSpace;
     this.map.anisotropy = 4;
-    this.mesh = new THREE.Mesh(flat.geometry, new THREE.MeshStandardMaterial({ name: 'CarScreen', color: '#000000', roughness: GLOSS, envMapIntensity: 0.12, emissive: '#ffffff', emissiveMap: this.map, emissiveIntensity: 0.6 }));
+    this.mesh = new THREE.Mesh(flat.geometry, screenLook(this.map));
     this.mesh.userData.ignoreRay = true;
     this.mesh.raycast = () => {};
   }
