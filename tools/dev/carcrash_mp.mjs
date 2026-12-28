@@ -76,6 +76,17 @@ async function player(port, name) {
       }
       return briel.driving() && briel.currentCar().id === id;
     };
+    /** Until the game has played on for \`ms\`: a picture counts for 50 ms at most there (main.ts), so on a busy PC that is longer than by the clock. */
+    window.__played = (ms) => new Promise((done) => {
+      let left = ms, was = performance.now();
+      const go = (now) => {
+        left -= Math.min(50, now - was);
+        was = now;
+        if (left > 0) requestAnimationFrame(go);
+        else done();
+      };
+      requestAnimationFrame(go);
+    });
     /** A straight way free up to what stands at \`t\` ({ x, z }): [x, z, yaw], or null. */
     window.__way = (t) => { for (const [back, past] of [[13, 6], [11, 3], [9, 2], [7.5, 1]]) { const way = __line(t, back, past); if (way) return way; } return null; };
     window.__line = (t, back, past) => {
@@ -105,9 +116,10 @@ async function player(port, name) {
       window.__most = {};
       window.__hold = { throttle: gas, brake: 0, steer: 0, handbrake: false };
       c.vx = -Math.sin(yaw) * v; c.vz = -Math.cos(yaw) * v;
-      await __wait(1900);
+      await __played(1900);
       window.__hold = { throttle: 0, brake: 0, steer: 0, handbrake: true };
-      await __wait(4200);
+      await __played(3000);
+      await __wait(1200);
     };
   })()`, false);
   return b;
