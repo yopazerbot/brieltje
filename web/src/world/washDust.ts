@@ -110,7 +110,7 @@ void main() {
   vLeaf = iPos.w < 0.0 ? 1.0 : 0.0;
   if (vLeaf > 0.5) {
     // Tumbling both ways round while it turns; at every half turn it lies level, and so it comes to rest.
-    float b = iColor.a * 0.43 + iPos.w * 60.0;
+    float b = iColor.a * 0.43 + iColor.g * 60.0; // by its colour, its own for good: by its size it spun as it shrank away
     vec3 along = normalize(vec3(cos(b), 0.9 * s, sin(b)));
     vec3 across = normalize(cross(along, vec3(-1.4 * s * sin(b), 1.0, 1.4 * s * cos(b))));
     world += (along * position.y + across * position.x) * size;
