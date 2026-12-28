@@ -2320,6 +2320,7 @@ dropView.wears = carPeople.wears = quadPeople.wears = heliPeople.wears = () => a
 dropView.motion = () => player.motion.strength; // the camera's movement, as the settings have it
 dropView.fov = () => (weapon.enabled ? 0 : weapon.baseFov); // the view set back each frame (above) while no gun is up
 avatars.onFigure = (name, root, body, colour, chute, open, air, dt, gaze) => parachutes.fly(name, root, body, colour, chute, open, air, dt, camera.position, gaze);
+avatars.harnessed = (name) => parachutes.wears(name);
 /**
  * Start a drop onto where you stand now (on the ground there, facing your way), or onto `at` facing its
  * yaw: from the drop's height over it, its reach behind it so it lands there without steering

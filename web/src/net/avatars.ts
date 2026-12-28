@@ -536,6 +536,8 @@ export class Avatars {
    */
   zoom = 1;
   onFigure: (name: string, root: THREE.Group, body: Body, colour: string, chute: boolean, open: boolean, air: number, dt: number, gaze: number) => void = () => {};
+  /** Whether they still wear a parachute's harness (world/parachutes.ts): their own pack stays off and their gun put away as long */
+  harnessed: (name: string) => boolean = () => false;
   readonly group = new THREE.Group();
   /** A footstep of another player at their feet (speed in m/s) */
   onStep: (name: string, at: THREE.Vector3, speed: number, root: THREE.Object3D) => void = () => {};
@@ -1116,8 +1118,9 @@ export class Avatars {
       const play = alive && !seat && !saddle && !slide ? rope ?? this.toy?.play.other(name, x, z, y, look, dt) ?? null : null; // at a game with a place of its own: the darts, the pool table (aimed the way they look)
       const hold = alive && !seat && !saddle && !play && !ladder && !t.flying && !cuffed ? this.toy?.treats.other(name, t.tr ?? 0, dt) ?? null : null; // a mug from the Christmas market (toys/treats.ts)
       const stands = up < 0.05 && !seat ? a.track.rests() : null;
+      const drops = (!!t.chute && alive && !t.d) || this.harnessed(name); // the gun put away, as in your own drop: nobody shoots from there
       a.body.animate(dt, {
-        speed: a.speed, forward: a.forward, side: a.side, armed: t.armed && !cycling && !sitting && !cuffed && !play && !hold && !ladder, aim: t.aim && !cuffed && !play && !hold && !ladder, alive, crouch: t.c && !seat, flying: t.flying,
+        speed: a.speed, forward: a.forward, side: a.side, armed: t.armed && !cycling && !sitting && !cuffed && !play && !hold && !ladder && !drops, aim: t.aim && !cuffed && !play && !hold && !ladder, alive, crouch: t.c && !seat, flying: t.flying,
         pitch: sitting ? seat!.pitch ?? 0 : pitch, weapon: t.w as WeaponId, yaw: cycling || sitting ? seat!.yaw + Math.PI : yaw, air: stair ? 0 : up, vy: a.vy,
         seat: saddle ? saddle.seat.yaw + Math.PI : seat ? seat.yaw + Math.PI : null, far: seen, waits: true, bike: cycling, car: sitting,
         horse: saddle?.seat.horse ?? null, ride: saddle?.w ?? 1, gesture: GESTURES[t.gs] ?? null, handsUp: cuffed, reload,
@@ -1153,7 +1156,7 @@ export class Avatars {
 
       // Just respawned: blink while they can't be hurt (not under a parachute: it shows why). In a car in their seat (world/carPeople.ts) while
       // its full model shows, else only their name, above it.
-      a.body.root.visible = (!t.d || !!sitting || !!cycling) && (!(t.safe && alive && !t.chute) || Math.floor(now / 120) % 2 === 0) && name !== this.hidden;
+      a.body.root.visible = (!t.d || !!sitting || !!cycling) && (!(t.safe && alive && !drops) || Math.floor(now / 120) % 2 === 0) && name !== this.hidden;
       // Not at a game with you: right by you, and the line says who.
       a.tag.visible = alive && !a.guest && this.showNames && name !== this.hidden && name !== this.tagless && !(play && this.toy?.play.busy);
       const named = a.tag.visible && this.nameSight?.foe(name) ? this.nameSight.sight.share(name, a.root.position, (a.body.crouched ?? 0) * 0.42, !!seat, now, dt) : 1;
