@@ -141,6 +141,28 @@ test('the mirrors: sixty pictures a second where the game has room, half as many
   near(drawn(1000 / 20, false), 10, 'Medium at 20: every other');
 });
 
+test('a computer that makes sixty only without the mirrors does not go to and fro', () => {
+  const pace = new Pace();
+  let [drew, was, turns] = [false, 0, 0];
+  const full = []; // was it every picture, by the second
+  let [n, all, second] = [0, 0, 1];
+  for (let t = 1000; t < 121_000; t += drew ? 24 : 15) { // a mirror costs it 9 ms
+    drew = pace.due(t, true);
+    all++;
+    if (drew) n++;
+    if (t > (second + 1) * 1000) {
+      full.push(n / all > 0.8);
+      [n, all, second] = [0, 0, second + 1];
+    }
+  }
+  for (const f of full.slice(1)) {
+    if (f !== was) turns++;
+    was = f;
+  }
+  assert.ok(turns < 14, `${turns} turns in two minutes`);
+  assert.ok(full.filter(Boolean).length < 20, `${full.filter(Boolean).length} s with one every picture`);
+});
+
 test('a wiper goes up and comes back, and waits longer in light rain', () => {
   assert.equal(wiped(0), 0);
   assert.equal(wiped(99), 0);

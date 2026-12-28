@@ -68,7 +68,9 @@ export function aimed(glass: MirrorGlass, eye: THREE.Vector3): { n: THREE.Vector
 
 /**
  * When the next mirror may be drawn: with room to spare sixty times a second; otherwise half as often, and then never
- * with two of the game's pictures in a row, so a slow laptop doesn't pay for one with every picture.
+ * with two of the game's pictures in a row, so a slow laptop doesn't pay for one with every picture. A computer that
+ * just makes sixty without them would go to and fro between the two: after each time it proved too much, it waits longer
+ * before the next try.
  */
 export class Pace {
   private last = 0;
@@ -76,14 +78,20 @@ export class Pace {
   /** ms from picture to picture of the game, over the last half second or so */
   private each = 16;
   private roomy = true;
+  /** ms: no new try before this, and how long the next wait is */
+  private again = 0;
+  private wait = 8000;
 
   /** Asked every picture, at `now` ms: is it time? */
   due(now: number, fine: boolean): boolean {
     const dt = now - this.last;
     this.last = now;
     if (dt > 0 && dt < 250) this.each += (dt - this.each) * 0.04;
-    if (this.each < 18.2) this.roomy = true;
-    else if (this.each > 20.5) this.roomy = false;
+    if (this.each > 20.5 && this.roomy) {
+      this.roomy = false;
+      this.again = now + this.wait;
+      this.wait = Math.min(this.wait * 2, 120_000);
+    } else if (this.each < 18.2 && now > this.again) this.roomy = true;
     if (now - this.drawnAt < (fine && this.roomy ? 14 : Math.max(29, this.each * 1.7))) return false;
     this.drawnAt = now;
     return true;
