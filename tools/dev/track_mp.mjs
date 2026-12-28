@@ -126,8 +126,9 @@ async function ramp(stand) {
         __r.top = Math.max(__r.top, y); if (Math.abs(v) < 2 && u > ${LIP} && u < ${LAND_TO}) { __r.over = Math.max(__r.over, y); if (y > 3.4) __r.far = Math.max(__r.far, u); }
         if (last && t - t0 < 60) __r.step = Math.max(__r.step, Math.hypot(k.x - last[0], k.y - last[2], k.z - last[1]) / ((t - t0) / 1000)); last = [k.x, k.z, k.y]; t0 = t; __r.n++; }
       requestAnimationFrame(look); }; requestAnimationFrame(look); })()`, false);
-  // The driver: off the rack onto the deck, up along the boardwalk, down the run, home. Where it is it reads from its place.
-  await bas.evaluate(`(() => { const UP = ${UP}, HOME = ${HOME}; window.__leg = 0; window.__stood = performance.now(); window.__back = 0;
+  // The driver: back out of the rack, onto the deck, up along the boardwalk, down the run, home. Where it is it reads from its
+  // place. Slowly round a tight bend; and beside the boardwalk instead of on it (a bike slides along its edge) back to its foot.
+  await bas.evaluate(`(() => { const UP = ${UP}, HOME = ${HOME}; window.__leg = 0; window.__stood = performance.now(); window.__back = __stood + 3500;
     const near = (L, k) => { let e = 1e9, at = 0; L.forEach((p, i) => { const d = Math.hypot(p[0] - k.x, p[1] - k.z); if (d < e) [e, at] = [d, i]; }); return [at, e]; };
     window.__keys = (k) => { const u = (k.x - ${P[0]}) * ${D[0]} + (k.z - ${P[1]}) * ${D[1]}, y = k.y - briel.world.baseGround, now = performance.now();
       if (Math.abs(k.speed) > 0.3) window.__stood = now;
@@ -135,11 +136,13 @@ async function ramp(stand) {
       if (now < window.__back) return { throttle: 0, brake: 1, steer: 0, handbrake: false };
       if (__leg === 0 && y > ${PLATFORM.y} - 0.1 && u > 1.2 && u < ${PLATFORM.long}) window.__leg = 1;
       if (__leg === 1 && u > ${LAND_TO} - 5) window.__leg = 2;
-      const L = __leg === 0 ? UP : HOME, [i] = near(L, k);
+      const L = __leg === 0 ? UP : HOME, [i, off] = near(L, k);
+      if (__leg === 0 && i > 5 && (off > 1.3 || y < L[i][2] - 0.35)) { window.__back = now + 900 * i; window.__stood = window.__back; }
       if (__leg === 2 && i > HOME.length - 6) window.__leg = 3;
       if (__leg === 3) return { throttle: 0, brake: 1, steer: 0, handbrake: true };
-      const p = __leg === 1 ? [k.x + ${D[0]}, k.z + ${D[1]}] : L[Math.min(L.length - 1, i + 3)], w = Math.atan2(k.x - p[0], k.z - p[1]) - k.yaw;
-      return { throttle: __leg === 2 && k.speed > 5.5 ? 0 : 1, brake: __leg === 2 && k.speed > 6.5 ? 0.8 : 0, steer: Math.max(-1, Math.min(1, -2.6 * Math.atan2(Math.sin(w), Math.cos(w)))), handbrake: false }; };
+      const p = __leg === 1 ? [k.x + ${D[0]}, k.z + ${D[1]}] : L[Math.min(L.length - 1, i + 3)], a = Math.atan2(k.x - p[0], k.z - p[1]) - k.yaw, w = Math.atan2(Math.sin(a), Math.cos(a));
+      const most = __leg === 1 ? 99 : __leg === 0 && Math.abs(w) > 0.5 ? 1.8 : __leg === 2 ? 5.5 : 99;
+      return { throttle: k.speed > most ? 0 : 1, brake: k.speed > most + 1 ? 0.8 : 0, steer: Math.max(-1, Math.min(1, -2.6 * w)), handbrake: false }; };
   })()`, false);
   await bas.waitFor('window.__leg === 1', 90000);
   await shot(bas, 'r1_bas_platform'); await shot(ann, 'r1_ann_sees');
