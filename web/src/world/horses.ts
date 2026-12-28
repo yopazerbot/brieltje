@@ -7,7 +7,7 @@ import { sound } from '../sound';
 import type { World } from './collision';
 import { helmet, type Helmet } from './helmet';
 import { horseInTime } from './horseModel';
-import { paintJoints, repainted } from './paint';
+import { paintWhole, repainted } from './paint';
 import type { FineHorse } from './horseFine';
 import type { HorseWay } from './horseGait';
 import { HorseLeap } from './horseLeap';
@@ -278,7 +278,7 @@ export class Horses {
   constructor(private world: World) {
     for (const h of this.horses) this.group.add(h.group);
     void horseInTime().then((scene) => {
-      paintJoints(scene, JOINTS); // one draw call a joint
+      paintWhole(scene, JOINTS, ['Reins']); // two draw calls a horse (the reins hide: pose)
       scene.traverse((o) => (o.userData.ignoreRay = true));
       this.model = scene;
     });

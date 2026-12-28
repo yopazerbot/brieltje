@@ -77,7 +77,7 @@ test('Low and phones keep the horse they have, and fetch nothing of the finer on
   assert.ok(!asked.some((u) => /horse_fine|models\/horse\//.test(u)), String(asked));
   assert.ok(horses.horses.slice(0, 3).every((h) => h.plain.visible && !h.fine));
   assert.ok(horses.horses.slice(3).every((h) => !h.plain && !h.group.visible), 'those of the jumping course, far off: not made');
-  const [a, b] = horses.horses.slice(0, 2).map((h) => h.joints.Neck.children.find((o) => o.isMesh).geometry.attributes);
+  const [a, b] = horses.horses.slice(0, 2).map((h) => h.plain.getObjectByProperty('isSkinnedMesh', true).geometry.attributes);
   assert.ok(a.position === b.position && a.normal === b.normal && a.color !== b.color, 'one shape, each its own colours');
 });
 
