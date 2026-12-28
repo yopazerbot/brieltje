@@ -19,6 +19,7 @@ import { pedalTilt, STAND, StandFoot } from './bikeStand';
 import { mood } from './mood';
 import { helmet } from './helmet';
 import { before } from './quad';
+import { BikeLamp } from './bikeLamp';
 import { RiderEyes, SPOTS, Tremble, type Spot as Eyes } from './riderEyes';
 import { heldBack, lowered, MTB, postAt, shockAt, Springs, swung, type BikeKind, type MtbMarks } from './mtb';
 import { knock } from './propSound';
@@ -390,6 +391,7 @@ export class Bikes {
   eyes = false;
   private head = new RiderEyes();
   private tremble = new Tremble();
+  private lamp = new BikeLamp((x, z, y) => this.world.groundAt(x, z, y, 0.6).y);
   private eyeBars: [Bar, Bar] = [newBar(), newBar()];
   /** Your hips from the bike (m: ahead, up, to the right), as last drawn: the eyes go with the bike of this frame */
   private hipsAt = { ahead: -0.35, up: 1.06, side: 0 };
@@ -1122,6 +1124,8 @@ export class Bikes {
       }
     }
     this.poseOwn(dt, eye, you);
+    const mine = this.mounted && !this.light() ? this.byId.get(this.mounted) : undefined;
+    this.lamp.update(dt, mine?.ready && !mine.fall ? mine : null, !!mine?.springs);
   }
 
   /** What a bike's motion does to it this frame: lean, bars, wheels, cranks, stand; the same for yours and the others'. */
