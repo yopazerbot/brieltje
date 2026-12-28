@@ -84,7 +84,17 @@ try {
   })()`, false);
   // The car put on the street in front of the house, facing along it (a few metres: within what the server lets
   // a car move in half a second), and held there while the server's ticks catch up.
-  const step = (input, ms) => alice.evaluate(`(window.__drive = ${JSON.stringify(input)}, new Promise((r) => setTimeout(r, ${ms})))`);
+  // For so long in the game's own time: a picture counts for 50 ms at most there (main.ts), so on a busy PC that is longer than by the clock.
+  const step = (input, ms) => alice.evaluate(`(window.__drive = ${JSON.stringify(input)}, new Promise((done) => {
+    let left = ${ms}, was = performance.now();
+    const go = (now) => {
+      left -= Math.min(50, now - was);
+      was = now;
+      if (left > 0) requestAnimationFrame(go);
+      else done();
+    };
+    requestAnimationFrame(go);
+  }))`);
   await alice.evaluate('(() => { const car = briel.currentCar(); car.place(28, briel.world.groundAt(28, 17.7, 5, 0.3).y, 17.7, Math.PI / 2); })()', false);
   await step({ throttle: 0, brake: 0, steer: 0, handbrake: true }, 2500);
   // Bob's view of the car, every frame.
