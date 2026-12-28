@@ -1,128 +1,172 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import type { Body } from '../net/swat';
+import { figuresPlain, type Body } from '../net/swat';
 import { DROP } from '../../shared/parachute.mjs';
+import { Person } from './bodyPose';
 import { daylight } from './daylight';
 import { asFloats } from './drawAhead';
+import { fitted, type Fit } from './harness';
 import { mood } from './mood';
-import { PilotPose } from './parachutePilot';
-import { LIMBS, Skydive } from './skydive';
+import { OPENS, Skydive } from './skydive';
 
 /**
  * Parachutes being flown (shared/parachute.mjs, docs/parachute/README.md): yours, on your own figure while the
  * camera films you from behind (world/dropView.ts), and the other players', on theirs. The model
- * (web/public/models/parachute.glb, 0.13 MB sent) is fetched once the world is in.
+ * (web/public/models/parachute.glb: the canopy, its lines, risers, hand loops and pilot chute) is fetched once the world is in.
  *
- * Each one plays its clips by what the player does: packed in the free fall, Deploy from the moment the canopy
- * opens, the three glide clips blended by how fast they turn, Flare near the ground, and Land_Collapse once they
- * are on their feet (then it is taken away). Every change of clip is a cross-fade eased in and out, so nothing
- * snaps. The figure is posed on the parachute's guides while in the air (world/parachutePilot.ts): face down,
- * arms out in the free fall, leaning into how they fly (head lower tracking forward, head first in a dive,
- * banked sliding sideways), swung upright as the canopy opens, swinging a little under it (a pendulum round
- * the canopy, out of the turns and with the opening's surge), and handed back to its own animation gently
- * after landing. Only drawn: their hit boxes, and where the server has them, don't change. The cloth's own soft
- * glow (it keeps the canopy bright against the sky by day) dims with the daylight, so it is dark at night.
+ * The figure moves by itself (world/skydive.ts, on its joints by world/bodyPose.ts), in a harness cut to it
+ * (world/harness.ts), and the parachute goes by the figure: the pilot chute out of its hand, the canopy out of the pack on its
+ * back, the risers over its shoulders and up from the harness's rings, the loops in its hands. The canopy plays its clips by
+ * what the player does: Deploy from the moment it opens, the three glide clips blended by how hard they turn, Flare near the
+ * ground, and Land_Collapse once they are on their feet: let go of, it comes down beside them and lies there a moment, as does
+ * the harness they shrug off. Every change of clip is a cross-fade eased in and out, so nothing snaps. Only drawn: their hit
+ * boxes, and where the server has them, don't change. The cloth's own soft glow (it keeps the canopy bright against the sky by
+ * day) dims with the daylight, so it is dark at night.
  */
 
 type Clip = 'Deploy' | 'Glide_Idle' | 'Glide_Left' | 'Glide_Right' | 'Flare' | 'Land_Collapse';
 const CLIPS: Clip[] = ['Deploy', 'Glide_Idle', 'Glide_Left', 'Glide_Right', 'Flare', 'Land_Collapse'];
 const ONCE: Clip[] = ['Deploy', 'Flare', 'Land_Collapse'];
 const GLIDES: Clip[] = ['Glide_Idle', 'Glide_Left', 'Glide_Right'];
-const LAND_RATE = 0.8; // Land_Collapse a little slower than made: the canopy settles softly
-const LAND = 2.4 / LAND_RATE; // s, Land_Collapse at that rate
+/** s after the touchdown: how long the canopy lies there, the last SINKS of them going into the ground */
+const LAND = 4.6;
+const SINKS = 0.9;
+/** and over which the figure goes over to its own animation, on its feet; and when it is out of its harness */
+const STANDS = [0.05, 0.42];
+const OFF = 0.46;
+/** The canopy let go of comes down to a side (rad from ahead), out of the way of who walks on and of the camera behind them */
+const ASIDE = 1.35;
+const SLIDES = 1.5; // and slides that way (m)
+/** Within this (m) the harness is drawn in full, on Medium and up, and one shrugged off is seen to fall */
+const NEAR = 12;
 const GLOW = 0.28; // the accent's emissive: the player's colour times this (as the canopy's own)
 const CLOTH_NIGHT = 0.75; // by night the canopy's cloth reflects this much less of the light (see sweep)
-const GEAR_NIGHT = 0.85; // and the lines, risers and harness this much less: pale thin lines read as glowing threads on the night sky
+const GEAR_NIGHT = 0.85; // and the lines and risers this much less: pale thin lines read as glowing threads on the night sky
+const WORN_NIGHT = 0.3; // the harness only this much: it is dark by itself, and lies on clothes that keep their own colour
 /** Everything the clips reach (docs/parachute/manifest.json): a skinned mesh is culled by it, not by its rest pose. */
-const REACH = new THREE.Box3(new THREE.Vector3(-3.8, 0, -4.1), new THREE.Vector3(3.8, 5.9, 2.4));
+const REACH = new THREE.Box3(new THREE.Vector3(-3.8, -0.5, -4.6), new THREE.Vector3(3.8, 7.6, 4.6));
 const SPHERE = REACH.getBoundingSphere(new THREE.Sphere());
-/** The canopy's pivot over the feet (m): the pilot swings round it. */
-const CANOPY = 5.5;
-/** The pelvis over the feet (m): the free fall's face-down pose turns round it. */
-const HIP = 0.9;
-/** Face down in the free fall (rad, forward round the hips), swung upright as the canopy pulls. */
-const FALL_TILT = -1.42;
-/** Further head down at full track (rad), and head first in a full dive; banked this far at full slide. */
-const TRACK_TILT = -0.22;
-const DIVE_TILT = -0.85;
-const SLIDE_BANK = 0.5;
-/**
- * Your own once the camera is back in your eyes (after landing): only the canopy and its lines, so the view
- * stays free (Yoshi: "keep the view obstruction by the parachute harness as limited as possible"). The harness
- * (Pilot: arms, risers, pack, legs), the grips and the toggles start a hand's width from the eye and filled the
- * screen's sides as broad dark slabs.
- */
-const HIDDEN_OWN = ['Pilot', 'Grip_L', 'Grip_R', 'Toggle_L', 'Toggle_R'];
+/** The model's bones that go by the figure (tools/parachute/parachute.py), and where it has the canopy packed (its own axes: x right, y ahead, z up) */
+const RISERS = [['RiserFront_L', 'RiserRear_L'], ['RiserFront_R', 'RiserRear_R']] as const;
+const HUNG = [...RISERS[0], ...RISERS[1], 'Toggle_L', 'Toggle_R', 'Drogue', 'Canopy'] as const;
+const PACKED = new THREE.Vector3(0, -0.22, 1.16);
+/** A hand loop stowed on its riser hangs this far (m) under the ring its line runs through */
+const UNDER = 0.097;
 
 /** 0..1 eased in and out */
 const ease = (u: number) => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u));
+const clamp1 = (v: number) => Math.max(-1, Math.min(1, v));
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+const from = (a: number, b: number, x: number) => ease((x - a) / (b - a));
+/** A turn's matrix: its first axis along `main`, its second along `other` as far as that is square to it. */
+const square = (main: THREE.Vector3, other: THREE.Vector3, out: THREE.Matrix4): THREE.Matrix4 => {
+  _a.copy(main).normalize();
+  _b.copy(other).addScaledVector(_a, -other.dot(_a)).normalize();
+  return out.makeBasis(_a, _b, _c.crossVectors(_a, _b));
+};
 
-interface Spring {
-  a: number;
-  v: number;
+/** What is known of your own drop beyond what the others' shows (main.ts). */
+export interface OwnDrop {
+  /** Seconds since your canopy began to open, or null */
+  open: number | null;
+  /** Your keys: ahead (1) or back (-1), to the right (1) or the left (-1), and the dive's */
+  ahead: number;
+  side: number;
+  dive: boolean;
+  /** Filmed from outside. From your own eyes only the canopy and its lines show, so the view stays free (Yoshi: "keep the view obstruction by the parachute harness as limited as possible") */
+  outside: boolean;
+}
+
+/** A bone that goes by the figure: where its clip has it, kept apart, for the clip goes on from there. */
+interface Hung {
+  bone: THREE.Object3D;
+  p: THREE.Vector3;
+  q: THREE.Quaternion;
+  s: THREE.Vector3;
+  /** Where it is in the model at rest */
+  rest: THREE.Vector3;
+}
+/** The harness on a figure, and one shrugged off: its bones held as they were, falling over backwards. */
+interface Worn {
+  mesh: THREE.SkinnedMesh;
+  fit: Fit;
+}
+interface Shed {
+  mesh: THREE.SkinnedMesh;
+  at: THREE.Vector3;
+  v: THREE.Vector3;
+  yaw: number;
+  /** m from the pack down to the ground; and s since */
+  high: number;
+  t: number;
 }
 
 interface Flight {
+  key: string;
+  /** Yours */
+  own: boolean;
   holder: THREE.Object3D;
-  /** Round the canopy (the pendulum), then round the hips (the free fall), then the parachute itself */
-  swing: THREE.Group;
-  tilt: THREE.Group;
+  body: Body | null;
+  colour: string;
+  person: Person | null;
+  sky: Skydive;
+  worn: Worn | null;
+  shed: Shed | null;
+  /** Round the shoulders it hangs from: the canopy's lean and tip; and the parachute in it, its feet where the figure's are */
+  frame: THREE.Group;
   rig: THREE.Object3D;
-  harness: THREE.Object3D | null;
+  /** The bone all its others hang from, and those that go by the figure */
+  root: THREE.Object3D;
+  hung: Record<(typeof HUNG)[number], Hung>;
+  /** Let go of: where the shoulders were (world), which way they faced, and to which side it comes down (1 left, -1 right) */
+  base: THREE.Vector3;
+  baseYaw: number;
+  falls: number;
+  /** Where the shoulders' joints are at rest, over the feet (m, the holder's space) */
+  shoulders: THREE.Vector3;
   mixer: THREE.AnimationMixer;
   act: Record<Clip, THREE.AnimationAction>;
   lods: THREE.Object3D[][];
   lod: number;
-  pilot: PilotPose | null;
-  /** The figure it poses (yours comes and goes with the camera: world/dropView.ts) */
-  body: Body | null;
   phase: 'pack' | 'open' | 'glide' | 'flare' | 'land';
   /** Seconds in the land phase: since landing */
   t: number;
   /** Seconds since the canopy began to open, or null in the free fall */
   openT: number | null;
-  /** Where they were drawn and how they move (m/s, world, smoothed): the free fall's posture follows it */
+  /** Where they were drawn, and how they move (m/s, world): smoothed a little, and more */
   at: THREE.Vector3;
   vel: THREE.Vector3;
-  /** The free fall's lean forward round the hips (rad, on top of FALL_TILT), and its bank */
-  lean: number;
-  bank: number;
-  /** How much the free fall is tracking, diving and braking (0..1, eased), and sliding to the right (-1..1) */
-  trk: number;
-  dv: number;
-  brk: number;
-  sld: number;
-  /** The body's own movement: the limbs on the wind, the legs under the canopy (world/skydive.ts) */
-  dive: Skydive;
+  was: THREE.Vector3;
+  yaw: number;
+  /** What they ask of it, picked up and let go of gently: ahead and back, to the side, diving, turning */
+  ahead: number;
+  side: number;
+  dive: number;
+  steer: number;
   /** Each change of clip's progress, 0..1 (eased when used) */
   p: { glide: number; flare: number; land: number };
-  steer: number;
-  yaw: number;
-  /** The pendulum: pitch (forward and back) and roll (side to side) */
-  pitch: Spring;
-  roll: Spring;
-  surged: boolean;
   /** When `fly` last came for it (ms): a figure skips frames now and then (no fresh state) */
   seen: number;
   /** Stowed after landing: taken away */
   done: boolean;
 }
 
-const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const _v = new THREE.Vector3();
 const _w = new THREE.Vector3();
-const PENDULUM = (2 * Math.PI) / 2.4; // rad/s: a pilot 5 m under the canopy swings in about 2.4 s
-
-/** A lightly damped spring towards `target` (the pendulum), steps of at most 1/30 s. */
-function spring(s: Spring, target: number, damping: number, dt: number): void {
-  const w = PENDULUM;
-  for (let left = dt; left > 1e-6; left -= 1 / 30) {
-    const h = Math.min(left, 1 / 30);
-    s.v += (w * w * (target - s.a) - 2 * damping * w * s.v) * h;
-    s.a += s.v * h;
-  }
-}
+const _at = new THREE.Vector3();
+const _row = new THREE.Vector3();
+const _up = new THREE.Vector3();
+const _a = new THREE.Vector3();
+const _b = new THREE.Vector3();
+const _c = new THREE.Vector3();
+const _q = new THREE.Quaternion();
+const _r = new THREE.Quaternion();
+const _m = new THREE.Matrix4();
+const _n = new THREE.Matrix4();
+const _o = new THREE.Matrix4();
+const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
+const RAD = Math.PI / 180;
 
 export class Parachutes {
   /** Beyond this (m from the camera) the simpler model: sooner on Low, where thin lines break up. */
@@ -138,54 +182,185 @@ export class Parachutes {
   private accents = new Map<string, THREE.Material>();
   /** The materials that glow a little by day (the canopy's cloth and every accent) */
   private glowing = new Set<THREE.MeshStandardMaterial>();
-  /** The materials that don't glow (the gear: lines, risers, harness, pack), darkened by night */
-  private gear = new Set<THREE.MeshStandardMaterial>();
+  /** The materials that don't glow (the gear: lines, risers, harness, pack), and how much of them the night takes */
+  private gear = new Map<THREE.MeshStandardMaterial, number>();
+  /** Harnesses still to be cut for others, a little at a time (sweep) */
+  private tailor: (() => void)[] = [];
+  private sewn = 0;
 
   /**
    * Each frame, for each player who may be in a drop. `holder`: the group they are drawn in (at their feet,
    * turned their way); `body`: their figure (null: the parachute alone); `dropping`: in a drop now; `open`: their
-   * canopy is out, and `openSince` how long ago it began to open when known (yours), else null (the others: from
-   * when it is first seen out); `air`: their feet over the ground; `harness`: false hides the harness, the grips
-   * and the toggles (yours seen from your own eyes). Call `sweep` once after everyone.
+   * canopy is out; `air`: their feet over the ground; `gaze`: how far up they look (rad); `own`: more of your own drop. Call
+   * `sweep` once after everyone.
    */
-  fly(key: string, holder: THREE.Object3D, body: Body | null, colour: string, dropping: boolean, open: boolean, air: number, dt: number, eye: THREE.Vector3, openSince: number | null = null, harness = true): void {
+  fly(key: string, holder: THREE.Object3D, body: Body | null, colour: string, dropping: boolean, open: boolean, air: number, dt: number, eye: THREE.Vector3, gaze: number, own: OwnDrop | null = null): void {
     let f = this.flights.get(key);
     if (f && f.body !== body) {
-      // Another figure (yours, made for the camera after the parachute was): a fresh parachute for it, posed
-      // from its rest (the adapter learns the guides at rest).
-      this.remove(key, f);
+      this.remove(key, f); // another figure (yours, in other clothes): a fresh parachute for it
       f = undefined;
     }
+    // Seen first with the canopy already out (part way down): under it at once.
+    const since = open ? own?.open ?? 99 : null;
     if (!f) {
       if (!dropping) return;
       this.load();
       if (!this.gltf) return; // drawn from the frame the model is in
-      // Seen first with the canopy already out (part way down): under it at once.
-      f = this.make(holder, body, colour, open ? openSince ?? 99 : null);
+      f = this.make(key, holder, body, colour, since, !!own);
       this.flights.set(key, f);
     }
     f.seen = performance.now();
-    if (dropping && f.phase === 'land') {
-      this.restart(f, open ? openSince ?? 99 : null); // down and up again (a quick respawn)
-      f.done = false;
-    }
-    if (dropping) f.openT = !open ? null : openSince ?? (f.openT === null ? 0 : f.openT + dt);
+    if (dropping && f.phase === 'land') this.restart(f, since); // down and up again (a quick respawn)
+    if (dropping) f.openT = !open ? null : own?.open ?? (f.openT === null ? 0 : f.openT + dt);
     f.t += dt;
-    // How they move, from where they are drawn (not where the network had them): the free fall's posture.
-    holder.getWorldPosition(_v);
-    if (dt > 0 && _w.copy(_v).sub(f.at).length() < 10) f.vel.lerp(_w.divideScalar(dt).clampLength(0, 40), 1 - Math.exp(-dt * 5)); // not a jump (a respawn)
-    f.at.copy(_v);
-    // How hard they turn, from how fast their facing changes: the steering the clips show.
-    const yaw = holder.rotation.y;
-    const rate = dt > 0 ? wrap(yaw - f.yaw) / dt : 0;
-    f.yaw = yaw;
-    f.steer += (Math.max(-1, Math.min(1, -rate / DROP.turn)) - f.steer) * (1 - Math.exp(-dt * 3.5));
-    if (!dropping && f.phase !== 'land') {
-      f.phase = 'land';
-      f.t = 0;
-      body?.land?.(0.2, 0.75); // the knees take it as they step out of the glide
-      f.act.Land_Collapse.reset().setEffectiveTimeScale(LAND_RATE).play();
+    this.moves(f, dt, own);
+    const turned = wrap(holder.rotation.y - f.yaw);
+    f.yaw = holder.rotation.y;
+    if (!dropping && f.phase !== 'land') this.touchdown(f);
+    this.clips(f, dt, air);
+
+    const hanging = f.openT !== null;
+    f.sky.step({
+      ahead: hanging ? 0 : f.ahead, side: hanging ? 0 : f.side, dive: hanging ? 0 : f.dive, gaze, turned, wind: f.vel.length(), openT: f.openT,
+      steer: hanging ? f.steer : 0, brake: hanging ? Math.max(0, -f.ahead) : 0, fast: hanging ? Math.max(0, f.ahead) : 0, air, landed: f.phase === 'land' ? f.t : null,
+    }, dt);
+    const weight = f.phase === 'land' ? 1 - from(STANDS[0], STANDS[1], f.t) : 1;
+    if (f.person && weight > 0) f.sky.lay(f.person, weight);
+    // The suit flaps on the wind (net/figureLook.ts): hardest in the free fall, a little under the canopy.
+    body?.wind?.(f.phase === 'land' ? 0 : Math.min(1.2, f.vel.length() / DROP.fallDown) * (1 - 0.75 * f.sky.hangs));
+    this.rigging(f, own);
+    // Simpler from afar.
+    const far = holder.getWorldPosition(_v).distanceTo(eye);
+    const lod = far > this.far ? 1 : 0;
+    if (lod !== f.lod) this.showLod(f, lod);
+    if (f.worn) {
+      const near = !figuresPlain() && far < NEAR, { packed, open } = f.worn.fit.worn(near);
+      f.worn.mesh.geometry = f.openT !== null && f.openT > OPENS.empty ? open : packed;
+      f.worn.mesh.castShadow = near;
+      if (f.phase === 'land' && (f.t > OFF || (own && !own.outside))) this.shrug(f, near);
     }
+    if (f.shed) this.drops(f.shed, dt, f.t);
+    if (f.phase === 'land' && f.t >= LAND) f.done = true; // taken away in sweep
+  }
+
+  /** What they ask of the drop: yours from your keys, another's from how they move and pick up speed (their own keys aren't sent). */
+  private moves(f: Flight, dt: number, own: OwnDrop | null): void {
+    // How they move, from where they are drawn (not where the network had them).
+    f.holder.getWorldPosition(_v);
+    if (dt > 0 && _w.copy(_v).sub(f.at).length() < 10) {
+      f.vel.lerp(_w.divideScalar(dt).clampLength(0, 40), 1 - Math.exp(-dt * 9)); // not a jump (a respawn)
+      f.was.lerp(f.vel, 1 - Math.exp(-dt * 4));
+    }
+    f.at.copy(_v);
+    const yaw = f.holder.rotation.y, sin = Math.sin(yaw), cos = Math.cos(yaw);
+    const rate = dt > 0 ? wrap(yaw - f.yaw) / dt : 0;
+    let ahead: number, side: number, dive: number;
+    if (own) {
+      ahead = own.dive && f.openT === null ? 0 : clamp1(own.ahead);
+      side = own.dive && f.openT === null ? 0 : clamp1(own.side);
+      dive = own.dive && f.openT === null ? 1 : 0;
+    } else {
+      // Where the speed is going: it follows the keys by DROP.fallEase, so it shows them before it is there.
+      const k = 0.75 * (4 / DROP.fallEase), x = f.vel.x + (f.vel.x - f.was.x) * k, z = f.vel.z + (f.vel.z - f.was.z) * k;
+      const on = -x * sin - z * cos;
+      if (f.openT === null) {
+        const flat = DROP.fallDown + (DROP.trackDown - DROP.fallDown) * Math.max(0, Math.min(1, on / DROP.track));
+        dive = Math.max(0, Math.min(1, (-f.vel.y - flat - 0.25) / 1.5));
+        ahead = (on > 0 ? Math.min(1, on / DROP.track) : Math.max(-1, on / DROP.backDrift)) * (1 - dive);
+        side = clamp1((x * cos - z * sin) / DROP.slide) * (1 - dive);
+      } else {
+        const v = -f.vel.x * sin - f.vel.z * cos;
+        dive = side = 0;
+        ahead = f.openT < DROP.deploy ? 0 : v > DROP.glide ? Math.min(1, (v - DROP.glide) / (DROP.glideFast - DROP.glide)) : Math.max(-1, (v - DROP.glide) / (DROP.glide - DROP.glideSlow));
+      }
+    }
+    const k = 1 - Math.exp(-dt * (own ? 12 : 8));
+    f.ahead += (ahead - f.ahead) * k;
+    f.side += (side - f.side) * k;
+    f.dive += (dive - f.dive) * k;
+    f.steer += ((own && f.openT !== null ? clamp1(own.side) : clamp1(-rate / DROP.turn)) - f.steer) * (1 - Math.exp(-dt * (own ? 6 : 4)));
+  }
+
+  /** On the ground: the figure goes on by itself, the canopy stays behind where they came down. */
+  private touchdown(f: Flight): void {
+    f.phase = 'land';
+    f.t = 0;
+    f.body?.land?.(0.2, 0.75); // the knees take it as they step out of the glide
+    f.act.Land_Collapse.reset().play();
+    f.holder.updateWorldMatrix(true, true);
+    f.holder.parent?.attach(f.frame);
+    f.base.copy(f.shoulders).applyMatrix4(f.holder.matrixWorld);
+    f.baseYaw = f.holder.rotation.y;
+    f.falls = Math.abs(f.steer) > 0.05 ? -Math.sign(f.steer) : f.falls; // the way it was turning
+  }
+
+  /** Whether `key`'s figure wears a harness: in the drop, and until it has shrugged it off (its own pack stays off as long: net/swat.ts Pose.chute). */
+  wears(key: string): boolean {
+    return !!this.flights.get(key)?.worn;
+  }
+
+  /** The harness on the figure, cut to it. */
+  private dress(f: Flight): void {
+    const { body, person } = f;
+    if (!body || !person) return;
+    let cloth: THREE.SkinnedMesh | null = null;
+    body.root.traverse((o) => {
+      const mesh = o as THREE.SkinnedMesh;
+      if (mesh.name === 'EverydayFigure' ? mesh.visible : mesh.name === 'SwatFigure' && !cloth) cloth = mesh; // what it is drawn in
+    });
+    if (!cloth) return;
+    const fit = fitted(cloth, person);
+    const mesh = new THREE.SkinnedMesh(fit.worn(f.own && !figuresPlain()).packed, [this.fabric!, this.accent(this.dyed!, f.colour)]);
+    mesh.name = 'Harness';
+    mesh.bind(person.skeleton, new THREE.Matrix4());
+    mesh.boundingSphere = mesh.geometry.boundingSphere!.clone();
+    mesh.receiveShadow = true;
+    mesh.raycast = () => {};
+    mesh.userData.ignoreRay = mesh.userData.noAO = true; // as the figure's own
+    (cloth as THREE.SkinnedMesh).parent!.add(mesh);
+    f.worn = { mesh, fit };
+  }
+
+  /** Out of the harness: it falls over backwards where they were, seen from `near`. */
+  private shrug(f: Flight, near: boolean): void {
+    const { mesh: worn, fit } = f.worn!, { person, holder } = f;
+    f.worn = null;
+    worn.removeFromParent();
+    if (!near || !person || !holder.parent) return;
+    const bones = person.skeleton.bones.map((b) => {
+      const still = new THREE.Bone();
+      still.matrixWorld.copy(b.matrixWorld);
+      return still;
+    });
+    const mesh = new THREE.SkinnedMesh(worn.geometry, worn.material);
+    mesh.name = 'Harness';
+    mesh.bindMode = THREE.DetachedBindMode; // its bones are where they were in the world; the mesh's own matrix moves it all
+    mesh.bind(new THREE.Skeleton(bones, person.skeleton.boneInverses), new THREE.Matrix4());
+    mesh.matrixAutoUpdate = false;
+    const at = person.worn(fit.main, new THREE.Vector3());
+    mesh.boundingSphere = new THREE.Sphere(at.clone(), 1.2);
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.raycast = () => {};
+    mesh.userData.ignoreRay = mesh.userData.noAO = true;
+    holder.parent.add(mesh);
+    f.shed = { mesh, at, v: f.vel.clone().setY(0).multiplyScalar(0.6), yaw: holder.rotation.y, high: at.y - holder.getWorldPosition(_v).y - 0.03, t: 0 };
+  }
+
+  /** The one shrugged off: down onto its pack, the straps up, flat; into the ground with the canopy (`landed` s since the touchdown). */
+  private drops(s: Shed, dt: number, landed: number): void {
+    s.t += dt;
+    s.at.addScaledVector(s.v, dt);
+    s.v.multiplyScalar(Math.exp(-dt * (s.t < 0.45 ? 1.5 : 9)));
+    const fell = Math.min(1, (4.9 * s.t * s.t) / s.high), over = ease(s.t / 0.5);
+    const { center } = s.mesh.boundingSphere!; // where the pack was
+    // Tipped back round its pack, and pressed flat from front to back.
+    _n.compose(_v.copy(s.at).setY(s.at.y - s.high * fell - 0.4 * from(LAND - SINKS, LAND, landed)), _q.setFromAxisAngle(Y, s.yaw).multiply(_r.setFromAxisAngle(X, over * 86 * RAD)), _w.set(1, 1, 1 - 0.55 * over));
+    _n.multiply(_o.makeRotationY(-s.yaw)).multiply(_o.makeTranslation(-center.x, -center.y, -center.z));
+    s.mesh.matrix.copy(_n);
+    s.mesh.matrixWorldNeedsUpdate = true;
+  }
+
+  private clips(f: Flight, dt: number, air: number): void {
     const fade = (now: number, over: number) => Math.min(1, now + dt / over);
     switch (f.phase) {
       case 'pack':
@@ -217,40 +392,97 @@ export class Parachutes {
         break;
     }
     this.weights(f);
-    f.mixer.update(dt);
-    this.pose(f, dt, air);
-    // Simpler from afar.
-    const lod = holder.getWorldPosition(_v).distanceTo(eye) > this.far ? 1 : 0;
-    if (lod !== f.lod) this.showLod(f, lod);
-    // The figure's limbs in the free fall's posture until the canopy pulls them upright.
-    const fall = !f.pilot || f.phase === 'land' ? 0 : 1 - (f.openT === null ? 0 : ease((f.openT - 0.15) / 0.8));
-    // The grips and toggles only where the hands are (not in the free fall's), and never in your own eyes' way.
-    for (const n of HIDDEN_OWN) if (n !== 'Pilot') f.rig.getObjectByName(n)?.scale.setScalar(harness && fall < 0.5 ? 1 : 0.001);
-    // The pack and harness are never in your own eyes' way.
-    f.harness?.scale.setScalar(harness ? 1 : 0.001);
-    f.holder.updateMatrixWorld(true);
-    // Their figure in the harness while in the air, handed back to its own animation after landing.
-    if (f.pilot) {
-      const w = f.phase === 'land' ? 1 - ease((f.t - 0.03) / 0.32) : 1;
-      const d = f.dive;
-      d.step({
-        track: f.trk, dive: f.dv, brake: f.brk, slide: f.sld, turn: f.steer, down: -f.vel.y, openT: f.openT,
-        pitch: f.pitch.a, roll: f.roll.a, flare: ease(f.p.flare), landed: f.phase === 'land' ? f.t : null,
-      }, fall, dt);
-      if (fall > 0) for (const n of LIMBS) d.live.off[n].addScaledVector(d.shake[n], fall);
-      if (w > 0) f.pilot.apply(false, w, fall, d.limbs, d.live);
-      // The suit flaps on the wind (net/figureLook.ts): hardest in the free fall, a little under the canopy.
-      body?.wind?.(f.phase === 'land' ? 0 : Math.min(1.2, f.vel.length() / DROP.fallDown) * (0.25 + 0.75 * fall));
+    this.play(f, dt);
+  }
+
+  /** The clips go on, each bone that goes by the figure from where its clip had it. */
+  private play(f: Flight, dt: number): void {
+    for (const n of HUNG) {
+      const { bone, p, q, s } = f.hung[n];
+      bone.position.copy(p);
+      bone.quaternion.copy(q);
+      bone.scale.copy(s);
     }
-    // Down, the pack and harness go as they stand up out of it (left to the end they hung empty in the air before them). Only
-    // now: the figure took its stance from the harness' bones, and shrank with them (25 Dec 2026).
-    if (harness && f.phase === 'land') f.harness?.scale.setScalar(Math.max(0.001, 1 - ease((f.t - 0.04) / 0.22)));
-    if (f.phase === 'land' && f.t >= LAND) f.done = true; // stowed: taken away in sweep
+    f.mixer.update(dt);
+    for (const n of HUNG) this.kept(f.hung[n]);
+  }
+
+  private kept({ bone, p, q, s }: Hung): void {
+    p.copy(bone.position);
+    q.copy(bone.quaternion);
+    s.copy(bone.scale);
+  }
+
+  /** The parachute by the figure: round the shoulders it hangs from, the risers on the harness, the loops in the hands. */
+  private rigging(f: Flight, own: OwnDrop | null): void {
+    const { frame, sky, person, hung, root } = f, open = f.openT ?? 0, landed = f.phase === 'land';
+    frame.visible = f.openT !== null && open > OPENS.reach[1];
+    if (!frame.visible) return;
+    // Let go of, it comes round to a side as it falls, and goes into the ground in the end.
+    const gone = landed ? ease(f.t / 1.15) : 0;
+    if (landed) {
+      const by = -f.falls * SLIDES * from(0.08, 0.95, f.t);
+      frame.position.copy(f.base).add(_v.set(Math.cos(f.baseYaw) * by, -0.5 * from(LAND - SINKS, LAND, f.t), -Math.sin(f.baseYaw) * by));
+    }
+    else frame.position.copy(f.shoulders).y -= person?.sunk ?? 0;
+    // Out of the pack the way the wind goes: straight up when they fell straight down, and back when they were tracking.
+    const sin = Math.sin(f.yaw), cos = Math.cos(f.yaw);
+    const slant = open < 1.6 && !landed ? Math.atan2(Math.max(0, -f.was.x * sin - f.was.z * cos), Math.max(2, -f.was.y)) * (1 - from(0.5, 1.4, open)) : 0;
+    frame.quaternion.setFromAxisAngle(Y, (landed ? f.baseYaw : 0) + sky.yaw.a * RAD * (1 - gone) + f.falls * ASIDE * gone)
+      .multiply(_q.setFromAxisAngle(Z, -sky.roll.a * RAD * (1 - gone))).multiply(_q.setFromAxisAngle(X, sky.tip.a * RAD * (1 - gone) + slant));
+    if (!person) return;
+    // The bones that go by the figure, in the space of the one they hang from.
+    root.updateWorldMatrix(true, false);
+    _m.copy(root.matrixWorld).invert();
+    const fit = f.worn?.fit, on = landed ? 1 - from(0.12, OFF, f.t) : 1;
+    const shows = own && !own.outside ? 0.001 : 1; // from your own eyes none of it: the view stays free
+    for (const i of [0, 1] as const) {
+      const [front, rear] = RISERS[i].map((n) => hung[n]), loop = hung[i ? 'Toggle_R' : 'Toggle_L'];
+      _at.copy(rear.p);
+      if (fit && on > 0) {
+        person.worn(fit.tops[i], _v).lerp(person.worn(fit.rings[i], _w), sky.hangs).applyMatrix4(_m);
+        _at.lerp(_v, on);
+      }
+      _v.copy(_at).sub(rear.p);
+      for (const r of [front, rear]) {
+        r.bone.position.copy(r.p).add(_v);
+        r.bone.scale.copy(r.s).multiplyScalar(shows);
+      }
+      // The loop: stowed on the riser, or in the hand, its two sides up to the ring its line runs through.
+      loop.bone.position.copy(loop.p).add(_v);
+      loop.bone.scale.copy(loop.s).multiplyScalar(shows);
+      const held = from(0.7, 1, sky.holds[i]);
+      if (held > 0) {
+        person.grip(i, _v, _row);
+        _v.applyMatrix4(_m);
+        _row.transformDirection(_m);
+        _up.copy(loop.rest).sub(rear.rest);
+        _w.copy(_up).multiplyScalar(1 + UNDER / _up.length()).applyQuaternion(rear.q).add(_at).sub(_v); // from the hand to that ring
+        square(_up, X, _n);
+        if (_row.dot(_up.copy(X).applyQuaternion(loop.q)) < 0) _row.negate();
+        square(_w.addScaledVector(_row, -_w.dot(_row)), _row, _o);
+        _q.setFromRotationMatrix(_o.multiply(_n.transpose()));
+        loop.bone.position.lerp(_v, held);
+        loop.bone.quaternion.copy(loop.q).slerp(_q, held);
+      }
+    }
+    // The pilot chute is in the right hand until it is thrown, and the canopy comes out of the pack this figure wears.
+    const inHand = 1 - from(OPENS.throws[0] + 0.02, OPENS.throws[1], open);
+    if (inHand > 0) {
+      person.grip(1, _v, _row);
+      hung.Drogue.bone.position.copy(hung.Drogue.p).lerp(_v.applyMatrix4(_m), inHand);
+    }
+    const inside = 1 - from(OPENS.empty - 0.04, OPENS.tight, open);
+    if (fit && inside > 0) hung.Canopy.bone.position.copy(hung.Canopy.p).addScaledVector(person.worn(fit.main, _v).applyMatrix4(_m).sub(PACKED), inside);
   }
 
   /** After everyone's `fly`: parachutes stowed, or nobody flew for a second (the player left), are taken away. */
   sweep(): void {
     const now = performance.now();
+    if (this.tailor.length && now - this.sewn > 120) {
+      this.sewn = now;
+      this.tailor.shift()!();
+    }
     for (const [key, f] of this.flights) if (f.done || now - f.seen >= 1000) this.remove(key, f);
     if (this.flights.size) {
       // By night the glow goes altogether, and the cloth takes less of the moon: high in the open, facing it
@@ -264,8 +496,7 @@ export class Parachutes {
         m.emissiveIntensity = light;
         m.color.copy((m.userData.day ??= m.color.clone()) as THREE.Color).multiplyScalar(cloth);
       }
-      const gear = 1 - GEAR_NIGHT * mood.night;
-      for (const m of this.gear) m.color.copy((m.userData.day ??= m.color.clone()) as THREE.Color).multiplyScalar(gear);
+      for (const [m, night] of this.gear) m.color.copy((m.userData.day ??= m.color.clone()) as THREE.Color).multiplyScalar(1 - night * mood.night);
     }
   }
 
@@ -285,8 +516,17 @@ export class Parachutes {
     f.rig.traverse((o) => {
       if ((o as THREE.SkinnedMesh).isSkinnedMesh) (o as THREE.SkinnedMesh).skeleton.dispose();
     });
-    f.swing.removeFromParent();
+    this.undress(f);
+    f.frame.removeFromParent();
     this.flights.delete(key);
+  }
+
+  /** Without its harness, worn or on the ground. */
+  private undress(f: Flight): void {
+    f.worn?.mesh.removeFromParent();
+    f.shed?.mesh.removeFromParent();
+    f.shed?.mesh.skeleton.dispose();
+    f.worn = f.shed = null;
   }
 
   /** Whether `key` is drawn under a parachute (for the figure's blinking, say), posing `body` when given. */
@@ -314,47 +554,7 @@ export class Parachutes {
     ));
   }
 
-  /**
-   * The body in the air: face down in the free fall, leaning into how they fly (head lower tracking forward,
-   * head first diving, banked sliding sideways), swung upright as the canopy pulls (round the hips), and the
-   * pendulum round the canopy: out of a turn and back, the opening's surge (the canopy shoots ahead, then the
-   * pilot swings through), and a little forward in the flare.
-   */
-  private pose(f: Flight, dt: number, air: number): void {
-    const inAir = f.phase !== 'land';
-    const yaw = f.holder.rotation.y;
-    const forward = -f.vel.x * Math.sin(yaw) - f.vel.z * Math.cos(yaw);
-    const side = f.vel.x * Math.cos(yaw) - f.vel.z * Math.sin(yaw);
-    // The body goes first and the speed follows, as on the wind itself: each posture is full well before its speed is.
-    const track = Math.max(0, Math.min(1, (forward * 1.5) / DROP.track));
-    // Falling faster than tracking this far forward would: head down.
-    const flat = DROP.fallDown + (DROP.trackDown - DROP.fallDown) * Math.max(0, Math.min(1, forward / DROP.track));
-    const dive = f.openT === null ? Math.max(0, Math.min(1, (-f.vel.y - flat - 0.25) / 1.5)) : 0;
-    const k = 1 - Math.exp(-dt * 4.5);
-    f.trk += (track * (1 - dive) - f.trk) * k;
-    f.brk += (Math.max(0, Math.min(1, -forward / DROP.backDrift)) * (1 - dive) - f.brk) * k;
-    f.sld += (Math.max(-1, Math.min(1, side / DROP.slide)) * (1 - dive) - f.sld) * k;
-    f.dv += (dive - f.dv) * k;
-    f.lean += (TRACK_TILT * track * (1 - dive) + DIVE_TILT * dive - f.lean) * k;
-    f.bank += (-SLIDE_BANK * Math.max(-1, Math.min(1, side / DROP.slide)) * (1 - dive) - f.bank) * k;
-    const up = f.openT === null ? 0 : ease((f.openT - 0.1) / 0.9);
-    const wind = f.dive.body; // the wind's own, from the last frame
-    f.tilt.rotation.x = inAir ? (FALL_TILT + f.lean + wind.pitch) * (1 - up) : 0;
-    f.tilt.position.y = HIP - CANOPY + (inAir ? wind.lift * (1 - up) : 0);
-    // Rolled round its own length (the shoulder on the side it slides to goes down), as a skydiver slides: round z it
-    // swept round flat like a wiper (Yoshi, 18 Dec 2026: the tilt to the right looked weird).
-    f.tilt.rotation.y = inAir ? (-f.bank + wind.roll + 0.3 * f.steer) * (1 - up) : 0;
-    if (inAir && !f.surged && f.openT !== null && f.openT >= DROP.open + 0.45) {
-      f.surged = true;
-      f.pitch.v -= 0.55;
-    }
-    const open = inAir && f.openT !== null && f.openT > DROP.open;
-    spring(f.pitch, f.phase === 'flare' ? 0.1 : 0, 0.28, dt);
-    spring(f.roll, open && air > 0.5 ? -f.steer * 0.12 : 0, 0.3, dt);
-    f.swing.rotation.set(f.pitch.a, 0, f.roll.a);
-  }
-
-  private make(holder: THREE.Object3D, body: Body | null, colour: string, openT: number | null): Flight {
+  private make(key: string, holder: THREE.Object3D, body: Body | null, colour: string, openT: number | null, own: boolean): Flight {
     const gltf = this.gltf!;
     // Each its own bones (SkeletonUtils.clone, as the figures); the geometry and materials are shared,
     // one accent material per colour.
@@ -364,26 +564,24 @@ export class Parachutes {
       const mesh = o as THREE.SkinnedMesh;
       if (!mesh.isSkinnedMesh) return;
       const mat = mesh.material as THREE.MeshStandardMaterial;
-      if (mat.name === 'Parachute_Accent') mesh.material = this.accent(mat, colour);
+      if (mat.name === 'Parachute_Accent') mesh.material = this.accent((this.dyed = mat), colour);
+      else if (mat.name === 'Parachute_Gear') this.fabric ??= this.webbing(mat);
       const used = mesh.material as THREE.MeshStandardMaterial;
       if (used.emissive && used.emissive.getHex() !== 0) this.glowing.add(used);
-      else if (used.color) this.gear.add(used);
+      else if (used.color) this.gear.set(used, GEAR_NIGHT);
       mesh.boundingSphere = SPHERE.clone();
       mesh.boundingBox = REACH.clone();
       const lod = /LOD1/.test(mesh.name) || /LOD1/.test(mesh.parent?.name ?? '') ? 1 : 0;
       mesh.castShadow = lod === 0;
       lods[lod].push(mesh);
     });
-    // The pendulum's pivot at the canopy, the free fall's at the hips, the parachute at the feet as before.
-    const swing = new THREE.Group();
-    swing.position.y = CANOPY;
-    const tilt = new THREE.Group();
-    tilt.position.y = HIP - CANOPY;
-    rig.position.y = -HIP;
-    swing.add(tilt);
-    tilt.add(rig);
-    holder.add(swing);
-    const pilot = this.pilotFor(holder, rig, body);
+    const person = this.personOf(holder, body);
+    const sh = person?.restOf('UpperArmL');
+    const shoulders = new THREE.Vector3(0, sh?.y ?? 1.4, -(sh?.z ?? 0));
+    const frame = new THREE.Group();
+    rig.position.copy(shoulders).negate();
+    frame.add(rig);
+    holder.add(frame);
     const mixer = new THREE.AnimationMixer(rig);
     const act = {} as Record<Clip, THREE.AnimationAction>;
     for (const c of CLIPS) {
@@ -394,21 +592,36 @@ export class Parachutes {
       }
       act[c] = a;
     }
+    const hung = Object.fromEntries(HUNG.map((n) => {
+      const bone = rig.getObjectByName(n)!;
+      return [n, { bone, p: bone.position.clone(), q: bone.quaternion.clone(), s: bone.scale.clone(), rest: bone.position.clone() }];
+    })) as Flight['hung'];
     const f: Flight = {
-      holder, swing, tilt, rig, harness: rig.getObjectByName('Pilot') ?? null, mixer, act, lods, lod: -1, pilot, body, phase: 'pack', t: 0, openT,
-      at: holder.getWorldPosition(new THREE.Vector3()), vel: new THREE.Vector3(), lean: 0, bank: 0, trk: 0, dv: 0, brk: 0, sld: 0, dive: new Skydive(),
-      p: { glide: 0, flare: 0, land: 0 }, steer: 0, yaw: holder.rotation.y, pitch: { a: 0, v: 0 }, roll: { a: 0, v: 0 }, surged: false,
-      seen: performance.now(), done: false,
+      key, own, holder, body, person, colour, sky: new Skydive(), worn: null, shed: null, frame, rig, root: hung.Canopy.bone.parent!, hung, base: new THREE.Vector3(), baseYaw: 0, falls: Math.random() < 0.5 ? 1 : -1,
+      shoulders, mixer, act, lods, lod: -1, phase: 'pack', t: 0, openT,
+      at: holder.getWorldPosition(new THREE.Vector3()), vel: new THREE.Vector3(), was: new THREE.Vector3(), yaw: holder.rotation.y, ahead: 0, side: 0, dive: 0, steer: 0,
+      p: { glide: 0, flare: 0, land: 0 }, seen: performance.now(), done: false,
     };
     this.restart(f, openT);
     return f;
   }
 
-  /** The adapter that poses `body` on the parachute, or null (no figure, or a block figure without bones). */
-  private pilotFor(holder: THREE.Object3D, rig: THREE.Object3D, body: Body | null): PilotPose | null {
+  /** The harness's material: the gear's, darkened less by night; and the one in the player's colour before it is dyed. */
+  private fabric: THREE.Material | null = null;
+  private dyed: THREE.MeshStandardMaterial | null = null;
+  private webbing(gear: THREE.MeshStandardMaterial): THREE.Material {
+    const m = gear.clone();
+    m.color.copy((gear.userData.day as THREE.Color | undefined) ?? gear.color);
+    m.userData = {};
+    this.gear.set(m, WORN_NIGHT);
+    return m;
+  }
+
+  /** `body` to pose by its joints, or null (no figure, or a block figure without bones). */
+  private personOf(holder: THREE.Object3D, body: Body | null): Person | null {
     if (!body) return null;
     try {
-      return new PilotPose(holder, rig, body.root);
+      return new Person(body.root, holder);
     } catch {
       return null; // the block figures (no bones): the parachute without posing them
     }
@@ -416,13 +629,19 @@ export class Parachutes {
 
   /** From the start of a drop: in the free fall (`openT` null), or `openT` seconds after the canopy began to open. */
   private restart(f: Flight, openT: number | null): void {
-    f.mixer.stopAllAction();
+    this.undress(f);
+    // Your own at once (behind the start screen, main.ts); another's when it is its turn.
+    if (f.own) this.dress(f);
+    else this.tailor.push(() => this.flights.get(f.key) === f && !f.worn && f.phase !== 'land' && this.dress(f), () => !figuresPlain() && f.worn?.fit.worn(true));
+    f.mixer.stopAllAction(); // every bone where the model has it
+    for (const n of HUNG) this.kept(f.hung[n]);
     f.p = { glide: 0, flare: 0, land: 0 };
     f.t = 0;
+    f.done = false;
     f.openT = openT;
-    f.surged = openT !== null && openT > DROP.open + 0.45;
-    f.dive.restart();
-    f.harness?.scale.setScalar(1);
+    f.sky.restart(openT === null, openT);
+    if (f.frame.parent !== f.holder) f.holder.add(f.frame);
+    f.frame.scale.setScalar(1);
     const open = openT ?? -1;
     if (open >= DROP.deploy) {
       // Already gliding (first seen low down, or your own model came in late): straight to it.

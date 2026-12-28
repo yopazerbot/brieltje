@@ -1,568 +1,393 @@
 import * as THREE from 'three';
-import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
-import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { buildSwat, swatReady, type Body, type Outfit } from '../net/swat';
-import { PilotPose } from '../world/parachutePilot';
+import { DROP, dropStep, type DropFlight, type DropInput } from '../../shared/parachute.mjs';
+import { Avatars } from '../net/avatars';
+import { bodyReady, setFigureDetail, type Body } from '../net/swat';
+import { DropView } from '../world/dropView';
+import { lessWalk } from '../world/lessWalk';
+import { Parachutes } from '../world/parachutes';
 
 /**
- * A separate page for the parachute's assets (web/parachute-preview.html, only on the dev server: the
- * build leaves it out). It loads the exported web/public/models/parachute.glb and the game's own player
- * figure, and plays the clips: deploy, glide, steering, flare, landing and stowing.
+ * A separate page for the drop (web/parachute-preview.html, only on the dev server: the build leaves it out): the game's own
+ * figures, parachutes and drop camera (world/parachutes.ts, world/dropView.ts), flown by the game's own rules
+ * (shared/parachute.mjs) over some fields, without the rest of the game. So what you see here is what you see there.
  *
- * The falling, gliding and steering here are a visual prototype to show the animations, not the game's
- * flight rules: in multiplayer the server will decide where a player is (docs/parachute/README.md).
+ * `window.parachute.film(...)` flies one drop on an even clock and gives strips of it, a picture every so many moments from
+ * each side: how it moves is judged from those (tools/parachute/strips.mjs).
  *
- * URL options: ?cam=fp|tp|ground  ?n=16 (parachutes)  ?q=low|high  ?lod=auto|0|1
- *              ?clip=<name>&t=<s> (freeze every parachute in one clip at one time)  ?pitch=<rad>  ?hud=0
+ * URL options: ?look=b1s2o1c3h2 (the figure: net/looks.ts)  ?n=16 (parachutes)  ?cam=drop|side|front|ground  ?q=low|high
+ *              ?up=<m> (where it begins)  ?hud=0
  */
 
-type Clip = 'Deploy' | 'Glide_Idle' | 'Glide_Left' | 'Glide_Right' | 'Flare' | 'Land_Collapse';
-type State = 'fall' | 'deploy' | 'glide' | 'flare' | 'land' | 'down';
-type Cam = 'fp' | 'tp' | 'ground';
-const CLIPS: Clip[] = ['Deploy', 'Glide_Idle', 'Glide_Left', 'Glide_Right', 'Flare', 'Land_Collapse'];
+type Cam = 'drop' | 'side' | 'front' | 'ground';
+const CAMS: Cam[] = ['drop', 'side', 'front', 'ground'];
+const COLOURS = ['#e0733a', '#3a86e0', '#d64045', '#2fa36b', '#c9a227', '#8e5bd6', '#e05aa6', '#1fb3b8'];
+/** The everyday woman and man, and the two in combat clothes. */
+const LOOKS: Record<string, string> = { woman: 'b1s2o1c3h2', man: 'b0s2o1c5h0', soldier: 'b0s3o2c0', soldierw: 'b1s1o2c2h3' };
+const FOV = 72; // the game's own
+const RUN_OUT = { time: 1.1, speed: 2 }; // the steps out of the glide, as src/player.ts has them
 
 const params = new URLSearchParams(location.search);
 const num = (k: string, d: number) => (params.has(k) && Number.isFinite(Number(params.get(k))) ? Number(params.get(k)) : d);
+const low = params.get('q') === 'low';
+const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
-// The game's figures' outfits (net/avatars.ts) and a few player colours.
-const OUTFITS: Outfit[] = [
-  { main: '#4b4c3b', dark: '#25261f' },
-  { main: '#5a4632', dark: '#2a241d' },
-  { main: '#8a7a5a', dark: '#4a4232' },
-  { main: '#3a3d42', dark: '#121212' },
-];
-const COLOURS = ['#e0733a', '#3a86e0', '#d64045', '#2fa36b', '#c9a227', '#8e5bd6', '#e05aa6', '#1fb3b8'];
-
-// The visual prototype's numbers (not gameplay).
-const START_ALT = 70;    // m
-const FALL_TIME = 0.6;   // s packed before the canopy goes out
-const GLIDE = 8.5;       // m/s forward
-const SINK = 4.2;        // m/s down, more while turning
-const TURN = 0.9;        // rad/s at full toggle
-const FLARE_ALT = 3.2;   // m: flares on its own here unless the player flared already
-const DEPLOY = 1.8;      // s, the Deploy clip
-const LAND = 2.4;        // s, the Land_Collapse clip
-/**
- * Everything the parachute's clips reach, from docs/parachute/manifest.json (glTF axes, m), so a skinned
- * mesh is culled by where it can be rather than by its rest pose.
- */
-const REACH = new THREE.Box3(new THREE.Vector3(-3.8, 0, -4.1), new THREE.Vector3(3.8, 5.9, 2.4));
-const LOD_FAR = { low: 15, high: 35 }; // m: beyond this, LOD1 (on Low's coarse pixels LOD0's thin lines break up sooner)
-const GLOW = 0.28;       // the accent's emissive, colour x GLOW (docs/parachute/manifest.json)
-
-// ---- Renderer and scene: the game's lights and tone mapping.
-const canvas = document.getElementById('view') as HTMLCanvasElement;
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+const canvas = byId<HTMLCanvasElement>('view');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.9;
-renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMappingExposure = 0.95;
 renderer.shadowMap.enabled = true;
-let quality: 'low' | 'high' = params.get('q') === 'high' ? 'high' : 'low';
-
+renderer.setPixelRatio(low ? 0.55 : Math.min(2, devicePixelRatio));
 const scene = new THREE.Scene();
-scene.background = new THREE.Color('#a9c4dc');
-scene.fog = new THREE.Fog('#c8d7e3', 180, 1100);
-const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 2000);
-const sun = new THREE.DirectionalLight('#fff1de', 3.2);
-sun.position.set(-40, 80, 30);
+lessWalk(scene);
+const camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, 3000);
+const sky = new THREE.HemisphereLight('#e8f1f8', '#8c8c6c', 2.6);
+const sun = new THREE.DirectionalLight('#fff1dc', 3.4);
 sun.castShadow = true;
-sun.shadow.camera.left = sun.shadow.camera.bottom = -14;
-sun.shadow.camera.right = sun.shadow.camera.top = 14;
-sun.shadow.camera.near = 1;
-sun.shadow.camera.far = 220;
-scene.add(sun, sun.target);
-scene.add(new THREE.HemisphereLight('#dfe9f5', '#b9a487', 0.9));
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.01;
+Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: 0.1, far: 24 });
+scene.add(sky, sun, sun.target);
 
-function applyQuality(): void {
-  renderer.setPixelRatio(quality === 'low' ? 0.55 : Math.min(2, devicePixelRatio));
-  const size = quality === 'low' ? 1024 : 2048;
-  if (sun.shadow.mapSize.x !== size) {
-    sun.shadow.mapSize.set(size, size);
-    sun.shadow.map?.dispose();
-    sun.shadow.map = null;
+/** By day, or by the moon. */
+function light(night: boolean): void {
+  scene.background = new THREE.Color(night ? '#0b1220' : '#b4c6d4');
+  sky.intensity = night ? 0.25 : 2.6;
+  sun.intensity = night ? 0.5 : 3.4;
+  sun.color.set(night ? '#9db6e8' : '#fff1dc');
+}
+
+/** Fields, for the height and the speed. */
+function fields(): void {
+  const c = document.createElement('canvas');
+  c.width = c.height = 1024;
+  const g = c.getContext('2d')!;
+  let seed = 5;
+  const next = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 64; i++) {
+    const x = (i % 8) * 128, y = Math.floor(i / 8) * 128;
+    g.fillStyle = ['#5d6b3c', '#6d5b42', '#74804a', '#5a4d38', '#828a58', '#4f6136'][Math.floor(next() * 6)];
+    g.fillRect(x, y, 128, 128);
+    g.fillStyle = '#0002';
+    for (let z = 0; z < 16; z++) g.fillRect(x, y + z * 8, 128, 3);
   }
-  resize();
-}
-
-function resize(): void {
-  const w = innerWidth;
-  const h = innerHeight;
-  renderer.setSize(w, h, false);
-  camera.aspect = w / h;
-  camera.updateProjectionMatrix();
-}
-addEventListener('resize', resize);
-
-// ---- A plain landscape for scale: fields, a few houses and trees (three draws).
-function landscape(): void {
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000), new THREE.MeshStandardMaterial({ color: '#6f8a4a', roughness: 1 }));
+  const map = new THREE.CanvasTexture(c);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 8;
+  map.repeat.set(10, 10);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400), new THREE.MeshStandardMaterial({ map, roughness: 1 }));
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   scene.add(ground);
-  const rnd = mulberry(7);
-  const houses = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: '#b5654a', roughness: 0.9 }), 40);
-  const roofs = new THREE.InstancedMesh(new THREE.ConeGeometry(0.75, 1, 4), new THREE.MeshStandardMaterial({ color: '#4a4440', roughness: 0.9 }), 40);
-  const trees = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 1, 7), new THREE.MeshStandardMaterial({ color: '#3f5f2e', roughness: 1 }), 120);
-  const m = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  for (let i = 0; i < 40; i++) {
-    const x = (rnd() - 0.5) * 420;
-    const z = -60 - rnd() * 260;
-    const w = 7 + rnd() * 5;
-    const d = 8 + rnd() * 4;
-    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * Math.PI);
-    houses.setMatrixAt(i, m.compose(new THREE.Vector3(x, 3, z), q, new THREE.Vector3(w, 6, d)));
-    roofs.setMatrixAt(i, m.compose(new THREE.Vector3(x, 7.5, z), q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 4)), new THREE.Vector3(w * 1.05, 3, d * 1.05)));
-  }
-  for (let i = 0; i < 120; i++) {
-    const x = (rnd() - 0.5) * 600;
-    const z = 40 - rnd() * 420;
-    const h = 7 + rnd() * 6;
-    trees.setMatrixAt(i, m.compose(new THREE.Vector3(x, h / 2, z), q.identity(), new THREE.Vector3(h * 0.3, h, h * 0.3)));
-  }
-  for (const o of [houses, roofs, trees]) {
-    o.castShadow = o.receiveShadow = true;
-    scene.add(o);
-  }
 }
 
-function mulberry(seed: number): () => number {
-  let a = seed;
-  return () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+const avatars = new Avatars();
+const parachutes = new Parachutes();
 
-const approach = (v: number, to: number, rate: number, dt: number) => v + (to - v) * (1 - Math.exp(-rate * dt));
-
-// ---- One parachute with its pilot.
-const hitMaterial = new THREE.MeshBasicMaterial({ visible: false });
-const headBox = new THREE.SphereGeometry(0.15, 8, 6);
-const bodyBox = new THREE.BoxGeometry(0.5, 1.45, 0.42);
-const accents = new Map<string, THREE.Material>();
-
-class Chute {
-  readonly group = new THREE.Group();
-  readonly rig: THREE.Object3D;
-  readonly body: Body;
-  readonly pilot: PilotPose;
-  private mixer: THREE.AnimationMixer;
-  private act: Record<Clip, THREE.AnimationAction>;
-  private lods: THREE.Object3D[][] = [[], []];
-  state: State = 'fall';
-  t = 0;
+/** Somebody in a drop: yours, filmed by the game's drop camera, or another player as their page would show them. */
+class Jumper {
+  readonly holder = new THREE.Group();
+  readonly name: string;
+  readonly colour: string;
+  readonly view: DropView | null;
+  body: Body | null = null;
+  x = 0;
+  z = 0;
+  feet = 0;
   yaw = 0;
+  pitch = -0.6;
+  chute: number | null = 0;
+  canopy: number | null = null;
   steer = 0;
-  steerIn = 0;
-  fwd = 0;
-  vy = 0;
-  lod = 0;
-  hideHead = false;
-  private w = { deploy: 1, glide: 0, flare: 0, land: 0 };
+  private flight: DropFlight = { t: 0, open: null, vx: 0, vz: 0, vy: 0, air: 0 };
+  private run = 0;
+  private out = { x: 0, z: 0 };
 
-  constructor(gltf: GLTF, colour: string, outfit: Outfit, name: string) {
-    // The repository's way: SkeletonUtils.clone gives each copy its own bones; geometry and the fabric
-    // material stay shared. Each colour has one accent material.
-    this.rig = SkeletonUtils.clone(gltf.scene);
-    let accent = accents.get(colour);
-    this.rig.traverse((o) => {
-      const mesh = o as THREE.SkinnedMesh;
-      if (!mesh.isSkinnedMesh) return;
-      const mat = mesh.material as THREE.MeshStandardMaterial;
-      if (mat.name === 'Parachute_Accent') {
-        if (!accent) {
-          const m = mat.clone();
-          m.color.set(colour);
-          m.emissive.set(colour).multiplyScalar(GLOW); // as the canopy: a little light through the fabric
-          accents.set(colour, (accent = m));
-        }
-        mesh.material = accent;
+  constructor(name: string, colour: string, yours: boolean) {
+    this.name = name;
+    this.colour = colour;
+    this.view = yours ? new DropView((c) => avatars.figure(name, c), this.holder, () => 0) : null;
+    if (this.view) Object.assign(this.view, { fov: () => FOV });
+    else this.holder.add((this.body = avatars.figure(name, colour)).root);
+    scene.add(this.holder);
+  }
+
+  get air(): number {
+    return this.feet;
+  }
+
+  start(x: number, feet: number, z: number, yaw: number): void {
+    parachutes.stow(this.name);
+    Object.assign(this, { x, z, feet, yaw, pitch: -0.6, chute: 0, canopy: null, steer: 0, run: 0 });
+    this.flight = { t: 0, open: null, vx: 0, vz: 0, vy: 0, air: feet };
+    this.view?.begin();
+  }
+
+  /** The camera a player has before the drop's comes over it: their own eyes, and down, one behind them (about where world/footCam.ts is). */
+  eyes(use: THREE.PerspectiveCamera): void {
+    const back = this.chute === null ? 2.9 : 0, side = back ? 0.45 : 0, sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
+    use.position.set(this.x + sin * back + cos * side, this.feet + 1.7, this.z + cos * back - sin * side);
+    use.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
+    use.fov = FOV;
+    if (this.view) this.view.stays = true;
+  }
+
+  /** One frame of what src/player.ts and main.ts do with a drop. */
+  step(dt: number, keys: DropInput): void {
+    const { flight } = this;
+    if (this.chute !== null) {
+      this.chute += dt;
+      flight.t += dt;
+      this.steer += ((this.canopy === null ? 0 : keys.moveX ?? 0) - this.steer) * (1 - Math.exp(-dt * 4));
+      if (this.canopy !== null) this.yaw -= this.steer * DROP.turn * dt;
+      flight.air = this.feet;
+      dropStep(flight, keys, this.yaw, dt);
+      this.canopy = flight.open;
+      this.feet += flight.vy * dt;
+      if (this.feet <= 0) {
+        this.feet = 0;
+        const v = Math.hypot(flight.vx, flight.vz);
+        this.run = v > 0.4 ? RUN_OUT.time : 0;
+        this.out = { x: (flight.vx / (v || 1)) * RUN_OUT.speed, z: (flight.vz / (v || 1)) * RUN_OUT.speed };
+        this.chute = this.canopy = null;
       }
-      mesh.castShadow = true;
-      const s = new THREE.Sphere();
-      REACH.getBoundingSphere(s);
-      mesh.boundingSphere = s;
-      mesh.boundingBox = REACH.clone();
-      const lod = /LOD1/.test(mesh.name) || /LOD1/.test(mesh.parent?.name ?? '') ? 1 : 0;
-      this.lods[lod].push(mesh);
+    } else {
+      this.run = Math.max(0, this.run - dt);
+      const k = this.run / RUN_OUT.time;
+      flight.vx += (this.out.x * k - flight.vx) * (1 - Math.exp(-dt * 10));
+      flight.vz += (this.out.z * k - flight.vz) * (1 - Math.exp(-dt * 10));
+    }
+    this.x += flight.vx * dt;
+    this.z += flight.vz * dt;
+    this.holder.position.set(this.x, this.feet, this.z);
+    this.holder.rotation.y = this.yaw;
+    if (this.view) this.body = this.view.own(this.colour, this.chute !== null);
+    const down = this.chute === null, sin = Math.sin(this.yaw), cos = Math.cos(this.yaw), vx = down ? flight.vx : 0, vz = down ? flight.vz : 0;
+    this.body?.animate(dt, {
+      speed: Math.hypot(vx, vz), forward: -vx * sin - vz * cos, side: vx * cos - vz * sin, armed: false, alive: true, crouch: false, flying: false, pitch: 0, weapon: 'pistol',
+      yaw: this.yaw, air: this.air, vy: 0, seat: null, far: camera.position.distanceTo(this.holder.position),
     });
-    this.body = buildSwat(name, colour, outfit, hitMaterial, headBox, bodyBox);
-    this.body.root.traverse((o) => (o.castShadow = (o as THREE.Mesh).isMesh && (o as THREE.Mesh).material !== hitMaterial));
-    this.group.add(this.rig, this.body.root);
-    this.pilot = new PilotPose(this.group, this.rig, this.body.root);
-    this.mixer = new THREE.AnimationMixer(this.rig);
-    this.act = {} as Record<Clip, THREE.AnimationAction>;
-    for (const c of CLIPS) {
-      const clip = gltf.animations.find((a) => a.name === c);
-      if (!clip) throw new Error(`parachute.glb has no clip ${c}`);
-      const a = this.mixer.clipAction(clip);
-      if (c === 'Deploy' || c === 'Flare' || c === 'Land_Collapse') {
-        a.setLoop(THREE.LoopOnce, 1);
-        a.clampWhenFinished = true;
-      }
-      this.act[c] = a;
-    }
-    this.showLod(0);
+    parachutes.fly(this.name, this.holder, this.body, this.colour, !down, this.canopy !== null, this.air, dt, camera.position, this.pitch,
+      this.view ? { open: this.canopy, ahead: keys.moveY ?? 0, side: keys.moveX ?? 0, dive: !!keys.dive, outside: true } : null);
   }
 
-  showLod(l: number): void {
-    this.lod = l;
-    for (const m of this.lods[0]) m.visible = l === 0;
-    for (const m of this.lods[1]) m.visible = l === 1;
-  }
-
-  /** Back to the start: packed, falling, high up. */
-  reset(x: number, y: number, z: number, yaw: number): void {
-    this.group.position.set(x, y, z);
-    this.yaw = yaw;
-    this.state = 'fall';
-    this.t = 0;
-    this.fwd = 6;
-    this.vy = -6;
-    this.steer = this.steerIn = 0;
-    this.mixer.stopAllAction();
-    this.w = { deploy: 1, glide: 0, flare: 0, land: 0 };
-    this.act.Deploy.reset().play();
-    this.act.Deploy.paused = true; // the first frame: everything in the pack
-    this.weights();
-  }
-
-  /** Hold one clip at one time (for screenshots). */
-  freeze(c: Clip, t: number): void {
-    this.mixer.stopAllAction();
-    for (const k of CLIPS) this.act[k].setEffectiveWeight(0);
-    const a = this.act[c].reset().play();
-    a.setEffectiveWeight(1);
-    a.time = t;
-    a.paused = true;
-    this.state = c === 'Land_Collapse' ? 'land' : c === 'Deploy' ? 'deploy' : c === 'Flare' ? 'flare' : 'glide';
-    this.mixer.update(0);
-  }
-
-  flare(): void {
-    if (this.state !== 'glide') return;
-    this.state = 'flare';
-    this.t = 0;
-    this.act.Flare.reset().play();
-  }
-
-  private weights(): void {
-    const s = this.steer;
-    const g = this.w.glide;
-    this.act.Deploy.setEffectiveWeight(this.w.deploy);
-    this.act.Glide_Idle.setEffectiveWeight(g * (1 - Math.abs(s)));
-    this.act.Glide_Left.setEffectiveWeight(g * Math.max(0, -s));
-    this.act.Glide_Right.setEffectiveWeight(g * Math.max(0, s));
-    this.act.Flare.setEffectiveWeight(this.w.flare);
-    this.act.Land_Collapse.setEffectiveWeight(this.w.land);
-  }
-
-  /** The visual prototype: fall, open, glide, steer, flare and land on flat ground at y = 0. */
-  update(dt: number, frozen: boolean): void {
-    this.t += dt;
-    const p = this.group.position;
-    if (!frozen) {
-      this.steer = approach(this.steer, this.steerIn, 3, dt);
-      switch (this.state) {
-        case 'fall':
-          this.vy = Math.max(-25, this.vy - 9.81 * dt);
-          if (this.t >= FALL_TIME) {
-            this.state = 'deploy';
-            this.t = 0;
-            this.act.Deploy.paused = false;
-          }
-          break;
-        case 'deploy':
-          this.vy = approach(this.vy, -SINK, 1.6, dt);
-          this.fwd = approach(this.fwd, GLIDE, 1.2, dt);
-          if (this.t >= DEPLOY - 0.2 && this.w.glide === 0) {
-            for (const c of ['Glide_Idle', 'Glide_Left', 'Glide_Right'] as Clip[]) this.act[c].reset().play();
-            this.w.glide = 0.001;
-          }
-          if (this.w.glide > 0) {
-            this.w.glide = Math.min(1, this.w.glide + dt / 0.2);
-            this.w.deploy = 1 - this.w.glide;
-          }
-          if (this.t >= DEPLOY) {
-            this.state = 'glide';
-            this.w = { deploy: 0, glide: 1, flare: 0, land: 0 };
-          }
-          break;
-        case 'glide':
-          this.yaw -= this.steer * TURN * dt;
-          this.vy = approach(this.vy, -(SINK + 1.6 * Math.abs(this.steer)), 2, dt);
-          this.fwd = approach(this.fwd, GLIDE, 1, dt);
-          if (p.y < FLARE_ALT) this.flare();
-          break;
-        case 'flare':
-          this.w.flare = Math.min(1, this.w.flare + dt / 0.2);
-          this.w.glide = 1 - this.w.flare;
-          this.fwd = approach(this.fwd, 2.5, 2.5, dt);
-          this.vy = approach(this.vy, -1.2, 4, dt);
-          if (p.y <= 0) {
-            p.y = 0;
-            this.state = 'land';
-            this.t = 0;
-            this.act.Land_Collapse.reset().play();
-          }
-          break;
-        case 'land':
-          this.w.land = Math.min(1, this.w.land + dt / 0.12);
-          this.w.flare = 1 - this.w.land;
-          this.w.glide = 0;
-          this.fwd = approach(this.fwd, 0, 3.5, dt);
-          this.vy = 0;
-          if (this.t >= LAND) this.state = 'down';
-          break;
-        case 'down':
-          this.fwd = this.vy = 0;
-          break;
-      }
-      p.x -= Math.sin(this.yaw) * this.fwd * dt;
-      p.z -= Math.cos(this.yaw) * this.fwd * dt;
-      p.y = Math.max(0, p.y + this.vy * dt);
-      if (this.state === 'glide' && p.y <= 0) this.flare();
-      this.group.rotation.y = this.yaw;
-      this.weights();
-      this.mixer.update(dt);
-    }
-    this.group.updateMatrixWorld(true);
-    this.pilot.apply(this.hideHead);
-  }
-
-  get altitude(): number {
-    return this.group.position.y;
+  leave(): void {
+    parachutes.stow(this.name);
+    scene.remove(this.holder);
+    this.body?.dispose?.();
   }
 }
 
-// ---- The page: HUD, buttons, cameras.
-const hud = document.getElementById('hud')!;
-const stats = document.getElementById('stats')!;
-if (params.get('hud') === '0') document.body.classList.add('bare');
-let cam: Cam = (['fp', 'tp', 'ground'] as Cam[]).includes(params.get('cam') as Cam) ? (params.get('cam') as Cam) : 'tp';
-let lodMode = params.get('lod') === '0' || params.get('lod') === '1' ? Number(params.get('lod')) : -1;
+/** The camera on `j` from the side `cam` names, `far` m away. */
+const AROUND: Record<string, [number, number, number]> = { side: [1, 0.12, 0], left: [-1, 0.12, 0], front: [0, 0.02, -1], below: [0, -1, 0.02], above: [0, 1, 0.02], back: [0, 0.25, 1], quarter: [0.7, 0.1, -0.7] };
+function look(j: Jumper, cam: string, far: number, use: THREE.PerspectiveCamera): void {
+  const hips = j.body?.root.getObjectByName('Body')?.getWorldPosition(new THREE.Vector3()) ?? j.holder.position.clone().setY(j.feet + 0.9);
+  const [x, y, z] = AROUND[cam], sin = Math.sin(j.yaw), cos = Math.cos(j.yaw);
+  use.position.set(hips.x + (x * cos + z * sin) * far, Math.max(0.3, hips.y + y * far), hips.z + (-x * sin + z * cos) * far);
+  use.up.set(0, 1, 0);
+  if (Math.abs(y) === 1) use.up.set(-sin, 0, -cos);
+  use.lookAt(hips);
+}
+function shine(j: Jumper): void {
+  sun.target.position.set(j.x, j.feet + 1, j.z);
+  sun.position.set(j.x + 4.5, j.feet + 11.5, j.z + 4);
+  sun.target.updateMatrixWorld();
+}
+
+// ---- The page.
+const held = { left: false, right: false, flare: false };
+const down = new Set<string>();
+for (const id of ['left', 'right', 'flare'] as const) {
+  const b = byId(id);
+  b.addEventListener('pointerdown', () => (held[id] = true));
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(ev, () => (held[id] = false));
+}
+let cam: Cam = CAMS.find((c) => c === params.get('cam')) ?? 'drop';
 let count = Math.max(1, Math.min(32, Math.round(num('n', 1))));
-const frozenClip = CLIPS.includes(params.get('clip') as Clip) ? (params.get('clip') as Clip) : null;
-const frozenT = num('t', 0);
-let lookYaw = 0;
-let lookPitch = num('pitch', cam === 'fp' ? 1.0 : 0);
-const groundEye = new THREE.Vector3();
-let chutes: Chute[] = [];
-let gltf: GLTF;
-const keys = new Set<string>();
-const held = { left: false, right: false };
-
-function button(id: string, fn: () => void): HTMLButtonElement {
-  const b = document.getElementById(id) as HTMLButtonElement;
-  b.addEventListener('click', fn);
-  return b;
+let night = false;
+let filming = false;
+let jumpers: Jumper[] = [];
+const label = () => {
+  byId('cam').textContent = `Camera: ${cam}`;
+  byId('crowd').textContent = count === 1 ? 'x16' : 'x1';
+  byId('lod').textContent = night ? 'Night' : 'Day';
+};
+const swing = () => ((cam = CAMS[(CAMS.indexOf(cam) + 1) % CAMS.length]), label());
+const spot = (i: number): [number, number, number, number] => {
+  const a = i * 2.4, d = i ? 8 + 5 * Math.sqrt(i) : 0;
+  return [Math.cos(a) * d, num('up', DROP.height) - (i % 5) * 6, Math.sin(a) * d, 0];
+};
+function again(): void {
+  for (const j of jumpers) j.leave();
+  jumpers = Array.from({ length: count }, (_, i) => new Jumper(i ? Object.keys(LOOKS)[i % 4] + i : 'you', COLOURS[i % COLOURS.length], i === 0));
+  jumpers.forEach((j, i) => j.start(...spot(i)));
 }
-
-function hold(id: string, side: 'left' | 'right'): void {
-  const b = document.getElementById(id) as HTMLButtonElement;
-  const on = (e: PointerEvent) => {
-    held[side] = true;
-    b.setPointerCapture?.(e.pointerId);
-    b.classList.add('on');
-  };
-  const off = () => {
-    held[side] = false;
-    b.classList.remove('on');
-  };
-  b.addEventListener('pointerdown', on);
-  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, off);
-}
-
-hold('left', 'left');
-hold('right', 'right');
-button('flare', () => chutes[0]?.flare());
-button('reset', () => resetAll());
-button('cam', () => setCam(cam === 'fp' ? 'tp' : cam === 'tp' ? 'ground' : 'fp'));
-const crowd = button('crowd', () => {
-  count = count === 1 ? 16 : 1;
-  build();
-});
-const lodBtn = button('lod', () => {
-  lodMode = lodMode === -1 ? 0 : lodMode === 0 ? 1 : -1;
-  label();
-});
-const qBtn = button('quality', () => {
-  quality = quality === 'low' ? 'high' : 'low';
-  applyQuality();
-  label();
-});
-
-function label(): void {
-  crowd.textContent = count === 1 ? 'x16' : 'x1';
-  lodBtn.textContent = lodMode === -1 ? 'LOD auto' : `LOD${lodMode}`;
-  qBtn.textContent = quality === 'low' ? 'Low' : 'High';
-  (document.getElementById('cam') as HTMLButtonElement).textContent = cam === 'fp' ? 'First person' : cam === 'tp' ? 'Third person' : 'Ground';
-}
-
-function setCam(c: Cam): void {
-  cam = c;
-  lookYaw = 0;
-  lookPitch = c === 'fp' ? 1.0 : 0;
-  label();
-}
-
-addEventListener('keydown', (e) => {
-  keys.add(e.code);
-  if (e.code === 'Space' || e.code === 'KeyS') chutes[0]?.flare();
-  if (e.code === 'KeyR') resetAll();
-  if (e.code === 'Digit1') setCam('fp');
-  if (e.code === 'Digit2') setCam('tp');
-  if (e.code === 'Digit3') setCam('ground');
-});
-addEventListener('keyup', (e) => keys.delete(e.code));
-
-// Drag on the view to look round.
-let drag: { id: number; x: number; y: number } | null = null;
-canvas.addEventListener('pointerdown', (e) => {
-  drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
-  canvas.setPointerCapture?.(e.pointerId);
-});
+byId('cam').addEventListener('click', swing);
+byId('reset').addEventListener('click', again);
+byId('crowd').addEventListener('click', () => ((count = count === 1 ? 16 : 1), label(), again()));
+byId('lod').addEventListener('click', () => (light((night = !night)), label()));
+byId('quality').addEventListener('click', () => (location.search = `?${new URLSearchParams({ ...Object.fromEntries(params), q: low ? 'high' : 'low' })}`));
+addEventListener('keydown', (e) => (down.add(e.code), e.code === 'KeyR' && again(), e.code === 'KeyV' && swing()));
+addEventListener('keyup', (e) => down.delete(e.code));
 canvas.addEventListener('pointermove', (e) => {
-  if (!drag || drag.id !== e.pointerId) return;
-  lookYaw -= (e.clientX - drag.x) * 0.005;
-  lookPitch = Math.max(-1.2, Math.min(1.45, lookPitch - (e.clientY - drag.y) * 0.005));
-  drag.x = e.clientX;
-  drag.y = e.clientY;
+  const j = jumpers[0];
+  if (!e.buttons || !j) return;
+  if (j.canopy === null) j.yaw -= e.movementX * 0.005;
+  j.pitch = Math.max(-1.3, Math.min(0.6, j.pitch - e.movementY * 0.005));
 });
-for (const ev of ['pointerup', 'pointercancel']) canvas.addEventListener(ev, () => (drag = null));
-
-function spot(i: number): [number, number, number, number] {
-  if (i === 0) return [0, START_ALT, 60, 0];
-  const r = mulberry(100 + i);
-  const a = r() * Math.PI * 2;
-  const d = 10 + r() * 22;
-  return [Math.cos(a) * d, START_ALT - 18 + r() * 34, 60 + Math.sin(a) * d, (r() - 0.5) * 0.6];
+function size(): void {
+  renderer.setSize(innerWidth, innerHeight, false);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
 }
+addEventListener('resize', size);
 
-function resetAll(): void {
-  chutes.forEach((c, i) => {
-    const [x, y, z, yaw] = spot(i);
-    c.reset(x, y, z, yaw);
-    if (frozenClip) {
-      c.group.position.y = i === 0 ? 30 : c.group.position.y - 30;
-      c.group.rotation.y = c.yaw;
-      c.freeze(i === 0 ? frozenClip : CLIPS[i % CLIPS.length], i === 0 ? frozenT : (i * 0.37) % 1.6);
-    }
-  });
-  // The ground camera stands to the side of where the first one comes down (straight glide, no wind).
-  groundEye.set(26, 1.65, -40);
-}
-
-function build(): void {
-  for (const c of chutes) {
-    scene.remove(c.group);
-    c.body.dispose?.();
-  }
-  chutes = [];
-  for (let i = 0; i < count; i++) {
-    const c = new Chute(gltf, COLOURS[i % COLOURS.length], OUTFITS[i % OUTFITS.length], `P${i}`);
-    scene.add(c.group);
-    chutes.push(c);
-  }
-  resetAll();
-  label();
-  const fit = chutes[0].pilot.fitError;
-  console.log(`[parachute] guides vs figure at rest: ${(fit * 1000).toFixed(1)} mm`);
-}
-
-// ---- The loop.
-const clock = new THREE.Clock();
-const frameMs: number[] = [];
-const cpuMs: number[] = [];
-const tmp = new THREE.Vector3();
-const tpOffset = new THREE.Vector3();
-
-function tick(): void {
+const on = (...codes: string[]) => (codes.some((c) => down.has(c)) ? 1 : 0);
+let was = performance.now();
+const times: number[] = [];
+function tick(now: number): void {
   requestAnimationFrame(tick);
-  const dt = Math.min(0.05, clock.getDelta());
-  const t0 = performance.now();
-  const hero = chutes[0];
-  if (!hero) return;
-  hero.steerIn = (held.left || keys.has('ArrowLeft') || keys.has('KeyA') || keys.has('KeyQ') ? -1 : 0)
-    + (held.right || keys.has('ArrowRight') || keys.has('KeyD') ? 1 : 0);
-  chutes.forEach((c, i) => {
-    if (i > 0 && !frozenClip) {
-      c.steerIn = Math.sin(c.t * 0.35 + i) > 0.55 ? -1 : Math.sin(c.t * 0.35 + i) < -0.55 ? 1 : 0;
-      if (c.state === 'down' && c.t > 2) {
-        const [x, y, z, yaw] = spot(i);
-        c.reset(x, y, z, yaw);
-      }
-    }
-    c.hideHead = i === 0 && cam === 'fp';
-    const far = c.group.position.distanceTo(camera.position);
-    const l = lodMode >= 0 ? lodMode : far > LOD_FAR[quality] ? 1 : 0;
-    if (l !== c.lod) c.showLod(l);
-    c.update(dt, !!frozenClip);
+  const dt = Math.min(0.05, (now - was) / 1000);
+  was = now;
+  const you = jumpers[0];
+  if (filming || !you) return;
+  jumpers.forEach((j, i) => {
+    const t = now / 1000 + i * 3, open = j.canopy !== null;
+    j.step(dt, i ? { moveX: Math.sin(t * 0.7) > 0.6 ? 1 : Math.sin(t * 0.7) < -0.6 ? -1 : 0, moveY: Math.sin(t * 0.45) > 0.3 ? 1 : 0 } : {
+      moveX: on('KeyD', 'ArrowRight') + Number(held.right) - on('KeyA', 'KeyQ', 'ArrowLeft') - Number(held.left),
+      moveY: on('KeyW', 'KeyZ', 'ArrowUp') - on('KeyS', 'ArrowDown') - Number(held.flare && open), dive: !!on('KeyC', 'ControlLeft'), open: !!on('Space') || held.flare,
+    });
   });
-  // Cameras.
-  const p = hero.group.position;
-  if (cam === 'fp') {
-    hero.pilot.eye(camera.position);
-    camera.rotation.set(lookPitch, hero.yaw + lookYaw, 0, 'YXZ');
-    camera.fov = 75;
-  } else if (cam === 'tp') {
-    tpOffset.set(0, 1.4, 8.5).applyAxisAngle(THREE.Object3D.DEFAULT_UP, hero.yaw + lookYaw);
-    tmp.copy(p).add(tpOffset);
-    tmp.y = Math.max(1.2, tmp.y + lookPitch * 6);
-    camera.position.lerp(tmp, 1 - Math.exp(-dt * 6));
-    if (camera.position.distanceTo(tmp) > 30) camera.position.copy(tmp);
-    camera.lookAt(p.x, p.y + 2.6, p.z);
-    camera.fov = 60;
-  } else {
-    camera.position.copy(groundEye);
-    camera.lookAt(p.x, p.y + 2.2, p.z);
-    camera.rotateY(lookYaw);
-    camera.rotateX(lookPitch);
-    camera.fov = 50;
+  parachutes.sweep();
+  you.eyes(camera);
+  you.view!.update(dt, camera, you, true);
+  if (you.body) you.body.root.visible = true;
+  if (cam === 'ground') {
+    camera.position.set(14, 1.7, -20);
+    camera.lookAt(you.x, you.feet + 2, you.z);
+  } else if (cam !== 'drop') {
+    look(you, cam, 4.5, camera);
   }
   camera.updateProjectionMatrix();
-  sun.target.position.copy(p);
-  sun.position.copy(p).add(tmp.set(-40, 80, 30));
+  shine(you);
   renderer.render(scene, camera);
-  const t1 = performance.now();
-  // Numbers.
-  frameMs.push(dt * 1000);
-  cpuMs.push(t1 - t0);
-  if (frameMs.length > 120) {
-    frameMs.shift();
-    cpuMs.shift();
+  times.push(dt * 1000);
+  if (times.length > 90) times.shift();
+  const { calls, triangles } = renderer.info.render, ms = times.reduce((a, b) => a + b, 0) / times.length;
+  window.parachuteStats = { ms, calls, triangles, programs: renderer.info.programs?.length ?? 0, parachutes: jumpers.length };
+  byId('stats').textContent = `${ms.toFixed(1)} ms\n${calls} draws · ${(triangles / 1000).toFixed(1)}k triangles`;
+  byId('hud').textContent = `${you.chute === null ? 'on the ground' : you.canopy === null ? 'free fall' : 'under the canopy'} · ${you.feet.toFixed(0)} m\nWASD, Space, C · V camera · R again`;
+}
+
+// ---- Strips.
+export interface Film {
+  /** One of LOOKS, or the code of a look */
+  who?: string;
+  /** Seconds in all, from when it is filmed, and pictures a second */
+  s: number;
+  from?: number;
+  fps?: number;
+  /** What is asked when: from each moment (s) on; `turn` rad/s to the left */
+  hold?: [number, DropInput & { turn?: number }][];
+  /** Put this high (m) at a moment (s) */
+  low?: [number, number];
+  /** 'drop' (the game's own camera, `near` of its picture round the figure: 1 all of it) and any of AROUND, `far` m away */
+  views?: string[];
+  near?: number;
+  far?: number;
+  cell?: [number, number];
+  cols?: number;
+  night?: boolean;
+  colour?: string;
+  /** As another player's page shows them */
+  other?: boolean;
+}
+/** Strips of a drop on an even clock, one for each view: each picture with its moment on it (a JPEG as a data URL). */
+function film(f: Film): Record<string, string> {
+  filming = true;
+  for (const j of jumpers) j.leave();
+  jumpers = [];
+  const { fps = 10, from = 0, views = ['drop', 'side'], cell: [w, h] = [260, 260], cols = 10, near = 0.42, far = 4.4 } = f, dt = 1 / 60;
+  const who = f.who ?? 'woman';
+  if (!LOOKS[who] && who !== 'you') avatars.setLook(who, who);
+  light(!!f.night);
+  const j = new Jumper(who, f.colour ?? COLOURS[0], !f.other), every = Math.round(60 / fps), shots = Math.ceil(((f.s - from) * 60) / every);
+  j.start(0, num('up', 150), 0, 0);
+  const W = Math.max(640, w), H = Math.round((W * h) / w), use = new THREE.PerspectiveCamera(34, W / H, 0.05, 3000), eye = new THREE.PerspectiveCamera(FOV, 1.6, 0.05, 3000), at = new THREE.Vector3();
+  const sheets = views.map(() => Object.assign(document.createElement('canvas'), { width: w * Math.min(cols, shots), height: h * Math.ceil(shots / cols) }));
+  const ratio = renderer.getPixelRatio();
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
+  let keys: DropInput & { turn?: number } = {}, k = 0;
+  for (let i = 0, step = 0; i < f.s * 60; i++) {
+    const t = i * dt;
+    while (f.hold?.[step] && f.hold[step][0] <= t + 1e-6) keys = f.hold[step++][1];
+    if (f.low && Math.abs(t - f.low[0]) < dt / 2) j.feet = f.low[1];
+    j.yaw += (keys.turn ?? 0) * dt;
+    const sight = j.canopy === null ? -0.6 : j.feet < 12 ? -0.16 : -0.26;
+    j.pitch += (sight - j.pitch) * (1 - Math.exp(-dt * 2));
+    camera.position.copy(eye.position); // what is near is drawn in full
+    j.step(dt, keys);
+    parachutes.sweep();
+    j.eyes(eye);
+    j.view?.update(dt, eye, j, true);
+    if (j.body) j.body.root.visible = true;
+    if (i < from * 60 || Math.round(i - from * 60) % every) continue;
+    shine(j);
+    views.forEach((v, n) => {
+      let c = use;
+      if (v === 'drop' && j.view) {
+        c = eye;
+        c.updateProjectionMatrix();
+        c.updateMatrixWorld(true);
+        at.set(j.x, j.feet + 0.95, j.z).project(c);
+        const fh = H / near, fw = fh * c.aspect;
+        c.setViewOffset(fw, fh, near === 1 ? (fw - W) / 2 : (at.x * 0.5 + 0.5) * fw - W / 2, near === 1 ? 0 : (0.5 - at.y * 0.5) * fh - H / 2, W, H);
+      } else look(j, v === 'drop' ? 'back' : v, far, use);
+      renderer.render(scene, c);
+      c.clearViewOffset();
+      const g = sheets[n].getContext('2d')!, x = (k % cols) * w, y = Math.floor(k / cols) * h;
+      g.drawImage(canvas, 0, 0, W, H, x, y, w, h);
+      g.fillStyle = '#000a';
+      g.fillRect(x, y, 34, 14);
+      g.fillStyle = '#fff';
+      g.fillText(t.toFixed(2), x + 4, y + 10);
+    });
+    k++;
   }
-  const avg = (a: number[]) => a.reduce((s, v) => s + v, 0) / a.length;
-  const info = renderer.info;
-  const st = {
-    fps: 1000 / avg(frameMs), frameMs: avg(frameMs), cpuMs: avg(cpuMs), calls: info.render.calls, triangles: info.render.triangles,
-    geometries: info.memory.geometries, textures: info.memory.textures, programs: info.programs?.length ?? 0, parachutes: chutes.length,
-  };
-  window.parachuteStats = st;
-  stats.textContent = `${st.fps.toFixed(0)} fps · frame ${st.frameMs.toFixed(1)} ms · cpu ${st.cpuMs.toFixed(1)} ms\n`
-    + `${st.calls} draws · ${(st.triangles / 1000).toFixed(1)}k triangles · ${st.parachutes} parachute${st.parachutes > 1 ? 's' : ''} · ${quality}`;
-  hud.textContent = `${hero.state} · ${hero.altitude.toFixed(1)} m · steer ${hero.steer.toFixed(2)} · LOD${hero.lod}`;
+  j.leave();
+  renderer.setPixelRatio(ratio);
+  size();
+  light(night);
+  filming = false;
+  return Object.fromEntries(views.map((v, n) => [v, sheets[n].toDataURL('image/jpeg', 0.9)]));
 }
 
 declare global {
   interface Window {
     parachuteStats?: Record<string, number>;
-    parachute?: { setCam(c: Cam): void; resetAll(): void; chutes(): Chute[] };
+    parachute?: { film: typeof film; again: typeof again };
   }
 }
-window.parachute = { setCam, resetAll, chutes: () => chutes };
 
-landscape();
-applyQuality();
+if (params.get('hud') === '0') document.body.classList.add('bare');
+light(false);
+fields();
+size();
 label();
-Promise.all([new GLTFLoader().loadAsync('/models/parachute.glb'), swatReady]).then(([g, ok]) => {
-  if (!ok) throw new Error('player.glb did not load');
-  gltf = g;
-  build();
-  tick();
-}).catch((e) => {
-  hud.textContent = `Could not load: ${String(e)}`;
-});
+setFigureDetail(renderer, low);
+avatars.setCasual(true);
+for (const [name, code] of Object.entries(LOOKS)) {
+  avatars.setLook(name, code);
+  for (let i = 1; i < 32; i++) avatars.setLook(name + i, code);
+}
+avatars.setLook('you', params.get('look') ?? LOOKS.woman);
+Promise.all([parachutes.load(), bodyReady(0), bodyReady(1)])
+  .then(() => Promise.all(['you', ...Object.keys(LOOKS)].map((n) => avatars.wearing(n))))
+  .then(() => {
+    window.parachute = { film, again };
+    again();
+    requestAnimationFrame(tick);
+  })
+  .catch((e) => (byId('hud').textContent = `Could not load: ${String(e)}`));

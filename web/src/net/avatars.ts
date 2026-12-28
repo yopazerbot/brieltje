@@ -535,7 +535,7 @@ export class Avatars {
    * player 80 m off, seen through a scope as if at 17 m, was the lighter mesh posed every fourth frame, its feet not held.
    */
   zoom = 1;
-  onFigure: (name: string, root: THREE.Group, body: Body, colour: string, chute: boolean, open: boolean, air: number, dt: number) => void = () => {};
+  onFigure: (name: string, root: THREE.Group, body: Body, colour: string, chute: boolean, open: boolean, air: number, dt: number, gaze: number) => void = () => {};
   readonly group = new THREE.Group();
   /** A footstep of another player at their feet (speed in m/s) */
   onStep: (name: string, at: THREE.Vector3, speed: number, root: THREE.Object3D) => void = () => {};
@@ -1137,7 +1137,7 @@ export class Avatars {
       a.ropes.tip(a.root, seat || saddle ? 0 : slide?.swing?.a ?? null, dt); // on a swing posed as at rest, then turned with the ropes
       if (flip) turnOver(a.root, yaw, flip);
       else if (roll) rollOver(a.root, yaw, roll, y);
-      this.onFigure(name, a.root, a.body, a.color, !!t.chute && alive && !t.d, !!t.open, ground === y && seen >= 80 ? 99 : Math.max(0, y - ground), dt); // far off the ground isn't looked up: not flaring
+      this.onFigure(name, a.root, a.body, a.color, !!t.chute && alive && !t.d, !!t.open, ground === y && seen >= 80 ? 99 : Math.max(0, y - ground), dt, lookPitch); // far off the ground isn't looked up: not flaring
 
       // A footstep as each foot comes down (the block figures: one per stride, about 0.85 m walking, 1.2 m running).
       let step = false;

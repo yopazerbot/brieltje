@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import * as THREE from 'three';
 import { OVER, TakeOver } from './standIn.ts';
@@ -97,14 +96,4 @@ test('its body turned in its own root, the figure starts as the other one stood 
   own.pose();
   assert.ok(own.top.quaternion.angleTo(new THREE.Quaternion()) < 1e-6 && own.top.position.length() < 1e-6);
   assert.ok(at(own.foot).distanceTo(goal) < 1e-6);
-});
-
-test('landing by parachute, the figure has its stance from the harness before that shrinks away', () => {
-  // It shrank first: the figure's stance is read off the bones in it, so you shrank to a doll and sat down in the air.
-  const code = readFileSync(new URL('./parachutes.ts', import.meta.url), 'utf8');
-  const sets = [...code.matchAll(/f\.harness\?\.scale\.setScalar\((.*)\);/g)].map((m) => ({ at: m.index, what: m[1] }));
-  const takes = code.indexOf('f.pilot.apply(false, w');
-  assert.ok(takes > 0);
-  for (const s of sets) if (s.at < takes) assert.equal(s.what, 'harness ? 1 : 0.001');
-  assert.ok(sets.some((s) => s.at > takes && s.what.includes('f.t')), 'and it goes afterwards');
 });

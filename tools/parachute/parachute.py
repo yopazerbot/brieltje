@@ -1,4 +1,4 @@
-"""Build the steerable parachute for arrivals by air: canopy, lines, risers, toggles, harness and pack,
+"""Build the steerable parachute for arrivals by air: canopy, lines, risers, steering toggles and pilot chute,
 rigged and animated, as one GLB for three.js, with review renders.
 
 Run (Blender 5.2, no window), from the repository root:
@@ -7,48 +7,45 @@ Run (Blender 5.2, no window), from the repository root:
   blender -b -P tools/parachute/parachute.py -- --renders <dir>       # also the review renders
   blender -b -P tools/parachute/parachute.py -- --variants <dir>      # only the design variations
 Options: --out <glb> (web/public/models/parachute.glb), --manifest <json> (docs/parachute/manifest.json),
---avatar <glb> (tools/assets/swat.glb), --variant A|B|C (B), --samples <n> (Cycles, 64),
---turntable (with --renders: a turntable video, needs ffmpeg), --no-export.
+--variant A|B|C (B), --samples <n> (Cycles, 64), --turntable (with --renders: a turntable video, needs
+ffmpeg), --no-export.
 
 Our own design, made for Brieltje: a soft rectangular ram-air canopy of nine inflated cells (cream with
-alternate cells in the player's colour), cascaded suspension lines, two risers a side with steering
-toggles, a harness fitted to the players' figure and a compact pack. No brand marks.
+alternate cells in the player's colour), cascaded suspension lines, two risers a side, brake lines that run
+through a ring on the rear riser to a soft loop for each hand, and the little pilot chute that pulls the
+canopy out. No brand marks. The harness and the pack are not here: the game cuts those to each body and its
+clothes (web/src/world/harness.ts), and moves the figure by its own joints (web/src/world/skydive.ts).
 
 Space and units. Metres. Blender +Y is forward, +Z up, so the GLB (exported Y up) faces -Z with +X on
 the pilot's right, as the game's figures do (their Body contract). ParachuteRoot is the pilot's foot
-origin: where the feet would stand. The figure itself is not in the file: it stays the game's own
-swat.glb. Its measured joints place the harness and the pose guides (see AVATAR below).
+origin: where the feet would stand.
 
 The rig. Every bone rests with the armature's axes (it points +Y with no roll), so a bone's pose is a
 plain turn in its parent's frame. Bones (glTF node names; three.js keeps underscores):
   Root                       the foot origin, never animated
-  Pilot                      the pelvis: the harness hangs from it. The figure's pelvis follows it.
-    Pack                     the pack on the back
-    RiserFront_L/_R, RiserRear_L/_R   from the harness's connector links up to the lines
-    Thigh_L/_R > Shin_L/_R > Foot_L/_R  pose guides for the figure's legs (hip, knee, ankle); the leg
-                             loops ride on the thighs
-    Elbow_L/_R               where the figure's elbows point (IK pole)
-  Grip_L/_R                  where the figure's wrists go (palm centre): on the toggles while steering
-  Toggle_L/_R                the steering toggles and the bottom of the brake lines
+  RiserFront_L/_R, RiserRear_L/_R   from the rings on the harness's shoulders up to the lines. The game puts
+                             their feet on the rings of the harness it drew
+  Toggle_L/_R                the hand loops: the middle of the bar a hand holds. The game puts them in the hands
+  Drogue                     the pilot chute (the game puts it in the hand that throws it)
   Canopy                     the canopy's pivot (mid chord, mid thickness, at the centre)
     Cell_0 .. Cell_8         one per cell, left (0) to right (8): breathing, crumpling, flattening
     Brake_L/_R               turn the trailing edge down on each side
 Every vertex follows at most four bones, with weights computed here from where it sits. A line is a
 thin tube whose two ends follow exactly what they are tied to (the canopy at that point, a cascade
-junction, a riser, a toggle), so lines stay connected in every pose.
+junction, a riser, a hand loop), so lines stay connected in every pose.
 
 Clips (in place: Root never moves; travel and descent belong to the game), sampled at 15 keys a second:
-  Deploy        1.8 s once   packed, bag out, line stretch, spread, inflation, settles into Glide_Idle
+  Deploy        1.8 s once   packed, the pilot chute up, bag out, line stretch, spread, inflation, settles into Glide_Idle
   Glide_Idle    3.0 s loop   breathing cells, a little surge and sway; last key = first key
-  Glide_Left    3.0 s loop   Glide_Idle with the left toggle pulled, canopy banked and turning left
+  Glide_Left    3.0 s loop   Glide_Idle with the left tail pulled down, canopy banked and turning left
   Glide_Right   3.0 s loop   the mirror
-  Flare         0.8 s once   both toggles down, canopy pitched up, legs ready to land
-  Land_Collapse 2.4 s once   touchdown, canopy falls in front and is stowed into the pack
+  Flare         0.8 s once   the whole tail down, canopy pitched up
+  Land_Collapse 2.4 s once   let go of: the canopy falls in front and lies there, its risers dropped
 All are whole poses (not additive). The three glide clips move in step, so the game blends them by
 weight at one shared time.
 
-Output: the GLB, a manifest (node names and transforms as exported, clips, bounds, budgets, the pilot
-pose guides) and, on request, an editable .blend and the review renders.
+Output: the GLB, a manifest (node names and transforms as exported, clips, bounds, budgets) and, on
+request, an editable .blend and the review renders.
 """
 import argparse
 import copy
@@ -71,7 +68,6 @@ STEP = 2                       # a key every other frame (15 a second)
 LOOP = 3.0                     # s, the glide loops
 CLIPS = {"Deploy": 1.8, "Glide_Idle": LOOP, "Glide_Left": LOOP, "Glide_Right": LOOP, "Flare": 0.8, "Land_Collapse": 2.4}
 LOOPING = {"Glide_Idle", "Glide_Left", "Glide_Right"}
-HEIGHT = 1.8                   # the game draws its figures 1.8 m tall
 
 
 def args():
@@ -79,7 +75,6 @@ def args():
     ap = argparse.ArgumentParser(prog="blender -b -P tools/parachute/parachute.py --")
     ap.add_argument("--out", default=os.path.join(REPO, "web", "public", "models", "parachute.glb"))
     ap.add_argument("--manifest", default=os.path.join(REPO, "docs", "parachute", "manifest.json"))
-    ap.add_argument("--avatar", default=os.path.join(REPO, "tools", "assets", "swat.glb"))
     ap.add_argument("--blend", default="")
     ap.add_argument("--renders", default="")
     ap.add_argument("--variants", default="")
@@ -164,195 +159,12 @@ CREAM, CREAM_UNDER = rgb("#efe6d3"), rgb("#e9dfcb")
 SLATE, SLATE_UNDER = rgb("#5a6b7c"), rgb("#4d5d6d")
 WHITE = (1.0, 1.0, 1.0)
 MOUTH = rgb("#6a6057")
-LINE_UP, LINE_LOW, LINE_BRAKE = rgb("#bdb6aa"), rgb("#8d8880"), rgb("#c9a04a")
+LINE_UP, LINE_LOW, LINE_BRAKE = rgb("#b9b3a8"), rgb("#8d8880"), rgb("#b59a5c")
 WEB, WEB_LIGHT, METAL = rgb("#2b2f35"), rgb("#3c424a"), rgb("#a7abb0")
-PACK, PACK_DARK = rgb("#4a5662"), rgb("#38424c")
 ACCENT_DEFAULT = "#e0733a"    # shown until the game sets the player's colour
 FABRIC, ACCENT, GEAR = 0, 1, 2     # Parachute_Canopy, Parachute_Accent, Parachute_Gear
 GLOW = 0.28                        # the canopy's faint emissive: light through the fabric, so the shaded
                                    # underside still reads (glTF emissiveFactor = colour x GLOW)
-
-
-# ======== The figure: tools/assets/swat.glb, scaled to 1.8 m and turned to face +Y (the GLB's -Z).
-def game_scale(path):
-    """The scale and lift net/swat.ts gives the figure: 1.8 m over the height of its skinned meshes as three.js
-    loads them (Box3.setFromObject skins them in the pose of the file's nodes, which isn't the bind pose:
-    1.82 m there against 1.85 m in the bind pose). Done here the same way: joint transforms, inverse bind
-    matrices, four weights."""
-    data = open(path, "rb").read()
-    jl = struct.unpack("<I", data[12:16])[0]
-    j = json.loads(data[20:20 + jl])
-    blob_ = data[20 + jl + 8:]
-    comps = {5126: np.float32, 5123: np.uint16, 5121: np.uint8, 5125: np.uint32}
-    ncomp = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
-
-    def acc(i):
-        a = j["accessors"][i]
-        bv = j["bufferViews"][a["bufferView"]]
-        dt, n = comps[a["componentType"]], ncomp[a["type"]]
-        item = np.dtype(dt).itemsize * n
-        stride = bv.get("byteStride", item)
-        base = np.frombuffer(blob_, np.uint8, (a["count"] - 1) * stride + item, bv.get("byteOffset", 0) + a.get("byteOffset", 0))
-        rows = np.lib.stride_tricks.as_strided(base, (a["count"], item), (stride, 1))
-        arr = np.frombuffer(rows.tobytes(), dt).reshape(a["count"], n)
-        return arr / np.iinfo(dt).max if a.get("normalized") else arr
-    nodes = j["nodes"]
-    parent = {c: i for i, n in enumerate(nodes) for c in n.get("children", [])}
-
-    def local(n):
-        M = np.eye(4)
-        M[:3, :3] = np.array(Quaternion((n.get("rotation", [0, 0, 0, 1])[3], *n.get("rotation", [0, 0, 0, 1])[:3])).to_matrix()) * np.array(n.get("scale", [1, 1, 1]))
-        M[:3, 3] = n.get("translation", [0, 0, 0])
-        return M
-
-    def world(i):
-        M = local(nodes[i])
-        while i in parent:
-            i = parent[i]
-            M = local(nodes[i]) @ M
-        return M
-    ys = []
-    for i, n in enumerate(nodes):
-        if "skin" not in n:
-            continue
-        sk = j["skins"][n["skin"]]
-        ibm = acc(sk["inverseBindMatrices"]).reshape(-1, 4, 4).transpose(0, 2, 1)
-        S = np.array([world(jt) @ ibm[k] for k, jt in enumerate(sk["joints"])])   # glTF ignores the mesh node's own transform
-        for pr in j["meshes"][n["mesh"]]["primitives"]:
-            P = acc(pr["attributes"]["POSITION"]).astype(np.float64)
-            Jt = acc(pr["attributes"]["JOINTS_0"]).astype(int)
-            Wt = acc(pr["attributes"]["WEIGHTS_0"]).astype(np.float64)
-            Ph = np.c_[P, np.ones(len(P))]
-            out = np.zeros((len(P), 4))
-            for k in range(4):
-                out += Wt[:, k:k + 1] * np.einsum("nij,nj->ni", S[Jt[:, k]], Ph)
-            ys.append(out[:, 1])
-    y = np.concatenate(ys)
-    scale = HEIGHT / float(y.max() - y.min())
-    return scale, -float(y.min()) * scale
-
-
-def import_avatar(path):
-    """Import swat.glb under an 'Avatar' empty (scaled to the game's 1.8 m, facing +Y) in its rest pose.
-    Returns (empty, armature, meshes, new objects)."""
-    before = set(bpy.data.objects)
-    acts = set(bpy.data.actions)
-    bpy.ops.import_scene.gltf(filepath=path)
-    new = [o for o in bpy.data.objects if o not in before]
-    arm = next(o for o in new if o.type == "ARMATURE")
-    for o in [o for o in new if o.type == "MESH" and o.parent != arm]:   # the importer's bone shape
-        new.remove(o)
-        bpy.data.objects.remove(o)
-    meshes = [o for o in new if o.type == "MESH"]
-    if arm.animation_data:
-        arm.animation_data.action = None
-    for a in set(bpy.data.actions) - acts:
-        bpy.data.actions.remove(a)
-    for pb in arm.pose.bones:
-        pb.matrix_basis = Matrix.Identity(4)
-    top = [o for o in new if o.parent is None]
-    av = bpy.data.objects.new("Avatar", None)
-    bpy.context.scene.collection.objects.link(av)
-    for o in top:
-        o.parent = av
-    bpy.context.view_layer.update()
-    s, lift = game_scale(path)
-    av.scale = (s, s, s)
-    av.location.z = lift
-    av.rotation_euler = (0, 0, math.pi)
-    bpy.context.view_layer.update()
-    return av, arm, meshes, new + [av]
-
-
-def avatar_verts(meshes):
-    dg = bpy.context.evaluated_depsgraph_get()
-    out = []
-    for o in meshes:
-        e = o.evaluated_get(dg)
-        me = e.to_mesh()
-        m = np.array(e.matrix_world)
-        c = np.zeros(len(me.vertices) * 3)
-        me.vertices.foreach_get("co", c)
-        c = c.reshape(-1, 3)
-        out.append(c @ m[:3, :3].T + m[:3, 3])
-        e.to_mesh_clear()
-    return np.concatenate(out)
-
-
-def bone_world(arm, name):
-    return arm.matrix_world @ arm.data.bones[name].head_local
-
-
-def measure(path):
-    """The figure's joints and surface (rest pose, metres, this file's axes)."""
-    av, arm, meshes, objs = import_avatar(path)
-    arm.data.pose_position = "REST"
-    bpy.context.view_layer.update()
-    V = avatar_verts(meshes)
-    J = {}
-    for key, bone in (("pelvis", "Body"), ("chest", "Chest"), ("neck", "Neck"), ("head", "Head")):
-        J[key] = bone_world(arm, bone)
-    for s in "LR":
-        for key, bone in (("hip", "UpperLeg"), ("knee", "LowerLeg"), ("foot", "Foot"), ("shoulder", "UpperArm"),
-                          ("elbow", "LowerArm"), ("wrist", "Wrist")):
-            J[f"{key}_{s}"] = bone_world(arm, f"{bone}.{s}")
-        # The lower leg ends at the foot bone's head (LowerLeg.X_end in the GLB; Blender's importer puts its
-        # own LowerLeg.X_end empties near the knee, so they aren't used).
-        J[f"ankle_{s}"] = bone_world(arm, f"Foot.{s}")
-    J["top"] = Vector((0, 0, float(V[:, 2].max())))
-    arm.data.pose_position = "POSE"
-    scale = av.scale[0]
-    for o in objs:
-        bpy.data.objects.remove(o)
-    for coll in (bpy.data.meshes, bpy.data.armatures, bpy.data.materials, bpy.data.images):
-        for d in list(coll):
-            if d.users == 0:
-                coll.remove(d)
-    return V, J, scale
-
-
-V_AV, J, AV_SCALE = measure(ARGS.avatar)
-for s, sx in (("L", -1), ("R", 1)):   # the figure's left is -X here
-    assert J[f"shoulder_{s}"].x * sx > 0, "the figure should face +Y with its left at -X"
-
-
-def band(z, half=0.018, sel=None):
-    b = V_AV[np.abs(V_AV[:, 2] - z) < half]
-    return b if sel is None else b[sel(b)]
-
-
-def surf(x, z, front=True, dx=0.025, dz=0.025):
-    """The figure's front (max y) or back (min y) at (x, z)."""
-    b = V_AV[(np.abs(V_AV[:, 0] - x) < dx) & (np.abs(V_AV[:, 2] - z) < dz)]
-    return float(b[:, 1].max() if front else b[:, 1].min())
-
-
-def top_at(x, y, d=0.025):
-    b = V_AV[(np.abs(V_AV[:, 0] - x) < d) & (np.abs(V_AV[:, 1] - y) < d)]
-    return float(b[:, 2].max())
-
-
-def outline(z, n, pad, sel=None, half=0.018):
-    """A closed outline round the figure's section at height z: the farthest point in each of n directions
-    from the section's centre, smoothed, padded. Returns (centre, [points])."""
-    b = band(z, half, sel)
-    c = (b[:, :2].max(0) + b[:, :2].min(0)) / 2
-    d = b[:, :2] - c
-    ang = np.arctan2(d[:, 1], d[:, 0])
-    r = np.hypot(d[:, 0], d[:, 1])
-    bins = ((ang + math.pi) / (2 * math.pi) * n).astype(int) % n
-    R = np.zeros(n)
-    for k in range(n):
-        m = r[bins == k]
-        R[k] = m.max() if len(m) else np.nan
-    ok = ~np.isnan(R)
-    R = np.interp(np.arange(n), np.arange(n)[ok], R[ok], period=n)
-    R = np.maximum(R, (np.roll(R, 1) + np.roll(R, -1)) / 2)   # no dents between bins
-    pts = []
-    for k in range(n):
-        a = -math.pi + (k + 0.5) * 2 * math.pi / n
-        pts.append(Vector((c[0] + (R[k] + pad) * math.cos(a), c[1] + (R[k] + pad) * math.sin(a), z)))
-    return Vector((c[0], c[1], z)), pts
 
 
 # ======== The canopy's shape (this file's axes, rest = steady glide).
@@ -447,19 +259,13 @@ def canopy_point(s, c, where="lower"):
     return place(local(s, c, where))
 
 
-# ======== The harness's places, from the figure.
-PELVIS = J["pelvis"]
+# ======== Where a body hangs under it: the rings on the harness's shoulders, as the game's figures wear them (its own
+# harness has them within 4 cm of this; the game puts the risers' feet on them), and the head, to keep the lines off it.
 SIDES = (("L", -1), ("R", 1))
-CARAB = {}
-for s, sx in SIDES:
-    x = sx * 0.135
-    CARAB[s] = Vector((x, surf(x, 1.36) + 0.026, 1.36))
-WAIST_Z, THIGH_Z, CHEST_Z = 1.00, 0.80, 1.25
-BACK_Y = min(surf(x, z, False) for x in (-0.12, 0, 0.12) for z in (1.05, 1.2, 1.35))
-PACK_R = Vector((0.165, 0.082, 0.235))
-PACK_C = Vector((0.0, BACK_Y - 0.006 - PACK_R.y, 1.20))
-H_PILOT = Vector((0.0, (CARAB["L"].y + PELVIS.y) / 2, 1.38))     # the pilot swings round the connector links
-RISER_LEN = 0.48
+RING = {s: Vector((sx * 0.112, 0.16, 1.36)) for s, sx in SIDES}
+HEAD_AT, HEAD_R = Vector((0, 0.05, 1.66)), 0.14
+PACKED = Vector((0.0, -0.22, 1.16))       # the pack on the back
+RISER_LEN = 0.50
 ROWS = {"A": (0.10, "Front"), "B": (0.36, "Front"), "C": (0.64, "Rear")}
 RIBS = [-HALF + 4 * CW, -HALF + 2 * CW, -HALF]        # the left side's line ribs; mirrored on the right
 TE_RIBS = [-HALF + 3 * CW, -HALF + 2 * CW, -HALF + CW, -HALF]
@@ -473,26 +279,26 @@ def riser_tip(side, sx, kind):
     rows = [r for r, (c, k) in ROWS.items() if k == kind]
     tops = [canopy_point(side_s(rb, sx), ROWS[r][0]) for r in rows for rb in RIBS]
     ctr = sum(tops, Vector()) / len(tops)
-    d = (ctr - CARAB[side]).normalized()
-    return CARAB[side] + d * RISER_LEN + Vector((0, 0.03 if kind == "Front" else -0.03, 0))
+    d = (ctr - RING[side]).normalized()
+    return RING[side] + d * RISER_LEN + Vector((0, 0.03 if kind == "Front" else -0.03, 0))
 
 
 TIP = {(s, k): riser_tip(s, sx, k) for s, sx in SIDES for k in ("Front", "Rear")}
-TOGGLE_AT = 0.35
-TOGGLE = {s: CARAB[s].lerp(TIP[(s, "Rear")], TOGGLE_AT) + Vector((sx * 0.09, 0.11, -0.03)) for s, sx in SIDES}
+GUIDE_AT = 0.76                           # the brake line's ring on the rear riser, this far up it
+GUIDE = {s: RING[s].lerp(TIP[(s, "Rear")], GUIDE_AT) + Vector((0, -0.012, 0)) for s, _ in SIDES}
+LOOP_UP = 0.085                           # a hand loop: from the bar the hand holds up to where the line is tied
+TOGGLE = {s: GUIDE[s] + (RING[s] - TIP[(s, "Rear")]).normalized() * (LOOP_UP + 0.012) + Vector((0, -0.012, 0)) for s, _ in SIDES}   # stowed under the ring
 H_CANOPY = Vector((0.0, (TIP[("L", "Front")].y + TIP[("L", "Rear")].y) / 2, (TIP[("L", "Front")].z + TIP[("L", "Rear")].z) / 2))
 
 # Bones: (name, parent, head). Parents come first.
-BONES = [("Root", None, Vector()), ("Pilot", "Root", PELVIS.copy()), ("Pack", "Pilot", PACK_C.copy())]
+BONES = [("Root", None, Vector())]
 for s, sx in SIDES:
-    BONES += [(f"RiserFront_{s}", "Pilot", CARAB[s]), (f"RiserRear_{s}", "Pilot", CARAB[s])]
+    BONES += [(f"RiserFront_{s}", "Root", RING[s]), (f"RiserRear_{s}", "Root", RING[s])]
 for s, sx in SIDES:
-    BONES += [(f"Thigh_{s}", "Pilot", J[f"hip_{s}"]), (f"Shin_{s}", f"Thigh_{s}", J[f"knee_{s}"]),
-              (f"Foot_{s}", f"Shin_{s}", J[f"ankle_{s}"])]
-for s, sx in SIDES:
-    BONES += [(f"Elbow_{s}", "Pilot", J[f"shoulder_{s}"] + Vector((sx * 0.34, -0.14, -0.20)))]
-for s, sx in SIDES:
-    BONES += [(f"Toggle_{s}", "Root", TOGGLE[s]), (f"Grip_{s}", "Root", TOGGLE[s].copy())]
+    BONES += [(f"Toggle_{s}", "Root", TOGGLE[s])]
+DROGUE_R = 0.33
+DROGUE = canopy_point(0.0, 1.0, "upper") + Vector((0, -0.42, 0.10))    # trailing behind the canopy
+BONES += [("Drogue", "Root", DROGUE.copy())]
 BONES += [("Canopy", "Root", CANOPY_HEAD.copy())]
 BONES += [(f"Cell_{i}", "Canopy", place(Vector((CELL_S[i], 0, 0)))) for i in range(CELLS)]
 BRAKE_S = 1.85
@@ -673,10 +479,14 @@ def build_canopy(G, lod, variant):
         G.face(ids[j], ACCENT if cell in accent else FABRIC, col, outward=tangent(ss[j]) * sx)
 
 
+LOOP_DIR = {s: (TIP[(s, "Rear")] - RING[s]).normalized() for s, _ in SIDES}
+
+
 def line_set(lod):
     """The lines as (a, b, weights at a, weights at b, radius, colour), in the rest pose."""
     out = []
     for s, sx in SIDES:
+        tied, rear = TOGGLE[s] + LOOP_DIR[s] * LOOP_UP, {f"RiserRear_{s}": 1.0}
         if lod == 0:
             for r, (c, kind) in ROWS.items():
                 tip = TIP[(s, kind)]
@@ -685,23 +495,28 @@ def line_set(lod):
                 jn = tip.lerp(ctr, 0.62)
                 smid = sum(RIBS_ALL[s]) / len(RIBS_ALL[s])
                 wj = bundle([{f"Riser{kind}_{s}": 1.0}, canopy_w(smid, c)], [0.38, 0.62])
-                out.append((tip, jn, {f"Riser{kind}_{s}": 1.0}, wj, 0.0065, LINE_LOW))
+                out.append((tip, jn, {f"Riser{kind}_{s}": 1.0}, wj, 0.0052, LINE_LOW))
                 for p, w in tops:
-                    out.append((jn, p, wj, w, 0.0075, LINE_UP))
+                    out.append((jn, p, wj, w, 0.0055, LINE_UP))
             tes = [(canopy_point(side_s(rb, sx), 0.99), canopy_w(side_s(rb, sx), 0.99)) for rb in TE_RIBS]
             ctr = sum((p for p, _ in tes), Vector()) / len(tes)
-            jn = TOGGLE[s].lerp(ctr, 0.70)
+            jn = GUIDE[s].lerp(ctr, 0.70)
             smid = side_s(sum(TE_RIBS) / len(TE_RIBS), sx)
-            wj = bundle([{f"Toggle_{s}": 1.0}, canopy_w(smid, 0.99)], [0.30, 0.70])
-            out.append((TOGGLE[s], jn, {f"Toggle_{s}": 1.0}, wj, 0.0075, LINE_BRAKE))
+            wj = bundle([rear, canopy_w(smid, 0.99)], [0.30, 0.70])
+            # From the hand loop up through the ring on the riser, and on to the tail.
+            out.append((tied, GUIDE[s], {f"Toggle_{s}": 1.0}, rear, 0.0055, LINE_BRAKE))
+            out.append((GUIDE[s], jn, rear, wj, 0.0055, LINE_BRAKE))
             for p, w in tes:
-                out.append((jn, p, wj, w, 0.0065, LINE_BRAKE))
+                out.append((jn, p, wj, w, 0.005, LINE_BRAKE))
         else:
             for rs, c, kind in ((side_s(-HALF + 2 * CW, sx), 0.12, "Front"), (side_s(-HALF + 0.5 * CW, sx), 0.25, "Front"),
                                 (side_s(-HALF + 2 * CW, sx), 0.64, "Rear")):
                 out.append((TIP[(s, kind)], canopy_point(rs, c), {f"Riser{kind}_{s}": 1.0}, canopy_w(rs, c), 0.016, LINE_LOW))
             rs = side_s(-HALF + 1.5 * CW, sx)
-            out.append((TOGGLE[s], canopy_point(rs, 0.99), {f"Toggle_{s}": 1.0}, canopy_w(rs, 0.99), 0.014, LINE_BRAKE))
+            out.append((tied, GUIDE[s], {f"Toggle_{s}": 1.0}, rear, 0.014, LINE_BRAKE))
+            out.append((GUIDE[s], canopy_point(rs, 0.99), rear, canopy_w(rs, 0.99), 0.014, LINE_BRAKE))
+    # The pilot chute's, from the top of the canopy.
+    out.append((canopy_point(0.0, 0.5, "upper"), DROGUE - Vector((0, 0, 0.06)), canopy_w(0.0, 0.5), {"Drogue": 1.0}, 0.007 if lod == 0 else 0.014, LINE_LOW))
     return out
 
 
@@ -710,83 +525,56 @@ def build_lines(G, lod):
         tube(G, a, b, r, 6 if lod == 0 else 3, wa, wb, col)
 
 
-def torso_normal(p):
-    """Away from the body's axis at p's height (up over the shoulders)."""
-    yc = (surf(0.0, min(p.z, 1.40)) + surf(0.0, min(p.z, 1.40), False)) / 2
-    a = Vector((0, yc, min(p.z, 1.34)))
-    return (p - a).normalized()
-
-
-def build_harness(G, lod):
-    pw = {"Pilot": 1.0}
-    nseg = 28 if lod == 0 else 12
-    # The waist belt and the leg loops, fitted round the figure.
-    _, belt = outline(WAIST_Z, nseg, 0.008)
-    ctr = Vector((0, sum(p.y for p in belt) / len(belt), WAIST_Z))
-    strap(G, belt, [(p - ctr) for p in belt], 0.05, 0.010, [pw] * len(belt), WEB, closed=True)
-    for s, sx in SIDES:
-        c, loop = outline(THIGH_Z, 20 if lod == 0 else 8, 0.007, sel=lambda b: b[:, 0] * sx > 0.03)
-        tw = {f"Thigh_{s}": 1.0}
-        strap(G, loop, [(p - c) for p in loop], 0.04, 0.010, [tw] * len(loop), WEB, closed=True)
-        if lod == 0:
-            # From the leg loop's front up to the belt: follows the thigh below, the pelvis above.
-            a = max(loop, key=lambda p: p.y * 0.8 + p.x * sx * 0.6)
-            b = Vector((sx * 0.13, surf(sx * 0.13, WAIST_Z) + 0.012, WAIST_Z - 0.02))
-            path = [a.lerp(b, k / 4) for k in range(5)]
-            for p in path[1:-1]:
-                p.y = max(p.y, surf(p.x, p.z) + 0.012)
-            strap(G, path, [Vector((sx * 0.3, 1, 0))] * 5, 0.038, 0.008,
-                  [bundle([tw, pw], [1 - k / 4, k / 4]) for k in range(5)], WEB_LIGHT)
-    # The main lift webs: from the belt up the chest, past the connector links, over the shoulders
-    # into the top of the pack.
-    for s, sx in SIDES:
-        path = []
-        zs = [1.0, 1.1, 1.2, 1.28, 1.36, 1.43] if lod == 0 else [1.0, 1.2, 1.36, 1.43]
-        for z in zs:
-            x = sx * lerp(0.085, 0.135, (z - 1.0) / 0.43)
-            path.append(Vector((x, surf(x, z) + 0.009, z)))
-        x = sx * 0.135
-        yf, yb = surf(x, 1.43), surf(x, 1.43, False)
-        for k in ((1, 2, 3) if lod == 0 else (2,)):
-            y = lerp(yf, yb, k / 4)
-            path.append(Vector((x, y, top_at(x, y) + 0.009)))
-        for z in ((1.43, 1.38, 1.33) if lod == 0 else (1.40,)):
-            path.append(Vector((x, surf(x, z, False) - 0.009, z)))
-        strap(G, path, [torso_normal(p) for p in path], 0.044, 0.009, [pw] * len(path), WEB)
-        if lod == 0:
-            ring = [CARAB[s] + Vector((0.02 * math.cos(a), 0.004 * math.sin(a), 0.026 * math.sin(a) + 0.01))
-                    for a in [2 * math.pi * k / 10 for k in range(10)]]
-            strap(G, ring, [Vector((sx, 0, 0))] * 10, 0.008, 0.008, [pw] * 10, METAL, closed=True)
-    if lod == 0:
-        # The chest strap and its buckle.
-        path = [Vector((x, surf(x, CHEST_Z) + 0.016, CHEST_Z)) for x in np.linspace(-0.105, 0.105, 7)]
-        strap(G, path, [Vector((0, 1, 0))] * 7, 0.028, 0.007, [pw] * 7, WEB_LIGHT)
-        blob(G, Vector((0, surf(0, CHEST_Z) + 0.026, CHEST_Z)), Vector((0.03, 0.009, 0.02)), 0.3, 10, 4, pw, METAL)
-    # The pack: a soft box with a flap in the player's colour and a small handle.
-    kw = {"Pack": 1.0}
-    blob(G, PACK_C, PACK_R, 0.32, 20 if lod == 0 else 10, 12 if lod == 0 else 6, kw, PACK)
-    blob(G, PACK_C + Vector((0, -PACK_R.y + 0.004, 0.075)), Vector((0.148, 0.022, 0.13)), 0.25,
-         14 if lod == 0 else 6, 6 if lod == 0 else 3, kw, WHITE, ACCENT)
-    if lod == 0:
-        blob(G, PACK_C + Vector((0.11, -PACK_R.y + 0.01, -0.19)), Vector((0.022, 0.012, 0.022)), 0.6, 8, 4, kw, PACK_DARK)
-
-
 def build_risers(G, lod):
     for s, sx in SIDES:
         kinds = ("Front", "Rear") if lod == 0 else ("Rear",)
         for kind in kinds:
             tip = TIP[(s, kind)] if lod == 0 else TIP[(s, "Front")].lerp(TIP[(s, "Rear")], 0.5)
             bw = {f"Riser{kind}_{s}": 1.0}
-            path = [CARAB[s].lerp(tip, k / 4) for k in range(5)]
+            n = 5 if lod == 0 else 2
+            path = [RING[s].lerp(tip, k / (n - 1)) for k in range(n)]
             nrm = Vector((0, 1, 0)) if kind == "Front" else Vector((0, -1, 0))
-            strap(G, path, [nrm] * 5, 0.040 if lod == 0 else 0.06, 0.007, [bw] * 5, WEB)
+            strap(G, path, [nrm] * n, 0.034 if lod == 0 else 0.06, 0.006, [bw] * n, WEB)
             if lod == 0:
-                blob(G, tip, Vector((0.013, 0.009, 0.016)), 0.3, 8, 4, bw, METAL)
+                # The link the lines are tied to, and on the rear one the brake line's ring on its patch.
+                blob(G, tip, Vector((0.011, 0.007, 0.014)), 0.3, 8, 4, bw, METAL)
                 if kind == "Rear":
-                    blob(G, CARAB[s].lerp(tip, 0.70), Vector((0.026, 0.012, 0.02)), 0.4, 8, 4, bw, WEB_LIGHT)
-        # The toggle: a handle in the player's colour.
+                    blob(G, RING[s].lerp(tip, GUIDE_AT), Vector((0.019, 0.008, 0.026)), 0.4, 8, 4, bw, WEB_LIGHT)
+                    ring = [GUIDE[s] + Vector((0.011 * math.cos(a), -0.002, 0.011 * math.sin(a))) for a in [2 * math.pi * k / 8 for k in range(8)]]
+                    strap(G, ring, [Vector((0, -1, 0))] * 8, 0.004, 0.004, [bw] * 8, METAL, closed=True)
+        # The hand loop, in the player's colour: a padded bar, and its two sides up to where the line is tied.
         tw = {f"Toggle_{s}": 1.0}
-        blob(G, TOGGLE[s], Vector((0.017, 0.015, 0.046)), 0.45, 10 if lod == 0 else 6, 6 if lod == 0 else 4, tw, WHITE, ACCENT)
+        up = LOOP_DIR[s]
+        side = (Vector((1, 0, 0)) - up * up.x).normalized()
+        back = side.cross(up)
+        if lod == 0:
+            path = [up * LOOP_UP, up * 0.062 + side * 0.020, up * 0.024 + side * 0.044, side * 0.046 + up * 0.004, up * -0.006 + side * 0.026,
+                    up * -0.007, up * -0.006 - side * 0.026, side * -0.046 + up * 0.004, up * 0.024 - side * 0.044, up * 0.062 - side * 0.020]
+            mid = up * 0.03
+            strap(G, [TOGGLE[s] + p for p in path], [(p - mid) for p in path], 0.022, 0.005, [tw] * len(path), WHITE, ACCENT, closed=True)
+        else:
+            strap(G, [TOGGLE[s] - side * 0.045, TOGGLE[s] + side * 0.045], [back, back], 0.03, 0.02, [tw] * 2, WHITE, ACCENT)
+
+
+def build_drogue(G, lod):
+    """The pilot chute: a little round canopy, open downwards, with its handle on top."""
+    w = {"Drogue": 1.0}
+    nu, nv = (12, 4) if lod == 0 else (6, 2)
+    rows = []
+    for j in range(nv + 1):
+        a = math.radians(6 + 92 * j / nv)
+        gore = [1 - 0.05 * (1 if i % 2 else 0) * math.sin(a) for i in range(nu)]
+        rows.append([DROGUE + Vector((DROGUE_R * math.sin(a) * gore[i] * math.cos(2 * math.pi * i / nu), DROGUE_R * math.sin(a) * gore[i] * math.sin(2 * math.pi * i / nu),
+                                      DROGUE_R * 0.72 * math.cos(a))) for i in range(nu)])
+    # Both sides of the cloth, a little apart.
+    for lift, sgn in ((0.004, 1), (0.0, -1)):
+        shell = [[p + Vector((0, 0, lift)) for p in r] for r in rows]
+        G.grid(shell, [[w] * nu for _ in shell], lambda i, j: (FABRIC, CREAM if sgn > 0 else CREAM_UNDER),
+               lambda i, j, sgn=sgn: DROGUE if sgn > 0 else (rows[j][i] + (rows[j][i] - DROGUE)), closed_u=True)
+    blob(G, DROGUE + Vector((0, 0, DROGUE_R * 0.72 + 0.012)), Vector((0.045, 0.045, 0.016)), 0.7, 8, 4 if lod == 0 else 3, w, WHITE, ACCENT)
+    if lod == 0:
+        for i in range(0, nu, 3):
+            tube(G, rows[-1][i], DROGUE - Vector((0, 0, 0.06)), 0.004, 3, w, w, LINE_LOW)
 
 
 def build(lod, variant):
@@ -794,7 +582,7 @@ def build(lod, variant):
     build_canopy(G, lod, variant)
     build_lines(G, lod)
     build_risers(G, lod)
-    build_harness(G, lod)
+    build_drogue(G, lod)
     return G
 
 
@@ -851,23 +639,15 @@ ATTACH = attach(ROWS)
 CR_A = [random.Random(7 + i).uniform(-1, 1) for i in range(CELLS)]
 CR_B = [random.Random(31 + i).uniform(-1, 1) for i in range(CELLS)]
 CR_C = [random.Random(57 + i).uniform(0.4, 1.0) for i in range(CELLS)]
-FREE = {
-    "fall": {"L": Vector((-0.50, 0.03, 1.52)), "R": Vector((0.50, 0.03, 1.52))},
-    "down": {"L": Vector((-0.205, 0.075, 1.035)), "R": Vector((0.205, 0.075, 1.035))},
-}
 
 
 def base():
     """The steady glide, before any motion."""
     return {
-        "p_pos": PELVIS.copy(), "p_rot": Quaternion(),
-        "hip": {"L": 0.88, "R": 0.88}, "abd": {"L": 0.06, "R": 0.06}, "knee": {"L": 1.05, "R": 1.05},
-        "ankle": {"L": -0.30, "R": -0.30}, "pack": 1.0,
         "c_pos": CANOPY_HEAD.copy(), "c_rot": Quaternion(), "c_scale": Vector((1, 1, 1)),
         "tw": [0.0] * CELLS, "thick": [1.0] * CELLS, "crumple": 0.0, "flat": 0.0,
-        "brake": {"L": 0.05, "R": 0.05}, "riser": 1.0,
-        "pull": {"L": 0.0, "R": 0.0}, "hold": {"L": 1.0, "R": 1.0},
-        "free": {"L": FREE["down"]["L"].copy(), "R": FREE["down"]["R"].copy()},
+        "brake": {"L": 0.05, "R": 0.05}, "riser": 1.0, "dropped": 0.0,
+        "d_pos": DROGUE - CANOPY_HEAD, "d_rot": qx(1.15), "d_scale": Vector((0.42, 0.42, 0.55)), "d_free": 0.0,
     }
 
 
@@ -879,12 +659,6 @@ def swing(p, kp, kr, pivot, q):
 def solve(p, ground=False):
     """Bone poses (loc, rot, scale in each bone's rest frame) and their world matrices for a pose p."""
     B = {}
-    B["Pilot"] = (p["p_pos"] - HEAD["Pilot"], p["p_rot"].copy(), Vector((1, 1, 1)))
-    for s, sx in SIDES:
-        B[f"Thigh_{s}"] = (Vector(), qx(p["hip"][s]) @ qy(sx * p["abd"][s]), Vector((1, 1, 1)))
-        B[f"Shin_{s}"] = (Vector(), qx(-p["knee"][s]), Vector((1, 1, 1)))
-        B[f"Foot_{s}"] = (Vector(), qx(p["ankle"][s]), Vector((1, 1, 1)))
-    B["Pack"] = (Vector(), Quaternion(), Vector((p["pack"],) * 3))
     B["Canopy"] = (p["c_pos"] - HEAD["Canopy"], p["c_rot"].copy(), p["c_scale"].copy())
     k = p["crumple"]
     for i in range(CELLS):
@@ -903,73 +677,50 @@ def solve(p, ground=False):
                 B["Canopy"] = (loc + Vector((0, 0, 0.03 - low)), q, sc)
     W = fk(B)
     S = skin_mats(W)
-    # Risers point at the middle of their lines.
+    # The risers stand on the harness's rings and point at the middle of their lines; let go of, they drop to the ground.
+    fall = p["dropped"]
     for s, sx in SIDES:
         for kind in ("Front", "Rear"):
             P, M = ATTACH[(s, kind)]
             target = Vector(skin(P, M, S).mean(0))
             n = f"Riser{kind}_{s}"
-            par = W["Pilot"] @ Matrix.Translation(HEAD[n] - HEAD["Pilot"])
-            here = par.translation
-            rest_dir = (TIP[(s, kind)] - CARAB[s]).normalized()
-            R = rest_dir.rotation_difference((target - here).normalized())
-            q = par.to_quaternion().inverted() @ R
-            B[n] = (Vector(), q, Vector((p["riser"],) * 3))
+            here = RING[s].lerp(Vector((sx * 0.22, 0.55 + (0.05 if kind == "Front" else 0), 0.05)), fall)
+            here.z = lerp(RING[s].z, 0.05, fall * fall)
+            rest_dir = (TIP[(s, kind)] - RING[s]).normalized()
+            B[n] = (here - HEAD[n], rest_dir.rotation_difference((target - here).normalized()), Vector((p["riser"],) * 3))
     W = fk(B)
-    # Toggles hang on the rear risers, pulled down by the hands; the wrists follow them or go free.
+    # The hand loops, stowed under the rings on the rear risers.
     for s, sx in SIDES:
         Sr = W[f"RiserRear_{s}"] @ Matrix.Translation(-HEAD[f"RiserRear_{s}"])
-        on = Sr @ TOGGLE[s]
-        a = p["pull"][s]
-        pos = on + Vector((0, 0.10 * a, -a)) * p["riser"]
-        B[f"Toggle_{s}"] = (pos - HEAD[f"Toggle_{s}"], Sr.to_quaternion(), Vector((p["riser"],) * 3))
-        g = p["free"][s].lerp(pos, p["hold"][s])
-        B[f"Grip_{s}"] = (g - HEAD[f"Grip_{s}"], Quaternion(), Vector((1, 1, 1)))
+        B[f"Toggle_{s}"] = (Sr @ TOGGLE[s] - HEAD[f"Toggle_{s}"], Sr.to_quaternion(), Vector((p["riser"],) * 3))
+    # The pilot chute: behind the canopy, or (d_free) where it is by itself.
+    on = p["c_pos"] + p["c_rot"] @ p["d_pos"]
+    B["Drogue"] = (on.lerp(p["d_pos"], p["d_free"]) - HEAD["Drogue"], (p["c_rot"] @ p["d_rot"]).slerp(p["d_rot"], p["d_free"]), p["d_scale"].copy())
     return B, fk(B)
-
-
-def legs_for_drop(d):
-    """Hip flex and knee bend that keep the ankles where they stand when the pelvis drops d metres."""
-    out = {}
-    for s, _ in SIDES:
-        l1 = (J[f"hip_{s}"] - J[f"knee_{s}"]).length
-        l2 = (J[f"knee_{s}"] - J[f"ankle_{s}"]).length
-        d0 = (J[f"hip_{s}"] - J[f"ankle_{s}"]).length
-        dd = max(0.5 * (l1 + l2), d0 - d)
-        a0 = math.acos((l1 * l1 + d0 * d0 - l2 * l2) / (2 * l1 * d0))
-        a1 = math.acos((l1 * l1 + dd * dd - l2 * l2) / (2 * l1 * dd))
-        k0 = math.acos((l1 * l1 + l2 * l2 - d0 * d0) / (2 * l1 * l2))
-        k1 = math.acos((l1 * l1 + l2 * l2 - dd * dd) / (2 * l1 * l2))
-        out[s] = (a1 - a0, k0 - k1)
-    return out
 
 
 # ======== The clips, as poses over time.
 def glide(t, steer=0.0):
+    """The canopy itself banks a little more than what hangs under it: the game rolls the two together."""
     p = base()
     ph = 2 * math.pi * t / LOOP
-    swing(p, "p_pos", "p_rot", H_PILOT, qy(0.16 * steer + 0.025 * math.sin(ph + 0.4)) @ qx(0.02 * math.sin(ph + 2.0)))
     for s, sx in SIDES:
         inner = max(0.0, -steer) if s == "L" else max(0.0, steer)
-        p["hip"][s] += 0.05 * math.sin(ph + 1.0 + 0.3 * sx) + 0.08 * inner
-        p["knee"][s] += 0.05 * math.sin(ph + 1.7 + 0.3 * sx) + 0.10 * inner
         p["brake"][s] += 0.015 * math.sin(3 * ph + 0.9 * sx) + 0.62 * inner
-        p["pull"][s] = 0.38 * inner + 0.006 * (1 + math.sin(ph + sx))
-    qc = qz(-0.12 * steer) @ qy(0.34 * steer + 0.015 * math.sin(ph + 1.3)) @ qx(0.02 * math.sin(ph))
+    qc = qz(-0.08 * steer) @ qy(0.13 * steer + 0.015 * math.sin(ph + 1.3)) @ qx(0.02 * math.sin(ph))
     swing(p, "c_pos", "c_rot", H_CANOPY, qc)
     p["c_pos"] += Vector((0, 0.03 * math.sin(ph + 2.2), 0.03 * math.sin(ph + 0.5)))
     p["tw"] = [0.014 * math.sin(2 * ph + 0.7 * i) for i in range(CELLS)]
     p["thick"] = [1 + 0.03 * math.sin(ph + 0.6 * i) for i in range(CELLS)]
+    p["d_pos"] = p["d_pos"] + Vector((0.04 * math.sin(ph + 0.9), 0, 0.03 * math.sin(2 * ph)))
     return p
 
 
 def flare_pose():
     p = glide(0.0)
-    swing(p, "c_pos", "c_rot", H_CANOPY, qx(0.28))
-    swing(p, "p_pos", "p_rot", H_PILOT, qx(0.12))
+    swing(p, "c_pos", "c_rot", H_CANOPY, qx(0.24))
     for s, _ in SIDES:
-        p["hip"][s], p["knee"][s], p["ankle"][s] = 0.30, 0.30, -0.12
-        p["brake"][s], p["pull"][s] = 0.95, 0.56
+        p["brake"][s] = 0.95
     p["thick"] = [1.04] * CELLS
     return p
 
@@ -981,91 +732,43 @@ def flare(t):
     return mix(a, b, min(1.06, w))
 
 
-def packed(pilot):
-    """Everything in the pack: canopy, lines, risers and toggles."""
-    p = pilot
-    p["c_pos"], p["c_rot"], p["c_scale"] = PACK_C.copy(), Quaternion(), Vector((0.02, 0.02, 0.02))
-    p["crumple"], p["flat"], p["riser"] = 1.0, 0.0, 0.0
-    p["tw"], p["thick"] = [0.0] * CELLS, [1.0] * CELLS
-    p["brake"] = {"L": 0.3, "R": 0.3}
-    p["pull"], p["hold"] = {"L": 0.0, "R": 0.0}, {"L": 0.0, "R": 0.0}
-    return p
-
-
-def standing():
-    p = base()
-    for s, _ in SIDES:
-        p["hip"][s], p["abd"][s], p["knee"][s], p["ankle"][s] = 0.0, 0.0, 0.0, 0.0
-    return p
-
-
 def deploy(t):
-    k0 = base()
-    for s, _ in SIDES:
-        k0["hip"][s], k0["knee"][s], k0["ankle"][s], k0["abd"][s] = -0.12, 0.55, -0.35, 0.12
-        k0["free"][s] = FREE["fall"][s].copy()
-    k0 = packed(k0)
-    k1 = copy.deepcopy(k0)
-    k1["pack"] = 1.08
-    k2 = copy.deepcopy(k0)                       # the bag out behind and above, lines unstowing
-    k2.update(c_pos=Vector((0, -0.75, 4.2)), c_scale=Vector((0.10, 0.22, 0.45)), riser=1.0, crumple=1.0, pack=1.0)
-    k2["c_rot"] = qx(-0.5)
-    k3 = copy.deepcopy(k2)                       # line stretch, the canopy spreading
-    k3.update(c_pos=Vector((0, -0.42, 5.15)), c_scale=Vector((0.45, 0.75, 0.40)), crumple=0.7)
-    k3["c_rot"] = qx(0.35)
+    k0 = base()                                  # everything in the pack, the pilot chute in the hand
+    k0.update(c_pos=PACKED.copy(), c_scale=Vector((0.02, 0.02, 0.02)), crumple=1.0, riser=0.0, brake={"L": 0.3, "R": 0.3})
+    k0.update(d_pos=Vector((0.30, -0.25, 1.15)), d_rot=qx(0.5), d_scale=Vector((0.22, 0.22, 0.30)), d_free=1.0)
+    k1 = copy.deepcopy(k0)                       # thrown: it opens on the wind
+    k1.update(d_pos=Vector((0.34, -0.60, 2.35)), d_rot=qx(0.2), d_scale=Vector((0.85, 0.85, 0.9)), c_scale=Vector((0.03, 0.08, 0.10)))
+    k2 = copy.deepcopy(k1)                       # and pulls the bag off the back, the lines paying out
+    k2.update(c_pos=Vector((0.05, -0.55, 3.05)), c_rot=qx(-0.4), c_scale=Vector((0.055, 0.15, 0.62)), riser=1.0)
+    k2.update(d_pos=Vector((0.14, -0.85, 4.95)), d_rot=qx(0.1), d_scale=Vector((1.06, 1.06, 0.95)))
+    k3 = copy.deepcopy(k2)                       # the lines are out: the canopy slips from its bag
+    k3.update(c_pos=Vector((0, -0.52, 5.05)), c_rot=qx(-0.1), c_scale=Vector((0.10, 0.34, 0.80)))
+    k3.update(d_pos=Vector((0.05, -0.95, 6.95)), d_rot=qx(0.05), d_scale=Vector((1.0, 1.0, 1.0)))
+    k4 = copy.deepcopy(k3)                       # and spreads
+    k4.update(c_pos=Vector((0, -0.42, 5.20)), c_rot=qx(0.35), c_scale=Vector((0.48, 0.78, 0.45)), crumple=0.65)
+    k4.update(d_pos=Vector((0, -1.35, 6.95)), d_rot=qx(0.45), d_scale=Vector((0.9, 0.9, 0.95)))
     g = glide(0.0)
-    k4 = copy.deepcopy(g)                        # inflating: overshoot, the canopy surges ahead
-    swing(k4, "c_pos", "c_rot", H_CANOPY, qx(-0.18))
-    swing(k4, "p_pos", "p_rot", H_PILOT, qx(0.12))
-    k4.update(c_scale=Vector((1.03, 1.0, 1.08)), crumple=0.12)
-    k4["brake"], k4["hold"] = {"L": 0.3, "R": 0.3}, {"L": 0.6, "R": 0.6}
-    k4["free"] = copy.deepcopy(k0["free"])
-    k5 = copy.deepcopy(g)
-    swing(k5, "c_pos", "c_rot", H_CANOPY, qx(0.06))
-    swing(k5, "p_pos", "p_rot", H_PILOT, qx(-0.05))
-    keys = [(0.0, k0), (0.12, k1), (0.40, k2), (0.75, k3), (1.05, k4), (1.38, k5), (1.8, g)]
+    k5 = copy.deepcopy(g)                        # inflating: overshoot, the canopy surges ahead
+    swing(k5, "c_pos", "c_rot", H_CANOPY, qx(-0.18))
+    k5.update(c_scale=Vector((1.03, 1.0, 1.08)), crumple=0.12, brake={"L": 0.3, "R": 0.3})
+    k5.update(d_pos=Vector((0, -1.75, 6.35)), d_rot=qx(0.9), d_scale=Vector((0.6, 0.6, 0.75)), d_free=1.0)
+    k6 = copy.deepcopy(g)
+    swing(k6, "c_pos", "c_rot", H_CANOPY, qx(0.06))
+    keys = [(0.0, k0), (0.20, k0), (0.30, k1), (0.44, k2), (0.57, k3), (0.80, k4), (1.08, k5), (1.40, k6), (1.8, g)]
     return keyed(keys, t)
 
 
 def land(t):
+    """Let go of on the ground: it falls in front, flattens and lies there; the risers drop where they were let go."""
     f = flare_pose()
-    st = standing()
-    # The pilot: legs down and a dip on touchdown, hands up, then down.
-    drop = 0.10 * math.sin(math.pi * min(1.0, max(0.0, (t - 0.10) / 0.45)))
-    lg = legs_for_drop(drop)
-    w = smooth(t / 0.22)
-    p = mix(f, st, w)
-    p["p_pos"] = st["p_pos"] + Vector((0, 0, -drop * smooth(t / 0.12)))
-    for s, _ in SIDES:
-        p["hip"][s] = lerp(f["hip"][s], lg[s][0], w)
-        p["knee"][s] = lerp(f["knee"][s], lg[s][1], w)
-        p["ankle"][s] = lerp(f["ankle"][s], 0.0, w)
-        p["hold"][s] = 1 - smooth((t - 0.55) / 0.5)
-        p["pull"][s] = f["pull"][s] * (1 - smooth((t - 0.45) / 0.4))
-    # The canopy: falls forward, flattens and crumples on the ground in front, then is stowed over the
-    # pilot's head into the pack.
-    c0 = {"c_pos": f["c_pos"], "c_rot": f["c_rot"], "c_scale": f["c_scale"], "crumple": 0.0, "flat": 0.0,
-          "brake": f["brake"], "riser": 1.0, "pack": 1.0}
-    c1 = copy.deepcopy(c0)
-    swing(c1, "c_pos", "c_rot", H_CANOPY, qx(-1.0))
+    c1 = copy.deepcopy(f)
+    swing(c1, "c_pos", "c_rot", H_CANOPY, qx(-0.85))
     c1.update(crumple=0.35, c_scale=Vector((0.95, 1.0, 0.7)), brake={"L": 0.5, "R": 0.5})
-    c2 = {"c_pos": Vector((0, 3.0, 0.30)), "c_rot": qx(-0.18), "c_scale": Vector((0.80, 0.92, 0.18)), "crumple": 0.95,
-          "flat": 1.0, "brake": {"L": 0.2, "R": 0.2}, "riser": 1.0, "pack": 1.0}
-    c3 = copy.deepcopy(c2)
-    c4 = {"c_pos": PACK_C.copy(), "c_rot": Quaternion(), "c_scale": Vector((0.02, 0.02, 0.02)), "crumple": 1.0,
-          "flat": 0.0, "brake": {"L": 0.3, "R": 0.3}, "riser": 0.0, "pack": 1.0}
-    keys = [(0.0, c0), (0.12, c0), (0.65, c1), (1.15, c2), (1.45, c3), (2.25, c4), (2.4, c4)]
-    c = keyed(keys, t)
-    if 1.45 < t < 2.25:   # over the head on the way to the pack
-        u = (t - 1.45) / 0.8
-        c["c_pos"] += Vector((0, 0, 1.7 * math.sin(math.pi * smooth(u))))
-        c["riser"] = 1 - smooth((t - 1.75) / 0.5)
-    for k_, v in c.items():
-        p[k_] = v
-    p["free"] = copy.deepcopy(FREE["down"])
-    p["tw"], p["thick"] = [0.0] * CELLS, [1.0] * CELLS
-    if t >= 2.25:
-        p["hold"] = {"L": 0.0, "R": 0.0}
+    c2 = copy.deepcopy(f)
+    c2.update(c_pos=Vector((0, 3.1, 0.30)), c_rot=qx(-0.18), c_scale=Vector((0.80, 0.92, 0.16)), crumple=0.95, flat=1.0,
+              brake={"L": 0.2, "R": 0.2}, d_pos=Vector((0.3, -1.5, 0.0)), d_scale=Vector((0.6, 0.6, 0.15)))
+    p = keyed([(0.0, f), (0.12, f), (0.72, c1), (1.25, c2), (2.4, c2)], t)
+    p["dropped"] = min(1.0, max(0.0, (t - 0.22) / 0.5))
     return p
 
 
@@ -1080,7 +783,7 @@ CLIP_FN = {
 
 
 def pose_at(clip, t):
-    return solve(CLIP_FN[clip](t), ground=(clip == "Land_Collapse" and 0.5 < t < 1.9))
+    return solve(CLIP_FN[clip](t), ground=(clip == "Land_Collapse" and t > 0.5))
 
 
 # ======== Blender objects.
@@ -1209,7 +912,6 @@ def bake(rig):
     co = np.array([list(c) for c in G.co])
     M = wmat(G.w)
     line_idx = np.array(sorted(LINE_VERTS))
-    head_c = J["head"] + Vector((0, 0.02, 0.05))
     for clip, secs in CLIPS.items():
         act = bpy.data.actions.new(clip)
         rig.animation_data.action = act
@@ -1217,7 +919,7 @@ def bake(rig):
         prev = {}
         lo, hi = np.full(3, 1e9), np.full(3, -1e9)
         clo, chi = np.full(3, 1e9), np.full(3, -1e9)
-        head_clear, torso_clear = 1e9, 1e9
+        head_clear = 1e9
         first = None
         for f in range(0, n + 1, STEP):
             B, W = pose_at(clip, f / FPS)
@@ -1226,15 +928,9 @@ def bake(rig):
             lo, hi = np.minimum(lo, pos.min(0)), np.maximum(hi, pos.max(0))
             cp = pos[CANOPY_IDX]
             clo, chi = np.minimum(clo, cp.min(0)), np.maximum(chi, cp.max(0))
-            # How close the lines come to the head and the chest (moved with the pilot).
-            D = np.array(W["Pilot"] @ Matrix.Translation(-HEAD["Pilot"]))
-            hc = (D @ np.array([*head_c, 1.0]))[:3]
-            lp = pos[line_idx]
-            if B["RiserFront_L"][2].x >= 0.99:   # not while the lines are still in the pack
-                head_clear = min(head_clear, float(np.linalg.norm(lp - hc, axis=1).min()) - 0.14)
-                for z in (1.05, 1.2, 1.35):
-                    tc = (D @ np.array([0.0, 0.03, z, 1.0]))[:3]
-                    torso_clear = min(torso_clear, float(np.linalg.norm(lp - tc, axis=1).min()) - 0.17)
+            # How close the lines come to the head of who hangs under it.
+            if clip.startswith("Glide") or clip == "Flare":
+                head_clear = min(head_clear, float(np.linalg.norm(pos[line_idx] - np.array(HEAD_AT), axis=1).min()) - HEAD_R)
             if first is None:
                 first = pos
             for b in NAMES:
@@ -1255,10 +951,10 @@ def bake(rig):
             "loop_seam_m": float(np.abs(pos - first).max()) if clip in LOOPING else None,
             "bounds_gltf": {"min": to_gltf_box(lo, hi)[0], "max": to_gltf_box(lo, hi)[1]},
             "canopy_bounds_gltf": {"min": to_gltf_box(clo, chi)[0], "max": to_gltf_box(clo, chi)[1]},
-            "line_head_clearance_m": round(head_clear, 3), "line_torso_clearance_m": round(torso_clear, 3),
+            "line_head_clearance_m": round(head_clear, 3) if head_clear < 1e8 else None,
         }
         print(f"clip {clip:14s} {secs:.2f} s  bounds {np.round(lo, 2)} .. {np.round(hi, 2)}  "
-              f"lines to head {head_clear:.3f} m, to chest {torso_clear:.3f} m")
+              f"lines to head {min(9.0, head_clear):.3f} m")
     for pb in rig.pose.bones:
         pb.matrix_basis = Matrix.Identity(4)
     return info
@@ -1301,9 +997,8 @@ def manifest(path, info, variant):
     for i, n in enumerate(nodes):
         for c in n.get("children", []):
             parent[c] = i
-    wanted = ["ParachuteRoot", "Parachute_Rig", "Root", "Pilot", "Pack", "Grip_L", "Grip_R", "Toggle_L", "Toggle_R",
-              "Canopy", "RiserFront_L", "RiserRear_L", "RiserFront_R", "RiserRear_R", "Thigh_L", "Shin_L", "Foot_L",
-              "Thigh_R", "Shin_R", "Foot_R", "Elbow_L", "Elbow_R", "Brake_L", "Brake_R"]
+    wanted = ["ParachuteRoot", "Parachute_Rig", "Root", "Toggle_L", "Toggle_R", "Drogue", "Canopy", "RiserFront_L", "RiserRear_L",
+              "RiserFront_R", "RiserRear_R", "Brake_L", "Brake_R"]
     out_nodes = {}
     for i, n in enumerate(nodes):
         if n.get("name") in wanted:
@@ -1342,12 +1037,6 @@ def manifest(path, info, variant):
         "accent_material": "Parachute_Accent: set color to the player's colour and emissive to that colour x %.2f (its vertex colours are white)" % GLOW,
         "nodes": out_nodes,
         "clips": {a["name"]: {**info.get(a["name"], {}), "exported_seconds": a["seconds"], "channels": a["channels"]} for a in anims},
-        "pilot_pose_guides": {
-            "Pilot": "pelvis: the figure's Body bone follows its change from rest",
-            "Thigh_X / Shin_X / Foot_X": "heads at the figure's hip, knee and ankle; the legs reach the ankle by two-bone IK with the knee as pole; Foot.X follows Foot_X's change",
-            "Grip_X": "the palm's centre: the wrist goes 5 cm short of it towards the shoulder (two-bone IK, Elbow_X as pole)",
-            "figure_scale": round(AV_SCALE, 5), "figure": "tools/assets/swat.glb (Quaternius, CC0), not included in this file",
-        },
         "dimensions": {
             "span_flat_m": SPAN, "span_projected_m": round(2 * ARC_R * math.sin(HALF / ARC_R), 3),
             "tip_drop_m": round(ARC_R * (1 - math.cos(HALF / ARC_R)), 3), "chord_centre_m": CHORD,
@@ -1357,7 +1046,7 @@ def manifest(path, info, variant):
         },
     }
     os.makedirs(os.path.dirname(os.path.abspath(ARGS.manifest)), exist_ok=True)
-    with open(ARGS.manifest, "w") as fh:
+    with open(ARGS.manifest, "w", newline="\n") as fh:
         json.dump(doc, fh, indent=1)
         fh.write("\n")
     return doc

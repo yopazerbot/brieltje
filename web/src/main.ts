@@ -662,7 +662,7 @@ async function getEverythingReady(at: Portal | null, zombiesStart: boolean): Pro
     warmGun = false;
     if (elsewhere()) movedAway = true;
     dropView.update(60, camera, { ...keep, chute: null, canopy: null, air: 0, steer: 0 }, false);
-    parachutes.fly('', myChute, null, myColour(), false, false, 0, 0, camera.position);
+    parachutes.fly('', myChute, null, myColour(), false, false, 0, 0, camera.position, 0);
     if (!movedAway) player.place(keep.x, keep.z, keep.feet, keep.yaw, keep.pitch);
     player.update(0, NO_INPUT, camera);
     // Until play begins, the camera stays where play begins (in your eyes, as begin places you), not on the house.
@@ -2318,7 +2318,7 @@ const dropView = new DropView((colour) => avatars.figure(me?.username ?? '', col
 dropView.wears = carPeople.wears = quadPeople.wears = heliPeople.wears = () => avatars.dressOf(me?.username ?? '');
 dropView.motion = () => player.motion.strength; // the camera's movement, as the settings have it
 dropView.fov = () => (weapon.enabled ? 0 : weapon.baseFov); // the view set back each frame (above) while no gun is up
-avatars.onFigure = (name, root, body, colour, chute, open, air, dt) => parachutes.fly(name, root, body, colour, chute, open, air, dt, camera.position);
+avatars.onFigure = (name, root, body, colour, chute, open, air, dt, gaze) => parachutes.fly(name, root, body, colour, chute, open, air, dt, camera.position, gaze);
 /**
  * Start a drop onto where you stand now (on the ground there, facing your way), or onto `at` facing its
  * yaw: from the drop's height over it, its reach behind it so it lands there without steering
@@ -5595,7 +5595,9 @@ const roundYou = (() => {
           yaw: player.yaw, air: player.air, vy: 0, seat: null, far: camera.position.distanceTo(myChute.position),
         });
       }
-      parachutes.fly('', myChute, ownFigure, myColour(), player.chute !== null, player.canopy !== null, player.air, dt, camera.position, player.canopy, dropView.outside);
+      const keys = menu.open || !combat.alive ? NO_INPUT : frame; // behind the menu it goes on hands off
+      parachutes.fly('', myChute, ownFigure, myColour(), player.chute !== null, player.canopy !== null, player.air, dt, camera.position, player.pitch,
+        { open: player.canopy, ahead: keys.moveY, side: keys.moveX, dive: keys.downHeld, outside: dropView.outside });
     }],
     ['the parachutes put away', () => parachutes.sweep()],
     ['the countryside', () => countryside?.update(dt, camera)],

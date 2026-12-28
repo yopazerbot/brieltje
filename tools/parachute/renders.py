@@ -1,9 +1,8 @@
 """Review renders for tools/parachute/parachute.py, which imports this file (it is not run on its own).
 
-The figure is tools/assets/swat.glb (the game's figure before player.glb), posed on the parachute's guides the way the browser preview poses it
-(web/src/world/parachutePilot.ts): the pelvis follows Pilot, the legs reach Foot_X with Shin_X as the knee's
-pole, the arms reach Grip_X with Elbow_X as the elbow's pole, and the fingers curl round the toggles.
-Cycles on the GPU (Metal) when there is one; tiles are put together with ffmpeg.
+The parachute alone, beside a 1.8 m pole. Who hangs from it moves by itself in the game, in a harness cut to them
+(web/src/world/skydive.ts, harness.ts): the preview page shows the two together (web/parachute-preview.html).
+Cycles on the GPU when there is one; tiles are put together with ffmpeg.
 """
 import math
 import os
@@ -11,11 +10,7 @@ import shutil
 import subprocess
 
 import bpy
-from mathutils import Matrix, Vector
-
-OLIVE = (0.105, 0.135, 0.075, 1.0)       # linear: the game's olive outfit (#5b6b45)
-FINGERS = [f"{f}{k}" for f in ("Index", "Middle", "Ring", "Pinky") for k in (1, 2, 3)] + ["Thumb1", "Thumb2"]
-CURL = {"1": 0.95, "2": 1.05, "3": 0.75}
+from mathutils import Vector
 
 
 def scene_setup(samples):
@@ -23,7 +18,12 @@ def scene_setup(samples):
     scene.render.engine = "CYCLES"
     try:
         prefs = bpy.context.preferences.addons["cycles"].preferences
-        prefs.compute_device_type = "METAL"
+        for kind in ("METAL", "OPTIX", "CUDA"):
+            try:
+                prefs.compute_device_type = kind
+                break
+            except TypeError:  # not on this computer
+                pass
         prefs.get_devices()
         for d in prefs.devices:
             d.use = True
@@ -155,99 +155,12 @@ def tile(frames, cols, rows, out, width=None):
     return out
 
 
-class Pilot:
-    """The game's figure on the parachute's pose guides."""
-
-    def __init__(self, P):
-        self.P = P
-        av, arm, meshes, objs = P.import_avatar(P.ARGS.avatar)
-        self.arm, self.meshes = arm, meshes
-        for o in meshes:
-            for m in o.data.materials:
-                if m and m.name.split(".")[0] == "Swat":
-                    m.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = OLIVE
-        bpy.context.view_layer.update()
-        self.rest = {b.name: arm.matrix_world @ b.matrix_local for b in arm.data.bones}
-        self.curl = {}
-        for s, sx in P.SIDES:
-            axis = Vector((0, sx, 0))       # fingers along +-X, palms down: curl towards the palm
-            for f in FINGERS:
-                n = f"{f}.{s}"
-                if n not in arm.data.bones:
-                    continue
-                k = CURL.get(f[-1], 0.6) * (0.45 if f.startswith("Thumb") else 1.0)
-                local_axis = self.rest[n].to_quaternion().inverted() @ axis
-                self.curl[n] = (local_axis, k)
-
-    def head(self, n):
-        return self.arm.matrix_world @ self.arm.pose.bones[n].head
-
-    def set_world(self, n, M):
-        self.arm.pose.bones[n].matrix = self.arm.matrix_world.inverted() @ M
-        bpy.context.view_layer.update()
-
-    def turn(self, n, frm, to):
-        pb = self.arm.pose.bones[n]
-        M = self.arm.matrix_world @ pb.matrix
-        h = M.translation.copy()
-        R = frm.normalized().rotation_difference(to.normalized()).to_matrix().to_4x4()
-        self.set_world(n, Matrix.Translation(h) @ R @ Matrix.Translation(-h) @ M)
-
-    def two_bone(self, upper, lower, effector, target, pole):
-        a, b, c = self.head(upper), self.head(lower), effector()
-        l1, l2 = (b - a).length, (c - b).length
-        d = min((target - a).length, (l1 + l2) * 0.999)
-        dr = (target - a).normalized()
-        pv = pole - a
-        pv -= dr * pv.dot(dr)
-        pv = pv.normalized() if pv.length > 1e-6 else Vector((0, 0, -1))
-        ca = max(-1.0, min(1.0, (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d)))
-        elbow = a + dr * ca * l1 + pv * math.sqrt(1 - ca * ca) * l1
-        self.turn(upper, b - a, elbow - a)
-        b2, c2 = self.head(lower), effector()
-        self.turn(lower, c2 - b2, a + dr * d - b2)
-
-    def pose(self, W, hide=False):
-        P, arm = self.P, self.arm
-        for o in self.meshes:
-            o.hide_render = hide
-        for pb in arm.pose.bones:
-            pb.matrix_basis = Matrix.Identity(4)
-        bpy.context.view_layer.update()
-
-        def D(g):
-            return W[g] @ Matrix.Translation(-P.HEAD[g])
-        self.set_world("Body", D("Pilot") @ self.rest["Body"])
-        for s, sx in P.SIDES:
-            # The lower leg's end (the foot bone's head at rest), carried by the lower leg as it turns.
-            lower = f"LowerLeg.{s}"
-            end_rest = self.rest[lower].inverted() @ self.rest[f"Foot.{s}"].translation
-
-            def end(lower=lower, end_rest=end_rest):
-                return (arm.matrix_world @ arm.pose.bones[lower].matrix) @ end_rest
-            self.two_bone(f"UpperLeg.{s}", lower, end, D(f"Foot_{s}") @ P.J[f"ankle_{s}"], D(f"Shin_{s}") @ P.J[f"knee_{s}"])
-            self.set_world(f"Foot.{s}", D(f"Foot_{s}") @ self.rest[f"Foot.{s}"])
-            grip = W[f"Grip_{s}"].translation.copy()
-            sh = self.head(f"UpperArm.{s}")
-            target = grip - (grip - sh).normalized() * 0.05
-            self.two_bone(f"UpperArm.{s}", f"LowerArm.{s}", lambda s=s: self.head(f"Wrist.{s}"), target,
-                          W[f"Elbow_{s}"].translation.copy())
-        for n, (ax, k) in self.curl.items():
-            pb = arm.pose.bones[n]
-            pb.rotation_mode = "QUATERNION"
-            from mathutils import Quaternion
-            pb.rotation_quaternion = Quaternion(ax, k)
-        bpy.context.view_layer.update()
-
-
-def show(P, clip, t, pilot=None, lod=0):
+def show(P, clip, t, lod=0):
     if P.RIG.animation_data:
         P.RIG.animation_data.use_nla = False   # the baked clips would override the pose set here
     B, W = P.pose_at(clip, t)
     P.apply_pose(P.RIG, B)
     P.LOD0.hide_render, P.LOD1.hide_render = lod != 0, lod != 1
-    if pilot:
-        pilot.pose(W)
     return W
 
 
@@ -256,14 +169,13 @@ def review(out, P):
     tiles = os.path.join(out, "frames")
     os.makedirs(tiles, exist_ok=True)
     scene_setup(P.ARGS.samples)
-    pilot = Pilot(P)
     # 1. The beauty shot: a turn, seen from below and in front.
     g = ground(-60)
-    show(P, "Glide_Left", 0.75, pilot)
+    show(P, "Glide_Left", 0.75)
     cam = camera("Beauty", (5.6, 6.4, 0.2), (0.35, 0.5, 2.9), lens=30)
     shoot(os.path.join(out, "beauty.png"), cam, (1600, 1000), max(P.ARGS.samples, 96))
     # 2. Front, side, rear and underside, with a 1.8 m pole.
-    show(P, "Glide_Idle", 0.0, pilot)
+    show(P, "Glide_Idle", 0.0)
     pl = pole(0.95, 0.75)
     span = 2 * P.ARC_R * math.sin(P.HALF / P.ARC_R)
     views = [
@@ -286,7 +198,7 @@ def review(out, P):
            ("Land_Collapse", 2.4)]
     frames = []
     for k, (clip, t) in enumerate(seq):
-        show(P, clip, t, pilot)
+        show(P, clip, t)
         frames.append(shoot(os.path.join(tiles, f"seq_{k:02d}.png"), cam, (560, 420), 24, f"{clip} {t:.2f} s"))
     tile(frames, 4, 3, os.path.join(out, "contact_sheet.jpg"), 1680)
     # 4. LOD0 and LOD1 from 25 m.
@@ -294,7 +206,7 @@ def review(out, P):
     cam = camera("Far", (14, 20, -2.0), (0, 0, 2.8), lens=50)
     frames = []
     for lod in (0, 1):
-        show(P, "Glide_Idle", 0.0, pilot, lod)
+        show(P, "Glide_Idle", 0.0, lod)
         frames.append(shoot(os.path.join(tiles, f"lod{lod}.png"), cam, (640, 480), 24, f"LOD{lod} at 25 m"))
     tile(frames, 2, 1, os.path.join(out, "lods.jpg"), 1280)
     # 5. A turntable of the idle loop.
@@ -307,7 +219,7 @@ def review(out, P):
             a = 2 * math.pi * f / n
             cam.location = (11 * math.sin(a), 11 * math.cos(a), 1.2)
             cam.rotation_euler = (Vector((0, 0, 2.7)) - cam.location).to_track_quat("-Z", "Y").to_euler()
-            show(P, "Glide_Idle", P.LOOP * f / n, pilot)
+            show(P, "Glide_Idle", P.LOOP * f / n)
             shoot(os.path.join(tt, "%03d.png" % f), cam, (640, 480), 16)
         subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", "24", "-i", os.path.join(tt, "%03d.png"),
                         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "30", "-movflags", "+faststart",
@@ -323,9 +235,8 @@ def variants(out, P):
         root, rig, lod0, lod1, g0, g1 = P.build_scene(v)
         P.RIG, P.LOD0, P.LOD1 = rig, lod0, lod1
         scene_setup(24)
-        pilot = Pilot(P)
         ground(-60)
-        show(P, "Glide_Idle", 0.0, pilot)
+        show(P, "Glide_Idle", 0.0)
         below = camera("Below", (3.5, 9.0, -6.5), (0, 0, 3.2), lens=32)
         above = camera("Above", (-5.0, -7.5, 9.0), (0, 0, 3.6), lens=32)
         shots[v] = (shoot(os.path.join(out, f"variant_{v}_below.png"), below, (600, 420), 24, f"Variant {v}"),
