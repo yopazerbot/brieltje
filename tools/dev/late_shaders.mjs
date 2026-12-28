@@ -141,9 +141,13 @@ try {
     await step('out of the car', use, 3000);
     await step('to the bike', beside(`briel.bikes.bikes.find((k) => k.id === 'house')`, 1), 2500);
     await step('on the bike', use, 2500);
+    await step('the bike through your own eyes', 'once({ squarePressed: true }); setTimeout(() => briel.hold({ throttle: 1 }), 200);', 2500);
+    await step('the bike from behind again', 'once({ squarePressed: true });');
     await step('off the bike', use, 2500);
     await step('to a horse', beside('[0, 1, 2, 3].map((i) => briel.horses.body(i)).find((k) => k && !k.state.rider)', 1.2), 3000);
     await step('on the horse', use, 2500);
+    await step('the horse through your own eyes', 'once({ squarePressed: true });', 2500);
+    await step('the horse from behind again', 'once({ squarePressed: true });');
     await step('riding', 'briel.hold({ throttle: 1, moveY: 1, sprint: true });', 4000);
     await step('off the horse', use, 2500);
     await step('to the helicopter', beside(`briel.helis.machines.find((k) => k.spec.id === 'house').s`, 1.9), 5000);
@@ -172,6 +176,8 @@ try {
     await step('to the quads', beside(`briel.carById('quad1')`, 1.3), 6000);
     await step('on the quad', use, 4000);
     await step('riding the quad', 'briel.hold({ throttle: 1, steer: 0.15 });', 4000);
+    await step('the quad through your own eyes', 'once({ squarePressed: true });', 2500);
+    await step('the quad from behind again', 'once({ squarePressed: true });');
     await step('off the quad', 'briel.hold({ brake: 1 });', 2500);
     await step('beside it', use, 3000);
     await step('to the mountain bikes', beside(`briel.bikes.bikes.find((k) => k.id === 'track1')`, 1), 3000);
