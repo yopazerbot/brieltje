@@ -4,6 +4,8 @@ What changed in Brieltje, newest first. The game itself is described in the [REA
 
 ## 28 December 2026
 
+- **Bikes that ride like bikes.** They lean into a bend before they turn. Grass, gravel, rain and snow each feel different, and a back wheel can slide for a moment. The wheels go up a kerb one by one. The rider moves along with all of it.
+- **Along a wall.** A wall or a hedge no longer stops a bike dead: you slide along it. Only head-on you stop, with a jolt.
 - **Sprint on a bike.** Hold Shift: you come out of the saddle and push. A city bike does 40 km/h then, a mountain bike 44. On a controller it is L3, on a phone a button.
 - **Two more portals.** One at the jumping course for horses, one at the track in the woods. That makes thirteen. Type a place's number in the list, from 10 on too.
 - **Horses at the jumping course.** Four of them stand saddled beside the way in: a black one, a palomino, a buckskin and a white one. Left somewhere, they are back in their bay after a while.
