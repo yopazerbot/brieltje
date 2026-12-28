@@ -173,6 +173,8 @@ const TAKES = 0.105;
 /** The most that move (or lie knocked over) at once per kind: High and up, Low */
 const LIVE = 20;
 const LIVE_LOW = 8;
+/** kg: a blast throws what weighs more than this less far */
+const HEAVY = 10;
 /** The most pairs looked at in a frame (a blast in a heap of them) */
 const PAIRS = 240;
 const UP_Q = (yaw: number): Q => [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)];
@@ -636,8 +638,9 @@ export class LooseProps {
       }
       const b = p.body;
       if (b) {
-        const v = 14 * k;
-        b.impulse([nx * v * b.spec.mass, (3 + 6 * k) * b.spec.mass, nz * v * b.spec.mass], [px - nx * Math.min(0.2, b.spec.half[0]), y0 + Math.min(0.1, (y1 - y0) / 3), pz - nz * Math.min(0.2, b.spec.half[0])]);
+        const heft = Math.min(1, (HEAVY / b.spec.mass) ** 0.7); // (a bale of straw goes over, a tin flies)
+        const v = 14 * k * heft;
+        b.impulse([nx * v * b.spec.mass, (3 + 6 * k) * heft * b.spec.mass, nz * v * b.spec.mass], [px - nx * Math.min(0.2, b.spec.half[0]), y0 + Math.min(0.1, (y1 - y0) / 3), pz - nz * Math.min(0.2, b.spec.half[0])]);
         for (let a = 0; a < 3; a++) b.w[a] += (Math.random() - 0.5) * 12 * k;
       }
     }
