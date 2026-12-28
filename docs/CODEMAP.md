@@ -105,6 +105,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/net/handsUp.ts`: Who has their hands up: a player an officer took in (the server's arrest, world/police.ts), for the cuffs' time.
 - `web/src/net/heardSteps.test.mjs`: The other players' footsteps (net/heardSteps.ts): the ones close by always, the loudest few of a crowd, none from a street away.
 - `web/src/net/heardSteps.ts`: Which of the other players' footsteps are played.
+- `web/src/net/hitBoxes.test.mjs`: What you see of somebody is what a shot hits: the boxes a shot is tried against (net/swat.ts hits) go over with the body as it leans.
 - `web/src/net/inertia.test.mjs`: Arms have weight (net/inertia.ts): no jump in one frame, and a steady swing left as it is.
 - `web/src/net/inertia.ts`: Arms have weight (Yoshi, 25 Dec 2026: "arm movement of characters should be better").
 - `web/src/net/kickPose.test.mjs`: The leg that kicks a football (net/kickPose.ts): at the ball at once, never through the ground or past its own length.
@@ -1096,6 +1097,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/world/trafficModels.test.mjs`: The everyday cars' models (tools/traffic_cars.py) as world/traffic.ts and the server (server/game.mjs, the parked cars' blocks) read them: traffic.glb for...
 - `web/src/world/trafficRoutes.test.mjs`: The traffic's routes (tools/roads.py --routes writes them to roads.json): node --test src/world/trafficRoutes.test.mjs
 - `web/src/world/trail.ts`: The track in the woods as it is drawn (shared/trail.mjs has its shape, for the page and the server alike): the earth in the woods' own floor, leaves and...
+- `web/src/world/trailTrees.test.mjs`: No tree reaches into the way of the riders on the track in the woods and its big ramp, as Medium and up draws the trees and as Low does...
 - `web/src/world/tread.ts`: The plants give way to whoever goes through them: grass, ferns, reeds and crops bend aside for legs, hooves, wheels and bumpers, spring back past where they...
 - `web/src/world/treadField.test.mjs`: Tests for treadField, e.g. "grass is held aside by the legs and lies the way you went".
 - `web/src/world/treadField.ts`: Where the ground's plants were trodden on or brushed aside lately, round the eye (world/tread.ts draws them so): one square of small cells that goes along...
@@ -2016,6 +2018,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `tools/toy_seats.py`: The places to sit in and behind the café Sparrenhof, for sitting down on them (web/src/toys/perch.ts): its chairs, its bar stools, the leather bench and the...
 - `tools/traffic_cars.py`: The village's everyday cars in Blender: a compact hatchback, an estate and a panel van, for the traffic on the roads and the cars parked on drives...
 - `tools/trail_line.mjs`: The track in the woods: its two lines laid between the trees of the open data.
+- `tools/trail_trees.mjs`: No tree through the big ramp of the track in the woods (Yoshi, 28 Dec 2026: "some trees sticking through the bike jump in the woods").
 - `tools/tree_huts.py`: Build the tree huts in the wood round the café Sparrenhof in Blender: shooting bases for the Zombies game.
 - `tools/undergrowth.py`: Build the woods' undergrowth (web/src/world/undergrowth.ts) as real plants, in Blender.
 - `tools/village_dogs.py`: Build the dogs the villagers walk: two generic ones on one skeleton, sculpted, with a coat of fur up close.

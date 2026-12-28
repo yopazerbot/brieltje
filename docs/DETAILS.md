@@ -243,6 +243,7 @@ tools/.venv/bin/python tools/refit_roofs.py         # the roofs once more from t
 tools/.venv/bin/python tools/flat_lids.py           # a lid on every flat roof
 tools/.venv/bin/python tools/roof_colours.py        # one roof, one colour (needs BRIELTJE_GEO)
 tools/.venv/bin/python tools/clear_trees.py         # no tree in a house, a swimming pool or on a road
+node tools/trail_trees.mjs                          # no tree through the big ramp in the woods; also after trail_line.mjs
 tools/.venv/bin/python tools/clear_poles.py         # no pole on a street; after road_detail.py
 tools/.venv/bin/python tools/match_walls.py         # what stops you is the wall you see
 tools/.venv/bin/python tools/tidy_yards.py          # the steps and points that straighten_pavings leaves

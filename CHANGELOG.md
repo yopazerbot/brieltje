@@ -10,6 +10,8 @@ What changed in Brieltje, newest first. The game itself is described in the [REA
 - **A drop like a skydiver's.** You step out, arch, and the wind carries you: arms and legs bent the way a person's bend, sliding, turning and diving with the whole body. Your hand throws the little chute, you swing up under the canopy, steer with both hands and bend your knees at the ground. The harness and the pack are cut to whoever wears them.
 - **Down on your feet.** The camera is nearer in the fall, shows the whole canopy, and stays with you until you stand. Braking down to the ground no longer makes you walk backwards. At night your torch no longer lights your own back.
 - **People you can see at night.** Dark clothes catch a little of the light from all round now, so whoever stands with their back to you is no longer a black cut-out. From Medium up.
+- **Room on the big ramp.** Branches stuck through the boardwalk and the jump in the woods. Eight trees stand a little aside now: nothing touches you on the way up, down the run or in the air.
+- **What you see is what you hit.** People lean when they set off, stop and turn. A shot at the chest of someone who does no longer goes through.
 - **Leaves that are leaves.** What whirls up round your feet in the woods tumbles down and lies flat again. At night your torch lights it.
 - **Bikes that ride like bikes.** They lean into a bend before they turn. Grass, gravel, rain and snow each feel different, and a back wheel can slide for a moment. The wheels go up a kerb one by one. The rider moves along with all of it.
 - **Along a wall.** A wall or a hedge no longer stops a bike dead: you slide along it. Only head-on you stop, with a jolt.
