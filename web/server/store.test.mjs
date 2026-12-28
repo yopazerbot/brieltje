@@ -3,7 +3,7 @@
 // Postgres only when TEST_PG_URL names a throwaway one on this PC: `node tools/dev/store_pg.mjs` starts one and runs this.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FileStore, GAME_KINDS, PgStore } from './store.mjs';
@@ -20,9 +20,6 @@ const iso = (v) => (v === null || v === undefined ? null : new Date(v).toISOStri
 const names = (rows) => rows.map((r) => r.username);
 const byKey = (a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1);
 
-/** A find of the old gnome hunt (out of the game since 27 Dec 2026): the store writes none any more, but they still go with their name. */
-const oldFind = (s, username, gnome) => (s.pool ? s.pool.query('insert into gnome_found (username, gnome) values ($1, $2)', [username, gnome]) : s.data.gnomeFound.push({ username, gnome, at: new Date().toISOString() }));
-const oldFinds = async (s, username) => (s.pool ? (await s.pool.query('select 1 from gnome_found where username = $1', [username])).rowCount : s.data.gnomeFound.filter((r) => r.username === username).length);
 
 const KINDS = [
   {
@@ -95,7 +92,6 @@ both('accounts: made once, changed, listed, found by address, deleted with every
   await s.saveZombieRun('anna', 'house', 4, 30, 1);
   await s.saveHomeGrant('anna', 'house', 1);
   await s.saveRaceTime('anna', 'foot@1', 60_000);
-  await oldFind(s, 'anna', 'g1');
   await s.addGameWin('anna', 'tag');
   await s.saveMailToken({ hash: 'h1', username: 'anna', kind: 'reset', email: 'a@example.org', until: Date.now() + 60_000 });
   assert.equal(await s.deleteAccount('anna'), true);
@@ -104,7 +100,7 @@ both('accounts: made once, changed, listed, found by address, deleted with every
   assert.deepEqual(await s.leaderboard(), []);
   assert.deepEqual(await s.zombieBoard(null, 10), []);
   assert.deepEqual(await s.listHomeGrants(), []);
-  assert.deepEqual([await s.racesOf('anna'), await oldFinds(s, 'anna'), (await s.gamesOf('anna')).wins], [[], 0, 0]);
+  assert.deepEqual([await s.racesOf('anna'), (await s.gamesOf('anna')).wins], [[], 0]);
   assert.equal(await s.getMailToken('h1'), null);
 });
 
@@ -132,10 +128,9 @@ both('accounts: unused ones are found, warned once and removed', async ({ s }) =
   assert.deepEqual(names(warn), ['anna']);
   assert.equal(warn[0].email, 'anna@example.org');
   await s.saveZombieRun('anna', 'house', 2, 5, 1);
-  await oldFind(s, 'anna', 'g1');
   await wait(10);
   assert.deepEqual((await s.pruneAccounts(0)).sort(), ['anna', 'bert', 'carl']);
-  assert.deepEqual([await s.listAccounts(), await oldFinds(s, 'anna')], [[], 0]);
+  assert.deepEqual(await s.listAccounts(), []);
 });
 
 both('mail links: kept by hash, used once, out when expired', async ({ s }) => {
@@ -215,8 +210,6 @@ both('routes and party games: the best time, wins counted; the old finds go with
   assert.deepEqual((await s.racesOf('bert')).sort(byKey), [{ route: 'bike@1', ms: 40_000 }, { route: 'foot@1', ms: 58_000 }]);
   assert.deepEqual([await s.racePlace('foot@1', 57_000), await s.racePlace('foot@1', 59_000), await s.racePlace('foot@1', 90_000), await s.racePlace('none@1', 5)], [1, 2, 4, 1]);
 
-  for (const [n, g] of [['anna', 'g1'], ['anna', 'g2'], ['bert', 'g3'], ['bert', 'g4'], ['yoshi', 'g1']]) await oldFind(s, n, g);
-
   assert.equal(await s.addGameWin('anna', 'chess'), false);
   assert.equal(await s.addGameWin('ghost', 'tag'), false);
   for (const k of ['tag', 'tag', 'flag']) assert.equal(await s.addGameWin('anna', k), true);
@@ -231,13 +224,35 @@ both('routes and party games: the best time, wins counted; the old finds go with
   assert.equal(await s.removeScores('bert', 'race', 'bike@1'), 1);
   assert.equal(await s.removeScores('bert', 'race', 'bike@1'), 0);
   assert.equal(await s.removeScores('bert', 'race'), 1);
-  assert.equal(await s.removeScores('bert', 'gnomes'), 2);
+  assert.equal(await s.removeScores('bert', 'gnomes'), 0, 'out of the game');
   assert.equal(await s.removeScores('bert', 'games'), GAME_KINDS.length);
   assert.equal(await s.removeScores('anna', 'accounts'), 0, 'no such board');
   s.boardNames = [];
   await s.boardsForAccountsOnly();
   s.boardNames = ['yoshi'];
-  assert.deepEqual([await s.racesOf('yoshi'), await oldFinds(s, 'yoshi'), await oldFinds(s, 'anna'), (await s.racesOf('anna')).length], [[], 0, 2, 1]);
+  assert.deepEqual([await s.racesOf('yoshi'), (await s.racesOf('anna')).length], [[], 1]);
+});
+
+both('at start: who found what in the old gnome hunt goes, and nothing else', async ({ s, again, sql }) => {
+  await account(s, 'anna');
+  await s.saveRaceTime('anna', 'foot@1', 60_000);
+  await s.addGameWin('anna', 'tag');
+  if (sql) {
+    await sql('create table gnome_found (username text not null, gnome text not null, at timestamptz not null default now(), primary key (username, gnome))');
+    await sql("insert into gnome_found (username, gnome) values ('anna', 'g1'), ('gone', 'g2')");
+  } else {
+    s.data.gnomeFound = [{ username: 'anna', gnome: 'g1', at: new Date().toISOString() }];
+    await s.save();
+  }
+  for (let start = 0; start < 2; start++) { // (the second one finds nothing to remove)
+    const b = await again();
+    if (sql) assert.equal((await sql("select to_regclass('gnome_found') as t")).rows[0].t, null);
+    else {
+      await b.save();
+      assert.ok(!(await readFile(b.file, 'utf8')).includes('gnomeFound'));
+    }
+    assert.deepEqual([await b.racesOf('anna'), (await b.gamesOf('anna')).tag, names(await b.listAccounts())], [[{ route: 'foot@1', ms: 60_000 }], 1, ['anna']]);
+  }
 });
 
 both('fighting totals: added up, for accounts and the admin only', async ({ s }) => {

@@ -47,7 +47,7 @@ const replace = (from, to) => patient(() => rename(from, to));
 export class FileStore {
   constructor(file) {
     this.file = file;
-    this.data = { audit: [], sessions: [], stats: {}, meta: {}, furniture: [], cars: [], interest: [], interestId: 0, daily: {}, sketches: {}, feedback: [], feedbackId: 0, mailTokens: [], reports: [], reportId: 0, gamenight: [], gamenightId: 0, visits: null, accounts: [], zombieBest: [], homeGrants: [], raceBest: [], gnomeFound: [], gameWins: [], passkeys: [] };
+    this.data = { audit: [], sessions: [], stats: {}, meta: {}, furniture: [], cars: [], interest: [], interestId: 0, daily: {}, sketches: {}, feedback: [], feedbackId: 0, mailTokens: [], reports: [], reportId: 0, gamenight: [], gamenightId: 0, visits: null, accounts: [], zombieBest: [], homeGrants: [], raceBest: [], gameWins: [], passkeys: [] };
   }
   /**
    * Only a file that isn't there is an empty store. One that can't be read stops the start: taken for empty, the first save
@@ -58,6 +58,7 @@ export class FileStore {
     await mkdir(resolve(this.file, '..'), { recursive: true });
     this.data = { ...this.data, ...(await this.read()) };
     delete this.data.users; // the old player accounts (Yoshi, 7 Nov 2026: removed)
+    delete this.data.gnomeFound; // who found what in the gnome hunt, out of the game since 27 Dec 2026 (removed on 28 Dec)
   }
   async read() {
     let text;
@@ -115,10 +116,9 @@ export class FileStore {
     await this.save();
     return this.data.accounts.length < before;
   }
-  /** A name's rows on the boards of the routes and the party games, and the gnomes it once found, out (not saved yet). */
+  /** A name's rows on the boards of the routes and the party games, out (not saved yet). */
   dropScores(username) {
     this.data.raceBest = this.data.raceBest.filter((r) => r.username !== username);
-    this.data.gnomeFound = this.data.gnomeFound.filter((r) => r.username !== username);
     this.data.gameWins = this.data.gameWins.filter((r) => r.username !== username);
   }
   // ---- Accounts' lasting access to the code-locked homes (server/homes.mjs): one row per account and home, made with
@@ -226,8 +226,7 @@ export class FileStore {
     return rows.sort(better).slice(0, limit).map(({ username, place: p, wave, kills, team, at }) => ({ username, place: p, wave, kills, team, at }));
   }
   // ---- The boards of the timed routes and the party games (server/goals.mjs, server/boards.mjs): accounts and
-  // the admin's reserved names only, in lists (never objects keyed by name), gone with the account. `gnomeFound`: what was
-  // found in the gnome hunt, out of the game since 27 Dec 2026. Nothing adds to it or reads it; it only goes, with its name.
+  // the admin's reserved names only, in lists (never objects keyed by name), gone with the account.
   /** The names on the boards: every account's and the admin's reserved names. */
   boardSet() {
     const names = new Set(this.data.accounts.map((r) => r.username));
@@ -281,9 +280,9 @@ export class FileStore {
   async gamesOf(username) {
     return winsOf(this.data.gameWins.filter((r) => r.username === username));
   }
-  /** The admin removes a name's rows from one board ('race': one route's, or every route's; 'gnomes'; 'games'). How many went. */
+  /** The admin removes a name's rows from one board ('race': one route's, or every route's; 'games'). How many went. */
   async removeScores(username, board, route = null) {
-    const list = { race: 'raceBest', gnomes: 'gnomeFound', games: 'gameWins' }[board];
+    const list = { race: 'raceBest', games: 'gameWins' }[board];
     if (!list) return 0;
     const before = this.data[list].length;
     this.data[list] = this.data[list].filter((r) => r.username !== username || (board === 'race' && route !== null && r.route !== route));
@@ -297,11 +296,10 @@ export class FileStore {
    */
   async boardsForAccountsOnly() {
     const names = this.boardSet();
-    const before = this.data.raceBest.length + this.data.gnomeFound.length + this.data.gameWins.length;
+    const before = this.data.raceBest.length + this.data.gameWins.length;
     this.data.raceBest = this.data.raceBest.filter((r) => names.has(r.username));
-    this.data.gnomeFound = this.data.gnomeFound.filter((r) => names.has(r.username));
     this.data.gameWins = this.data.gameWins.filter((r) => names.has(r.username));
-    if (this.data.raceBest.length + this.data.gnomeFound.length + this.data.gameWins.length < before) await this.save();
+    if (this.data.raceBest.length + this.data.gameWins.length < before) await this.save();
   }
   /** One write at a time, via a temporary file, so overlapping saves can't mix up the file. */
   save() {
@@ -854,14 +852,8 @@ export class PgStore {
         primary key (username, route)
       );
       create index if not exists race_best_board on race_best (route, ms, at);
-      -- What was found in the gnome hunt, out of the game since 27 Dec 2026: nothing adds to it or reads it, a name's
-      -- rows go with the name (dropScores, removeScores, boardsForAccountsOnly).
-      create table if not exists gnome_found (
-        username text not null,
-        gnome text not null,
-        at timestamptz not null default now(),
-        primary key (username, gnome)
-      );
+      -- Who found what in the gnome hunt, out of the game since 27 Dec 2026: nothing read it any more (removed on 28 Dec).
+      drop table if exists gnome_found;
       create table if not exists game_wins (
         username text not null,
         kind text not null,
@@ -1073,9 +1065,9 @@ export class PgStore {
       return r.rowCount === 1;
     });
   }
-  /** What hangs on these names, out: their fights and best runs, access to the homes, route times, gnomes once found, games won. As part of a change (`q`: tx). */
+  /** What hangs on these names, out: their fights and best runs, access to the homes, route times, games won. As part of a change (`q`: tx). */
   async dropScores(names, q) {
-    for (const table of ['stats', 'zombie_best', 'home_grants', 'race_best', 'gnome_found', 'game_wins']) await q(`delete from ${table} where username = any($1::text[])`, [names]);
+    for (const table of ['stats', 'zombie_best', 'home_grants', 'race_best', 'game_wins']) await q(`delete from ${table} where username = any($1::text[])`, [names]);
   }
   async getAccount(username) {
     const r = await this.pool.query('select username, email, pass, created, seen, disabled, lang, confirmed, warned, look from accounts where username = $1', [username]);
@@ -1226,7 +1218,7 @@ export class PgStore {
     return winsOf(r.rows);
   }
   async removeScores(username, board, route = null) {
-    const table = { race: 'race_best', gnomes: 'gnome_found', games: 'game_wins' }[board];
+    const table = { race: 'race_best', games: 'game_wins' }[board];
     if (!table) return 0;
     const r = board === 'race' && route !== null
       ? await this.pool.query('delete from race_best where username = $1 and route = $2', [username, route])
@@ -1235,7 +1227,7 @@ export class PgStore {
   }
   /** Rows of a name that is no longer an account (nor reserved) go; never by route or kind (see FileStore). */
   async boardsForAccountsOnly() {
-    for (const table of ['race_best', 'gnome_found', 'game_wins']) {
+    for (const table of ['race_best', 'game_wins']) {
       await this.pool.query(`delete from ${table} where username not in (select username from accounts) and username <> all($1::text[])`, [boardNames(this)]);
     }
   }

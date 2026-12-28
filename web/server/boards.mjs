@@ -23,8 +23,6 @@ const MINE_MAX = 1000; // names kept at once in the cache of own lines
 const TOP = 10;
 const REMOVE_MAX = 10; // the admin's removals a minute
 const BOARDS = ['race', 'games'];
-/** Shown nowhere since the gnome hunt left the game (27 Dec 2026), but still a name's own rows: all of them, those too. */
-const OLD = ['gnomes'];
 
 /** A stored time as its day, YYYY-MM-DD. */
 const day = (at) => {
@@ -150,7 +148,7 @@ export class Boards {
     if (!(await this.known(name))) return { error: 'No such account', code: 'noAccount', status: 404 };
     this.removals.push(t);
     let removed = 0;
-    for (const board of all ? [...BOARDS, ...OLD] : [b.board]) removed += await this.store.removeScores(name, board, route?.key ?? null);
+    for (const board of all ? BOARDS : [b.board]) removed += await this.store.removeScores(name, board, route?.key ?? null);
     this.forget(name, all ? null : b.board, route?.id ?? null); // the live tracker's memory and tonight's tables too
     this.clear();
     this.log('board_removed', req, { username: by, detail: `${name}: ${all ? 'all boards' : b.board}${route ? ` ${route.id}` : ''}` });

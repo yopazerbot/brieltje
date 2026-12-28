@@ -16,9 +16,6 @@ async function fileStore() {
   store.boardNames = [...RESERVED]; // as server.mjs sets it
   return { store, done: () => rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }) };
 }
-/** A find of the old gnome hunt (out of the game since 27 Dec 2026): nothing writes these any more, but they still go with their name. */
-const oldFind = (store, username, gnome) => store.data.gnomeFound.push({ username, gnome, at: new Date().toISOString() });
-const oldFinds = (store, username) => store.data.gnomeFound.filter((r) => r.username === username).length;
 const account = (store, username) => store.createAccount({ username, email: `${username}@example.org`, pass: 'x' });
 
 test('a better time replaces, a worse one does not; a tie: the earlier first; a name without an account is not kept', async () => {
@@ -55,23 +52,19 @@ test('deleting and pruning an account removes its rows; a new account under an o
     for (const n of ['anna', 'bram']) {
       await account(store, n);
       await store.saveRaceTime(n, 'foot@1', 40_000);
-      oldFind(store, n, 'g01');
       await store.addGameWin(n, 'tag');
     }
     await store.deleteAccount('anna');
     assert.deepEqual((await store.raceBoard('foot@1', 10)).map((r) => r.username), ['bram']);
-    assert.equal(store.data.raceBest.some((r) => r.username === 'anna') || store.data.gnomeFound.some((r) => r.username === 'anna') || store.data.gameWins.some((r) => r.username === 'anna'), false);
+    assert.equal(store.data.raceBest.some((r) => r.username === 'anna') || store.data.gameWins.some((r) => r.username === 'anna'), false);
     // Rows left under a name (as after a deletion during a write): a new account there starts at nothing.
     store.data.raceBest.push({ username: 'anna', route: 'foot@1', ms: 1, at: new Date().toISOString() });
-    oldFind(store, 'anna', 'g05');
     await account(store, 'anna');
     assert.deepEqual(await store.racesOf('anna'), []);
-    assert.equal(oldFinds(store, 'anna'), 0);
     // Pruned for not logging in: the rows go too.
     store.data.accounts.find((r) => r.username === 'bram').seen = '2000-01-01T00:00:00.000Z';
     assert.deepEqual(await store.pruneAccounts(730), ['bram']);
     assert.deepEqual(await store.raceBoard('foot@1', 10), []);
-    assert.deepEqual(store.data.gnomeFound, []);
     assert.deepEqual(await store.gameBoard(10), []);
   } finally {
     await done();
@@ -90,11 +83,9 @@ test('at start: only rows whose account is gone go; never by route or kind (a ro
       { username: 'anna', route: 'foot@2', ms: 30_000, at }, // a layout bumped, then rolled back to foot@1: both kept
       { username: 'gone', route: 'foot@1', ms: 20_000, at },
     );
-    store.data.gnomeFound.push({ username: 'anna', gnome: 'g01', at }, { username: 'anna', gnome: 'old', at }, { username: 'gone', gnome: 'g01', at });
     store.data.gameWins.push({ username: 'anna', kind: 'tag', wins: 2 }, { username: 'anna', kind: 'old', wins: 2 }, { username: 'gone', kind: 'tag', wins: 9 });
     await store.boardsForAccountsOnly();
     assert.deepEqual(store.data.raceBest.map((r) => `${r.username} ${r.route}`).sort(), ['anna bike@1', 'anna foot@1', 'anna foot@2', 'yoshi foot@1']);
-    assert.deepEqual(store.data.gnomeFound.map((r) => `${r.username} ${r.gnome}`), ['anna g01', 'anna old']);
     assert.deepEqual(store.data.gameWins.map((r) => `${r.username} ${r.kind}`), ['anna tag', 'anna old']);
     // Rows of a key nobody reads are simply not shown: the board asks by key, the party games by known kind.
     assert.deepEqual((await store.raceBoard('foot@1', 10)).map((r) => r.username).sort(), ['anna', 'yoshi']);
@@ -182,7 +173,6 @@ test('GET /api/boards/mine: 401 without a session, {} for a guest, the session\'
     await account(store, 'bram');
     await store.saveRaceTime('bram', 'bike@1', 50_000);
     await store.saveRaceTime('anna', 'bike@1', 60_000);
-    oldFind(store, 'anna', 'g01');
     await store.addGameWin('anna', 'hide');
     assert.equal((await call('GET', '/api/boards/mine')).status, 401);
     const g = await call('GET', '/api/boards/mine', { session: { username: 'gast', role: 'guest' } });
@@ -203,7 +193,6 @@ test('POST /api/admin/boards: the panel\'s admin only, same-origin JSON, checked
     await store.saveRaceTime('anna', 'foot@1', 40_000);
     await store.saveRaceTime('anna', 'bike@1', 60_000);
     await store.addGameWin('anna', 'hide');
-    oldFind(store, 'anna', 'g01');
     // Without the panel's session (a game session, even the admin's, is not it): refused.
     assert.equal((await call('POST', '/api/admin/boards', { body: { op: 'remove', name: 'anna', board: 'games' }, session: { username: 'admin', role: 'admin' } })).status, 403);
     assert.equal((await call('PUT', '/api/admin/boards', { panel })).status, 405);
@@ -234,17 +223,16 @@ test('POST /api/admin/boards: the panel\'s admin only, same-origin JSON, checked
       { event: 'board_removed', username: 'admin', detail: 'anna: race foot' },
       { event: 'board_removed', username: 'admin', detail: 'anna: games' },
     ]);
-    // No board named: all of them at once (the old finds too), one request, one log line. The reserved names too.
+    // No board named: all of them at once, one request, one log line. The reserved names too.
     await store.saveRaceTime('anna', 'foot@1', 41_000);
-    oldFind(store, 'anna', 'g02');
     await store.addGameWin('anna', 'tag');
     forgot.length = 0;
     const all = await remove({ op: 'remove', name: 'anna' });
     assert.deepEqual(forgot, [['anna', null, null]], 'the live tracker told: all boards');
-    assert.deepEqual([all.status, all.body], [200, { ok: true, removed: 5 }]);
-    assert.deepEqual([await store.racesOf('anna'), oldFinds(store, 'anna'), (await store.gamesOf('anna')).wins], [[], 0, 0]);
+    assert.deepEqual([all.status, all.body], [200, { ok: true, removed: 3 }]);
+    assert.deepEqual([await store.racesOf('anna'), (await store.gamesOf('anna')).wins], [[], 0]);
     assert.deepEqual(logged.at(-1), { event: 'board_removed', username: 'admin', detail: 'anna: all boards' });
-    oldFind(store, 'yoshi', 'g03');
+    await store.addGameWin('yoshi', 'tag');
     assert.equal((await remove({ op: 'remove', name: 'yoshi' })).body.removed, 1);
     // At most ten a minute.
     for (let i = 0; i < 6; i++) await remove({ op: 'remove', name: 'anna', board: 'games' }); // ten so far
