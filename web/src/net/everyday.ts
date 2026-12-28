@@ -121,7 +121,7 @@ export async function everydayFor(i: number, renderer: THREE.WebGLRenderer, skel
 type Shape = Omit<Everyday, 'colour' | 'normal'>;
 const shapes: (Promise<Shape> | undefined)[] = [];
 /** Body `i`'s person laid on the bones, once: the game and the character screen draw the same one. */
-const shapeOf = (i: number, skeleton: THREE.Skeleton): Promise<Shape> =>
+export const shapeOf = (i: number, skeleton: THREE.Skeleton): Promise<Shape> =>
   (shapes[i] ??= layOut(i, skeleton).catch((e: unknown) => {
     shapes[i] = undefined; // out of reach: asked for again
     throw e;
