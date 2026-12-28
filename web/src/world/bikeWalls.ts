@@ -47,9 +47,9 @@ export interface Along {
 /**
  * A step of `dt` s for the bike at `k` that can't go on along `way` (rad, as a yaw) with its nose at `yaw`, at `v` m/s:
  * along what is in its way, or null when there is no way along it. `since`: s since it last touched something; `side`: the
- * side it is steered to (+ left), tried first; `can`: whether it fits somewhere.
+ * side it is steered to (+ left), tried first; `half`: m from its middle to either end; `can`: whether it fits somewhere.
  */
-export function alongside(k: { x: number; z: number; yaw: number }, way: number, yaw: number, v: number, dt: number, since: number, side: number, can: Fits): Along | null {
+export function alongside(k: { x: number; z: number; yaw: number }, way: number, yaw: number, v: number, dt: number, since: number, side: number, half: number, can: Fits): Along | null {
   const first = side < 0 ? -1 : 1, fresh = since > WALL.same;
   // The line of what it met: the first way it could go on for a while as it is.
   let slant = 0;
@@ -58,8 +58,9 @@ export function alongside(k: { x: number; z: number; yaw: number }, way: number,
     const s = Math.sign(slant), most = Math.abs(slant);
     const nose = yaw + s * Math.min(most, Math.min(WALL.turns[2], WALL.turns[0] + WALL.turns[1] * v) * dt), left = Math.max(0, (fresh ? v * Math.cos(slant) : v) - WALL.rubs * dt);
     for (const a of WALL.ways) {
-      const x = k.x - Math.sin(way + s * a) * left * dt, z = k.z - Math.cos(way + s * a) * left * dt;
-      if (can(x, z, nose)) return { x, z, yaw: nose, v: left, impact: fresh ? v * Math.sin(most) : 0, wall: s };
+      // (Its nose comes round about its middle, or else about its back wheel: its tail is at the wall too.)
+      const x = k.x - Math.sin(way + s * a) * left * dt, z = k.z - Math.cos(way + s * a) * left * dt, at = can(x, z, nose) ? { x, z, yaw: nose } : pivoted(x, z, yaw, nose, half, can);
+      if (at) return { ...at, v: left, impact: fresh ? v * Math.sin(most) : 0, wall: s };
       if (a > most) break;
     }
   }

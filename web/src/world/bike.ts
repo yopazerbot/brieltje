@@ -1105,7 +1105,7 @@ export class Bikes {
       // Off it with the back wheel still there, or at a slant along it, rubbing (bikeWalls.ts); head-on it stops, and only
       // turns where it stands.
       const off = pivoted(x, z, k.yaw, yaw, v < 0 ? -HALF_L : HALF_L, can);
-      const on = !off && v > 0 ? alongside(k, way, yaw, v, dt, k.touched, -input.steer, can) : null;
+      const on = !off && v > 0 ? alongside(k, way, yaw, v, dt, k.touched, -input.steer, HALF_L, can) : null;
       if (off) Object.assign(k, off);
       else if (on) {
         Object.assign(k, { x: on.x, z: on.z, yaw: angle(on.yaw), touched: 0, wall: on.wall });

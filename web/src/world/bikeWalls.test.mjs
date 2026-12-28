@@ -126,3 +126,11 @@ test('its nose stays out of a wall it is steered into, however long, forward or 
     if (input.throttle) assert.ok(Math.min(...nose.slice(30)) > -12, `${id}: its nose ${Math.min(...nose.slice(30)).toFixed(0)} degrees towards it`);
   }
 });
+
+test('it rubs on along a wall without being stopped or slowed again and again', () => {
+  for (const id of [CITY, MOUNTAIN]) for (const deg of [4, 12, 25]) {
+    const { rows } = into(id, Math.PI / 2 - deg / DEG, 6, 4, () => ({ throttle: 1 })), first = rows.findIndex((r) => r.hit > 0), after = rows.slice(first + 1);
+    assert.ok(first > 0 && after.every((r) => r.hit < 1), `${id} at ${deg} degrees: knocked again, ${Math.max(...after.map((r) => r.hit)).toFixed(1)} m/s`);
+    assert.ok(after.every((r, i) => i === 0 || r.v > after[i - 1].v - 0.35) && after.at(-1).v > 6, `${id} at ${deg} degrees: ${after.at(-1).v.toFixed(1)} m/s after it`);
+  }
+});
