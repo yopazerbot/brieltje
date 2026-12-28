@@ -67,6 +67,7 @@ import bmesh
 import bpy
 import numpy as np
 from mathutils import Vector
+from mathutils.geometry import tessellate_polygon
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lan_hall_plan as hall  # noqa: E402 (the hall in the long block: where its outside has openings)
@@ -311,6 +312,45 @@ class Frame:
     def flat(self, mat, s0, s1, y0, y1, d, paint=None):
         """A face parallel to the wall, d out from it (frames, joints: a box's other sides hardly show)."""
         face(mat, [self.p(s0, y0, d), self.p(s1, y0, d), self.p(s1, y1, d), self.p(s0, y1, d)], self.out(), paint)
+
+
+# ---- Painted shapes on a board or a sign: convex pieces in metres (right, up) round a spot, as flat faces a hair apart.
+def disc(cx, cy, r, n=16):
+    return [(cx + r * math.cos(2 * math.pi * k / n), cy + r * math.sin(2 * math.pi * k / n)) for k in range(n)]
+
+
+def pill(x0, x1, y0, y1, r, n=3):
+    """A rectangle with round corners."""
+    out = []
+    for cx, cy, a0 in ((x1 - r, y1 - r, 0), (x0 + r, y1 - r, 90), (x0 + r, y0 + r, 180), (x1 - r, y0 + r, 270)):
+        out += [(cx + r * math.cos(math.radians(a0 + 90 * k / n)), cy + r * math.sin(math.radians(a0 + 90 * k / n))) for k in range(n + 1)]
+    return out
+
+
+def line(a, b, w, n=4):
+    """A stroke from a to b, w wide, its ends round."""
+    t = math.atan2(b[1] - a[1], b[0] - a[0])
+    return [(p[0] + w / 2 * math.cos(t + s + math.pi * k / n), p[1] + w / 2 * math.sin(t + s + math.pi * k / n)) for p, s in ((b, -math.pi / 2), (a, math.pi / 2)) for k in range(n + 1)]
+
+
+def bow(cx, cy, r, w, a0, a1, n=14):
+    """A ring's part from a0 to a1 degrees, its middle at r, w wide."""
+    at = lambda q, k: (cx + q * math.cos(math.radians(a0 + (a1 - a0) * k / n)), cy + q * math.sin(math.radians(a0 + (a1 - a0) * k / n)))
+    return [[at(r - w / 2, k), at(r + w / 2, k), at(r + w / 2, k + 1), at(r - w / 2, k + 1)] for k in range(n)]
+
+
+HEART = [disc(-0.056, 0.045, 0.066), disc(0.056, 0.045, 0.066), [(-0.103, -0.001), (0.0, -0.115), (0.103, -0.001), (0.0, 0.09)]]
+
+
+def paint_on(f, s, y, d, pieces, paint):
+    """The pieces round (s, y) on wall `f`, d out of it."""
+    for ring in pieces:
+        face("school_fittings", [f.p(s + px, y + py, d) for px, py in ring], f.out(), paint)
+
+
+def plate(f, s0, s1, y0, y1, r, d0, d1, paint):
+    """A board with round corners, from d0 to d1 out of the wall."""
+    solid("school_fittings", [f.p(s, y, d) for s, y in pill(s0, s1, y0, y1, r) for d in (d0, d1)], paint)
 
 
 class Hole:
@@ -747,14 +787,20 @@ while y < R1:
     y = yb
 top_y = y
 face("school_siding", [gab.p((top_y - E1) / slope1, top_y), gab.p(D1 - (top_y - E1) / slope1, top_y), gab.p(D1 / 2, R1)], gab.out())
-gab.box("school_fittings", 2.4, 4.8, 1.55, 2.95, 0.03, 0.06, "#f3f2ee")             # the school's board
-gab.box("school_fittings", 2.37, 4.83, 1.52, 2.98, 0.02, 0.04, "#2f3a4a")
+# The school's board: five children hand in hand in five colours over two grey lines; no text, nothing of the real one.
+plate(gab, 2.37, 4.83, 1.52, 2.98, 0.08, 0.02, 0.045, "#2f3a4a")
+plate(gab, 2.41, 4.79, 1.56, 2.94, 0.05, 0.045, 0.06, "#f3f2ee")
 for k, c in enumerate(("#3f6fb0", "#e0a020", "#c03a3a", "#3a9a5a", "#7a4ab0")):
-    s = 2.75 + k * 0.38
-    gab.box("school_fittings", s, s + 0.28, 2.25 + 0.06 * (k % 2), 2.53 + 0.06 * (k % 2), 0.06, 0.075, c)
-for yy, w in ((1.98, 1.7), (1.78, 1.2)):
-    gab.box("school_fittings", 3.6 - w / 2, 3.6 + w / 2, yy, yy + 0.07, 0.06, 0.07, "#59606a")
-gab.box("school_fittings", 6.25, 6.6, 1.2, 1.6, 0.03, 0.15, "#2f8f4f")              # defibrillator box
+    s, y0 = 2.80 + k * 0.40, 2.14
+    if k:  # the hands, held between this one and the last
+        paint_on(gab, s - 0.4, y0, 0.0615, [line((0.075, 0.33), (0.2, 0.25), 0.042), line((0.2, 0.25), (0.325, 0.33), 0.042)], "#8d8478")
+    paint_on(gab, s, y0, 0.0625, [disc(0, 0.545, 0.085), [(-0.052, 0.42), (0.052, 0.42), (0.115, 0.14), (-0.115, 0.14)] if k % 2 else pill(-0.08, 0.08, 0.17, 0.43, 0.05),
+                                 pill(-0.07, -0.015, 0.0, 0.2, 0.025), pill(0.015, 0.07, 0.0, 0.2, 0.025)], c)
+for yy, w in ((1.93, 1.7), (1.76, 1.2)):
+    paint_on(gab, 3.6, yy, 0.0615, [pill(-w / 2, w / 2, 0.0, 0.055, 0.027)], "#59606a")
+plate(gab, 6.25, 6.6, 1.2, 1.6, 0.045, 0.03, 0.15, "#2f8f4f")                       # defibrillator box: a white heart, a green flash in it
+paint_on(gab, 6.425, 1.4, 0.1515, HEART, "#f4f4f2")
+paint_on(gab, 6.425, 1.4, 0.1525, [[(0.018, 0.075), (-0.034, -0.012), (0.002, -0.006)], [(-0.002, 0.012), (0.034, 0.018), (-0.018, -0.07)]], "#2f8f4f")
 gab.box("school_fittings", 7.15, 7.55, 0.9, 1.4, 0.03, 0.2, "#8d9091")              # meter cupboard
 # The east end against the red-brick house (only the corridor's end shows).
 east = Frame(P1(0, DL), (-N1[0], -N1[1]), (-U1[0], -U1[1]), base1)
@@ -1460,44 +1506,48 @@ for lx in (-14.45, -10.95):
     o = ch(lx, WALL_Y - 0.65)
     out = (o[0] - x, o[1] - z)
     sign = Frame((x - d[0] * 0.3, z - d[1] * 0.3), d, out, g0)
-    sign.box("school_fittings", 0, 0.6, 1.2, 2.1, 0.03, 0.06, "#1f5fa8")
-    sign.box("school_fittings", 0.1, 0.19, 1.5, 2.0, 0.06, 0.07, "#f4f4f2")          # the P
-    sign.box("school_fittings", 0.19, 0.36, 1.92, 2.0, 0.06, 0.07, "#f4f4f2")
-    sign.box("school_fittings", 0.19, 0.36, 1.7, 1.78, 0.06, 0.07, "#f4f4f2")
-    sign.box("school_fittings", 0.34, 0.42, 1.74, 1.96, 0.06, 0.07, "#f4f4f2")
-    sign.box("school_fittings", 0.38, 0.52, 1.26, 1.38, 0.06, 0.07, "#f4f4f2")       # the wheelchair: wheel, seat, back, head
-    sign.box("school_fittings", 0.44, 0.54, 1.38, 1.42, 0.06, 0.07, "#f4f4f2")
-    sign.box("school_fittings", 0.42, 0.45, 1.38, 1.5, 0.06, 0.07, "#f4f4f2")
-    sign.box("school_fittings", 0.415, 0.455, 1.52, 1.56, 0.06, 0.07, "#f4f4f2")
+    plate(sign, 0, 0.6, 1.2, 2.1, 0.04, 0.034, 0.046, "#1f5fa8")
+    plate(sign, 0.27, 0.33, 1.3, 2.0, 0.01, 0.02, 0.034, "#9a9c9d")                  # the bracket on the post
+    white = "#f4f4f2"
+    edge = pill(-0.285, 0.285, -0.435, 0.435, 0.028)                                 # the white line round it
+    rim = pill(-0.273, 0.273, -0.423, 0.423, 0.018)
+    paint_on(sign, 0.3, 1.65, 0.047, [[edge[k - 1], edge[k], rim[k], rim[k - 1]] for k in range(len(edge))], white)
+    k = 0.46                                                                         # the P: its stem and its bow, in parts of its height
+    paint_on(sign, 0.18, 1.565, 0.047, [[(px * k, py * k) for px, py in ring] for ring in (
+        [(0, 0), (0.185, 0), (0.185, 1), (0, 1)], [(0.185, 0.845), (0.36, 0.845), (0.36, 1), (0.185, 1)], [(0.185, 0.37), (0.36, 0.37), (0.36, 0.525), (0.185, 0.525)],
+        *[[(0.36 + (q[0] - 0.36) * 1.08, q[1]) for q in ring] for ring in bow(0.36, 0.685, 0.2375, 0.155, -90, 90)])], white)
+    # The wheelchair at its foot: a head, a back leaning into the seat, a leg to the footrest, the big wheel open at the back.
+    paint_on(sign, 0.31, 1.245, 0.047, [disc(-0.035, 0.258, 0.024), line((-0.031, 0.212), (-0.018, 0.118), 0.034), line((-0.026, 0.168), (0.045, 0.168), 0.022),
+                                       line((-0.018, 0.118), (0.058, 0.118), 0.03), line((0.058, 0.118), (0.092, 0.036), 0.026), line((0.092, 0.036), (0.118, 0.046), 0.02),
+                                       *bow(-0.008, 0.078, 0.066, 0.02, 128, 348)], white)
 # Two white flagpoles in the bed against the nave, just behind the signs (photos of 5 Nov 2026): the
 # Flemish flag (yellow, a black lion with red tongue and claws) on the west one, the Belgian tricolour on
-# the east one, hanging on a still day. Each flag is a grid of flat-coloured cells, drawn on both sides.
-LION = [(0.30, 0.86), (0.36, 0.92), (0.46, 0.90), (0.52, 0.80), (0.56, 0.66), (0.66, 0.58), (0.74, 0.46), (0.80, 0.56), (0.84, 0.74),
-        (0.90, 0.80), (0.92, 0.70), (0.86, 0.50), (0.78, 0.32), (0.70, 0.24), (0.74, 0.12), (0.66, 0.10), (0.60, 0.20), (0.52, 0.26),
-        (0.46, 0.16), (0.48, 0.10), (0.38, 0.10), (0.40, 0.30), (0.42, 0.44), (0.30, 0.46), (0.22, 0.40), (0.18, 0.46), (0.28, 0.56),
-        (0.24, 0.64), (0.16, 0.62), (0.14, 0.70), (0.30, 0.72), (0.26, 0.80)]   # rampant, facing the pole (u across, v up)
-RED_BITS = [(0.24, 0.79), (0.17, 0.45), (0.15, 0.67), (0.40, 0.11), (0.68, 0.11)]   # tongue and claws
-
-
-def inside(poly, u, v):
-    hit = False
-    for (u0, v0), (u1, v1) in zip(poly, poly[1:] + poly[:1]):
-        if (v0 > v) != (v1 > v) and u < u0 + (v - v0) * (u1 - u0) / (v1 - v0):
-            hit = not hit
-    return hit
+# the east one, hanging on a still day. Each flag is a grid of flat-coloured cells, drawn on both sides, the lion
+# laid on it as a shape.
+# The lion, rampant, facing the pole: our own outline, x away from the pole and y up, 100 to the flag's height.
+LION = [(27, 90), (31, 94), (36, 93), (41, 95), (46, 92), (51, 93), (54, 88), (58, 87), (58, 82), (62, 79), (60, 74), (63, 70), (60, 66), (62, 60), (62, 54), (66, 50),
+        (70, 45), (75, 43), (79, 46), (80, 52), (76, 57), (73, 63), (74, 71), (79, 77), (77, 82), (80, 88), (85, 93), (87, 88), (92, 88), (91, 82), (88, 78), (84, 72),
+        (81, 66), (83, 60), (87, 54), (87, 46), (83, 39), (76, 35), (76, 29), (72, 24), (68, 21), (71, 16), (74, 11), (72, 6), (66, 4), (58, 4), (55, 7), (60, 10), (62, 12),
+        (58, 17), (55, 23), (57, 28), (52, 31), (46, 29), (42, 24), (36, 20), (35, 15), (29, 13), (22, 15), (20, 19), (26, 20), (29, 23), (33, 29), (39, 34), (40, 41),
+        (38, 47), (33, 46), (27, 42), (22, 38), (15, 38), (12, 42), (17, 44), (21, 46), (26, 51), (32, 55), (34, 60), (28, 61), (21, 59), (15, 60), (10, 64), (12, 68),
+        (17, 66), (22, 67), (29, 70), (33, 72), (30, 76), (25, 77), (20, 76), (18, 79), (22, 81), (20, 84), (22, 88)]
+LION_RED = [[(20, 78.5), (14, 77), (9, 79), (7, 76), (10, 73), (15, 74), (21, 76)],                       # its tongue
+            [(12, 68), (7, 68), (4, 65), (8, 65), (5, 61), (10, 63.5)], [(12, 42), (8, 43), (5, 40), (9, 39.5), (8, 35.5), (15, 38)],  # its claws
+            [(20, 19), (15, 20), (12, 16), (17, 16), (16, 11.5), (22, 15)], [(55, 7), (50, 8), (47, 4), (52, 4), (53, 0.5), (59, 4)]]
+LION_EYE = [(28, 86.5), (31, 87.6), (32, 85.6), (29.4, 85)]
+FIELD = "#f2d21e"
+FLEMISH = [(0.0045, "#1b1a18", LION), (0.006, FIELD, LION_EYE), *[(0.006, "#c8302f", red) for red in LION_RED]]
 
 
 def flemish(u, v):
-    if any(math.hypot(u - a, v - b) < 0.055 for a, b in RED_BITS):
-        return "#c8302f"
-    return "#1b1a18" if inside(LION, u, v) else "#f2d21e"
+    return FIELD
 
 
 def belgian(u, v):
     return ("#1b1a18", "#f2cf1f", "#d0303a")[min(2, int(u * 3))]
 
 
-def flag(lx, colour, nu, nv, wave_seed):
+def flag(lx, colour, nu, nv, wave_seed, shapes=()):
     """A flagpole in the bed at local x `lx` with its flag hanging from the top, a little to the west and out."""
     px, pz = ch(lx, NAVE_FACE - 0.32)
     g0 = terrain(px, pz)
@@ -1524,9 +1574,22 @@ def flag(lx, colour, nu, nv, wave_seed):
             c = colour((u0 + u1) / 2, (v0 + v1) / 2)
             for off, sgn in ((0.002, 1), (-0.002, -1)):
                 face("school_fittings", [at(u0, v0, off), at(u1, v0, off), at(u1, v1, off), at(u0, v1, off)], (nrm.x * sgn, nrm.y * sgn, 0), c)
+    # What is drawn on it: outlines cut in triangles, those cut small enough to follow the waves, on both sides.
+    for lift, c, ring in shapes:
+        flat = [((x + 25) / 150, y / 100) for x, y in ring]
+        todo = [[flat[k] for k in tri] for tri in tessellate_polygon([[Vector((u, v, 0)) for u, v in flat]])]
+        while todo:
+            tri = todo.pop()
+            k = max(range(3), key=lambda k: abs(tri[k][0] - tri[k - 1][0]))
+            if abs(tri[k][0] - tri[k - 1][0]) > 0.1:
+                m = ((tri[k][0] + tri[k - 1][0]) / 2, (tri[k][1] + tri[k - 1][1]) / 2)
+                todo += [[tri[k - 1], m, tri[k - 2]], [m, tri[k], tri[k - 2]]]
+                continue
+            for sgn in (1, -1):
+                face("school_fittings", [at(u, v, lift * sgn) for u, v in tri], (nrm.x * sgn, nrm.y * sgn, 0), c)
 
 
-flag(-14.15, flemish, 15, 10, 1)
+flag(-14.15, flemish, 15, 4, 1, FLEMISH)
 flag(-10.65, belgian, 6, 3, 2)
 # No bins: Yoshi asked for none in the game (the one by the chapel and the one by the gate went, 1 Nov 2026).
 
