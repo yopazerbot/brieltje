@@ -64,6 +64,34 @@ export function treeCrown(seed: number, simple = false): THREE.BufferGeometry {
   return geometry;
 }
 
+/** m: how far a tree's crown reaches from its trunk, whole (the laser scan's crown radius stops at 4.5 m: a tall tree's is wider). */
+export const wholeCrown = (t: { h: number; r: number }): number => Math.min(7, Math.max(t.r, t.h * 0.26));
+
+/**
+ * How a tree stands as Low draws it, all by its place, so that it looks the same whichever tile or file it comes in: which of
+ * the three shapes, and the copy of its crown and of its trunk. `crownR`: m from its trunk to its crown's side.
+ */
+export function smoothTree(t: { x: number; y: number; z: number; h: number }, crownR: number): { shape: number; crown: THREE.Matrix4; trunk: THREE.Matrix4 } {
+  // A tall tree's crown is most of its height and wide (the woods' oaks, beeches and poplars of
+  // 20 to 25 m start branching at a third of it). Trees up to about 15 m hardly change.
+  const crownH = Math.min(t.h * 0.75, Math.max(crownR * 2.2, t.h * 0.6));
+  const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), (t.x * 7.3 + t.z * 3.1) % (Math.PI * 2));
+  // Each crown its own: a little wider one way than the other, taller or flatter, leaning a few
+  // degrees, all from its place (three shapes turned and stretched read as many).
+  const h = (n: number) => {
+    const v = Math.sin(t.x * (12.9898 + n) + t.z * (78.233 - n)) * 43758.5453;
+    return v - Math.floor(v);
+  };
+  const lean = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(Math.cos(h(4) * 6.283), 0, Math.sin(h(4) * 6.283)), (h(3) - 0.5) * 0.14).multiply(turn);
+  const size = new THREE.Vector3(crownR * (0.88 + 0.24 * h(1)), crownH * 0.6 * (0.9 + 0.2 * h(5)), crownR * (0.88 + 0.24 * h(2)));
+  const girth = Math.max(1, t.h / 6.5); // a 25 m trunk about 75 cm across at the foot
+  return {
+    shape: Math.abs(Math.round(t.x * 7 + t.z * 13)) % 3,
+    crown: new THREE.Matrix4().compose(new THREE.Vector3(t.x, t.y + t.h - crownH * 0.55, t.z), lean, size),
+    trunk: new THREE.Matrix4().compose(new THREE.Vector3(t.x, t.y, t.z), turn, new THREE.Vector3(girth, t.h - crownH * 0.6, girth)),
+  };
+}
+
 /**
  * A flared foot, a trunk that leans and bends a little (each tree is turned its own way, so they lean every
  * which way), two tapering forks into the crown and a lower bough below it, all in the same bark draw: 60 triangles.

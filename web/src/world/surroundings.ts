@@ -20,7 +20,7 @@ import { poolLadder, poolMaterial, poolSurface } from './poolWater';
 import { phone } from '../device';
 import { bankMesh, bankWater } from './banks';
 import { leafy } from './leaves';
-import { treeCrown, treeTrunk } from './vegetation';
+import { smoothTree, treeCrown, treeTrunk, wholeCrown } from './vegetation';
 import { spaceTrees } from './treeSpacing';
 import { bakeStandIns } from './groundShade';
 import { cardCrown, cardTrunk, crownFit, Kind, KINDS, splitWood, spotHash, TRUNK_OF, TRUNKS, treeKind, treeStands, VARIANTS } from './cardTrees';
@@ -1072,7 +1072,6 @@ function buildTrees(allTrees: Surroundings['trees'], detail: (x: number, z: numb
   const shapes = treeShapes;
   // Round the house and the church no crown grows into another crown, a hedge or a wall: it shrinks
   // to fit, or the tree is left out (world/treeSpacing.ts). The woods further out stay as they are.
-  const wholeR = (t: { r: number; h: number }) => Math.min(7, Math.max(t.r, t.h * 0.26));
   const near = allTrees.filter((t) => detail(t.x, t.z));
   const share = new Map<Surroundings['trees'][number], number>();
   if (near.length) {
@@ -1080,8 +1079,8 @@ function buildTrees(allTrees: Surroundings['trees'], detail: (x: number, z: numb
     const kept = spaceTrees(
       near,
       solid.map((p) => ({ ring: p.p[0] as [number, number][], height: p.y1 - p.y0 })),
-      wholeR,
-      (t) => t.h - Math.min(t.h * 0.75, Math.max(wholeR(t) * 2.2, t.h * 0.6)) * 1.18,
+      wholeCrown,
+      (t) => t.h - Math.min(t.h * 0.75, Math.max(wholeCrown(t) * 2.2, t.h * 0.6)) * 1.18,
     );
     near.forEach((t, i) => share.set(t, kept[i]));
     const before = treesLeftOut.size;
@@ -1091,33 +1090,11 @@ function buildTrees(allTrees: Surroundings['trees'], detail: (x: number, z: numb
   const trees = allTrees.filter((t) => share.get(t) !== 0);
   const crowns: THREE.Matrix4[][] = [[], [], [], [], [], []];
   const trunks: THREE.Matrix4[] = [];
-  const q = new THREE.Quaternion();
-  const lean = new THREE.Quaternion();
-  const up = new THREE.Vector3(0, 1, 0);
-  const axis = new THREE.Vector3();
   for (const t of trees) {
-    // The shape by position, so a tree looks the same whichever tile or file it comes in.
-    const k = (Math.abs(Math.round(t.x * 7 + t.z * 13)) % 3) + (detail(t.x, t.z) ? 0 : 3);
-    // A tall tree's crown is most of its height and wide (the woods' oaks, beeches and poplars of
-    // 20 to 25 m start branching at a third of it); the laser scan's crown radius stops at 4.5 m, so a
-    // tall tree was a small ball on a long bare pole. Trees up to about 15 m hardly change.
-    const crownR = wholeR(t) * (share.get(t) ?? 1);
-    const crownH = Math.min(t.h * 0.75, Math.max(crownR * 2.2, t.h * 0.6));
-    const trunkH = t.h - crownH * 0.6;
-    const turn = (t.x * 7.3 + t.z * 3.1) % (Math.PI * 2);
-    q.setFromAxisAngle(up, turn);
-    // Each crown its own: a little wider one way than the other, taller or flatter, leaning a few
-    // degrees, all from its place (three shapes turned and stretched read as many).
-    const h = (n: number) => {
-      const v = Math.sin(t.x * (12.9898 + n) + t.z * (78.233 - n)) * 43758.5453;
-      return v - Math.floor(v);
-    };
-    const tilt = (h(3) - 0.5) * 0.14;
-    lean.setFromAxisAngle(axis.set(Math.cos(h(4) * 6.283), 0, Math.sin(h(4) * 6.283)), tilt).multiply(q);
-    const size = new THREE.Vector3(crownR * (0.88 + 0.24 * h(1)), crownH * 0.6 * (0.9 + 0.2 * h(5)), crownR * (0.88 + 0.24 * h(2)));
-    crowns[k].push(new THREE.Matrix4().compose(new THREE.Vector3(t.x, t.y + t.h - crownH * 0.55, t.z), lean, size));
-    const girth = Math.max(1, t.h / 6.5); // a 25 m trunk about 75 cm across at the foot
-    trunks.push(new THREE.Matrix4().compose(new THREE.Vector3(t.x, t.y, t.z), q, new THREE.Vector3(girth, trunkH, girth)));
+    // Beside the big ramp in the woods a slimmer crown, clear of its riders (`slim`: tools/trail_trees.mjs).
+    const { shape, crown, trunk } = smoothTree(t, wholeCrown(t) * (share.get(t) ?? t.slim ?? 1));
+    crowns[shape + (detail(t.x, t.z) ? 0 : 3)].push(crown);
+    trunks.push(trunk);
   }
   const out: Piece[] = crowns.flatMap((at, k) =>
     at.length ? [{ material: leafMat, geometry: k < 3 ? shapes.full[k] : shapes.simple[k - 3], tag: 'hedge', shadow: k < 3, at, order: TREE_ORDER }] : [],
@@ -1176,7 +1153,7 @@ function buildCardTrees(trees: Surroundings['trees'], share: Map<Surroundings['t
     const wood = inWood(t.x, t.z);
     const kind = treeKind(t, wood);
     const variant = Math.floor(spotHash(t.x, t.z, 5) * VARIANTS[kind]) % VARIANTS[kind];
-    const crownR = Math.min(7, Math.max(t.r, t.h * 0.26)) * (share.get(t) ?? 1);
+    const crownR = wholeCrown(t) * (share.get(t) ?? 1);
     const { crown, trunk } = treeStands(t, kind, crownFit(kind, t, crownR, wood));
     crownsAt(crowns, `${kind}|${variant}`, crown);
     trunkAt[TRUNK_OF[kind]].push(trunk);

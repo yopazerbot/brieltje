@@ -218,8 +218,8 @@ export interface Opening {
 
 export interface Surroundings {
   roofs: RoofSpec[];
-  /** Tree at (x, z) standing at y: height h, crown radius r; k its kind on Medium and up when chosen (world/cardTrees.ts Kind) */
-  trees: { x: number; z: number; y: number; h: number; r: number; k?: number }[];
+  /** Tree at (x, z) standing at y: height h, crown radius r; k its kind on Medium and up when chosen (world/cardTrees.ts Kind); slim the share of its crown's width that Low draws, beside the big ramp (tools/trail_trees.mjs) */
+  trees: { x: number; z: number; y: number; h: number; r: number; k?: number; slim?: number }[];
   openings?: Opening[];
   /** Fence posts: x, z and height; a fourth number: one of a pasture's, 1 wood, 2 concrete (tools/pasture_fences.mjs) */
   posts?: [number, number, number, number?][];
