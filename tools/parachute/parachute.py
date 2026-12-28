@@ -297,6 +297,7 @@ for s, sx in SIDES:
 for s, sx in SIDES:
     BONES += [(f"Toggle_{s}", "Root", TOGGLE[s])]
 DROGUE_R = 0.33
+LIMP = (0.15, 0.17, 0.80)   # its shape once the canopy flies: a line inside pulls it shut, and it trails behind as a rag
 DROGUE = canopy_point(0.0, 1.0, "upper") + Vector((0, -0.42, 0.10))    # trailing behind the canopy
 BONES += [("Drogue", "Root", DROGUE.copy())]
 BONES += [("Canopy", "Root", CANOPY_HEAD.copy())]
@@ -557,7 +558,7 @@ def build_risers(G, lod):
 
 
 def build_drogue(G, lod):
-    """The pilot chute: a little round canopy, open downwards, with its handle on top."""
+    """The pilot chute: a little round canopy, open downwards, striped as the big one, with its handle on top."""
     w = {"Drogue": 1.0}
     nu, nv = (12, 4) if lod == 0 else (6, 2)
     rows = []
@@ -569,7 +570,7 @@ def build_drogue(G, lod):
     # Both sides of the cloth, a little apart.
     for lift, sgn in ((0.004, 1), (0.0, -1)):
         shell = [[p + Vector((0, 0, lift)) for p in r] for r in rows]
-        G.grid(shell, [[w] * nu for _ in shell], lambda i, j: (FABRIC, CREAM if sgn > 0 else CREAM_UNDER),
+        G.grid(shell, [[w] * nu for _ in shell], lambda i, j: (ACCENT, WHITE) if i * 6 // nu % 2 else (FABRIC, CREAM if sgn > 0 else CREAM_UNDER),
                lambda i, j, sgn=sgn: DROGUE if sgn > 0 else (rows[j][i] + (rows[j][i] - DROGUE)), closed_u=True)
     blob(G, DROGUE + Vector((0, 0, DROGUE_R * 0.72 + 0.012)), Vector((0.045, 0.045, 0.016)), 0.7, 8, 4 if lod == 0 else 3, w, WHITE, ACCENT)
     if lod == 0:
@@ -647,7 +648,7 @@ def base():
         "c_pos": CANOPY_HEAD.copy(), "c_rot": Quaternion(), "c_scale": Vector((1, 1, 1)),
         "tw": [0.0] * CELLS, "thick": [1.0] * CELLS, "crumple": 0.0, "flat": 0.0,
         "brake": {"L": 0.05, "R": 0.05}, "riser": 1.0, "dropped": 0.0,
-        "d_pos": DROGUE - CANOPY_HEAD, "d_rot": qx(1.15), "d_scale": Vector((0.42, 0.42, 0.55)), "d_free": 0.0,
+        "d_pos": DROGUE - CANOPY_HEAD, "d_rot": qx(1.22), "d_scale": Vector(LIMP), "d_free": 0.0,
     }
 
 
@@ -766,7 +767,7 @@ def land(t):
     c1.update(crumple=0.35, c_scale=Vector((0.95, 1.0, 0.7)), brake={"L": 0.5, "R": 0.5})
     c2 = copy.deepcopy(f)
     c2.update(c_pos=Vector((0, 3.1, 0.30)), c_rot=qx(-0.18), c_scale=Vector((0.80, 0.92, 0.16)), crumple=0.95, flat=1.0,
-              brake={"L": 0.2, "R": 0.2}, d_pos=Vector((0.3, -1.5, 0.0)), d_scale=Vector((0.6, 0.6, 0.15)))
+              brake={"L": 0.2, "R": 0.2}, d_pos=Vector((0.3, -1.5, 0.0)), d_scale=Vector((0.3, 0.3, 0.15)))
     p = keyed([(0.0, f), (0.12, f), (0.72, c1), (1.25, c2), (2.4, c2)], t)
     p["dropped"] = min(1.0, max(0.0, (t - 0.22) / 0.5))
     return p

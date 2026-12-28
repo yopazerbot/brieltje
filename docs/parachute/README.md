@@ -29,7 +29,7 @@ Everything is our own work, made for Brieltje, with no brand marks, so it needs 
 
 A soft rectangular ram-air canopy of nine inflated cells, cream with every other cell in the player's
 colour. Cascaded suspension lines, two risers per side, a hand loop on each back riser in the player's
-colour, and a small white pilot chute. The harness and the pack are not in the model: they are cut to each
+colour, and a small striped pilot chute. The harness and the pack are not in the model: they are cut to each
 figure in the game ([The figure](#the-figure)).
 
 | Measure | Value |
@@ -137,7 +137,8 @@ the game. Keys at 15 a second.
 | `Land_Collapse` | 2.4 s | once, clamp | `Flare`'s end | the canopy flat on the ground, its lines slack |
 
 - **Deploy:** the pilot chute goes out (0.2 s), the bag after it (0.35 s), the lines stretch (0.5 s), the canopy
-  spreads (0.75 s), inflates with a surge (1.05 s) and settles. The game plays its beginning more slowly, so the
+  spreads (0.75 s), inflates with a surge (1.05 s) and settles; the pilot chute falls shut then, as one with a
+  kill line does, and trails behind as a rag. The game plays its beginning more slowly, so the
   arm has time to reach the handle and to throw: `unpacked` in `skydive.ts`, level with the clip again at 1.05 s.
 - **Steering:** play the three glide clips together at one time, weighted by the steering input
   s from -1 (left) to 1 (right): `Glide_Idle` 1 - |s|, `Glide_Left` max(0, -s), `Glide_Right`

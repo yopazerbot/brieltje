@@ -8,7 +8,7 @@
  "forward": "-Z",
  "right": "+X",
  "origin": "ParachuteRoot = the pilot's foot origin (where the feet stand); the game's Body.root goes on the same spot",
- "file_bytes": 449812,
+ "file_bytes": 454808,
  "meshes": [
   {
    "name": "Parachute_LOD0",
@@ -16,13 +16,13 @@
    "primitives": [
     {
      "material": "Parachute_Canopy",
-     "triangles": 1344,
-     "vertices": 1132
+     "triangles": 1248,
+     "vertices": 1102
     },
     {
      "material": "Parachute_Accent",
-     "triangles": 1694,
-     "vertices": 1124
+     "triangles": 1790,
+     "vertices": 1214
     },
     {
      "material": "Parachute_Gear",
@@ -37,13 +37,13 @@
    "primitives": [
     {
      "material": "Parachute_Canopy",
-     "triangles": 208,
+     "triangles": 184,
      "vertices": 216
     },
     {
      "material": "Parachute_Accent",
-     "triangles": 272,
-     "vertices": 262
+     "triangles": 296,
+     "vertices": 298
     },
     {
      "material": "Parachute_Gear",
@@ -452,7 +452,7 @@
     "max": [
      3.0401,
      7.2133,
-     2.0667
+     2.1292
     ]
    },
    "canopy_bounds_gltf": {
@@ -484,8 +484,8 @@
     ],
     "max": [
      2.9502,
-     5.7997,
-     2.7554
+     5.7604,
+     2.82
     ]
    },
    "canopy_bounds_gltf": {
@@ -517,8 +517,8 @@
     ],
     "max": [
      2.9525,
-     5.8189,
-     1.9587
+     5.7691,
+     2.0204
     ]
    },
    "canopy_bounds_gltf": {
@@ -550,8 +550,8 @@
     ],
     "max": [
      2.5563,
-     5.7978,
-     1.9903
+     5.7654,
+     2.052
     ]
    },
    "canopy_bounds_gltf": {
@@ -583,8 +583,8 @@
     ],
     "max": [
      3.2984,
-     5.7908,
-     1.9933
+     5.7786,
+     2.0551
     ]
    },
    "canopy_bounds_gltf": {
@@ -616,8 +616,8 @@
     ],
     "max": [
      2.9502,
-     6.1458,
-     2.7058
+     6.1873,
+     2.7704
     ]
    },
    "canopy_bounds_gltf": {
