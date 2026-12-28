@@ -14,7 +14,7 @@ import { loadWheelieBins } from './wheelieBins';
  * Life along the roads: the traffic and the parked cars (traffic.ts), the plates, signs, letterboxes,
  * bins and bikes along the streets (roadside.ts, loose: looseProps.ts), and the church bells (bells.ts). Their data
  * (web/src/data/roads.json, 73 KB, from tools/roads.py) and the cars' models come once the village
- * is in; the bells ring from the start.
+ * is in; the bells ring from the start. On Medium and up the small loose things too (world/looseThings.ts).
  *
  * On Low and on phones (a shorter draw distance) parked cars are drawn within 130 m instead of
  * 200 m, without the soft shadows under them, with plain paint instead of clear-coated, and every car
@@ -25,6 +25,8 @@ export class RoadLife {
   readonly traffic: Traffic;
   readonly bells: Bells;
   private loading: Promise<void> | null = null;
+  /** The small loose things, once: with the rest, or when the graphics are turned up from Low (null: not to be had yet) */
+  private things: (() => Promise<void>) | null = null;
 
   /** `groundAt`: the ground or paving at a spot (main.ts's groundY). */
   constructor(world: World, private tiles: Tiles, private groundAt: (x: number, z: number) => number) {
@@ -49,7 +51,7 @@ export class RoadLife {
    */
   load(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera,
     prepare: (o: THREE.Object3D) => Promise<unknown> = (o) => renderer.compileAsync(o, camera, scene),
-    cleared: (x: number, z: number) => boolean = () => false): Promise<void> {
+    cleared: (x: number, z: number) => boolean = () => false, fine = false): Promise<void> {
     return (this.loading ??= (async () => {
       const [json, bins] = await Promise.all([import('../data/roads.json'), loadWheelieBins()]);
       const all = json.default as unknown as Parameters<typeof buildRoadside>[0] & Parameters<Traffic['load']>[0];
@@ -69,7 +71,24 @@ export class RoadLife {
       this.tiles.group.add(...fresh);
       if (loose.length) looseProps.group.add(...loose);
       home?.add(this.group);
+      this.things = async () => {
+        const { placeLooseThings } = await import('./looseThings');
+        const had = new Set(looseProps.group.children);
+        placeLooseThings(data.boxes, this.groundAt, cleared, (x, z) => this.traffic.inLane(x, z));
+        const more = looseProps.group.children.filter((o) => !had.has(o));
+        const waits = new THREE.Group().add(...more);
+        await prepare(waits).catch(() => undefined);
+        looseProps.group.add(...more);
+      };
+      if (fine) await this.addThings();
     })());
+  }
+
+  /** The small loose things of world/looseThings.ts, if they aren't in yet: asked for every frame on Medium and up. */
+  addThings(): Promise<void> {
+    const add = this.things;
+    this.things = null;
+    return add ? add().catch((e) => console.warn('loose things', e)) : Promise.resolve();
   }
 
   /** Every frame. `obstacles`: the players (you among them); `cars`: the players' cars. */

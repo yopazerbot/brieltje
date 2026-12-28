@@ -12,18 +12,22 @@ import { snowy } from './snowCover';
  * from October to March, with sheepskins on the chairs and a lantern on each table then), a chalkboard by the door and two
  * wall lamps. Made up, made in code. Its frame is the café's own: x along the front from the west corner, z into the
  * building, so the square is at -z. It leaves the way to the door free (x 4.2 to 5.3). It is walked against while it is
- * drawn; the shots of a game pass it, as the server knows nothing of it.
+ * drawn; the shots of a game pass it, as the server knows nothing of it. The chairs are loose (world/looseThings.ts).
  */
 const TABLES: [number, number][] = [[2.2, -0.95], [2.2, -2.55]];
 const PARASOL: [number, number] = [2.2, -1.75];
 const BOARD: [number, number] = [3.62, -1.0];
 const [GREEN, IRON, ZINC, SLAT, CANVAS, WOOL, WARM] = ['#24402f', '#26262a', '#9fa5a8', '#8a6238', '#d8cdb0', '#e6dfd0', '#ffc37a'];
 
+/** Where its chairs stand (x, z in its frame, their turn), a little askew, as people leave them. */
+export const CHAIRS: readonly [number, number, number][] = TABLES.flatMap(([x, z], i) =>
+  [[-1, 0.02 + i * 0.05, 0.12], [1, -0.04, -0.16 + i * 0.3]].map(([side, back, turn]) => [x + side * 0.56, z + back, (-side * Math.PI) / 2 + turn] as [number, number, number]));
+
 type Ground = (x: number, z: number) => number;
 const at = (x: number, y: number, z: number, turn = 0) => new THREE.Matrix4().makeRotationY(turn).setPosition(x, y, z);
 
-/** A folding chair, its seat's middle over the origin, looking to +z. */
-function chair(skin: boolean): THREE.BufferGeometry[] {
+/** A folding chair, its seat's middle over the origin, looking to +z; `skin`: a sheepskin on it. */
+export function terraceChair(skin: boolean): THREE.BufferGeometry {
   const out: THREE.BufferGeometry[] = [];
   for (const s of [-1, 1]) {
     out.push(bar([s * 0.2, 0, 0.2], [s * 0.2, 0.86, -0.23], 0.018, GREEN)); // the long legs, up into the back
@@ -36,7 +40,7 @@ function chair(skin: boolean): THREE.BufferGeometry[] {
     out.push(part(new THREE.SphereGeometry(1, 14, 8), WOOL, new THREE.Matrix4().makeScale(0.19, 0.022, 0.19).setPosition(0, 0.472, 0)));
     out.push(part(new THREE.SphereGeometry(1, 14, 8), WOOL, new THREE.Matrix4().makeRotationX(-0.45).scale(new THREE.Vector3(0.17, 0.2, 0.022)).setPosition(0, 0.68, -0.13)));
   }
-  return out;
+  return mergeGeometries(out);
 }
 
 function table(): THREE.BufferGeometry[] {
@@ -125,13 +129,6 @@ export class CafeTerrace {
       const y = ground(x, z);
       put(table(), at(x, y, z, i));
       block(x - 0.24, z - 0.24, x + 0.24, z + 0.24, y, y + 0.74);
-      // A little askew, as people leave them.
-      for (const [side, back, turn] of [[-1, 0.02 + i * 0.05, 0.12], [1, -0.04, -0.16 + i * 0.3]]) {
-        const cx = x + side * 0.56, cz = z + back;
-        const cy = ground(cx, cz);
-        put(chair(cold), at(cx, cy, cz, (-side * Math.PI) / 2 + turn));
-        block(cx - 0.2, cz - 0.2, cx + 0.2, cz + 0.2, cy, cy + 0.46);
-      }
       if (cold) {
         put(lantern(), at(x + 0.05, y + 0.746, z - 0.03, 0.5));
         lit.push(part(new THREE.SphereGeometry(1, 8, 6), WARM, new THREE.Matrix4().makeScale(0.009, 0.02, 0.009).setPosition(x + 0.05, y + 0.87, z - 0.03)));

@@ -3,11 +3,12 @@ import { sound } from '../sound';
 /**
  * The street's loose things knocked about (world/looseProps.ts), made in code like the footsteps
  * (src/footsteps.ts): a hollow plastic bonk for a wheelie bin, a clank for a bike, a wooden knock for
- * a garden chair, and a steel post's twang that rings on as it wobbles. Each from where it happens;
+ * a garden chair, and a steel post's twang that rings on as it wobbles; a crate of bottles clinks, a ball bounces, a pot
+ * of clay clunks, a can rattles, a cone flops, a bale of straw hardly makes a sound. Each from where it happens;
  * `strength` about the speed of the knock (m/s).
  */
 
-export type Knock = 'plastic' | 'metal' | 'wood' | 'post';
+export type Knock = 'plastic' | 'metal' | 'wood' | 'post' | 'bottles' | 'ball' | 'clay' | 'tin' | 'rubber' | 'straw';
 
 let noise: AudioBuffer | null = null;
 function noiseBuffer(c: AudioContext): AudioBuffer {
@@ -72,6 +73,38 @@ export function knock(kind: Knock, x: number, y: number, z: number, strength: nu
     case 'wood':
       tone(c, dest, t, 'triangle', 240 * pitch, 0.3 * loud, 0.09, 0.8);
       burst(c, dest, t, 1100 * pitch, 4, 0.3 * loud, 0.06);
+      break;
+    case 'bottles':
+      // A plastic crate, and the bottles in it: a few small glass rings, each a little later than the one before.
+      tone(c, dest, t, 'sine', 170 * pitch, 0.3 * loud, 0.12, 0.75);
+      burst(c, dest, t, 620 * pitch, 2, 0.35 * loud, 0.08);
+      for (let k = 0; k < 2 + Math.round(3 * loud); k++) {
+        const f = 2300 + Math.random() * 1900;
+        const at = t + 0.01 + k * (0.018 + Math.random() * 0.03);
+        tone(c, dest, at, 'sine', f, 0.07 * loud, 0.1 + Math.random() * 0.12, 0.995);
+        tone(c, dest, at, 'sine', f * 2.63, 0.025 * loud, 0.06, 0.995);
+      }
+      break;
+    case 'ball':
+      // A pumped-up skin: a round thump that falls, and the slap of it.
+      tone(c, dest, t, 'sine', 210 * pitch, 0.5 * loud, 0.13, 0.55);
+      burst(c, dest, t, 900 * pitch, 1.2, 0.22 * loud, 0.04);
+      break;
+    case 'clay':
+      for (const [f, g, l] of [[690, 0.16, 0.09], [1510, 0.08, 0.06]]) tone(c, dest, t, 'triangle', f * pitch, g * loud, l, 0.96);
+      burst(c, dest, t, 1500 * pitch, 2, 0.3 * loud, 0.05);
+      break;
+    case 'tin':
+      for (const [f, g, l] of [[930, 0.09, 0.12], [2210, 0.07, 0.1], [3870, 0.04, 0.07]]) tone(c, dest, t, 'triangle', f * pitch, g * loud, l, 0.98);
+      burst(c, dest, t, 3300, 1.3, 0.2 * loud, 0.05);
+      break;
+    case 'rubber':
+      tone(c, dest, t, 'sine', 150 * pitch, 0.3 * loud, 0.09, 0.6);
+      burst(c, dest, t, 520 * pitch, 1.6, 0.3 * loud, 0.07);
+      break;
+    case 'straw':
+      burst(c, dest, t, 260 * pitch, 0.8, 0.35 * loud, 0.12);
+      burst(c, dest, t + 0.01, 2600, 0.7, 0.1 * loud, 0.16);
       break;
     case 'post': {
       // A steel post struck: a knock, and a ring that wavers as it sways.

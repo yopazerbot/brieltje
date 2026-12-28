@@ -10,7 +10,8 @@ import { snowy } from './snowCover';
 /**
  * Signs of children at the school (tools/school.py builds it, and leaves the playground nearly bare): crayon pictures and paper
  * snowflakes on the windows, a chalkboard, a clock, school bags by a door, box balls in pots, a painted road and a
- * caterpillar of numbers on the concrete, and by the shed scooters, a cage of balls and a mural of painted hands.
+ * caterpillar of numbers on the concrete, and by the shed a cage of balls and a mural of painted hands (the scooters
+ * before it are loose: world/loosePlaces.ts).
  * All of it is made up. Medium and up (a phone never fetches this file; hidden on Low), drawn within REACH metres.
  *
  * Not walked against, as the back gardens' things (world/gardenProps.ts): the football's own list of what stands in its
@@ -64,21 +65,6 @@ function onWindows(w: typeof LONG_WINDOWS, z: number, back: boolean, seed: numbe
 
 const put = (parts: THREE.BufferGeometry[], x: number, y: number, z: number, turn: number, lean = 0): THREE.BufferGeometry =>
   mergeGeometries(parts).applyMatrix4(new THREE.Matrix4().makeRotationX(lean)).applyMatrix4(new THREE.Matrix4().makeRotationY(turn).setPosition(x, y, z));
-
-/** A child's scooter along x, standing on y 0. */
-function scooter(colour: string): THREE.BufferGeometry[] {
-  const wheel = (x: number) => part(new THREE.TorusGeometry(0.075, 0.022, 6, 14), '#1d1e20', new THREE.Matrix4().makeTranslation(x, 0.097, 0));
-  return [
-    wheel(-0.33), wheel(0.33),
-    box(0.44, 0.03, 0.11, [-0.05, 0.1, 0], colour),
-    box(0.4, 0.004, 0.09, [-0.05, 0.117, 0], '#26282a'), // the grip
-    bar([0.17, 0.1, 0], [0.29, 0.2, 0], 0.035, colour),
-    bar([0.33, 0.1, 0], [0.24, 0.74, 0], 0.03, '#9a9ea2', true),
-    bar([0.24, 0.74, -0.17], [0.24, 0.74, 0.17], 0.026, '#9a9ea2', true),
-    bar([0.24, 0.74, -0.18], [0.24, 0.74, -0.1], 0.036, colour, true),
-    bar([0.24, 0.74, 0.1], [0.24, 0.74, 0.18], 0.036, colour, true),
-  ];
-}
 
 /** A school bag, its back to z 0, its front to -z. */
 function bag(colour: string, trim: string): THREE.BufferGeometry[] {
@@ -168,10 +154,6 @@ class SchoolYard {
       solid.push(put(bag(c, trim), x, yard(x, -0.1), -0.02, (r() - 0.5) * 0.3, 0.1));
     });
     // By the shed, under the mural
-    ['#b8402f', '#2f6fa8', '#d9a62e', '#4d8f52'].forEach((c, k) => {
-      const z = -17.0 + k * 0.42;
-      solid.push(put(scooter(c), shed - 0.55, yard(shed - 0.5, z), z, (r() - 0.5) * 0.14, 0.16));
-    });
     solid.push(put(balls(r), shed - 0.5, yard(shed - 0.5, -13.9), -13.9, Math.PI / 2));
     // Pots by the doors
     const pots: [number, number][] = [[24.65, -0.42], [27.15, -0.42], [37.2, -0.42], [39.6, -0.42]];

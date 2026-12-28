@@ -5561,6 +5561,7 @@ const roundYou = (() => {
     }],
     ['the loose things', () => {
       looseProps.low = phone || quality === 'low';
+      if (!looseProps.low) void roadLife.addThings();
       looseProps.update(dt, camera);
     }],
     ["the gardens' things", () => {
@@ -7096,7 +7097,7 @@ async function buildVillage(begun: () => void): Promise<void> {
   // What comes with the village: a start waits for it too (getEverythingReady).
   // The street's letterboxes and bikes in home 4's plot, and in the rings a hand-made house names (its root's `boxesGone`): gone with the house they stood for.
   const boxesGone = models.flatMap((m) => (m.userData.boxesGone as [number, number][][] | undefined) ?? []);
-  villageAfter = Promise.all([mapped, roomsIn, roadLife.load(renderer, scene, camera, precompile, (x, z) => !!brickHouse?.inPlot(x, z) || boxesGone.some((r) => insideRing(r, x, z))), townBoard.load(renderer, precompile)].map((j) => j.catch(() => undefined)));
+  villageAfter = Promise.all([mapped, roomsIn, roadLife.load(renderer, scene, camera, precompile, (x, z) => !!brickHouse?.inPlot(x, z) || boxesGone.some((r) => insideRing(r, x, z)), !phone && quality !== 'low'), townBoard.load(renderer, precompile)].map((j) => j.catch(() => undefined)));
 }
 
 /** The countryside's life (world/countryside.ts): herds, birds, bales, field rows, wind and sounds; a chunk of its own. */
