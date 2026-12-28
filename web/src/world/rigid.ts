@@ -160,6 +160,7 @@ export class RigidBody {
     // A solid box: I = m/12 (b^2 + c^2) over the full sizes, so m/3 over the halves.
     this.invI = [3 / (m * (hy * hy + hz * hz)), 3 / (m * (hx * hx + hz * hz)), 3 / (m * (hx * hx + hy * hy))];
     this.invM = 1 / m;
+    this.calm = spec.ball ? 0.12 / spec.ball : Math.max(0.3, 0.1 / Math.max(hx, hy, hz));
     this.corners = [];
     for (const x of [-hx, hx]) for (const y of [-hy, hy]) for (const z of [-hz, hz]) this.corners.push([x, y, z]);
     const long = hx > hy && hx > hz ? 0 : hy > hz ? 1 : 2;
@@ -226,6 +227,8 @@ export class RigidBody {
   /** Where it was before a frame in which it flies up */
   private under: V3 = [0, 0, 0];
   private rising = false;
+  /** Turning slower than this (rad/s) is as good as still: a few cm/s at its rim, so more for a small one */
+  private readonly calm: number;
 
   /** Before a frame's small steps: where its far points are. */
   begin(): void {
@@ -343,7 +346,7 @@ export class RigidBody {
     // Air, and the ground taking the spin out (rolling on edges).
     let air = Math.exp(-(spec.air ?? AIR) * h);
     // (The last slow rocking goes sooner: a cone lying on its side would go on for a quarter of a minute.)
-    const last = touching > 1 && Math.hypot(v[0], v[1], v[2]) < 0.2 && Math.hypot(w[0], w[1], w[2]) < 1;
+    const last = touching > 2 && Math.hypot(v[0], v[1], v[2]) < 0.2 && Math.hypot(w[0], w[1], w[2]) < 3 * this.calm;
     let roll = Math.exp(-(ball || !touching ? 0.2 : last ? 4 : 1.2) * h);
     if (ball && touching) air = roll = Math.max(0, 1 - (ROLL * G * h) / Math.max(1e-4, Math.hypot(v[0], v[2])));
     for (let j = 0; j < 3; j++) {
@@ -353,10 +356,10 @@ export class RigidBody {
     // Something small struck off its middle would spin like a top, and run off on it when it lands.
     const turning = Math.hypot(w[0], w[1], w[2]);
     if (!ball && turning > MOST_TURN) for (let j = 0; j < 3; j++) w[j] *= MOST_TURN / turning;
-    const slow = Math.hypot(v[0], v[1], v[2]) < 0.12 && Math.hypot(w[0], w[1], w[2]) < (ball ? 0.12 / ball : 0.3);
-    // Something round or tapered rocks from point to point as it comes to rest: a step on one of them only counts back.
+    const slow = Math.hypot(v[0], v[1], v[2]) < 0.12 && Math.hypot(w[0], w[1], w[2]) < this.calm;
+    // Something round or tapered rocks from point to point as it comes to rest: a step on one of them counts back a little.
     const on = touching + this.held;
-    this.still = !slow || !on ? 0 : on >= (ball ? 1 : 2) ? this.still + h : Math.max(0, this.still - h);
+    this.still = !slow || !on ? 0 : on >= (ball ? 1 : 2) ? this.still + h : Math.max(0, this.still - h / 4);
     this.held = 0;
     if (this.still > 0.35) {
       // The ground right under it once more before it sleeps: never at rest floating over, or sunk into, a kerb.

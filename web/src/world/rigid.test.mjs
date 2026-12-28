@@ -190,7 +190,7 @@ test('two balls: the one struck takes the speed', () => {
 const ring = (r, y, n) => Array.from({ length: n }, (_, i) => [Math.cos((i * 2 * Math.PI) / n) * r, y, Math.sin((i * 2 * Math.PI) / n) * r]);
 /** Small ones: an empty tin, a bucket, a traffic cone. */
 const SMALL = {
-  tin: { mass: 0.09, air: 0.9, half: [0.0425, 0.0575, 0.0425], points: [...ring(0.0425, -0.0575, 6), ...ring(0.0425, 0.0575, 6)], bounce: 0.35, friction: 0.45, radius: 0.08 },
+  tin: { mass: 0.09, air: 0.9, half: [0.0425, 0.0565, 0.0425], points: [...ring(0.0425, -0.0585, 6), ...ring(0.0425, 0.0565, 6)], bounce: 0.35, friction: 0.45, radius: 0.08 },
   bucket: { mass: 0.9, air: 0.4, half: [0.153, 0.14, 0.153], points: [...ring(0.11, -0.14, 6), ...ring(0.153, 0.135, 8)], bounce: 0.3, friction: 0.5, radius: 0.15 },
   cone: { mass: 1.8, half: [0.15, 0.13, 0.15], points: [[-0.15, -0.13, -0.15], [0.15, -0.13, -0.15], [-0.15, -0.13, 0.15], [0.15, -0.13, 0.15], ...ring(0.026, 0.37, 4)], bounce: 0.3, friction: 0.7, radius: 0.15 },
 };
