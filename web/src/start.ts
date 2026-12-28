@@ -747,6 +747,8 @@ function headStart(): void {
   setTimeout(() => fetchEarly(loadMode() !== 'low'), 350);
 }
 for (const sign of ['pointermove', 'pointerdown', 'keydown']) window.addEventListener(sign, headStart, { once: true, passive: true });
+// The browser's own shaders for what the page draws, made while the graphics driver has nothing else to do (ui/firstPaint.ts).
+if (!phone) setTimeout(() => void import('./ui/firstPaint').then((m) => m.firstPaint()).catch(() => undefined), 250);
 /**
  * Where the loading shows: on a computer the step with how to play, whose button then begins play. On a phone or tablet
  * the button pressed fills up, as it does in a seat of the split screen (nobody could press its button there), on the

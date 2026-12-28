@@ -15,8 +15,9 @@ import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-/** The newest Playwright Chromium on this PC. */
+/** The newest Playwright Chromium on this PC, or the browser in BRIEL_BROWSER (Edge's msedge.exe, say: always with an empty profile of its own). */
 export function chromePath() {
+  if (process.env.BRIEL_BROWSER) return process.env.BRIEL_BROWSER;
   const root = join(process.env.LOCALAPPDATA ?? '', 'ms-playwright');
   const dirs = existsSync(root) ? readdirSync(root).filter((d) => /^chromium-\d+$/.test(d)).sort((a, b) => Number(b.split('-')[1]) - Number(a.split('-')[1])) : [];
   for (const d of dirs) {

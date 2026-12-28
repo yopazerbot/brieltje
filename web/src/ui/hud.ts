@@ -73,6 +73,7 @@ export class Hud {
       this.setPrompt(text);
     };
     if (!on) return write('');
+    this.missEdge(); // there from the start, so it is painted with the rest (style.css, body.prepaint)
     this.trying = window.setTimeout(() => {
       write(place);
       this.trying = window.setTimeout(() => this.toast.classList.remove('show'), 1000);
@@ -110,14 +111,18 @@ export class Hud {
   }
 
   private miss: HTMLElement | null = null;
-  /** A bullet passed close by you: the edges of the view darken at once and clear again (`near` 0..1: how close), most on its own `side` (-1 left .. 1 right). */
-  nearMiss(near: number, side = 0): void {
+  private missEdge(): HTMLElement {
     if (!this.miss) {
       this.miss = document.createElement('div');
       this.miss.id = 'near-miss';
       this.crosshair.parentElement!.appendChild(this.miss);
     }
-    const el = this.miss;
+    return this.miss;
+  }
+
+  /** A bullet passed close by you: the edges of the view darken at once and clear again (`near` 0..1: how close), most on its own `side` (-1 left .. 1 right). */
+  nearMiss(near: number, side = 0): void {
+    const el = this.missEdge();
     el.classList.add('now');
     el.style.setProperty('--clear', `${(50 - 16 * side).toFixed(0)}%`);
     el.style.opacity = `${(0.35 + 0.5 * Math.max(0, Math.min(1, near))).toFixed(2)}`;

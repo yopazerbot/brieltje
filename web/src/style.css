@@ -1101,6 +1101,11 @@ body.on-start #hud { display: none; }
    paid behind the start screen instead of in the first frames of play. */
 body.on-start.prepaint #hud { display: block; }
 body.on-start.prepaint :is(#hud, #controls-card) { opacity: 0.01; pointer-events: none; }
+/* On a computer what only shows for a moment in a fight has a layer of its own: painted once, here, and from then on only
+   faded in and out. As part of the HUD every hit painted all of that again, and at the first one Chromium stood still
+   for 2 s to make a GPU program for it (ui/firstPaint.ts). */
+body:not(.touch) :is(#damage, #hitdir, #hitmarker, #near-miss) { will-change: opacity; }
+body.on-start.prepaint:not(.touch) :is(#damage, #hitdir, #hitmarker, #near-miss) { opacity: 0.5 !important; } /* over the 0 that combat.ts writes */
 #start-still { display: none; z-index: auto; }
 body.on-start #start-still { display: block; }
 #slides-controls { position: fixed; z-index: 20; right: 136px; bottom: 23px; }
