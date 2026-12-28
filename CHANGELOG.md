@@ -2,6 +2,13 @@
 
 What changed in Brieltje, newest first. The game itself is described in the [README](README.md). Every choice and the reason for it is in [DECISIONS.md](DECISIONS.md).
 
+## 28 December 2026
+
+- **Plants give way.** Grass, ferns and reeds bend aside when you walk, ride or drive through them. They rise again after a while, so a trail stays behind you. Tyres leave tracks across a lawn, and in a wood dead leaves whirl up. From Medium up.
+- **Real swimming pools.** The pools in the gardens were hard blue plates. Now there is water in them, with tiles under it. You can fall in, swim and climb out over any side. At night some of them are lit.
+- **More to knock over.** Crates of bottles behind the cafés, cones, buckets, footballs, scooters, pots of heather, straw bales with tins on top. Stacks come down and balls roll. Other players, horses and zombies push them too. The new ones are there from Medium up.
+- **Hair and gear with a little weight.** Backpacks, pouches, jacket hems and a tail of hair follow a moment later when someone runs, turns or jumps. From Medium up.
+
 ## 27 December 2026
 
 - **A very big ramp in the woods.** A boardwalk climbs from the mountain bikes up between the trees to a platform eleven metres high. You ride down, take off over the loop and fly some twenty metres. The rails and the ramp help you, so everybody lands. A path brings you back to the start.

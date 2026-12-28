@@ -16,6 +16,8 @@ Every picture on this page was taken in the game.
 
 Start on the church square, or at any of the portals, and go where you like. Smetlede is built from Flemish open data and our own Blender models: some 1,400 buildings on the real relief, with roads, hedges, ponds, fields and woods. More than 200 of those buildings are made by hand. Birds fly off when you come near, cows and sheep graze the meadows, villagers walk their dogs, and the church bells strike the hours.
 
+The village answers to you. Grass and ferns bend as you go through them, tyres leave tracks in a lawn, and dead leaves whirl up in the woods. Crates, cones and footballs go flying when you hit them. The gardens' swimming pools are there to swim in.
+
 Choose who you are before you set off: body, outfit, colours, skin and hair. Change it whenever you like with the menu's Character button. With an account your look follows you to every device.
 
 The weather changes by itself: sun, cloud, rain, dusk, night and the odd day of snow. The sun stands as high as it does over Smetlede that day. The trees, the grass and the fields follow the calendar.

@@ -1,8 +1,10 @@
 # Progress
 
-Last update: 2026-12-27
+Last update: 2026-12-28
 
 <!-- The handover: rewrite these four at the end of every session (AGENTS.md, "Working efficiently"). Keep each short. -->
+
+**28 Dec (with rows in DECISIONS.md):** things that move because someone goes by. **Plants give way** (`web/src/world/tread*.ts`), the gardens' **swimming pools** are water (`web/src/world/pool*.ts`), **more loose things** that everybody pushes (`web/src/world/loose*.ts`, `rigid.ts`; check: `tools/dev/loose_mp.mjs`), **hair and gear swing** (`web/src/net/gearSway.ts`, `looseGear.ts`). Medium and up, but for the swimming.
 
 **27 Dec, towards the evening (with a row in DECISIONS.md):** the **big ramp** on the track in the woods: `web/shared/bigRamp.mjs` (shape, blocks, rails), `web/src/world/bigRamp.ts` (its wood), the bike's part in `web/src/world/bike.ts` (`led`, `ramp`, `flew`). The track's lines are laid by `web/shared/trailPath.mjs` now. Check: `tools/dev/ramp_ride.mjs`.
 
