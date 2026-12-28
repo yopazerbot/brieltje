@@ -564,7 +564,6 @@ export class Horses {
     camera.rotation.set(this.look.pitch - h.rock * 0.5, h.yaw + Math.PI + this.look.yaw, -h.lean * 0.6, 'YXZ');
   }
 
-  /** For the minimap. */
   /** Those somebody rides, as they are drawn. */
   riders(): { x: number; z: number }[] {
     return this.horses.filter((h) => h.state.rider !== null || h.state.i === this.mounted);
@@ -575,6 +574,14 @@ export class Horses {
     for (const h of this.horses) if (Math.abs(h.x - at.x) < r && Math.abs(h.z - at.z) < r) by(h, h.x, h.y + h.jump, h.z);
   }
 
+  /** Those somebody rides, one by one: the hooves at y, off the ground in a jump. */
+  eachRidden(fn: (i: number, x: number, y: number, z: number, yaw: number) => void): void {
+    this.horses.forEach((h, i) => {
+      if (h.state.rider !== null || i === this.mounted) fn(i, h.x, h.y + h.jump, h.z, h.yaw);
+    });
+  }
+
+  /** For the minimap. */
   blips(): { x: number; y: number; z: number }[] {
     return this.horses.map((h) => ({ x: h.x, y: h.y, z: h.z }));
   }

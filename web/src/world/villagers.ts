@@ -1082,6 +1082,12 @@ export class Villagers {
     }
   }
 
+  /** Each one walking or cycling as drawn now, the feet at y: what they kick aside (world/looseMovers.ts). */
+  eachOnFoot(fn: (id: number, x: number, y: number, z: number) => void): void {
+    if (this.shown <= 0) return;
+    for (const v of this.order) if (v.drawn && v.speed > 0.1 && !v.sit && !v.away && v.downAt < 0) fn(v.id, v.x, v.y, v.z);
+  }
+
   // ---------------------------------------------------------------- shot, or painted
   /**
    * Whether this one can be hit now: a grown-up or a teen without a child, drawn and standing, not where nobody

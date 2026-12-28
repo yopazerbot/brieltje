@@ -560,6 +560,13 @@ export class Traffic {
     return at?.what === 'parked' ? this.parked[at.n] ?? null : null;
   }
 
+  /** Each car of the traffic near enough to be drawn in full, as it drives now: what it runs into (world/looseMovers.ts). */
+  eachDriving(fn: (n: number, x: number, y: number, z: number, yaw: number, length: number, width: number) => void): void {
+    this.movers.forEach((c, n) => {
+      if (!c.hidden && !c.out && c.group.visible && c.level < 2) fn(n, c.x, c.y, c.z, c.yaw, c.model.length, c.model.width);
+    });
+  }
+
   get moverCount(): number {
     return this.movers.length;
   }

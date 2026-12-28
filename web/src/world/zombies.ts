@@ -1653,6 +1653,11 @@ export class Zombies {
     for (const z of this.zs.values()) if (!z.downAt && Math.abs(z.x - at.x) < r && Math.abs(z.z - at.z) < r) by(z, z.x, z.y, z.z);
   }
 
+  /** Each one up as drawn now, its feet at y: what they walk into (world/looseMovers.ts). */
+  eachUp(fn: (id: number, x: number, y: number, z: number, big: boolean) => void): void {
+    for (const z of this.zs.values()) if (!z.downAt) fn(z.id, z.x, z.y, z.z, z.kind === BIG);
+  }
+
   /** Where a shot at zombie `id` lands: its chest as drawn now (a turret's aim), or null when it isn't up here. */
   chest(id: number): THREE.Vector3 | null {
     const z = this.zs.get(id);

@@ -261,7 +261,8 @@ import { Streets } from './world/plots';
 import { streetBeds, streetHeight, streetRuns, pavedEdges, vergedRuns } from './world/roadDetail';
 import { laid, Roads } from './world/roadFeel';
 import { RoadLife } from './world/roadLife';
-import { looseProps, type Mover } from './world/looseProps';
+import { LooseMovers } from './world/looseMovers';
+import { looseProps } from './world/looseProps';
 import { RotorWash } from './world/rotorWash';
 import { Tread } from './world/tread';
 import { TreadSheen } from './world/treadSheen';
@@ -1704,50 +1705,21 @@ helis.bailOk = (id) => vehicleWear.hurt('heli', id); // under fire, too low for 
 helis.wrecked = (id) => vehicleWear.wrecked('heli', id); // a machine coming down: its stick no longer offered
 vehicleWear.onHit = () => combat.hitMarker(false);
 const bikeAsk = new SeatAsk<string>(); // the bike asked the server for, while its wait lasts (src/carSeat.ts)
-// What knocks the street's loose things about: the cars and bikes being ridden (yours and the others', as drawn), and you on foot.
-// One list and one record per mover, kept from frame to frame (no new objects every frame).
-const moverList: Mover[] = [];
-const moverOf = new Map<string, Mover>();
-const mover = (key: string, vehicle: boolean, bump?: (s: number) => void): Mover => {
-  let m = moverOf.get(key);
-  if (!m) moverOf.set(key, (m = { key, x: 0, z: 0, y: 0, height: 0, yaw: 0, halfL: 0, halfW: 0, r: 0, vehicle, bump }));
-  return m;
-};
+// What knocks the loose things about (world/looseMovers.ts): what is driven and ridden, yours and the others', as drawn; you, the others on
+// foot, the nearest zombies; and for what lies off its place the traffic and the villagers.
+const looseMovers = new LooseMovers();
 looseProps.movers = () => {
-  moverList.length = 0;
-  for (const c of cars) {
-    if (!c.ready || !((driving && c === car) || !!c.driver || (!!c.loose && Math.abs(c.loose.speed) > 0.5))) continue;
-    const m = moverOf.get(c.id) ?? mover(c.id, true, (s) => c.bump(s));
-    m.x = c.x;
-    m.z = c.z;
-    m.y = c.y;
-    m.height = 1.5;
-    m.yaw = c.yaw;
-    m.halfL = c.spec.length / 2;
-    m.halfW = c.spec.width / 2;
-    moverList.push(m);
-  }
-  for (const k of bikes.riders()) {
-    const m = mover(`bike-${k.id}`, true);
-    m.x = k.x;
-    m.z = k.z;
-    m.y = k.y;
-    m.height = 1.6;
-    m.yaw = k.yaw;
-    m.halfL = 0.85;
-    m.halfW = 0.2;
-    moverList.push(m);
-  }
-  if (!driving && !riding && !bikes.mounted && horses.mounted < 0 && horseCall.behind < 0 && !player.flying && player.chute === null) {
-    const m = mover('me', false);
-    m.x = player.x;
-    m.z = player.z;
-    m.y = player.feet;
-    m.height = 1.8;
-    m.r = 0.3;
-    moverList.push(m);
-  }
-  return moverList;
+  const by = looseMovers.start(camera.position.x, camera.position.z);
+  for (const c of cars) if (c.ready) by.car(c);
+  for (const k of bikes.riders()) by.bike(k);
+  horses.eachRidden(by.horse);
+  if (!driving && !riding && !bikes.mounted && horses.mounted < 0 && horseCall.behind < 0 && !player.flying && player.chute === null) by.person('me', player.x, player.feet, player.z);
+  avatars.eachOnFoot(by.player);
+  zombies.eachUp(by.zombie);
+  by.nearest();
+  villagers.eachOnFoot(by.villager);
+  roadLife.traffic.eachDriving(by.traffic);
+  return by.list;
 };
 const minimap = new Minimap([...house.prisms, ...(house.surroundings?.prisms ?? [])], house.levels, house.rooms);
 /** The ground out of doors at (x, z): the relief, and paving or a kerb on it. */

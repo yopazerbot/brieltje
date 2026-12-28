@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { World } from './collision';
 import type { Particles, Spawn } from './particles';
 import { knock, type Knock } from './propSound';
-import { compose, leanQuat, Pole, RigidBody, rotate, type PoleSpec, type Q, type RigidSpec, type RigidWorld, type V3 } from './rigid';
+import { compose, leanQuat, Pole, RigidBody, rotate, stepTogether, type PoleSpec, type Q, type RigidSpec, type RigidWorld, type V3 } from './rigid';
 import { PARTICLE } from './sprites';
 import { reflectionSkips } from './reflections';
 import { castsStandIns } from './sunShadow';
@@ -11,10 +11,12 @@ import { castsStandIns } from './sunShadow';
  * The loose things along the streets and in the gardens (Yoshi, 7 Nov 2026: "make the game feel even
  * more polished"): letterboxes and sign posts that bend and wobble when a car hits them (and snap off
  * when it is fast), wheelie bins, parked bikes and garden chairs that tumble, bounce and slide to a
- * stop (world/rigid.ts). A car or a bike knocks them about; you push them on foot; a blast throws
- * them; a shot makes a post ring. They never stop or move a player or a car, so nothing here can push
- * anyone through a wall or change what the server decides: each page has its own (nothing on the
- * wire), and after half a minute at rest, when nobody looks at the spot, each goes back to its place.
+ * stop (world/rigid.ts), and since 28 December 2026 the crates, cones, pots, balls and cans of world/looseThings.ts.
+ * A car, a bike or a horse knocks them about; you, the others on foot and the zombies push them; one knocked into
+ * another passes it on, and a stack comes down when its foot goes; a blast throws them; a shot makes a post ring.
+ * They never stop or move a player or a car, so nothing here can push anyone through a wall or change what the server
+ * decides: each page has its own (nothing on the wire), and after half a minute at rest, when nobody looks at the
+ * spot, each goes back to its place (a stack all at once).
  *
  * Each kind is two instanced meshes: the ones where they stand (one draw call) and the few that are
  * moving or lie knocked over. Both throw the sun's shadow from Medium.
@@ -51,6 +53,14 @@ export interface KindSpec {
   faces?: THREE.Material;
   /** Each one in its own colour (Place.color) */
   tinted?: boolean;
+  /** A ball of this radius (m): it rolls */
+  ball?: number;
+  /** Medium and up: on Low and on a phone it isn't there */
+  fine?: boolean;
+  /** Drawn while the nearest of them is within this many metres (small things); always if not given */
+  far?: number;
+  /** A shot marks it, moves it and goes on: it may stand on one page and not on another, so it is nobody's cover */
+  passes?: boolean;
 }
 
 /** A face on a sign: w x h, its bottom `y` up the post and `z` in front of it, facing +z (or -z: `back`), showing `rect` (u, v, width, height) of the picture; turned by `yaw` round the post (several faces on one post look different ways). */
@@ -74,11 +84,13 @@ export interface Place {
   sy?: number;
   color?: string;
   faces?: Face[];
+  /** Those with the same number stand on each other: they go back to their places together */
+  pile?: number;
 }
 
-/** Something that knocks them: a car or a bike (its box on the plan) or a person (`r`, a circle). */
+/** Something that knocks them: a car, a bike or a horse (its box on the plan) or a person (`r`, a circle). */
 export interface Mover {
-  key: string;
+  key: string | number;
   x: number;
   z: number;
   /** Its bottom */
@@ -88,10 +100,14 @@ export interface Mover {
   halfL: number;
   halfW: number;
   r: number;
-  /** A car or a bike (hard, heavy) rather than a person */
+  /** A car or a bike (hard, heavy) rather than a person or a horse */
   vehicle: boolean;
-  /** Told when it hit a post hard enough to feel it (m/s) */
-  bump?: (strength: number) => void;
+  /** How much harder than a person on foot it shoves (a horse, a big zombie); 1 if not given */
+  force?: number;
+  /** It only moves what is off its place already: the traffic on its lane and the villagers on their paths */
+  strays?: boolean;
+  /** Told when it hit a post hard enough to feel it (m/s): the car */
+  felt?: { bump(strength: number): void };
 }
 
 interface Kind {
@@ -101,6 +117,12 @@ interface Kind {
   points: V3[];
   edges: V3[];
   reach: number;
+  /** From its middle to its farthest corner (m) */
+  size: number;
+  /** Not on this preset (KindSpec.fine) */
+  off: boolean;
+  /** The nearest of them is near enough to draw (KindSpec.far) */
+  close: boolean;
   props: Prop[];
   still: THREE.InstancedMesh;
   live: THREE.InstancedMesh;
@@ -116,11 +138,15 @@ interface Kind {
 interface Prop {
   kind: Kind;
   i: number;
+  /** Its number among all of them */
+  id: number;
   place: Place;
   sy: number;
   homeQ: Q;
   pole: Pole | null;
   body: RigidBody | null;
+  /** Its body as it stands in its place, for the others to run into; its own once it is knocked */
+  ghost: RigidBody | null;
   /** Its slot among the moving ones, or -1 */
   slot: number;
   /** Not as it was put */
@@ -143,6 +169,8 @@ const RETURN = 30;
 /** The most that move (or lie knocked over) at once per kind: High and up, Low */
 const LIVE = 20;
 const LIVE_LOW = 8;
+/** The most pairs looked at in a frame (a blast in a heap of them) */
+const PAIRS = 240;
 const UP_Q = (yaw: number): Q => [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)];
 
 export class LooseProps {
@@ -155,12 +183,24 @@ export class LooseProps {
   private world: World | null = null;
   private particles: Particles | null = null;
   private time = 0;
-  private last = new Map<string, { x: number; z: number; vx: number; vz: number }>();
-  /** Pairs touching last frame: a person's push on a post is felt once, as it starts */
-  private touched = new Set<string>();
-  private touchedNow = new Set<string>();
+  private last = new Map<Mover['key'], { n: number; x: number; z: number; vx: number; vz: number }>();
+  private met = 0;
+  private count = 0;
+  /** Pairs touching last frame (a mover's number and a thing's): a person's push on a post is felt once, as it starts */
+  private touched = new Set<number>();
+  private touchedNow = new Set<number>();
+  private piles = new Map<number, Prop[]>();
+  /** Those that move this frame, their bodies, and the pairs of them that may knock each other (kept, filled each frame) */
+  private awake: Prop[] = [];
+  private bodies: RigidBody[] = [];
+  private first: RigidBody[] = [];
+  private second: RigidBody[] = [];
+  private pairs: [Prop, Prop][] = [];
+  private hard: number[] = [];
+  private beside: Prop[] = [];
+  private looked = Infinity;
   /** The movers seen this frame (kept, cleared each frame) */
-  private seen = new Set<string>();
+  private seen = new Set<Mover['key']>();
   private frustum = new THREE.Frustum();
   private m = new THREE.Matrix4();
   private m2 = new THREE.Matrix4();
@@ -184,7 +224,7 @@ export class LooseProps {
     x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 1, size0: 0.1, size1: 0.1,
     c0: new THREE.Color(), c1: new THREE.Color(), alpha: 1, cell: 0, drag: 0, gravity: 0, spin: 0, stretch: 0,
   };
-  /** Movers this frame (main.ts sets it once): the cars and bikes being ridden, and you on foot */
+  /** Movers this frame (main.ts sets it once, world/looseMovers.ts): what is ridden and driven, and who is on foot near the eye */
   movers: () => Mover[] = () => [];
 
   /** Into the game: the collision world they fall in, and the particle pools for their dust. */
@@ -216,6 +256,7 @@ export class LooseProps {
       const m = new THREE.InstancedMesh(g, spec.material, count);
       m.name = `loose-${name}`;
       m.userData.material = spec.tag;
+      if (spec.passes) m.userData.shotThrough = true; // src/weapon.ts strike
       m.receiveShadow = true;
       m.castShadow = live;
       if (live) {
@@ -232,6 +273,7 @@ export class LooseProps {
       points: spec.points ?? corners,
       edges: spec.edges ?? [],
       reach: spec.reach ?? Math.max(half[0], half[2]),
+      size: Math.hypot(...half), off: false, close: true,
       props: [], still: mesh(n, false), live: mesh(LIVE, true), slots: Array(LIVE).fill(null),
       face: null, faceLocal: [], stillDirty: true, liveDirty: true, faceDirty: true,
     };
@@ -266,13 +308,14 @@ export class LooseProps {
     places.forEach((place, i) => {
       const lean = place.lean ? [Math.sin(place.lean / 2), 0, 0, Math.cos(place.lean / 2)] as Q : null;
       const homeQ = lean ? compose(UP_Q(place.yaw), lean) : UP_Q(place.yaw);
-      const prop: Prop = { kind, i, place, sy: place.sy ?? 1, homeQ, pole: null, body: null, slot: -1, away: false, idle: 0, heard: 0, faces: [], rested: false };
+      const prop: Prop = { kind, i, id: this.count++, place, sy: place.sy ?? 1, homeQ, pole: null, body: null, ghost: null, slot: -1, away: false, idle: 0, heard: 0, faces: [], rested: false };
       for (let f = 0; f < (place.faces?.length ?? 0); f++) prop.faces.push(k++);
       kind.props.push(prop);
       const key = cellKey(place.x, place.z);
       let cell = this.grid.get(key);
       if (!cell) this.grid.set(key, (cell = []));
       cell.push(prop);
+      if (place.pile !== undefined) this.piles.set(place.pile, [...(this.piles.get(place.pile) ?? []), prop]);
       this.draw(prop, kind.still, i);
     });
     this.kinds.set(name, kind);
@@ -308,7 +351,10 @@ export class LooseProps {
   private where(p: Prop): [number, number, number, number] {
     const b = p.body;
     if (b) {
-      const r = Math.max(p.kind.half[0], p.kind.half[1] * p.sy, p.kind.half[2]);
+      // How high its box reaches as it lies.
+      const [x, y, z, w] = b.q;
+      const h = b.spec.half;
+      const r = h[0] * Math.abs(2 * (x * y + w * z)) + h[1] * Math.abs(1 - 2 * (x * x + z * z)) + h[2] * Math.abs(2 * (y * z - w * x));
       return [b.p[0], b.p[2], b.p[1] - r, b.p[1] + r];
     }
     const { place, kind } = p;
@@ -318,6 +364,7 @@ export class LooseProps {
   /** Make it move: a slot among the moving ones (letting go of one lying still if all are taken). False when none is free. */
   private wake(p: Prop): boolean {
     const kind = p.kind;
+    const lay = p.body ? p.body.asleep : true;
     if (p.slot < 0) {
       const cap = this.low ? LIVE_LOW : LIVE;
       let slot = kind.slots.findIndex((s, i) => i < cap && s === null);
@@ -343,7 +390,7 @@ export class LooseProps {
       kind.stillDirty = true;
       if (kind.spec.tinted) kind.live.setColorAt(slot, new THREE.Color(p.place.color ?? '#ffffff'));
     }
-    if (kind.spec.mode === 'rigid' && !p.body) p.body = this.makeBody(p, p.homeQ);
+    if (kind.spec.mode === 'rigid' && !p.body) p.body = p.ghost ?? this.makeBody(p, p.homeQ);
     if (kind.spec.mode === 'pole' && !p.body) p.pole ??= new Pole(kind.spec.pole ?? { hz: 2, damping: 0.12, yield: 0.12, maxBend: 1.3 });
     p.body?.wake();
     p.away = true;
@@ -351,7 +398,34 @@ export class LooseProps {
     p.rested = false;
     this.away.add(p);
     kind.liveDirty = true;
+    if (lay && kind.spec.mode === 'rigid') this.stir(p);
     return true;
+  }
+
+  /** What rests on it wakes with it: it may be gone from under them. */
+  private stir(p: Prop): void {
+    const [x, z, , y1] = this.where(p);
+    for (const o of this.near(x, z, p.kind.size + 1, [])) {
+      if (o === p || o.kind.spec.mode !== 'rigid' || (o.body && !o.body.asleep)) continue;
+      const [ox, oz, y0] = this.where(o);
+      if (Math.abs(y0 - y1) < 0.08 && Math.hypot(ox - x, oz - z) < p.kind.reach + o.kind.reach) this.wake(o);
+    }
+  }
+
+  /** It as the others run into it: its body where it stands, asleep; a post is a thin upright box that never gives way. */
+  private stand(p: Prop): RigidBody {
+    if (p.body) return p.body;
+    if (p.ghost) return p.ghost;
+    const { kind, place, sy } = p;
+    const post = kind.spec.mode === 'pole';
+    const r = kind.reach;
+    const h = (kind.com[1] + kind.half[1]) * sy;
+    const b = post
+      ? new RigidBody({ mass: 1000, half: [r, h / 2, r], points: [], bounce: 0.3, friction: 0.4, radius: r }, [place.x, place.y + h / 2, place.z], UP_Q(place.yaw))
+      : this.makeBody(p, p.homeQ);
+    if (post) b.rouse = () => false;
+    b.asleep = true;
+    return (p.ghost = b);
   }
 
   /** A body for it, turned by q, where its frame puts it. */
@@ -368,10 +442,13 @@ export class LooseProps {
       edges: kind.edges.map(scale),
       bounce: spec.bounce ?? 0.2,
       friction: spec.friction ?? 0.6,
-      radius: Math.min(0.3, Math.max(0.08, Math.min(kind.half[0], kind.half[2]))),
+      radius: spec.ball ?? Math.min(0.3, Math.max(0.08, Math.min(kind.half[0], kind.half[2]))),
+      ball: spec.ball,
     };
     const off = rotate(q, [c[0], c[1] * sy, c[2]]);
-    return new RigidBody(rigid, [place.x + off[0], place.y + off[1], place.z + off[2]], q);
+    const body = new RigidBody(rigid, [place.x + off[0], place.y + off[1], place.z + off[2]], q);
+    body.rouse = () => this.wake(p);
+    return body;
   }
 
   /** A pole snapped off at its foot: from here on it tumbles. */
@@ -392,7 +469,7 @@ export class LooseProps {
   /** Back where it was put, as it was. */
   private home(p: Prop): void {
     const kind = p.kind;
-    p.body = null;
+    p.body = p.ghost = null;
     p.pole?.reset();
     p.away = false;
     p.idle = 0;
@@ -414,7 +491,7 @@ export class LooseProps {
     for (let i = Math.floor((x - reach) / CELL); i <= Math.floor((x + reach) / CELL); i++) {
       for (let j = Math.floor((z - reach) / CELL); j <= Math.floor((z + reach) / CELL); j++) {
         const cell = this.grid.get((i + 32768) * 65536 + (j + 32768));
-        if (cell) for (const p of cell) if (!p.away) out.push(p);
+        if (cell) for (const p of cell) if (!p.away && !p.kind.off) out.push(p);
       }
     }
     for (const p of this.away) out.push(p);
@@ -451,7 +528,8 @@ export class LooseProps {
    * One mover against one thing: if it touches, the thing is knocked (a post leans or snaps, a body
    * gets a push where it was struck), never the mover. `vx`, `vz`: the mover's speed on the plan.
    */
-  private contact(m: Mover, vx: number, vz: number, p: Prop): void {
+  private contact(m: Mover, n: number, vx: number, vz: number, p: Prop): void {
+    if (m.strays && !p.body) return;
     const [px, pz, y0, y1] = this.where(p);
     if (y1 < m.y + 0.05 || y0 > m.y + m.height) return;
     const fx = -Math.sin(m.yaw);
@@ -479,7 +557,7 @@ export class LooseProps {
     if (pen <= 0) return;
     const nx = nu * fx - nw * fz;
     const nz = nu * fz + nw * fx;
-    const pair = `${m.key}|${p.kind.still.name}|${p.i}`;
+    const pair = n * 65536 + p.id;
     this.touchedNow.add(pair);
     const fresh = !this.touched.has(pair);
     const body = p.body;
@@ -492,7 +570,7 @@ export class LooseProps {
         if (!fresh) return;
         if (!this.wake(p)) return;
         const pole = p.pole!;
-        pole.push(nx, nz, Math.min(rel * 0.6 * spec.push, 2 * Math.PI * pole.spec.hz * pole.spec.yield * 0.7));
+        pole.push(nx, nz, Math.min(rel * 0.6 * spec.push * (m.force ?? 1), 2 * Math.PI * pole.spec.hz * pole.spec.yield * 0.7));
         this.sound(p, [px, m.y + 1, pz], rel * 0.5);
         return;
       }
@@ -504,7 +582,7 @@ export class LooseProps {
       if (out < want) pole.push(nx, nz, Math.min(want - out, 14));
       if (fresh) {
         this.sound(p, [px, p.place.y + 0.6, pz], rel);
-        if (rel > 2) m.bump?.(Math.min(4, rel * 0.35));
+        if (rel > 2) m.felt?.bump(Math.min(4, rel * 0.35));
         if (spec.snap !== undefined && rel > spec.snap) this.snap(p);
       }
       return;
@@ -512,12 +590,12 @@ export class LooseProps {
     if (rel < 0.12) return; // a rigid thing, or a post snapped off and tumbling
     if (!this.wake(p)) return;
     const b = p.body!;
-    const k = m.vehicle ? 1 : spec.push;
+    const k = m.vehicle ? 1 : Math.min(Math.max(1.1, spec.push), spec.push * (m.force ?? 1));
     // A bumper bounces it on ahead (faster than the car) and lifts it a little; a person shoves it at their pace.
     const tx = vx - nx * (vx * nx + vz * nz);
     const tz = vz - nz * (vx * nx + vz * nz);
     const dv = rel * (m.vehicle ? 1.25 : 1.05) * k;
-    const lift = m.vehicle ? rel * (0.05 + Math.random() * 0.08) : 0;
+    const lift = m.vehicle ? rel * (0.05 + Math.random() * 0.08) : spec.ball && rel > 2 ? rel * (0.1 + Math.random() * 0.14) : 0; // (a ball kicked at a run leaves the ground)
     const j: V3 = [(nx * dv + tx * 0.25 * k) * spec.mass, lift * spec.mass, (nz * dv + tz * 0.25 * k) * spec.mass];
     // Struck low on its near side: it tips away from the bumper as it goes.
     const hy = Math.min(y1 - 0.05, Math.max(y0 + 0.05, m.y + (m.vehicle ? 0.5 : 0.45)));
@@ -610,14 +688,15 @@ export class LooseProps {
     let bd = 2;
     for (const p of this.near(point.x, point.z, 2, this.pending)) {
       if (p.kind !== kind) continue;
-      const [px, pz] = this.where(p);
-      const d = Math.hypot(px - point.x, pz - point.z);
+      const [px, pz, y0, y1] = this.where(p);
+      const d = Math.hypot(px - point.x, pz - point.z, Math.max(0, y0 - point.y, point.y - y1));
       if (d < bd) [best, bd] = [p, d];
     }
     if (!best || !this.wake(best)) return;
     const h = Math.hypot(normal.x, normal.z) || 1;
     if (best.pole) best.pole.push(-normal.x / h, -normal.z / h, 0.5);
-    best.body?.impulse([-normal.x * 2, -normal.y * 2, -normal.z * 2], [point.x, point.y, point.z]);
+    const j = -Math.min(2, best.kind.spec.mass * 8); // (an empty can flies, a full crate only rocks)
+    best.body?.impulse([normal.x * j, normal.y * j, normal.z * j], [point.x, point.y, point.z]);
     this.sound(best, [point.x, point.y, point.z], 3);
   }
 
@@ -629,29 +708,34 @@ export class LooseProps {
     // The movers' speeds from where they were last frame (a jump: a portal, a respawn, isn't a speed).
     const seen = this.seen;
     seen.clear();
+    this.awake.length = 0;
+    for (const p of this.away) if (p.body && !p.body.asleep) this.awake.push(p);
     for (const m of this.movers()) {
       seen.add(m.key);
-      const last = this.last.get(m.key);
-      let vx = 0;
-      let vz = 0;
-      if (last) {
-        const jx = (m.x - last.x) / dt;
-        const jz = (m.z - last.z) / dt;
-        if (Math.hypot(jx, jz) < 60) {
-          vx = last.vx + (jx - last.vx) * 0.6;
-          vz = last.vz + (jz - last.vz) * 0.6;
-        }
-      }
-      this.last.set(m.key, { x: m.x, z: m.z, vx, vz });
-      if (Math.hypot(vx, vz) < 0.1) continue;
+      let last = this.last.get(m.key);
+      if (!last) this.last.set(m.key, (last = { n: ++this.met, x: m.x, z: m.z, vx: 0, vz: 0 }));
+      const jx = (m.x - last.x) / dt;
+      const jz = (m.z - last.z) / dt;
+      const jump = Math.hypot(jx, jz) >= 60;
+      last.vx = jump ? 0 : last.vx + (jx - last.vx) * 0.6;
+      last.vz = jump ? 0 : last.vz + (jz - last.vz) * 0.6;
+      last.x = m.x;
+      last.z = m.z;
+      // Standing still it only stops what comes its way: a ball against your legs, a bin against a parked car.
+      const stands = Math.hypot(last.vx, last.vz) < 0.1;
       const reach = Math.max(m.halfL, m.halfW) + m.r + 1;
-      for (const p of this.near(m.x, m.z, reach, this.pending)) this.contact(m, vx, vz, p);
+      for (const p of stands ? this.awake : this.near(m.x, m.z, reach, this.pending)) this.contact(m, last.n, last.vx, last.vz, p);
     }
     for (const key of this.last.keys()) if (!seen.has(key)) this.last.delete(key);
     [this.touched, this.touchedNow] = [this.touchedNow, this.touched];
     this.touchedNow.clear();
 
-    // The moving ones.
+    // The moving ones: those near each other together, as they knock each other on.
+    this.pairUp(d);
+    if (this.first.length) {
+      stepTogether(this.bodies, this.first, this.second, this.hard, d, this.env);
+      this.pairs.forEach(([p, o], i) => this.metAt(p, o, this.hard[i]));
+    } else for (const b of this.bodies) b.step(d, this.env);
     let looked = false;
     for (const kind of this.kinds.values()) {
       for (const p of kind.slots) {
@@ -659,7 +743,6 @@ export class LooseProps {
         p.pole?.step(d);
         const b = p.body;
         if (b) {
-          b.step(d, this.env);
           if (b.knock > 1) {
             this.sound(p, b.p, b.knock);
             if (b.knock > 3) this.dust(b.p[0], b.p[1] - kind.half[1] * 0.8, b.p[2], b.knock);
@@ -689,13 +772,33 @@ export class LooseProps {
         this.frustum.setFromProjectionMatrix(this.m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
         looked = true;
       }
-      const [x, z, y0, y1] = this.where(p);
       const eye = camera.position;
       const inView = (px: number, py: number, pz: number) =>
         Math.hypot(px - eye.x, pz - eye.z) < 250 && this.frustum.intersectsSphere(this.sphere.set(this.v.set(px, py, pz), 2));
-      if (!inView(x, (y0 + y1) / 2, z) && !inView(p.place.x, p.place.y + 0.6, p.place.z)) this.home(p);
+      const unseen = (o: Prop) => {
+        const [x, z, y0, y1] = this.where(o);
+        return !inView(x, (y0 + y1) / 2, z) && !inView(o.place.x, o.place.y + 0.6, o.place.z);
+      };
+      // One of a stack: with the others, or the top one would hang in the air.
+      const all = p.place.pile === undefined ? null : this.piles.get(p.place.pile)!;
+      if (!all) {
+        if (unseen(p)) this.home(p);
+      } else if (all.every((o) => !o.away || (o.idle >= RETURN && unseen(o)))) for (const o of all) if (o.away) this.home(o);
     }
+    // Small things only while one of them is near (looked at twice a second).
+    this.looked += dt;
+    const look = this.looked > 0.5;
+    if (look) this.looked = 0;
     for (const kind of this.kinds.values()) {
+      const off = !!kind.spec.fine && this.low;
+      if (off && !kind.off) for (const p of kind.props) if (p.away) this.home(p);
+      kind.off = off;
+      const far = kind.spec.far;
+      if (far && look) {
+        const eye = camera.position;
+        kind.close = kind.props.some((p) => (p.body ? Math.hypot(p.body.p[0] - eye.x, p.body.p[2] - eye.z) : Math.hypot(p.place.x - eye.x, p.place.z - eye.z)) < far);
+      }
+      kind.still.visible = !off && kind.close;
       const cap = this.low ? LIVE_LOW : LIVE;
       kind.live.castShadow = !this.low;
       // Where they stand they throw the sun's shadow too from Medium, a few dozen thousand triangles in all.
@@ -711,9 +814,9 @@ export class LooseProps {
       for (let i = 0; i < LIVE; i++) if (kind.slots[i]) top = i + 1;
       if (kind.live.count !== top) {
         kind.live.count = top;
-        kind.live.visible = top > 0;
         kind.liveDirty = true;
       }
+      kind.live.visible = top > 0 && kind.close;
       if (kind.liveDirty) {
         kind.live.instanceMatrix.needsUpdate = true;
         if (kind.live.instanceColor) kind.live.instanceColor.needsUpdate = true;
@@ -730,6 +833,42 @@ export class LooseProps {
         kind.stillDirty = false;
       }
     }
+  }
+
+  /** Those that move, and each with what it may knock into this frame: those near it, moving or not. */
+  private pairUp(d: number): void {
+    const { awake, bodies, first, second, pairs } = this;
+    awake.length = bodies.length = first.length = second.length = pairs.length = 0;
+    for (const p of this.away) {
+      if (!p.body || p.body.asleep) continue;
+      awake.push(p);
+      bodies.push(p.body);
+    }
+    for (const p of awake) {
+      const b = p.body!;
+      const reach = p.kind.size + Math.hypot(b.v[0], b.v[1], b.v[2]) * d + 0.03;
+      for (const o of this.near(b.p[0], b.p[2], reach + 1, this.beside)) {
+        if (o === p || (o.body && !o.body.asleep && o.id < p.id)) continue; // (two that move: once)
+        const [ox, oz] = o.body ? [o.body.p[0], o.body.p[2]] : [o.place.x, o.place.z];
+        if (Math.abs(ox - b.p[0]) > reach + o.kind.size || Math.abs(oz - b.p[2]) > reach + o.kind.size) continue;
+        if (pairs.length >= PAIRS) return;
+        first.push(b);
+        second.push(this.stand(o));
+        pairs.push([p, o]);
+      }
+    }
+  }
+
+  /** Two of them met at `hard` m/s: both are heard, a post sways. */
+  private metAt(p: Prop, o: Prop, hard: number): void {
+    if (hard < 0.5 || !p.body) return;
+    p.body.knock = Math.max(p.body.knock, hard);
+    if (o.body) o.body.knock = Math.max(o.body.knock, hard);
+    if (o.kind.spec.mode !== 'pole' || o.body || !this.wake(o)) return;
+    const [dx, dz] = [o.place.x - p.body.p[0], o.place.z - p.body.p[2]];
+    const l = Math.hypot(dx, dz) || 1;
+    o.pole!.push(dx / l, dz / l, Math.min(3, (hard * p.kind.spec.mass) / 15));
+    this.sound(o, [o.place.x, o.place.y + 0.6, o.place.z], hard * 0.7);
   }
 
   /** Dev build: how many are away from their place and how many move, per kind. */

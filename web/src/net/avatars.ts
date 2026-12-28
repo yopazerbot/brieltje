@@ -1004,6 +1004,16 @@ export class Avatars {
     return [...this.avatars.values()].filter((a) => a.root.visible && a.latest && !a.latest.d && a.latest.alive).map((a) => ({ x: a.root.position.x, z: a.root.position.z, r: 0.3 }));
   }
 
+  /** Each of them on foot as drawn now, their feet at y: what they walk into (world/looseMovers.ts). Not in a car, on a bike, a horse or in the air. */
+  eachOnFoot(fn: (name: string, x: number, y: number, z: number) => void): void {
+    for (const [name, a] of this.avatars) {
+      const t = a.latest;
+      const p = a.root.position;
+      if (!t || !a.root.visible || a.killed || !t.alive || t.d || t.bike || t.flying || t.chute || p.y - a.y > 0.3) continue;
+      fn(name, p.x, p.y, p.z);
+    }
+  }
+
   /**
    * Every frame: each figure where its states put it at the drawing time (see track.ts), animated.
    * `eye`: the camera, for how much detail each figure gets and how big its name is drawn;
