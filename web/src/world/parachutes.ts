@@ -32,6 +32,11 @@ const GLIDES: Clip[] = ['Glide_Idle', 'Glide_Left', 'Glide_Right'];
 /** s after the touchdown: how long the canopy lies there, the last SINKS of them going into the ground */
 const LAND = 4.6;
 const SINKS = 0.9;
+/**
+ * On a roof, or at the edge of one, there is nothing for it to lie on: with ground more than `deep` m off their feet's height
+ * within `round` m of where it comes down, it slips off after `slips` s, falling past the edge, and is gone after `lies`.
+ */
+const ROOF = { deep: 0.7, round: 2.5, slips: 0.7, lies: 2.1 };
 /** and over which the figure goes over to its own animation, on its feet; and when it is out of its harness */
 const STANDS = [0.05, 0.42];
 const OFF = 0.46;
@@ -97,8 +102,10 @@ interface Shed {
   at: THREE.Vector3;
   v: THREE.Vector3;
   yaw: number;
-  /** m from the pack down to the ground; and s since */
-  high: number;
+  /** The pack's height now (world), and how fast it falls (m/s); without a ground to ask, the height it falls to; and s since */
+  y: number;
+  falls: number;
+  feet: number;
   t: number;
 }
 
@@ -123,6 +130,8 @@ interface Flight {
   base: THREE.Vector3;
   baseYaw: number;
   falls: number;
+  /** s after the touchdown until it is taken away: LAND, or ROOF.lies */
+  lies: number;
   /** Where the shoulders' joints are at rest, over the feet (m, the holder's space) */
   shoulders: THREE.Vector3;
   mixer: THREE.AnimationMixer;
@@ -176,6 +185,8 @@ export class Parachutes {
    * in a drop, its canopy compiled on the page's thread and stopped the game a moment in the first seconds of play.
    */
   prepare: ((o: THREE.Object3D) => Promise<unknown>) | null = null;
+  /** The height of what is under (x, z), no higher than `y`: the ground, a floor, a roof (main.ts) */
+  ground: ((x: number, z: number, y: number) => number) | null = null;
   private gltf: GLTF | null = null;
   private loading: Promise<void> | null = null;
   private flights = new Map<string, Flight>();
@@ -241,12 +252,12 @@ export class Parachutes {
       if (f.phase === 'land' && (f.t > OFF || (own && !own.outside))) this.shrug(f, near);
     }
     if (f.shed) {
-      this.drops(f.shed, dt, f.t);
+      this.drops(f.shed, dt, from(f.lies - SINKS, f.lies, f.t));
       // The camera on its way back into your eyes goes past it: seen once it lies behind you.
       const { mesh, at, yaw, t } = f.shed;
       mesh.visible ||= !own || own.outside || t > 0.6 || (at.x - eye.x) * Math.sin(yaw) + (at.z - eye.z) * Math.cos(yaw) > 0.15;
     }
-    if (f.phase === 'land' && f.t >= LAND) f.done = true; // taken away in sweep
+    if (f.phase === 'land' && f.t >= f.lies) f.done = true; // taken away in sweep
   }
 
   /** What they ask of the drop: yours from your keys, another's from how they move and pick up speed (their own keys aren't sent). */
@@ -298,6 +309,18 @@ export class Parachutes {
     f.base.copy(f.shoulders).applyMatrix4(f.holder.matrixWorld);
     f.baseYaw = f.holder.rotation.y;
     f.falls = Math.abs(f.steer) > 0.05 ? -Math.sign(f.steer) : f.falls; // the way it was turning
+    f.lies = this.flat(f) ? LAND : ROOF.lies;
+  }
+
+  /** Whether the canopy has something to lie on where it comes down (ROOF). */
+  private flat(f: Flight): boolean {
+    if (!this.ground) return true;
+    const { x, y, z } = f.holder.getWorldPosition(_v), by = -f.falls * SLIDES;
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4;
+      if (y - this.ground(x + Math.cos(f.baseYaw) * by + Math.cos(a) * ROOF.round, z - Math.sin(f.baseYaw) * by + Math.sin(a) * ROOF.round, y + ROOF.deep) > ROOF.deep) return false;
+    }
+    return true;
   }
 
   /** Whether `key`'s figure wears a harness: in the drop, and until it has shrugged it off (its own pack stays off as long: net/swat.ts Pose.chute). */
@@ -350,18 +373,21 @@ export class Parachutes {
     mesh.userData.ignoreRay = mesh.userData.noAO = true;
     mesh.visible = false; // (`fly` shows it)
     holder.parent.add(mesh);
-    f.shed = { mesh, at, v: f.vel.clone().setY(0).multiplyScalar(0.6), yaw: holder.rotation.y, high: at.y - holder.getWorldPosition(_v).y - 0.03, t: 0 };
+    f.shed = { mesh, at, v: f.vel.clone().setY(0).multiplyScalar(0.6), yaw: holder.rotation.y, y: at.y, falls: 0, feet: holder.getWorldPosition(_v).y, t: 0 };
   }
 
-  /** The one shrugged off: down onto its pack, the straps up, flat; into the ground with the canopy (`landed` s since the touchdown). */
-  private drops(s: Shed, dt: number, landed: number): void {
+  /** The one shrugged off: down onto its pack, the straps up, flat, on what is under it; into the ground with the canopy (`sinks` 0..1). */
+  private drops(s: Shed, dt: number, sinks: number): void {
     s.t += dt;
     s.at.addScaledVector(s.v, dt);
     s.v.multiplyScalar(Math.exp(-dt * (s.t < 0.45 ? 1.5 : 9)));
-    const fell = Math.min(1, (4.9 * s.t * s.t) / s.high), over = ease(s.t / 0.5);
+    const low = (this.ground?.(s.at.x, s.at.z, s.y + 0.3) ?? s.feet) + 0.03, over = ease(s.t / 0.5);
+    s.y -= (s.falls + 4.9 * dt) * dt;
+    s.falls += 9.8 * dt;
+    if (s.y <= low) [s.y, s.falls] = [low, 0];
     const { center } = s.mesh.boundingSphere!; // where the pack was
     // Tipped back round its pack, and pressed flat from front to back.
-    _n.compose(_v.copy(s.at).setY(s.at.y - s.high * fell - 0.4 * from(LAND - SINKS, LAND, landed)), _q.setFromAxisAngle(Y, s.yaw).multiply(_r.setFromAxisAngle(X, over * 86 * RAD)), _w.set(1, 1, 1 - 0.55 * over));
+    _n.compose(_v.copy(s.at).setY(s.y - 0.4 * sinks), _q.setFromAxisAngle(Y, s.yaw).multiply(_r.setFromAxisAngle(X, over * 86 * RAD)), _w.set(1, 1, 1 - 0.55 * over));
     _n.multiply(_o.makeRotationY(-s.yaw)).multiply(_o.makeTranslation(-center.x, -center.y, -center.z));
     s.mesh.matrix.copy(_n);
     s.mesh.matrixWorldNeedsUpdate = true;
@@ -422,11 +448,11 @@ export class Parachutes {
     const { frame, sky, person, hung, root } = f, open = f.openT ?? 0, landed = f.phase === 'land';
     frame.visible = f.openT !== null && open > OPENS.reach[1];
     if (!frame.visible) return;
-    // Let go of, it comes round to a side as it falls, and goes into the ground in the end.
+    // Let go of, it comes round to a side as it falls, and goes into the ground in the end, or down off the roof.
     const gone = landed ? ease(f.t / 1.15) : 0;
     if (landed) {
       const by = -f.falls * SLIDES * from(0.08, 0.95, f.t);
-      frame.position.copy(f.base).add(_v.set(Math.cos(f.baseYaw) * by, -0.5 * from(LAND - SINKS, LAND, f.t), -Math.sin(f.baseYaw) * by));
+      frame.position.copy(f.base).add(_v.set(Math.cos(f.baseYaw) * by, f.lies === LAND ? -0.5 * from(LAND - SINKS, LAND, f.t) : -4.9 * Math.max(0, f.t - ROOF.slips) ** 2, -Math.sin(f.baseYaw) * by));
     }
     else frame.position.copy(f.shoulders).y -= person?.sunk ?? 0;
     // Out of the pack the way the wind goes: straight up when they fell straight down, and back when they were tracking.
@@ -601,7 +627,7 @@ export class Parachutes {
       return [n, { bone, p: bone.position.clone(), q: bone.quaternion.clone(), s: bone.scale.clone(), rest: bone.position.clone() }];
     })) as Flight['hung'];
     const f: Flight = {
-      key, own, holder, body, person, colour, sky: new Skydive(), worn: null, shed: null, frame, rig, root: hung.Canopy.bone.parent!, hung, base: new THREE.Vector3(), baseYaw: 0, falls: Math.random() < 0.5 ? 1 : -1,
+      key, own, holder, body, person, colour, sky: new Skydive(), worn: null, shed: null, frame, rig, root: hung.Canopy.bone.parent!, hung, base: new THREE.Vector3(), baseYaw: 0, lies: LAND, falls: Math.random() < 0.5 ? 1 : -1,
       shoulders, mixer, act, lods, lod: -1, phase: 'pack', t: 0, openT,
       at: holder.getWorldPosition(new THREE.Vector3()), vel: new THREE.Vector3(), was: new THREE.Vector3(), yaw: holder.rotation.y, ahead: 0, side: 0, dive: 0, steer: 0,
       p: { glide: 0, flare: 0, land: 0 }, seen: performance.now(), done: false,

@@ -2313,6 +2313,7 @@ function paintedBy(name: string, by: string): void {
 // from behind while you jump (world/dropView.ts).
 const parachutes = new Parachutes();
 parachutes.prepare = precompile; // its shaders built before it shows
+parachutes.ground = (x, z, y) => world.groundAt(x, z, y, 0).y;
 const myChute = new THREE.Group();
 scene.add(myChute);
 const dropView = new DropView((colour) => avatars.figure(me?.username ?? '', colour), myChute, (x, z, y) => world.groundAt(x, z, y, 0).y, (a, b) => world.blocked(a, b, 0.25));

@@ -275,6 +275,31 @@ test('down and back in your own eyes: the harness you are out of is seen only on
   assert.ok(hidden > 5 && seen > 60, `hidden in ${hidden} pictures, seen in ${seen}`);
 });
 
+test('let go of on a roof, the canopy slips off past its edge and the harness lies on the tiles, both gone soon; on the flat they lie longer', async () => {
+  const f = await figure(FIGURES[1]), spot = new THREE.Vector3();
+  await chutes.load();
+  for (const [what, steep, lies] of [['on the flat', 0, 4.6], ['on a ridge', 1, 2.1]]) {
+    let last = 0, sunk = 0, lay = 0;
+    chutes.ground = (x, z, y) => (-steep * Math.abs(x - spot.x) <= y ? -steep * Math.abs(x - spot.x) : -7);
+    fly(f, chutes, {
+      keys: [[0, {}], [1, { open: true }], [1.05, {}]], end: 5,
+      each(t, s) {
+        if (s.down === null) return void spot.copy(f.holder.position);
+        const g = chutes.flights.get('');
+        if (!g) return;
+        last = s.down;
+        sunk = g.base.y - g.frame.position.y;
+        if (!g.shed || s.down < 1.2) return;
+        lay++;
+        assert.ok(Math.abs(g.shed.y - chutes.ground(g.shed.at.x, g.shed.at.z, g.shed.y + 0.3) - 0.03) < 0.01, `${what}, ${s.down.toFixed(2)} s down: the pack ${g.shed.y.toFixed(2)} m high`);
+      },
+    });
+    assert.ok(Math.abs(last - lies) < 0.05 && lay > 40, `${what}: there for ${last.toFixed(2)} s`);
+    assert.ok(steep ? sunk > 7 : sunk < 0.51, `${what}: the canopy ${sunk.toFixed(1)} m lower in the end`);
+  }
+  chutes.ground = null;
+});
+
 test('your torch at night: out before you from the step out to the ground, none of you in its beam', async () => {
   const f = await figure(FIGURES[1]), camera = new THREE.PerspectiveCamera(72, 1.6, 0.1, 100), way = new THREE.Vector3(), v = new THREE.Vector3();
   const view = new DropView(() => f.body, f.holder, () => -1e3), torch = new Torch(new THREE.Scene(), () => view.lamp(camera));
