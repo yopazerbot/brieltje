@@ -1135,6 +1135,7 @@ export class Avatars {
         play,
         hold,
         flip: flip || (roll ? turned(roll.k) : 0),
+        chute: drops,
       });
       if (saddle) a.takes?.blend(dt, a.body.root);
       a.ropes.tip(a.root, seat || saddle ? 0 : slide?.swing?.a ?? null, dt); // on a swing posed as at rest, then turned with the ropes

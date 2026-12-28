@@ -166,7 +166,7 @@ class Jumper {
     const down = this.chute === null, sin = Math.sin(this.yaw), cos = Math.cos(this.yaw), vx = down ? flight.vx : 0, vz = down ? flight.vz : 0;
     this.body?.animate(dt, {
       speed: Math.hypot(vx, vz), forward: -vx * sin - vz * cos, side: vx * cos - vz * sin, armed: false, alive: true, crouch: false, flying: false, pitch: 0, weapon: 'pistol',
-      yaw: this.yaw, air: this.air, vy: 0, seat: null, far: camera.position.distanceTo(this.holder.position),
+      yaw: this.yaw, air: this.air, vy: 0, seat: null, far: camera.position.distanceTo(this.holder.position), chute: !down || parachutes.wears(this.name),
     });
     parachutes.fly(this.name, this.holder, this.body, this.colour, !down, this.canopy !== null, this.air, dt, camera.position, this.pitch,
       this.view ? { open: this.canopy, ahead: keys.moveY ?? 0, side: keys.moveX ?? 0, dive: !!keys.dive, outside: true } : null);

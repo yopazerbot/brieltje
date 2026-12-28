@@ -5595,7 +5595,7 @@ const roundYou = (() => {
         const v = player.chute === null ? player.velocity : { x: 0, z: 0 }, sin = Math.sin(faces), cos = Math.cos(faces);
         ownFigure.animate(dt, {
           speed: Math.hypot(v.x, v.z), forward: -v.x * sin - v.z * cos, side: v.x * cos - v.z * sin, armed: false, alive: true, crouch: false, flying: false, pitch: 0, weapon: weapon.current,
-          yaw: faces, air: player.air, vy: 0, seat: null, far: camera.position.distanceTo(myChute.position),
+          yaw: faces, air: player.air, vy: 0, seat: null, far: camera.position.distanceTo(myChute.position), chute: player.chute !== null || parachutes.wears(''),
         });
       }
       const keys = menu.open || !combat.alive ? NO_INPUT : frame; // behind the menu it goes on hands off
