@@ -75,6 +75,8 @@ export interface RiderFeel {
   behind?: boolean;
   /** On the rider's head (world/helmet.ts) */
   helmet?: Helmet;
+  /** Your own, seen from its own eyes (world/riderEyes.ts): how far the rider leans forward (rad), whatever the gait asks; the hands so much further ahead, up and apart (m); its arms (net/swat.ts Pose.arms) */
+  own?: { lean: number; ahead: number; up: number; apart: number; long: number; low: number; free: number };
 }
 
 export interface RideInput {
@@ -450,9 +452,9 @@ export class Horses {
   private feel: RiderFeel = { stirrups: [new THREE.Vector3(), new THREE.Vector3()], gait: 0, trot: 0, gallop: 0, speed: 0, bounce: 0, pitch: 0, roll: 0, jump: 0 };
 
   /** The horse you ride: where it is, for your own state, the map and the prompt. */
-  get ridden(): { x: number; y: number; z: number; yaw: number; speed: number; jump: number; i: number } | null {
+  get ridden(): { x: number; y: number; z: number; yaw: number; speed: number; jump: number; i: number; rock: number; lean: number } | null {
     const h = this.horses[this.mounted];
-    return h ? { x: h.x, y: h.y, z: h.z, yaw: h.yaw, speed: h.speed, jump: h.jump, i: this.mounted } : null;
+    return h ? { x: h.x, y: h.y, z: h.z, yaw: h.yaw, speed: h.speed, jump: h.jump, i: this.mounted, rock: h.rock, lean: h.lean } : null;
   }
 
   /** One frame in the saddle: speed up, slow down, steer, jump; it stops against walls and hedges. */

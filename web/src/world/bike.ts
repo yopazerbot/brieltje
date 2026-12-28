@@ -19,6 +19,7 @@ import { pedalTilt, STAND, StandFoot } from './bikeStand';
 import { mood } from './mood';
 import { helmet } from './helmet';
 import { before } from './quad';
+import { RiderEyes, SPOTS, type Spot as Eyes } from './riderEyes';
 import { heldBack, lowered, MTB, postAt, shockAt, Springs, swung, type BikeKind, type MtbMarks } from './mtb';
 import { knock } from './propSound';
 import { Joints, laid, rattle, type Tread, treadOf } from './roadFeel';
@@ -387,6 +388,10 @@ export class Bikes {
   private fleets = new Map<BikeKind, Fleet>();
   /** Seen from the rider's own eyes (V) */
   eyes = false;
+  private head = new RiderEyes();
+  private eyeBars: [Bar, Bar] = [newBar(), newBar()];
+  /** Your hips from the bike (m: ahead, up, to the right), as last drawn: the eyes go with the bike of this frame */
+  private hipsAt = { ahead: -0.35, up: 1.06, side: 0 };
   /** The mountain bikes' simple model (Low, a phone: main.ts) */
   light: () => boolean = () => false;
   private material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.3 });
@@ -401,6 +406,8 @@ export class Bikes {
   private camHeading = 0;
   private camYaw = 0;
   private camPitch = CAM_PITCH;
+  /** Looking up (rad) from your own eyes, as on foot: the mouse up looks up */
+  private eyeTilt = 0;
   private lookIdle = 0;
   private camRoll = 0;
   /** A mountain bike's height as the camera follows it: a jump shows as one */
@@ -1005,12 +1012,14 @@ export class Bikes {
     const k = this.mounted ? this.byId.get(this.mounted) : undefined;
     if (!k) return;
     this.camYaw = angle(this.camYaw - turnX);
-    this.camPitch = clamp(this.camPitch + turnY, -0.15, 1.1);
+    if (this.eyes) this.eyeTilt = clamp(this.eyeTilt + turnY, -1.1, 0.85);
+    else this.camPitch = clamp(this.camPitch + turnY, -0.15, 1.1);
     this.lookIdle = turnX || turnY ? 0 : this.lookIdle + dt;
     if (this.lookIdle > 1.5 && Math.abs(k.speed) > 0.8) {
       const f = 1 - Math.exp(-dt * 2);
       this.camYaw -= this.camYaw * f;
       this.camPitch += (CAM_PITCH - this.camPitch) * f;
+      this.eyeTilt -= this.eyeTilt * f;
     }
     this.camHeading += angle(k.yaw - this.camHeading) * (1 - Math.exp(-Math.min(dt, 0.1) * 4));
     const h = this.camHeading + this.camYaw + (back ? Math.PI : 0); // C or R3 held: behind you at once (as in a car)
@@ -1040,17 +1049,14 @@ export class Bikes {
     this.fovScale += (1 + 0.06 * sway.by * quick - this.fovScale) * (1 - Math.exp(-Math.min(dt, 0.1) * 2));
     camera.rotateZ(this.camRoll);
     if (this.eyes && this.own && (this.saddling?.way.sits ?? false)) {
-      // From the rider's own eyes (V): over the hips as they are drawn, leaning half with the bike.
-      const r = this.ownRoot;
+      // From the rider's own eyes (V): over the hips as they are drawn, the head keeping its own balance (riderEyes.ts).
+      const h = this.hipsAt;
       const [fx, fz] = k.forward;
-      const bow = k.springs ? k.springs.bow : 0.3;
-      const s = Math.sin(bow), u = Math.cos(bow);
-      const side = Math.sin(k.lean) * 0.5;
-      // (On a mountain bike a little behind them and looking further down, so that its bars and your hands show.)
-      const [on, over] = k.springs ? [0.74 * s - 0.2, 0.74 * u + 0.02] : [0.74 * s + 0.1, 0.74 * u];
-      camera.position.set(r.position.x + fx * on - fz * side, r.position.y + HIPS + over, r.position.z + fz * on + fx * side);
-      camera.rotation.set((k.springs ? -0.43 : -0.2) + k.pitch * 0.6 - (this.camPitch - CAM_PITCH), k.yaw + this.camYaw + (back ? Math.PI : 0), -k.lean * 0.45, 'YXZ');
-    }
+      const spot = k.springs ? SPOTS.mtb : SPOTS.bike;
+      this.head.place(camera, dt, { x: k.x + fx * h.ahead - fz * h.side, y: k.y + h.up, z: k.z + fz * h.ahead + fx * h.side, yaw: k.yaw, pitch: k.pitch, roll: k.lean },
+        { yaw: this.camYaw, tilt: this.eyeTilt, back }, spot, sway.by <= 0);
+      this.fovScale = Math.max(this.fovScale, spot.wide);
+    } else this.head.rest();
   }
 
   /**
@@ -1360,10 +1366,26 @@ export class Bikes {
     const yaw = seat.yaw + Math.PI;
     this.ownRoot.position.set(seat.root.x, seat.root.y, seat.root.z);
     this.ownRoot.rotation.set(seat.pitch ?? 0, yaw, seat.roll ?? 0, 'YXZ');
+    const eyes = this.eyes && !!this.mounted && s.way.sits, spot: Eyes = s.k.springs ? SPOTS.mtb : SPOTS.bike;
+    if (eyes) {
+      const { k } = s, [fx, fz] = k.forward;
+      const off = _v.set(0, HIPS, 0).applyEuler(this.ownRoot.rotation), hips = _h.copy(this.ownRoot.position).add(off);
+      this.ownRoot.position.copy(this.head.settle(hips, k.grips, k.yaw, k.pitch, spot)).sub(off);
+      const dx = hips.x - k.x, dz = hips.z - k.z;
+      // Your wrists lower and further back: from up here the cuffs would hide your hands.
+      const lower = spot.wrists[0] * (1 - this.head.bow), behind = spot.wrists[1] * (1 - this.head.bow);
+      k.bars.forEach((b, i) => {
+        const o = this.eyeBars[i];
+        o.at.copy(b.at);
+        o.along.copy(b.along).addScaledVector(k.up, lower).addScaledVector(_v.set(fx, 0, fz), behind);
+        o.palm.copy(b.palm).addScaledVector(k.up, -lower);
+      });
+      Object.assign(this.hipsAt, { ahead: dx * fx + dz * fz, up: hips.y - k.y, side: dz * fx - dx * fz });
+    }
     this.ownRoot.visible = s.way.sits || Math.hypot(eye.x - seat.root.x, eye.y - seat.root.y - 1.6, eye.z - seat.root.z) > 0.6; // (not round your own eyes)
     const pose: Pose = {
       speed: 0, forward: 0, side: 0, armed: false, alive: true, crouch: false, flying: false, pitch: 0, weapon: 'pistol',
-      yaw, air: 0, vy: 0, seat: yaw, far: eye.distanceTo(s.k.saddle), bike: seat.bike, headless: this.eyes && !!this.mounted && s.way.sits,
+      yaw, air: 0, vy: 0, seat: yaw, far: eye.distanceTo(s.k.saddle), bike: eyes ? { ...seat.bike, bars: this.eyeBars, lean: this.head.leans(seat.bike.lean ?? 0.3, spot, seat.pitch) } : seat.bike, headless: eyes, arms: eyes ? this.head.arms(spot) : null,
     };
     this.own.animate(dt, pose);
   }

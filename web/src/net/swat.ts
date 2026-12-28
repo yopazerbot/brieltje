@@ -151,6 +151,11 @@ export interface Pose {
   hold?: Holding | null;
   /** Your own, seen from its own eyes: drawn without its head */
   headless?: boolean;
+  /**
+   * And riding (world/riderEyes.ts): it sits back out of the picture, so its arms are `long` times as long and come from
+   * lower down where they are still too short, their shoulders up to `low` m under the body's; `free`: how much so (0: as anyone's)
+   */
+  arms?: { long: number; low: number; free: number } | null;
   /** On foot, taking hold of something (world/carJack.ts): where the wrists go, left then right, in the world, and how much (0 to 1) */
   grab?: { hands: [THREE.Vector3, THREE.Vector3]; w: number } | null;
 }
@@ -1307,6 +1312,22 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     const elbow = worldPos(arm.lower, new THREE.Vector3());
     return worldPos(arm.upper, new THREE.Vector3()).distanceTo(elbow) + elbow.distanceTo(worldPos(arm.wrist, new THREE.Vector3()));
   });
+  // Pose.arms: how long they are drawn, and where their shoulders were before they came lower
+  let armsLong = 1;
+  let armsMoved = false;
+  const armsAt = armList.map(() => new THREE.Vector3());
+  /** An arm too short for `to` from where the body sits: its shoulder comes nearer, and lower. */
+  const fromBelow = (arm: (typeof armList)[number], to: THREE.Vector3, a: { low: number; free: number }, up: THREE.Vector3): void => {
+    const i = armList.indexOf(arm), most = armLengths[i] * armsLong * 0.93;
+    const from = worldPos(arm.upper, swimA), over = from.distanceTo(to) - most;
+    if (!armsMoved) armList.forEach((o, k) => armsAt[k].copy(o.upper.position));
+    armsMoved = true;
+    if (over <= 0 || a.free <= 0) return;
+    from.addScaledVector(up, -a.low * a.free * Math.min(1, over / 0.15)).sub(to);
+    from.setLength(Math.min(from.length(), most + over * (1 - a.free))).add(to);
+    arm.upper.position.copy(arm.upper.parent!.worldToLocal(from));
+    arm.upper.updateMatrixWorld(true);
+  };
   // The feet hang from the root, not from the shins: lowering the hips leaves them planted.
   const legs = (['L', 'R'] as const).map((s) => ({
     upper: bone(`UpperLeg${s}`), lower: bone(`LowerLeg${s}`), ankle: bone(`LowerLeg${s}_end`), foot: bone(`Foot${s}`), toe: bone(`Toe${s}`),
@@ -1848,7 +1869,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     hips.updateMatrixWorld(true);
     rotateWorld(spine[0], fwd, -h.roll * 0.6 * w);
     const L = RIDE.lean;
-    return w * (L.halt + h.trot * L.trot + post * L.post + h.gallop * L.gallop + seatAir * L.jump);
+    return w * (h.own?.lean ?? L.halt + h.trot * L.trot + post * L.post + h.gallop * L.gallop + seatAir * L.jump);
   };
   /** Into `rope`: a hand flat on its thigh, `far` of the way to the knee (BENCH, LAP), in a seat with this up and right; returns the knee. */
   const onThigh = (s: number, far: number, up: THREE.Vector3, side: THREE.Vector3): THREE.Vector3 => {
@@ -1867,6 +1888,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     worldPos(arm.wrist, v);
     worldPos(root, rein.at).addScaledVector(UP, SEAT_HIP + REINS.up - 0.03 * seatGallop).addScaledVector(fwd, REINS.ahead + 0.08 * seatGallop + 0.12 * seatAir + REINS.give * (onto?.nod ?? 0));
     rein.at.addScaledVector(right, s * (one ? REINS.one : REINS.apart));
+    if (onto?.own) rein.at.addScaledVector(fwd, onto.own.ahead).addScaledVector(UP, onto.own.up).addScaledVector(right, s * onto.own.apart);
     if (onto?.behind) worldPos(root, rein.at).addScaledVector(UP, SEAT_HIP + REINS.behind[1]).addScaledVector(fwd, REINS.behind[0]).addScaledVector(right, s * REINS.behind[2]);
     rein.along.copy(fwd).multiplyScalar(REINS.along[2]).addScaledVector(UP, REINS.along[1]).addScaledVector(right, -s * REINS.along[0]);
     rein.palm.copy(right).multiplyScalar(-s).addScaledVector(UP, -REINS.tops);
@@ -1874,7 +1896,8 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     const holds = onto?.pommel ? onto.holds ?? 0 : 0;
     if (holds) target.lerp(_c.copy(onto!.pommel!).addScaledVector(right, s * 0.07), holds); // getting on or off: on the saddle
     target.lerp(v, 1 - w);
-    worldPos(arm.upper, pole).addScaledVector(UP, -0.5).addScaledVector(right, s * 0.25).addScaledVector(fwd, -0.2);
+    if (onto?.own) fromBelow(arm, target, onto.own, UP);
+    worldPos(arm.upper, pole).addScaledVector(UP, -0.5).addScaledVector(right, s * (onto?.own ? 0.4 : 0.25)).addScaledVector(fwd, -0.2);
     reach(arm.upper, arm.lower, arm.wrist, target, pole);
     barFree.copy(arm.wrist.quaternion);
     alignHand(arm.wrist, barTurn, noTurn);
@@ -2044,6 +2067,11 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       if (play) playOf = play;
       wear((alive && (p.bike ?? (team ? null : p.horse))?.helmet) || null); // (on a horse in a team game: the team's own helmet, in its colour)
       const headless = p.headless || play?.hidden === 'head' || (alive && p.hold?.eyes) ? 0.001 : 1;
+      const armsNow = p.arms?.long ?? 1;
+      if (armsMoved) armList.forEach((arm, i) => arm.upper.position.copy(armsAt[i]));
+      armsMoved = false;
+      if (armsLong !== armsNow) for (const arm of armList) arm.upper.scale.setScalar(armsNow), arm.wrist.scale.setScalar(1 / armsNow); // the hands stay as large
+      armsLong = armsNow;
       if (neck.scale.x !== headless) neck.scale.setScalar(headless); // PLAY: seen from its own eyes; from the collar up, or a stretched chin stays behind
       playW += ((play ? 1 : 0) - playW) * k(PLAY.ease);
       playStep = Math.max(0, Math.min(1, playStep + (play?.feet ? dt : -dt) / PLAY.step));
@@ -3633,7 +3661,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           for (const i of [0, 1] as const) {
             t.grip.onBar(i ? 'right' : 'left', heldBars[i], barAt[i], barTurn, 0.031);
             barAt[i].lerp(grips[i], 1 - barW);
-            barMost[i] = armLengths[i ? 0 : 1] * ARM_MOST + (1 - barW) * 0.5;
+            barMost[i] = armLengths[i ? 0 : 1] * armsLong * ARM_MOST + (1 - barW) * 0.5 + (p.arms ? p.arms.free * 0.6 : 0);
           }
           giveWay(spine, [neck, head], [arms.l.upper, arms.r.upper], barAt, barMost);
         }
@@ -3651,7 +3679,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
             continue;
           }
           t.grip.onBar(s < 0 ? 'left' : 'right', heldBars![s < 0 ? 0 : 1], target, barTurn, 0.031);
-          reach(arm.upper, arm.lower, arm.wrist, target.lerp(grip, 1 - barW), pole);
+          target.lerp(grip, 1 - barW);
+          if (p.arms) fromBelow(arm, target, p.arms, seatUp);
+          reach(arm.upper, arm.lower, arm.wrist, target, pole);
           barFree.copy(arm.wrist.quaternion);
           alignHand(arm.wrist, barTurn, noTurn);
           arm.wrist.quaternion.slerp(barFree, 1 - barW);

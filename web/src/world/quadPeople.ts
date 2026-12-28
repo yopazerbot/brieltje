@@ -1,18 +1,21 @@
 /** The people on the quads (world/quad.ts): the driver and whoever sits behind, you among them, as the quad is drawn this frame; and the view from your own eyes. */
 import * as THREE from 'three';
+import { sway } from '../camWeight';
 import type { Seat } from '../net/avatars';
 import { hasSwat, type Body, type Pose } from '../net/swat';
 import { bikeCopy, saddled, saddleTime, type BikeSeat } from './bikeBoard';
 import type { Car } from './car';
 import { helmet } from './helmet';
+import { RiderEyes, SPOTS } from './riderEyes';
 
 /** s: a leg over it and onto the seat, and off again (main.ts). */
 export const QUAD_BOARD_S = 1.3;
 
-/** m from a sitting figure's hips up and forward to its eyes. */
-const EYES = { up: 0.7, ahead: 0.14 };
+/** m from a sitting figure's hips up to its eyes. */
+const EYES_UP = 0.7;
 const TOO_CLOSE = 0.7;
 const _m = new THREE.Matrix4();
+const _hips = new THREE.Vector3();
 
 export class QuadPeople {
   readonly group = new THREE.Group();
@@ -31,6 +34,7 @@ export class QuadPeople {
   };
   /** What your figure wears, as a word that changes with it (main.ts). */
   wears: () => string = () => '';
+  private head = new RiderEyes();
 
   constructor(private figure: (colour: string) => Body) {}
 
@@ -69,15 +73,25 @@ export class QuadPeople {
     root.position.set(seat.root.x, seat.root.y, seat.root.z);
     root.rotation.set(seat.pitch ?? 0, yaw, seat.roll ?? 0, 'YXZ');
     const inside = this.eyes && w >= 1;
+    if (inside) {
+      // (The one behind has no bars before them: where they sit.)
+      _hips.set(seat.x, seat.y, seat.z);
+      if (!mine.passenger) this.head.settle(_hips, seat.bike.grips, mine.car.yaw, seat.pitch ?? 0, SPOTS.quad);
+      root.position.x += _hips.x - seat.x;
+      root.position.y += _hips.y - seat.y;
+      root.position.z += _hips.z - seat.z;
+    }
     const eye = camera.position;
-    root.visible = inside || Math.hypot(eye.x - seat.x, eye.y - seat.y - EYES.up, eye.z - seat.z) > TOO_CLOSE;
+    root.visible = inside || Math.hypot(eye.x - seat.x, eye.y - seat.y - EYES_UP, eye.z - seat.z) > TOO_CLOSE;
     const p = this.pose;
     p.yaw = p.seat = yaw;
     p.far = Math.hypot(eye.x - seat.x, eye.y - seat.y, eye.z - seat.z);
-    p.bike = seat.bike;
+    p.bike = inside ? { ...seat.bike, lean: this.head.leans(seat.bike.lean ?? 0.3, SPOTS.quad, seat.pitch) } : seat.bike;
+    p.headless = inside;
+    p.arms = inside ? this.head.arms(SPOTS.quad) : null;
     this.own!.animate(dt, p);
-    root.getObjectByName('Head')?.scale.setScalar(inside ? 1e-4 : 1);
-    if (inside) this.place(mine.car, seat, camera, mine.passenger);
+    if (inside) this.place(mine.car, seat, camera, dt);
+    else this.head.rest();
   }
 
   /** Where another player sits on a quad drawn this frame; null on none. */
@@ -97,18 +111,14 @@ export class QuadPeople {
     l.back = back;
     if (!this.eyes) return;
     l.yaw = Math.max(-2.2, Math.min(2.2, l.yaw - turn));
-    l.tilt = Math.max(-0.7, Math.min(0.8, l.tilt + tilt));
+    l.tilt = Math.max(-1.1, Math.min(0.85, l.tilt + tilt)); // the mouse up looks up, as on foot
     l.still = turn || tilt ? 0 : l.still + dt;
     if (l.still > 1.5 && Math.abs(car.speed) > 1) for (const k of ['yaw', 'tilt'] as const) l[k] *= Math.exp(-dt * 2);
   }
 
-  private place(car: Car, seat: BikeSeat, camera: THREE.Camera, passenger: boolean): void {
+  private place(car: Car, seat: BikeSeat, camera: THREE.Camera, dt: number): void {
     const l = this.look;
-    const [fx, fz] = [-Math.sin(car.yaw), -Math.cos(car.yaw)];
-    const bend = passenger ? 0.1 : (seat.bike.lean ?? 0);
-    const [ahead, up] = [EYES.ahead + EYES.up * Math.sin(bend) * 0.8 - 0.16, EYES.up * Math.cos(bend)];
-    camera.position.set(seat.x + fx * ahead, seat.y + up, seat.z + fz * ahead);
-    camera.rotation.set((seat.pitch ?? 0) * 0.6 - 0.3 - l.tilt, car.yaw + l.yaw + (l.back ? Math.PI : 0), (seat.roll ?? 0) * 0.5, 'YXZ');
+    this.head.place(camera, dt, { x: _hips.x, y: _hips.y, z: _hips.z, yaw: car.yaw, pitch: seat.pitch ?? 0, roll: -(seat.roll ?? 0) }, { yaw: l.yaw, tilt: l.tilt, back: l.back }, SPOTS.quad, sway.by <= 0);
   }
 
   private build(colour: string): void {

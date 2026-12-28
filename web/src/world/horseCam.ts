@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sway } from '../camWeight';
 import { typing } from '../keys';
 import type { Body } from '../net/swat';
 import type { Stood } from './bikeBoard';
@@ -6,6 +7,7 @@ import { Mounting, type Mounted } from './horseBoard';
 import type { WeaponId } from '../weapon';
 import type { World } from './collision';
 import type { RiderFeel } from './horses';
+import { RiderEyes, SPOTS } from './riderEyes';
 import { TakeOver } from './standIn';
 
 /**
@@ -61,6 +63,9 @@ export interface Ridden {
   jump: number;
   /** 0..1 */
   gallop: number;
+  /** The horse's nose down (rad), and its lean to the right */
+  rock: number;
+  lean: number;
 }
 
 /** Your seat on it as drawn this frame (world/horses.ts mySeat). */
@@ -71,6 +76,11 @@ export interface OwnSeat {
   yaw: number;
   horse: RiderFeel;
 }
+
+/** Your own hands from the saddle: so much further out each (m), beside the crest, so that you see the reins run from them */
+const APART = 0.035;
+/** The rider's hips over the saddle (m; net/swat.ts RIDE) */
+const HIPS_UP = 0.085;
 
 export class HorseCam {
   /** Behind the horse or in the saddle, as last chosen this visit */
@@ -83,6 +93,14 @@ export class HorseCam {
   touch = false;
   /** 0 in the saddle, 1 behind (eased) */
   private mix = 0;
+  /** No gun up (main.ts): from the saddle you see your hands on the reins, your arms and the neck (world/riderEyes.ts) */
+  reins = false;
+  private own = 0; // how much the eyes are there, not at a gun's sights (eased)
+  private head = new RiderEyes();
+  private eyes = new THREE.PerspectiveCamera();
+  /** The saddle from the horse's own place (m: ahead, up, to its left), as last drawn: it swings as the back goes up and down; and where the horse is this frame */
+  private saddle = { ahead: 0, up: 1.45, side: 0 };
+  private horse = { x: 0, y: 0, z: 0 };
   private riding = false;
   /** Where you stood as you got on, filmed from behind (main.ts); null out of your own eyes: in the saddle at once */
   from: Stood | null = null;
@@ -134,6 +152,11 @@ export class HorseCam {
     return this.riding && this.mix > 0.45;
   }
 
+  /** From the saddle, with your own arms and the reins in view. */
+  get inside(): boolean {
+    return this.riding && this.reins && this.own > 0.6 && this.mix < 0.06;
+  }
+
   /** Riding: the camera at work (for the dev checks). */
   get active(): boolean {
     return this.riding;
@@ -148,6 +171,7 @@ export class HorseCam {
     if (!this.riding) {
       this.riding = true;
       this.mix = this.from && this.mode === 'third' ? 1 : 0; // filmed from behind on foot already: it stays so
+      this.own = this.reins ? 1 : 0;
       this.heading = h.yaw;
       this.jumpY = h.jump;
       this.idle = 0;
@@ -174,6 +198,21 @@ export class HorseCam {
     this.jumpY += (h.jump - this.jumpY) * (1 - Math.exp(-dt * 6));
     const b = ease(this.mix);
     this.shotNear = 0;
+    Object.assign(this.horse, { x: h.x, y: h.y + h.jump, z: h.z });
+    const free = this.reins && !aiming, was = ease(this.own);
+    if (this.mix >= 1) this.own = free ? 1 : 0;
+    else if (!free || this.mode === 'first') {
+      // The gun comes up, or goes down again: the eyes move, where you look stays.
+      this.own = clamp(this.own + (free ? dt : -dt) / SWAP_S, 0, 1);
+      look.pitch += (ease(this.own) - was) * SPOTS.horse.down;
+    }
+    if (this.own > 0 && b < 1) {
+      const { ahead, up, side } = this.saddle, s = Math.sin(h.yaw), c = Math.cos(h.yaw);
+      this.head.place(this.eyes, dt, { x: h.x + s * ahead + c * side, y: h.y + h.jump + up + HIPS_UP, z: h.z + c * ahead - s * side, yaw: h.yaw + Math.PI, pitch: -h.rock, roll: h.lean }, { yaw: look.yaw, tilt: look.pitch }, SPOTS.horse, sway.by <= 0);
+      const o = ease(this.own);
+      camera.position.lerp(this.eyes.position, o);
+      camera.quaternion.slerp(this.eyes.quaternion, o);
+    } else this.head.rest();
     if (b <= 0) return;
     const yaw = this.heading + Math.PI + look.yaw;
     const pitch = clamp(look.pitch - TILT, -1.0, 0.9);
@@ -216,7 +255,9 @@ export class HorseCam {
     this.stance = null;
     this.ride ??= new Mounting(seat, this.from ?? { x: seat.x, y: seat.y, z: seat.z, yaw: p.yaw }, !this.from);
     const m = this.ride.on(dt, seat);
-    this.root.visible = this.outside;
+    const dx = seat.x - this.horse.x, dz = seat.z - this.horse.z, s = Math.sin(seat.yaw), c = Math.cos(seat.yaw);
+    Object.assign(this.saddle, { ahead: dx * s + dz * c, up: seat.y - this.horse.y, side: dx * c - dz * s });
+    this.root.visible = this.outside || (this.inside && m.w >= 1);
     if (this.root.visible) this.draw(dt, m, p);
   }
 
@@ -232,12 +273,14 @@ export class HorseCam {
 
   private draw(dt: number, m: Mounted, p: { yaw: number; pitch: number; armed: boolean; aim: boolean; weapon: WeaponId; eye: THREE.Vector3 }): void {
     const { seat } = m;
+    const inside = this.inside, yaw = inside ? seat.yaw + Math.PI : p.yaw; // from its own eyes your body goes with the horse, not with your look
     this.root.position.copy(m.at);
-    this.root.rotation.set(0, p.yaw, 0, 'YXZ');
+    this.root.rotation.set(0, yaw, 0, 'YXZ');
     this.body!.animate(dt, {
-      speed: Math.abs(seat.horse.speed), forward: 0, side: 0, armed: p.armed, aim: p.aim, alive: true, crouch: false, flying: false,
-      pitch: p.pitch, weapon: p.weapon, yaw: p.yaw, air: 0, vy: 0, seat: seat.yaw + Math.PI, far: p.eye.distanceTo(this.root.position),
-      horse: seat.horse, ride: m.w,
+      speed: Math.abs(seat.horse.speed), forward: 0, side: 0, armed: p.armed && !inside, aim: p.aim, alive: true, crouch: false, flying: false,
+      pitch: inside ? 0 : p.pitch, weapon: p.weapon, yaw, air: 0, vy: 0, seat: seat.yaw + Math.PI, far: p.eye.distanceTo(this.root.position),
+      horse: inside ? { ...seat.horse, own: { lean: this.head.leans(0.05 + 0.25 * seat.horse.gallop, SPOTS.horse), ahead: SPOTS.horse.seat[0] * (1 - this.head.bow) - 0.3 * (seat.horse.nod ?? 0), up: SPOTS.horse.seat[1] * (1 - this.head.bow), apart: APART, ...this.head.arms(SPOTS.horse) } } : seat.horse, ride: m.w,
+      headless: inside, arms: inside ? this.head.arms(SPOTS.horse) : null,
     });
     this.takes.blend(dt, this.body!.root);
   }
@@ -264,7 +307,8 @@ export class HorseCam {
 
   private letGo(): void {
     this.riding = false;
-    this.mix = 0;
+    this.mix = this.own = 0;
+    this.head.rest();
     this.fovScale = 1;
     this.shotNear = 0;
     this.keyV = false;

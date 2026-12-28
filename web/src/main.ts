@@ -112,6 +112,7 @@ import { CarCrashes } from './world/carCrashes';
 import { CarJacks } from './world/carJack';
 import { CarPeople } from './world/carPeople';
 import { QUAD_BOARD_S, QuadPeople } from './world/quadPeople';
+import { SPOTS } from './world/riderEyes';
 import type { CarCockpit } from './world/carCockpit';
 import type { HeliCockpit } from './world/heliCockpit';
 import { isStreet, StreetRide } from './streetRide';
@@ -5888,6 +5889,7 @@ renderer.setAnimationLoop((now: number) => {
       frame.scopePressed = false;
       horses.saddleView(camera, turn, tilt);
       horseCam.touch = menu.mode === 'touch';
+      horseCam.reins = !phone && (!weapon.enabled || games.peaceful || (weapon.reloadDone === null && performance.now() - lastShotAt > 1600)); // a shot or a reload has the gun up for a moment
       horseCam.follow(dt, camera, { ...horses.ridden!, gallop: horses.gallopWeight }, horses.look, frame.aimHeld && weapon.enabled, turn !== 0 || tilt !== 0);
       const r = horses.ridden!;
       player.place(r.x, r.z, r.y, camera.rotation.y, camera.rotation.x);
@@ -5940,7 +5942,7 @@ renderer.setAnimationLoop((now: number) => {
     const inCar = driving || riding || onBike || helis.aboard || horseCall.behind >= 0; // on a bike, in the helicopter or behind a rider as in a car: no weapons, no doors
     input.noAim = inCar;
     const onHorse = horses.mounted >= 0; // you may shoot from the saddle
-    weapon.hidden = dead || inCar || games.peaceful || player.chute !== null || dropView.outside || watching || horseCam.outside || footCam.outside || !!toys?.sitting || roofs.busy; // in a drop, and until the camera is back in your eyes; behind your horse or yourself
+    weapon.hidden = dead || inCar || games.peaceful || player.chute !== null || dropView.outside || watching || horseCam.outside || horseCam.inside || footCam.outside || !!toys?.sitting || roofs.busy; // in a drop, and until the camera is back in your eyes; behind your horse or yourself
     weapon.shotNear = horses.mounted >= 0 ? horseCam.shotNear : footCam.shotNear; // filmed from behind a shot starts where you are (world/horseCam.ts, world/footCam.ts)
     const sight = footCam.sight(camera); // what you reach for: from your eyes, also when filmed from behind
 
@@ -7421,7 +7423,7 @@ if (import.meta.env.DEV) {
       cats,
       car,
       cars,
-      carPeople, quadPeople,
+      carPeople, quadPeople, SPOTS, // where the eyes are on a bike, a quad and a horse (world/riderEyes.ts)
       get heliCabin() {
         return heliCabin;
       },
