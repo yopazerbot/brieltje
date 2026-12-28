@@ -10,6 +10,10 @@
  * and friction along the ground, then a ball round its middle against walls. Small steps (240 a
  * second) keep it steady; a body that has barely moved for a moment sleeps until something pushes it.
  *
+ * Bodies knock each other too (`bump`): a bin into a bin, a crate off a stack. Two boxes part along the face they
+ * overlap least on, at the corners of each that lie in the other, so a crate rests on the one under it. Those that may
+ * touch are stepped together (`stepTogether`), a contact after each small step. A ball (`ball`) rolls.
+ *
  * A pole (a letterbox on its post, a sign) is anchored at its foot instead: it leans and wobbles back on
  * a spring, and a push past its yield bends it for good, the way a steel post stays bent after a car.
  */
@@ -20,6 +24,12 @@ export type Q = [number, number, number, number];
 
 const G = 9.81;
 const STEP = 1 / 240;
+/** A ball's rolling drag, as a share of its weight: between short grass and paving. */
+const ROLL = 0.03;
+/** Metres two bodies may lie into each other before they are parted, so that what rests on another keeps touching it. */
+const SLOP = 0.002;
+/** Metres a corner may be off another body's face and still count as on it. */
+const SKIN = 0.012;
 
 /** The world a body moves in. */
 export interface RigidWorld {
@@ -44,6 +54,8 @@ export interface RigidSpec {
   radius: number;
   /** Points far from the middle that walls stop too, once a frame (a bike's handlebar and saddle as it falls) */
   edges?: V3[];
+  /** A ball of this radius (m): it touches the ground right under its middle and rolls */
+  ball?: number;
 }
 
 /** v rotated by q, into `out`. */
@@ -110,6 +122,12 @@ export class RigidBody {
   knock = 0;
   /** Points on the ground in the last step */
   touching = 0;
+  /** Points on another body since the last step (bump) */
+  held = 0;
+  /** Asked before another body's knock wakes it: false, and it stands like a wall (looseProps: no room among those that move) */
+  rouse: (() => boolean) | null = null;
+  /** Its box's corners, and the middles of its long edges, round its middle: what it feels other bodies with */
+  readonly corners: V3[];
   private still = 0;
   private invI: V3;
   private invM: number;
@@ -132,6 +150,10 @@ export class RigidBody {
     // A solid box: I = m/12 (b^2 + c^2) over the full sizes, so m/3 over the halves.
     this.invI = [3 / (m * (hy * hy + hz * hz)), 3 / (m * (hx * hx + hz * hz)), 3 / (m * (hx * hx + hy * hy))];
     this.invM = 1 / m;
+    this.corners = [];
+    for (const x of [-hx, hx]) for (const y of [-hy, hy]) for (const z of [-hz, hz]) this.corners.push([x, y, z]);
+    const long = hx > hy && hx > hz ? 0 : hy > hz ? 1 : 2;
+    if (spec.half[long] > 0.4) for (const c of this.corners.slice(0, 8)) if (c[long] > 0) this.corners.push(c.map((v, i) => (i === long ? 0 : v)) as V3);
   }
 
   /** The inverse inertia in the world's frame times x, into out. */
@@ -164,7 +186,7 @@ export class RigidBody {
   }
 
   /** Impulse j at r from the centre of mass. */
-  private apply(j: V3, r: V3): void {
+  apply(j: V3, r: V3): void {
     this.v[0] += j[0] * this.invM;
     this.v[1] += j[1] * this.invM;
     this.v[2] += j[2] * this.invM;
@@ -175,7 +197,7 @@ export class RigidBody {
   }
 
   /** How hard it is to push the point at r along the unit n (1 / the effective mass). */
-  private give(r: V3, n: V3): number {
+  give(r: V3, n: V3): number {
     const a = this.invInertia(cross(r, n, this.t), this.u);
     const b = cross(a, r, this.t);
     return this.invM + b[0] * n[0] + b[1] * n[1] + b[2] * n[2];
@@ -185,12 +207,23 @@ export class RigidBody {
   step(dt: number, world: RigidWorld): void {
     if (this.asleep || !(dt > 0)) return;
     const n = Math.min(16, Math.ceil(dt / STEP));
-    const h = dt / n;
-    const edges = this.spec.edges ?? [];
-    const before = edges.map((c) => this.toWorld(c));
-    for (let i = 0; i < n && !this.asleep; i++) this.sub(h, world);
-    // Its far points against walls: pushed back out along the wall's normal, their speed into it taken away.
-    edges.forEach((c, i) => {
+    this.begin();
+    for (let i = 0; i < n && !this.asleep; i++) this.sub(dt / n, world);
+    this.finish(world);
+  }
+
+  private before: V3[] = [];
+
+  /** Before a frame's small steps: where its far points are. */
+  begin(): void {
+    this.before = (this.spec.edges ?? []).map((c) => this.toWorld(c));
+  }
+
+  /** After them: its far points against walls: pushed back out along the wall's normal, their speed into it taken away. */
+  finish(world: RigidWorld): void {
+    const before = this.before;
+    this.spec.edges?.forEach((c, i) => {
+      if (!before[i]) return; // (woken by another during these steps: from the next frame on)
       const now = this.toWorld(c);
       const hit = world.wall(before[i], now, 0.04);
       if (!hit) return;
@@ -208,6 +241,7 @@ export class RigidBody {
       this.apply([nx * j, 0, nz * j], r);
       this.knock = Math.max(this.knock, -vn);
     });
+    this.before = [];
   }
 
   /** A point of its own frame in the world. */
@@ -216,7 +250,8 @@ export class RigidBody {
     return [this.p[0] + r[0], this.p[1] + r[1], this.p[2] + r[2]];
   }
 
-  private sub(h: number, world: RigidWorld): void {
+  /** One small step of h seconds. */
+  sub(h: number, world: RigidWorld): void {
     const { p, q, v, w, spec } = this;
     const from: V3 = [p[0], p[1], p[2]];
     v[1] -= G * h;
@@ -239,11 +274,14 @@ export class RigidBody {
     }
     const gy = this.groundY;
     const r = this.r;
-    const up: V3 = [0, 1, 0];
+    const ball = spec.ball ?? 0;
     let deepest = 0;
     let touching = 0;
-    for (const c of spec.points) {
-      rotate(q, c, r);
+    for (const c of ball ? FOOT : spec.points) {
+      if (ball) {
+        r[0] = r[2] = 0;
+        r[1] = -ball;
+      } else rotate(q, c, r);
       const depth = gy - (p[1] + r[1]);
       if (depth < -0.003) continue;
       touching++;
@@ -251,8 +289,8 @@ export class RigidBody {
       // The point's speed: v + w x r.
       const vy = v[1] + (w[2] * r[0] - w[0] * r[2]);
       if (vy >= 0) continue;
-      const e = -vy > 1.2 ? spec.bounce : 0; // no bouncing at rest: it would never settle
-      const jn = (-(1 + e) * vy) / this.give(r, up);
+      const e = -vy > (ball ? 0.5 : 1.2) ? spec.bounce : 0; // no bouncing at rest: it would never settle
+      const jn = (-(1 + e) * vy) / this.give(r, UP);
       this.apply([0, jn, 0], r);
       this.knock = Math.max(this.knock, -vy);
       // Friction along the ground, at most `friction` times the push up.
@@ -282,14 +320,16 @@ export class RigidBody {
     }
 
     // Air, and the ground taking the spin out (rolling on edges).
-    const air = Math.exp(-0.05 * h);
-    const roll = Math.exp(-(touching ? 1.2 : 0.2) * h);
+    let air = Math.exp(-0.05 * h);
+    let roll = Math.exp(-(touching && !ball ? 1.2 : 0.2) * h);
+    if (ball && touching) air = roll = Math.max(0, 1 - (ROLL * G * h) / Math.max(1e-4, Math.hypot(v[0], v[2])));
     for (let j = 0; j < 3; j++) {
       v[j] *= air;
       w[j] *= roll;
     }
-    const slow = Math.hypot(v[0], v[1], v[2]) < 0.12 && Math.hypot(w[0], w[1], w[2]) < 0.3;
-    this.still = touching >= 2 && slow ? this.still + h : 0;
+    const slow = Math.hypot(v[0], v[1], v[2]) < 0.12 && Math.hypot(w[0], w[1], w[2]) < (ball ? 0.12 / ball : 0.3);
+    this.still = touching + this.held >= (ball ? 1 : 2) && slow ? this.still + h : 0;
+    this.held = 0;
     if (this.still > 0.35) {
       // The ground right under it once more before it sleeps: never at rest floating over, or sunk into, a kerb.
       const g = world.ground(p[0], p[2], p[1] + 0.6);
@@ -304,6 +344,209 @@ export class RigidBody {
       w.fill(0);
     }
   }
+}
+
+const UP: V3 = [0, 1, 0];
+/** A ball's only foot: straight under its middle, however it has turned. */
+const FOOT: V3[] = [[0, 0, 0]];
+
+// Scratch for two bodies' contact: no new objects per step.
+const axesA: V3[] = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+const axesB: V3[] = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+const UNIT: V3[] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+const nrm: V3 = [0, 0, 0];
+const tng: V3 = [0, 0, 0];
+const ra: V3 = [0, 0, 0];
+const rb: V3 = [0, 0, 0];
+const jo: V3 = [0, 0, 0];
+const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+/** The speed of the point at `r` from the middle, along `n`. */
+const along = (b: RigidBody, r: V3, n: V3): number =>
+  (b.v[0] + b.w[1] * r[2] - b.w[2] * r[1]) * n[0] + (b.v[1] + b.w[2] * r[0] - b.w[0] * r[2]) * n[1] + (b.v[2] + b.w[0] * r[1] - b.w[1] * r[0]) * n[2];
+
+/** One contact at ra from a's middle, rb from b's, the normal `nrm` from b to a: they stop closing in, with friction. How fast they closed in (m/s). */
+function touch(a: RigidBody, b: RigidBody): number {
+  const vn = along(a, ra, nrm) - (b.asleep ? 0 : along(b, rb, nrm));
+  a.held++;
+  if (!b.asleep) b.held++;
+  if (b.asleep) {
+    // Knocked hard enough to move it, or what it stands on slides away under it: it wakes.
+    const push = -vn / a.give(ra, nrm) / b.spec.mass;
+    const under = nrm[1] < -0.7 && Math.hypot(a.v[0], a.v[2]) > 0.05;
+    if ((push > 0.08 || under) && (b.rouse ? b.rouse() : true)) b.wake();
+  }
+  if (vn >= 0) return 0;
+  // Resting on it, the upper one alone is held up, by however many it carries: a stack neither sinks into itself nor creeps.
+  const rests = vn > -0.4;
+  const freeA = !(rests && nrm[1] < -0.7 && !b.asleep);
+  const freeB = !b.asleep && !(rests && nrm[1] > 0.7);
+  const give = (n: V3) => (freeA ? a.give(ra, n) : 0) + (freeB ? b.give(rb, n) : 0);
+  const e = -vn > 1 ? Math.min(a.spec.bounce, b.spec.bounce) : 0;
+  const jn = (-(1 + e) * vn) / give(nrm);
+  const push = (j: number, n: V3) => {
+    for (let i = 0; i < 3; i++) jo[i] = n[i] * j;
+    if (freeA) a.apply(jo, ra);
+    if (!freeB) return;
+    for (let i = 0; i < 3; i++) jo[i] = -n[i] * j;
+    b.apply(jo, rb);
+  };
+  push(jn, nrm);
+  // Friction along the face, at most its share of the push.
+  for (let i = 0; i < 3; i++) tng[i] = along(a, ra, UNIT[i]) - (b.asleep ? 0 : along(b, rb, UNIT[i]));
+  const out = dot(tng, nrm);
+  for (let i = 0; i < 3; i++) tng[i] -= out * nrm[i];
+  const vt = Math.hypot(tng[0], tng[1], tng[2]);
+  if (vt > 1e-4) {
+    for (let i = 0; i < 3; i++) tng[i] /= -vt;
+    push(Math.min(vt / give(tng), Math.sqrt(a.spec.friction * b.spec.friction) * jn), tng);
+  }
+  return -vn;
+}
+
+/** Parted by `deep` metres along the normal, each by what the other weighs; one on top of the other, the upper one alone. */
+function part(a: RigidBody, b: RigidBody, deep: number): void {
+  const d = Math.min(0.01, Math.max(0, deep - SLOP) * 0.25);
+  const k = b.asleep || nrm[1] > 0.7 ? 1 : nrm[1] < -0.7 ? 0 : b.spec.mass / (a.spec.mass + b.spec.mass);
+  for (let i = 0; i < 3; i++) {
+    a.p[i] += nrm[i] * d * k;
+    if (!b.asleep) b.p[i] -= nrm[i] * d * (1 - k);
+  }
+}
+
+/** A ball against a box or another ball, at the other's point nearest to its middle; `flip`: the ball is the pair's second. */
+function bumpBall(ball: RigidBody, o: RigidBody, flip: boolean): number {
+  const r = ball.spec.ball!;
+  const d: V3 = [ball.p[0] - o.p[0], ball.p[1] - o.p[1], ball.p[2] - o.p[2]];
+  const at: V3 = [0, 0, 0]; // from o's middle, in the world
+  let deep: number;
+  if (o.spec.ball) {
+    const l = Math.hypot(d[0], d[1], d[2]) || 1;
+    deep = r + o.spec.ball - l;
+    if (deep < 0) return 0;
+    for (let i = 0; i < 3; i++) at[i] = (d[i] / l) * o.spec.ball;
+  } else {
+    for (let i = 0; i < 3; i++) rotate(o.q, UNIT[i], axesB[i]);
+    let near = Infinity;
+    let face = 0;
+    let side = 1;
+    let inside = true;
+    for (let i = 0; i < 3; i++) {
+      const u = dot(d, axesB[i]);
+      const h = o.spec.half[i];
+      const c = Math.max(-h, Math.min(h, u));
+      if (c !== u) inside = false;
+      else if (h - Math.abs(u) < near) [near, face, side] = [h - Math.abs(u), i, Math.sign(u) || 1];
+      for (let k = 0; k < 3; k++) at[k] += axesB[i][k] * c;
+    }
+    if (inside) {
+      for (let k = 0; k < 3; k++) at[k] += axesB[face][k] * side * (near + 1e-3); // its middle in the box: out the nearest face
+      deep = r + near;
+      for (let k = 0; k < 3; k++) nrm[k] = axesB[face][k] * side;
+    } else deep = r - Math.hypot(d[0] - at[0], d[1] - at[1], d[2] - at[2]);
+    if (deep < 0) return 0;
+    if (!inside) {
+      const l = r - deep || 1;
+      for (let k = 0; k < 3; k++) nrm[k] = (d[k] - at[k]) / l;
+    }
+  }
+  if (o.spec.ball) for (let k = 0; k < 3; k++) nrm[k] = at[k] / o.spec.ball;
+  const [a, b] = flip ? [o, ball] : [ball, o];
+  const [mine, its] = flip ? [rb, ra] : [ra, rb];
+  for (let k = 0; k < 3; k++) {
+    mine[k] = -nrm[k] * r;
+    its[k] = at[k];
+    if (flip) nrm[k] = -nrm[k];
+  }
+  const v = touch(a, b);
+  part(a, b, deep);
+  return v;
+}
+
+/**
+ * Two bodies that may touch, `a` awake: knocked apart where they do. Returns how fast they met (m/s; 0: they don't, or only rest).
+ * One asleep stands like a wall until it is knocked hard enough (RigidBody.rouse).
+ */
+export function bump(a: RigidBody, b: RigidBody): number {
+  if (a.spec.ball) return bumpBall(a, b, false);
+  if (b.spec.ball) return bumpBall(b, a, true);
+  const ha = a.spec.half;
+  const hb = b.spec.half;
+  const dx = a.p[0] - b.p[0];
+  const dy = a.p[1] - b.p[1];
+  const dz = a.p[2] - b.p[2];
+  const far = Math.hypot(ha[0], ha[1], ha[2]) + Math.hypot(hb[0], hb[1], hb[2]);
+  if (dx * dx + dy * dy + dz * dz > far * far) return 0;
+  for (let i = 0; i < 3; i++) {
+    rotate(a.q, UNIT[i], axesA[i]);
+    rotate(b.q, UNIT[i], axesB[i]);
+  }
+  // The face they overlap least on, of a's three and b's three.
+  let deep = Infinity;
+  for (let k = 0; k < 6; k++) {
+    const n = k < 3 ? axesA[k] : axesB[k - 3];
+    const d = dx * n[0] + dy * n[1] + dz * n[2];
+    let reach = 0;
+    for (let i = 0; i < 3; i++) reach += ha[i] * Math.abs(dot(axesA[i], n)) + hb[i] * Math.abs(dot(axesB[i], n));
+    const over = reach - Math.abs(d);
+    if (over < -SKIN / 2) return 0;
+    if (over < deep - 1e-5) {
+      deep = over;
+      const s = d < 0 ? -1 : 1;
+      for (let i = 0; i < 3; i++) nrm[i] = n[i] * s;
+    }
+  }
+  // Where: each one's corners that lie in the other.
+  let hard = 0;
+  let found = 0;
+  const [nx, ny, nz] = nrm;
+  for (let side = 0; side < 2; side++) {
+    const [own, other, axes, h] = side ? [b, a, axesA, ha] : [a, b, axesB, hb];
+    for (const c of own.corners) {
+      const r = side ? rb : ra;
+      const t = side ? ra : rb;
+      rotate(own.q, c, r);
+      for (let i = 0; i < 3; i++) t[i] = own.p[i] + r[i] - other.p[i];
+      if (Math.abs(dot(t, axes[0])) > h[0] + SKIN || Math.abs(dot(t, axes[1])) > h[1] + SKIN || Math.abs(dot(t, axes[2])) > h[2] + SKIN) continue;
+      found++;
+      nrm[0] = nx;
+      nrm[1] = ny;
+      nrm[2] = nz;
+      hard = Math.max(hard, touch(a, b));
+    }
+  }
+  if (!found) {
+    // Crossed, no corner of either in the other: at the point of b's box nearest to a's middle.
+    if (deep < 0) return 0;
+    const d: V3 = [dx, dy, dz];
+    rb.fill(0);
+    for (let i = 0; i < 3; i++) {
+      const u = Math.max(-hb[i], Math.min(hb[i], dot(d, axesB[i])));
+      for (let k = 0; k < 3; k++) rb[k] += axesB[i][k] * u;
+    }
+    for (let k = 0; k < 3; k++) ra[k] = rb[k] - d[k];
+    hard = touch(a, b);
+  }
+  part(a, b, deep);
+  return hard;
+}
+
+/**
+ * A frame of dt seconds for bodies that may knock each other: all of them a small step, then each pair (`first[i]` awake
+ * with `second[i]`) its contact, over and over. `hard[i]`: how fast pair i met (m/s), for its sound.
+ */
+export function stepTogether(bodies: readonly RigidBody[], first: readonly RigidBody[], second: readonly RigidBody[], hard: number[], dt: number, world: RigidWorld): void {
+  const n = Math.min(16, Math.ceil(dt / STEP));
+  for (const b of bodies) b.begin();
+  for (let i = 0; i < first.length; i++) hard[i] = 0;
+  for (let k = 0; k < n; k++) {
+    for (const b of bodies) if (!b.asleep) b.sub(dt / n, world);
+    for (let i = 0; i < first.length; i++) {
+      const [a, b] = first[i].asleep ? [second[i], first[i]] : [first[i], second[i]];
+      if (!a.asleep) hard[i] = Math.max(hard[i], bump(a, b));
+    }
+  }
+  for (const b of bodies) b.finish(world);
 }
 
 export interface PoleSpec {

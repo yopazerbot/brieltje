@@ -5,7 +5,7 @@ import { stripTypeScriptTypes } from 'node:module';
 
 // The solver as the game runs it (world/rigid.ts has no imports).
 const source = readFileSync(new URL('./rigid.ts', import.meta.url), 'utf8').replaceAll('export ', '');
-const { RigidBody, Pole, rotate, leanQuat, axisAngle } = new Function(stripTypeScriptTypes(source) + '\nreturn { RigidBody, Pole, rotate, leanQuat, axisAngle };')();
+const { RigidBody, Pole, rotate, leanQuat, axisAngle, stepTogether } = new Function(stripTypeScriptTypes(source) + '\nreturn { RigidBody, Pole, rotate, leanQuat, axisAngle, stepTogether };')();
 
 /** Flat ground at 0, and optionally a wall along x = wallX (the solid side beyond it). */
 const flat = (wallX = Infinity) => ({
@@ -88,4 +88,101 @@ test('leanQuat tilts the top towards the lean', () => {
   assert.ok(Math.abs(top[2]) < 1e-9);
   const top2 = rotate(leanQuat(0, -0.5), [0, 1, 0]);
   assert.ok(top2[2] < -0.47, `towards -z (${top2})`);
+});
+
+// Bodies among themselves (bump, stepTogether), as looseProps.ts steps those near each other.
+const box = (mass, w, h, d, more = {}) => ({ mass, half: [w / 2, h / 2, d / 2], points: [-1, 1].flatMap((x) => [-1, 1].flatMap((y) => [-1, 1].map((z) => [(x * w) / 2, (y * h) / 2, (z * d) / 2]))), bounce: 0.2, friction: 0.5, radius: Math.min(w, d) / 2, ...more });
+const CRATE = box(9, 0.4, 0.28, 0.3);
+const BALL = { ...box(0.45, 0.22, 0.22, 0.22, { bounce: 0.6, friction: 0.7 }), ball: 0.11 };
+const together = (bodies, world, seconds, each = () => {}) => {
+  const [first, second] = [[], []];
+  bodies.forEach((a, i) => bodies.slice(i + 1).forEach((b) => (first.push(a), second.push(b))));
+  const hard = [];
+  let most = 0;
+  for (let t = 0; t < seconds; t += 1 / 60) {
+    stepTogether(bodies.filter((b) => !b.asleep), first, second, hard, 1 / 60, world);
+    most = Math.max(most, ...hard);
+    each(t);
+  }
+  return most;
+};
+const stack = (n, x = 0) => Array.from({ length: n }, (_, k) => new RigidBody(CRATE, [x, 0.14 + k * 0.28, 0], axisAngle(0, 1, 0, k * 0.05)));
+
+test('a stack of four crates stands still and goes to sleep where it was put', () => {
+  const s = stack(4);
+  together(s, flat(), 3);
+  s.forEach((b, k) => {
+    assert.ok(b.asleep, `crate ${k} asleep`);
+    assert.ok(Math.hypot(b.p[0], b.p[2]) < 0.03, `crate ${k} not crept off (${b.p})`);
+    assert.ok(Math.abs(b.p[1] - (0.14 + k * 0.28)) < 0.01, `crate ${k} at its height (${b.p[1]})`);
+    assert.ok(upY(b) > 0.999, `crate ${k} level`);
+  });
+});
+
+test('a stack struck low comes down: every crate ends on the ground or on another, and all sleep', () => {
+  const s = stack(4);
+  s[0].impulse([9 * 7, 9, 0], [-0.2, 0.2, 0.05]);
+  together(s, flat(), 9);
+  for (const b of s) {
+    assert.ok(b.asleep, 'asleep');
+    assert.ok(lowest(b) > -0.03, `not sunk in (${lowest(b)})`);
+    assert.ok(b.p[1] < 0.6, `down (${b.p[1]})`);
+  }
+  for (const [i, a] of s.entries()) for (const b of s.slice(i + 1)) assert.ok(Math.hypot(a.p[0] - b.p[0], a.p[1] - b.p[1], a.p[2] - b.p[2]) > 0.22, 'none inside another');
+});
+
+test('a bin shoved into a bin moves it, and gives up speed for it', () => {
+  const a = new RigidBody(BIN, [0, 0.5, 0], [0, 0, 0, 1]);
+  const b = new RigidBody(BIN, [1.2, 0.5, 0.1], [0, 0, 0, 1]);
+  b.asleep = true;
+  const alone = new RigidBody(BIN, [0, 0.5, 0], [0, 0, 0, 1]);
+  for (const o of [a, alone]) o.impulse([12 * 5, 0, 0], [0, 0.35, 0]);
+  const met = together([a, b], flat(), 6);
+  run(alone, flat(), 6);
+  assert.ok(met > 2, `they met (${met} m/s)`);
+  assert.ok(b.p[0] > 1.35, `the second went on (${b.p[0]})`);
+  assert.ok(a.p[0] < alone.p[0] - 0.2, `the first stopped short (${a.p[0]} against ${alone.p[0]})`);
+  assert.ok(a.asleep && b.asleep, 'both asleep');
+  assert.ok(Math.hypot(a.p[0] - b.p[0], a.p[2] - b.p[2]) > 0.5, 'side by side');
+});
+
+test('one that may not wake stands like a wall', () => {
+  const b = new RigidBody(BIN, [1.2, 0.5, 0], [0, 0, 0, 1]);
+  b.asleep = true;
+  b.rouse = () => false;
+  const a = new RigidBody(CRATE, [0, 0.14, 0], [0, 0, 0, 1]);
+  a.impulse([9 * 6, 0, 0], [0, 0.14, 0]);
+  together([a, b], flat(), 4);
+  assert.deepEqual([...b.p], [1.2, 0.5, 0]);
+  assert.ok(a.p[0] < 0.8, `stopped before it (${a.p[0]})`);
+});
+
+test('a ball rolls on, turning as it goes, and stops; a bin sends it back', () => {
+  const b = new RigidBody(BALL, [0, 0.11, 0], [0, 0, 0, 1]);
+  b.impulse([0.45 * 6, 0, 0], [0, 0.11, 0]);
+  let spun = 0;
+  for (let t = 0; t < 1; t += 1 / 60) b.step(1 / 60, flat());
+  spun = Math.abs(b.w[2]) * 0.11;
+  assert.ok(Math.abs(spun - b.v[0]) < 0.3, `it rolls, it doesn't slide (${spun} for ${b.v[0]} m/s)`);
+  run(b, flat(), 30);
+  assert.ok(b.asleep, 'it stops');
+  assert.ok(b.p[0] > 6 && b.p[0] < 60, `some way off (${b.p[0]} m)`);
+  assert.ok(Math.abs(b.p[1] - 0.11) < 0.01, 'on the ground');
+  const c = new RigidBody(BALL, [0, 0.11, 0], [0, 0, 0, 1]);
+  const bin = new RigidBody(BIN, [2, 0.5, 0], [0, 0, 0, 1]);
+  bin.asleep = true;
+  c.impulse([0.45 * 8, 0, 0], [0, 0.11, 0]);
+  together([c, bin], flat(), 2);
+  assert.ok(c.p[0] < 1.5, `sent back (${c.p[0]})`);
+  assert.ok(bin.p[0] - 2 < 0.2, 'the bin hardly moved');
+});
+
+test('two balls: the one struck takes the speed', () => {
+  const a = new RigidBody(BALL, [0, 0.11, 0], [0, 0, 0, 1]);
+  const b = new RigidBody(BALL, [1, 0.11, 0], [0, 0, 0, 1]);
+  a.impulse([0.45 * 4, 0, 0], [0, 0.11, 0]);
+  let most = 0;
+  together([a, b], flat(), 1, () => { most = Math.max(most, b.v[0] - a.v[0]); });
+  assert.ok(most > 1, `the second went off ${most} m/s faster`);
+  assert.ok(b.p[0] - a.p[0] > 0.21, 'not in each other');
 });
