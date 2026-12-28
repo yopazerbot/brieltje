@@ -3678,10 +3678,11 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       else weights[i].afresh();
 
       figure.castShadow = !sitting; // in a car, the car casts the shadow
-      // The body's hit box goes down with the hips.
+      // The body's hit box goes down with the hips, and over with the whole body (LEAN): what you see is what you hit.
       const low = 1 - 0.25 * crouchW;
       hitBody.scale.y = low;
-      hitBody.position.y = 0.73 * low;
+      hitBody.position.set(0, 0.73 * low, 0).applyQuaternion(leanQ);
+      hitBody.quaternion.copy(leanQ);
       body.crouched = crouchW;
 
       const armedNow = p.armed && alive && swimW < 0.5 && ladW < 0.3 && sitW < 0.3; // swimming, climbing: put away
