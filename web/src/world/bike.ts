@@ -17,7 +17,7 @@ import { behind } from './behindWalls';
 import { SADDLE_FAST, SADDLE_NEAR, Saddling, type BikeSeat, type Stood } from './bikeBoard';
 import { FIRM, soilOf, Tail, TAIL, type Soil } from './bikeGround';
 import { BODY, RiderBody } from './bikeBody';
-import { AS_TOLD, BEND, Lean, leanFor, legsAt, scrubs, sharpest } from './bikeLean';
+import { AS_TOLD, BEND, Damped, Lean, leanFor, legsAt, scrubs, sharpest } from './bikeLean';
 import { Effort, gearAt, NARROW, sprintShare } from './bikeRider';
 import type { Rubs } from './bikeVoices';
 import { BikeSound, ringBell } from './bikeSound';
@@ -283,6 +283,8 @@ class Bike {
   readonly tail = new Tail();
   brakes = 0;
   legs = 1;
+  /** m/s2 it gains, or loses */
+  gains = 0;
   /** s since it last touched a wall (world/bikeWalls.ts), and how loud it rubs along one (0..1) */
   touched = 9;
   /** The wall it goes along: at its right (1) or its left (-1); 0: none */
@@ -472,6 +474,8 @@ export class Bikes {
   private camRoll = 0;
   /** A mountain bike's height as the camera follows it: a jump shows as one */
   private camY = NaN;
+  /** The camera nearer under the brakes, further off as it pulls away (a share of its distance) */
+  private readonly camGives = new Damped();
   private readonly heard: Rubs = { slips: 0, scrapes: 0, brakes: 0, push: 0, own: false };
   /** How near a wall or a trunk has the camera, eased out again (share of its distance) */
   private camNear = 1;
@@ -618,6 +622,7 @@ export class Bikes {
     k.tail.rest();
     k.brakes = 0;
     this.camY = NaN;
+    this.camGives.rest(0);
     this.standUp(k); // a lying one stands up as you get on
     this.camHeading = k.yaw;
     this.camYaw = 0;
@@ -1152,12 +1157,15 @@ export class Bikes {
       this.camPitch += (CAM_PITCH - this.camPitch) * f;
       this.eyeTilt -= this.eyeTilt * f;
     }
-    this.camHeading += angle(k.yaw - this.camHeading) * (1 - Math.exp(-Math.min(dt, 0.1) * 4));
+    // Behind the bike, and as it tips into a bend a touch ahead of it: the view goes round with it instead of after it.
+    const round = clamp(-0.31 * k.bends.tip * k.sharp, -0.4, 0.4) * clamp(k.speed / 2, 0, 1) * sway.by;
+    this.camHeading += angle(k.yaw + round - this.camHeading) * (1 - Math.exp(-Math.min(dt, 0.1) * 4));
     const h = this.camHeading + this.camYaw + (back ? Math.PI : 0); // C or R3 held: behind you at once (as in a car)
     // Over the rider's head: the road ahead shows above it.
     const race = sway.by * k.effort.up; // at a sprint a little lower and wider
     const tilt = this.camPitch - 0.07 * race;
-    const dist = k.kind.far + k.kind.farther * Math.abs(k.speed);
+    this.camGives.to(0.016 * sway.by * clamp(k.gains, -6, 4), 5, Math.min(dt, 0.1));
+    const dist = (k.kind.far + k.kind.farther * Math.abs(k.speed)) * (1 + this.camGives.at);
     const soft = 1 - Math.exp(-Math.min(dt, 0.1) * 7); // (a kerb and a root are the wheels', not the view's)
     this.camY = Number.isNaN(this.camY) || Math.abs(k.y - this.camY) > 3 ? k.y : this.camY + (k.y - this.camY) * soft;
     const target: Point = { x: k.x, y: this.camY + k.kind.over, z: k.z };
@@ -1187,7 +1195,7 @@ export class Bikes {
       const [fx, fz] = k.forward;
       const spot = k.springs ? SPOTS.mtb : SPOTS.bike;
       this.head.place(camera, dt, { x: k.x + fx * h.ahead - fz * h.side, y: k.y + h.up, z: k.z + fz * h.ahead + fx * h.side, yaw: k.yaw, pitch: k.pitch, roll: k.lean },
-        { yaw: this.camYaw, tilt: this.eyeTilt, back }, spot, sway.by <= 0);
+        { yaw: this.camYaw + 0.28 * sway.by * k.body.head[0], tilt: this.eyeTilt, back }, spot, sway.by <= 0); // (round the bend, as their head goes)
       this.fovScale = Math.max(this.fovScale, spot.wide);
     } else this.head.rest();
   }
@@ -1314,8 +1322,8 @@ export class Bikes {
     else if (!k.pedalling) k.crank += k.foot.brings(k.crank, d);
     // Out of the saddle for a sprint, as long as the legs push, and up a steep hill.
     k.effort.feel(d, (k.sprints && k.legs > 0.4) || k.body.climbs, k.crank, strokes / dt, k.bend, k.foot.rests);
-    const gains = jump ? 0 : clamp((v - k.lastSpeed) / dt, -9, 6);
-    k.body.feel(d, { v, gains, bend: k.rider && !k.fall ? k.bend : 0, turns: mine ? -k.bends.tip * k.sharp : k.ahead, slope: k.slope, pedals: k.pedalling, up: k.effort.up, fat: !!k.springs });
+    k.gains = jump ? 0 : clamp((v - k.lastSpeed) / dt, -9, 6);
+    k.body.feel(d, { v, gains: k.gains, bend: k.rider && !k.fall ? k.bend : 0, turns: mine ? -k.bends.tip * k.sharp : k.ahead, slope: k.slope, pedals: k.pedalling, up: k.effort.up, fat: !!k.springs });
     // The nose up or down with the ground under the wheels.
     const [fx, fz] = k.forward;
     if (k.shown || mine) {
@@ -1341,7 +1349,7 @@ export class Bikes {
         const near = clamp((k.y - line) / 0.5, 0, 1);
         const flown = clamp(Math.atan2(vy, Math.max(4, Math.abs(v))) * 0.7, -0.5, 0.45);
         k.pitch += ((flies ? lies + (flown - lies) * near : clamp(lies, -0.75, 0.75)) - k.pitch) * ease(flies ? 6 : 16);
-        k.springs.feel(d, flies ? k.y : line, [front.y, back], v, !!k.rider, k.pedalling, front.mat !== 'road' && front.mat !== 'paving', clamp((front.y - back) / c.wb, -1, 1), k.effort.up, gains);
+        k.springs.feel(d, flies ? k.y : line, [front.y, back], v, !!k.rider, k.pedalling, front.mat !== 'road' && front.mat !== 'paving', clamp((front.y - back) / c.wb, -1, 1), k.effort.up, k.gains);
       }
       this.rolls(k, flies ? undefined : front.mat);
       if (k.wheels && k.rider) for (const axle of [0, 1] as const) this.knocks(k, k.wheels.hit[axle], axle);
