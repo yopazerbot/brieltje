@@ -5962,7 +5962,7 @@ renderer.setAnimationLoop((now: number) => {
       }
       footCam.third = settings.value.thirdPerson;
       hearBody(dt, !dead && !games.blindfolded && Math.hypot(frame.moveX, frame.moveY) > 0.5);
-      footCam.wish = Math.hypot(frame.moveX, frame.moveY) > 0.15 ? player.yaw + Math.atan2(-frame.moveX, frame.moveY) : null;
+      footCam.wish = player.asked(frame);
       footCam.film = lan?.film ?? toys?.film ?? null; // the darts' own camera, or your computer's screen at the LAN party
       footCam.follow(dt, camera, toys ? toys.calm(footNow(frame.aimHeld), dt) : footNow(frame.aimHeld));
     }

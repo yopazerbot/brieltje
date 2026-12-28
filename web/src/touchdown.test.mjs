@@ -22,6 +22,7 @@ Object.assign(globalThis, { window: globalThis, self: globalThis, document: noth
 const THREE = await import('three');
 const { Player } = await import('./player.ts');
 const { World } = await import('./world/collision.ts');
+const { FootCam } = await import('./world/footCam.ts');
 
 const NONE = { moveX: 0, moveY: 0, lookX: 0, lookY: 0, mouseX: 0, mouseY: 0, sprint: false, jumpPressed: false, jumpHeld: false, downHeld: false };
 const DT = 1 / 60, X = -351, Z = -1230; // an open field
@@ -40,6 +41,44 @@ function land(keys, secs) {
   assert.ok(from !== null, 'it came down');
   return way;
 }
+
+/** You as the page plays you from behind: a picture with these keys, in main.ts's order. */
+function behind(world, x, z) {
+  const p = new Player(world, { x, z, yaw: 0 }), camera = new THREE.PerspectiveCamera(), figure = { root: new THREE.Group(), animate() {}, hits: [] };
+  const cam = new FootCam(() => figure, () => '', new THREE.Group(), world);
+  Object.assign(cam, { third: true });
+  Object.assign(p, { canFly: false });
+  return { p, cam, camera, step(keys) {
+    const input = { ...NONE, ...keys };
+    Object.assign(p, { facing: cam.facing, ownWay: cam.facing !== null, filmed: cam.third });
+    p.braking(input);
+    p.update(DT, input, camera, 0);
+    cam.wish = p.asked(input);
+    const now = {
+      x: p.x, z: p.z, feet: p.feet, eyeY: p.eyeY, yaw: p.yaw, pitch: p.pitch, crouching: false, flying: false, wants: { x: p.wantX, z: p.wantZ }, heavy: p.heavy, coils: p.coils, air: 0, alive: true, armed: false,
+      aiming: false, firing: false, scope: false, weapon: 'pistol', touch: false, dropping: p.chute !== null,
+    };
+    cam.follow(DT, camera, now);
+    cam.pose(DT, camera, now, p.chute !== null);
+  } };
+}
+
+test('braked down to the ground, your figure keeps facing the way it glides', () => {
+  // (28 Dec 2026: in the picture of the touchdown the brake still counted as a wish to go back: it whirled round, 171 degrees in
+  // 0.3 s, and glided on backwards.)
+  for (const keys of [{ moveY: -1 }, { moveY: 1 }, {}]) {
+    const { p, cam, step } = behind(new World([], 0), X, Z);
+    for (let i = 0; i < 30; i++) step({});
+    p.place(X, Z, p.ground.y + 25, 0, 0);
+    p.startDrop();
+    let off = 0, after = 0;
+    for (let i = 0; i < 60 * 60 && after < 90; i++) {
+      step({ jumpPressed: i === 5, ...keys });
+      if (p.chute === null) after++, (off = Math.max(off, Math.abs(cam.facing ?? p.yaw)));
+    }
+    assert.ok(after === 90 && off < 0.05, `${JSON.stringify(keys)}: ${((off * 180) / Math.PI).toFixed(0)} degrees round`);
+  }
+});
 
 test('braked down to the ground and held on: a few steps on, a stand, and not back', () => {
   const way = land(() => ({ moveY: -1 }), 4);

@@ -717,6 +717,11 @@ export class Player {
     this.braked = input.moveY < -0.3 && (this.chute === null ? this.braked : this.canopy !== null);
     if (this.braked && this.chute === null) input.moveY = 0;
   }
+  /** After `update`: the way the keys ask you to go (a yaw), or null for none. The brake is none, not even in the picture it brings you down in. */
+  asked({ moveX, moveY }: FrameInput): number | null {
+    const ahead = this.braked ? 0 : moveY;
+    return Math.hypot(moveX, ahead) > 0.15 ? this.yaw + Math.atan2(-moveX, ahead) : null;
+  }
 
   /**
    * In a drop: falling, then sinking under the canopy, slower in the flare near the ground (dropStep set the
