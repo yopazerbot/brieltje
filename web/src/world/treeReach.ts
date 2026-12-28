@@ -17,8 +17,11 @@ export const STEP = 4;
  */
 export interface Wedge { x: number; z: number; dx: number; dz: number; half: number }
 
-/** How much wider than the view the wedge is made (radians), so a small turn needs no new one. */
+/** How much wider than the view the wedge is made (radians), so a small turn needs no new one; and at the least, looking down steeply. */
 export const SPARE = 0.25;
+const LEAST = 0.1;
+/** The widest to each side (radians) that is worth picking by: beyond it there is next to nothing behind you to leave out. */
+const WIDE = 1.5;
 /** Metres you may walk in a wedge before the next. */
 export const WALK = 4;
 
@@ -39,13 +42,12 @@ export function wedgeOf(world: ArrayLike<number>, projection: ArrayLike<number>)
 
 /** The wedge to pick by for a view: a little wider, and with no picking left where it would be about all round. */
 export function widen(w: Wedge): Wedge {
-  const half = w.half + SPARE;
-  return { ...w, half: half < 1.5 ? half : Math.PI };
+  return { ...w, half: w.half + LEAST < WIDE ? Math.min(WIDE, w.half + SPARE) : Math.PI };
 }
 
 /** Whether what was picked for `had` still holds all that `now` sees. */
 export function holds(had: Wedge, now: Wedge): boolean {
-  if (had.half === Math.PI) return now.half + SPARE >= 1.5; // all of them: until there is something to leave out again
+  if (had.half === Math.PI) return now.half + LEAST >= WIDE; // all of them: until there is something to leave out again
   if (Math.hypot(now.x - had.x, now.z - had.z) > WALK) return false;
   const turned = Math.acos(Math.max(-1, Math.min(1, now.dx * had.dx + now.dz * had.dz)));
   return turned + now.half <= had.half;

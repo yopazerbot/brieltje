@@ -32,3 +32,12 @@ test('what was picked holds for a small turn and a few steps, not for more', () 
   assert.equal(round.half, Math.PI);
   assert.ok(holds(round, { ...was, half: 1.4 }) && !holds(round, was));
 });
+
+test('looking down at the map from a drop, on a phone held sideways, what lies behind you is still left out', () => {
+  const camera = new THREE.PerspectiveCamera(72, 844 / 390, 0.05, 900);
+  camera.rotation.set(-0.6, 0.7, 0, 'YXZ'); // in the free fall (world/dropView.ts)
+  camera.updateMatrixWorld();
+  const now = wedgeOf(camera.matrixWorld.elements, camera.projectionMatrix.elements), had = widen(now);
+  assert.ok(had.half < Math.PI / 2 && had.half > now.half + 0.1, `${now.half} picked by ${had.half}`);
+  assert.ok(!holds({ ...now, half: Math.PI }, now), 'after a moment of all round it goes back to a wedge');
+});
