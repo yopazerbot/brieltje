@@ -1,6 +1,6 @@
 // The people in the helicopter (world/heliPeople.ts), alone, on a running dev server: getting in (your figure in the
-// pilot's seat at once, no new shader program, no long frame), the pilot's view (your figure not drawn, nothing of you
-// in the way), out again (no figure); how the seated figures fit in all four seats (heliPeople.report: nothing through
+// pilot's seat at once, no new shader program, no long frame), the pilot's view (on Low your figure not drawn, nothing of you
+// in the way; in the fine cabin of Medium and up, world/heliCockpit.ts, drawn without its head), out again (no figure); how the seated figures fit in all four seats (heliPeople.report: nothing through
 // the roof, the glass or a door, nor into a seat, the panel or a neighbour; head room; the hands on the grips and the
 // feet where they go), on the pad and in a banked turn (roll 0.6, pitch 0.4); the pilot's hands at the sticks' full
 // deflections (as they would be once the sticks are drawn moving); and pictures of it all.
@@ -119,12 +119,15 @@ try {
   const alone = JSON.parse(await b.evaluate('JSON.stringify(briel.heliPeople.report(__m(), { rays: false }))'));
   for (const r of alone) console.log(`  you, flying: ${JSON.stringify(r)}`);
 
-  // The pilot's view: your figure not drawn (leant over the sticks, its shoulders would be in front of the eye).
+  // The pilot's view: your figure not drawn (leant over the sticks, its shoulders would be in front of the eye), but in the
+  // fine cabin, where it sits upright and you see your own hands on the sticks.
+  const fine = o.quality !== 'low' && !phone;
+  if (fine) await b.waitFor('!!briel.heliCabin?.ready', 60000);
   if (phone) await b.evaluate("__m().view = 'cockpit'", false);
   else await tap('KeyI');
   await b.sleep(1200);
-  const cockpit = JSON.parse(await b.evaluate("JSON.stringify({ view: __m().view, own: __own() })"));
-  check(cockpit.view === 'cockpit' && !cockpit.own, "the pilot's view: your own figure not drawn", JSON.stringify(cockpit));
+  const cockpit = JSON.parse(await b.evaluate("JSON.stringify({ view: __m().view, own: __own(), sticks: !!__m().sticks })"));
+  check(cockpit.view === 'cockpit' && cockpit.own === fine && cockpit.sticks === fine, `the pilot's view: your own figure ${fine ? 'in the fine cabin, hands on its sticks' : 'not drawn'}`, JSON.stringify(cockpit));
   await shot('pilot_view');
   await b.evaluate("(() => { const c = briel.helis.machines[0]; c.lookPitch = -0.6; })()", false);
   await b.sleep(600);
