@@ -359,6 +359,8 @@ export class JumpRing {
       const f = COURSE.fences[this.arrowAt];
       this.arrow.position.set(f.x, this.ground(f.x, f.z) + f.high[this.size] + 1.75 + 0.09 * Math.sin(this.clock * 3.2), f.z);
       this.arrow.rotation.y = Math.atan2(eye.x - f.x, eye.z - f.z);
+      // Close before the fence you know where it is: it shrinks away, and doesn't hang before your own eyes as you take off.
+      this.arrow.scale.setScalar(Math.max(0.001, Math.min(1, (Math.hypot(eye.x - f.x, eye.z - f.z) - 4) / 5)));
     }
     for (const p of this.busy) {
       if (p.back >= 0) {
