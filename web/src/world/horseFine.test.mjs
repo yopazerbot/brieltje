@@ -57,6 +57,7 @@ async function herd(far = 3, one = 0) {
   await new Promise((r) => setTimeout(r, 0));
   for (let i = 0; i < 400 && !near.every((q) => q.fine); i++) step(), await new Promise((r) => setTimeout(r, 5));
   assert.ok(near.every((q) => q.fine), 'they are in');
+  horses.setClock(1000); // the meadow's go by the clock: grazing now, however long the tests have run
   step();
   /** Left where it is, its head down in the grass or up: the herd goes by the clock. */
   const stay = (grazes) => {
