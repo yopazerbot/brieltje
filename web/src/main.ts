@@ -5591,11 +5591,12 @@ const roundYou = (() => {
       // Your own figure while filmed from behind: its own animation first (as the others'), then the parachute poses it.
       ownFigure = dropView.own(myColour(), player.chute !== null);
       if (ownFigure?.root.visible) {
-        // Down, it walks the glide out (standing still its feet slid along).
+        // Down, it walks the glide out and comes to a stand as your figure on foot does (standing still its feet slid along).
         const v = player.chute === null ? player.velocity : { x: 0, z: 0 }, sin = Math.sin(faces), cos = Math.cos(faces);
         ownFigure.animate(dt, {
           speed: Math.hypot(v.x, v.z), forward: -v.x * sin - v.z * cos, side: v.x * cos - v.z * sin, armed: false, alive: true, crouch: false, flying: false, pitch: 0, weapon: weapon.current,
           yaw: faces, air: player.air, vy: 0, seat: null, far: camera.position.distanceTo(myChute.position), chute: player.chute !== null || parachutes.wears(''),
+          ...(player.chute === null && { wish: { x: player.wantX, z: player.wantZ }, rest: footCam.rests, ground: footCam.footing }),
         });
       }
       const keys = menu.open || !combat.alive ? NO_INPUT : frame; // behind the menu it goes on hands off

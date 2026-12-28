@@ -81,8 +81,8 @@ const MANTLE = { low: 0.6, most: 1.6, reach: 0.45, up: 0.6, time: 0.3, per: 0.2 
 const VAULT = { most: 1.3, thick: 0.5, drop: 1.0, rise: 0.3, ahead: 0.25, from: 1 };
 /** The longest step main.ts hands on (s): a frame that took longer is cut off to it. */
 const DT_MOST = 0.05;
-/** Down under a parachute: a few steps on (s, and m/s as they begin, a walk's pace, dying away to nothing). */
-const RUN_OUT = { time: 1.1, speed: 2 };
+/** Down under a parachute: a few steps on (s, m/s: a walk), then you stop as feet do (footMove.ts). Dying away to nothing instead, the last step took half a second, one leg left behind. */
+const RUN_OUT = { time: 0.7, speed: 1.7 };
 /** Tops you don't climb onto or over: hedges give way under you. */
 const SOFT_TOPS = new Set(['hedge', 'nb_hedge']);
 const JUMP_EARLY = 0.15;
@@ -420,14 +420,13 @@ export class Player {
       const cos = Math.cos(this.yaw);
       let tx = (-sin * input.moveY + cos * input.moveX) * speed;
       let tz = (-cos * input.moveY - sin * input.moveX) * speed;
-      this.wantX = tx;
-      this.wantZ = tz;
       // Just out of a parachute: a few steps run the glide out, until you walk yourself.
       if (this.runOut > 0) {
-        const left = this.runOut / RUN_OUT.time;
         this.runOut = Math.hypot(input.moveX, input.moveY) > 0.1 || this.flying || w?.swimming ? 0 : Math.max(0, this.runOut - dt);
-        if (this.runOut > 0) [tx, tz] = [this.outX * left, this.outZ * left];
+        if (this.runOut > 0) [tx, tz] = [this.outX, this.outZ];
       }
+      this.wantX = tx;
+      this.wantZ = tz;
       // On your feet the speed builds up and stops as a body's does (footMove.ts). Flying, swimming and just off the
       // slide keep their own; so does a speed past any pace on foot (just out of a drop): it dies away as it did.
       const top = this.walkSpeed * SPRINT_FACTOR * this.turbo;

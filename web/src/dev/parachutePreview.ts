@@ -24,7 +24,7 @@ const COLOURS = ['#e0733a', '#3a86e0', '#d64045', '#2fa36b', '#c9a227', '#8e5bd6
 /** The everyday woman and man, and the two in combat clothes. */
 const LOOKS: Record<string, string> = { woman: 'b1s2o1c3h2', man: 'b0s2o1c5h0', soldier: 'b0s3o2c0', soldierw: 'b1s1o2c2h3' };
 const FOV = 72; // the game's own
-const RUN_OUT = { time: 1.1, speed: 2 }; // the steps out of the glide, as src/player.ts has them
+const RUN_OUT = { time: 0.7, speed: 1.7 }; // the steps out of the glide, as src/player.ts has them
 
 const params = new URLSearchParams(location.search);
 const num = (k: string, d: number) => (params.has(k) && Number.isFinite(Number(params.get(k))) ? Number(params.get(k)) : d);
@@ -154,7 +154,7 @@ class Jumper {
       }
     } else {
       this.run = Math.max(0, this.run - dt);
-      const k = this.run / RUN_OUT.time;
+      const k = this.run > 0 ? 1 : 0;
       flight.vx += (this.out.x * k - flight.vx) * (1 - Math.exp(-dt * 10));
       flight.vz += (this.out.z * k - flight.vz) * (1 - Math.exp(-dt * 10));
     }

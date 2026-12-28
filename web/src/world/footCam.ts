@@ -172,7 +172,7 @@ export class FootCam {
     this.hands[1].set(l.x - l.dz * 0.22, l.y + 0.03, l.z + l.dx * 0.22);
     return { hands: this.hands, w: l.w };
   }
-  private footing = (x: number, z: number, y: number) => this.soft?.(x, z, y) ?? this.world.groundAt(x, z, y + 0.3, 0.6).y;
+  readonly footing = (x: number, z: number, y: number) => this.soft?.(x, z, y) ?? this.world.groundAt(x, z, y + 0.3, 0.6).y;
   /** A trampoline's mat under those feet, as deep as they are in it (toys/toys.ts); null: the ground as ever. */
   soft: ((x: number, z: number, y: number) => number | null) | null = null;
   /** The figure faces its own way now (not where you look): the others are told it (main.ts, the state's `fy`) */
@@ -205,6 +205,8 @@ export class FootCam {
   private at = { x: NaN, y: 0, z: 0 };
   /** Where your figure will come to stand (Pose.rest), and how fast it went a frame ago */
   private stand = { x: 0, z: 0 };
+  /** That, while you do: for the figure of you that lands under your parachute too (main.ts). Null: you go on. */
+  rests: { x: number; z: number } | null = null;
   private went = 0;
   private v = { x: 0, y: 0, z: 0 };
   private body: Body | null = null;
@@ -503,6 +505,7 @@ export class FootCam {
       this.stand.x = s.x + (s.x - this.at.x) * on;
       this.stand.z = s.z + (s.z - this.at.z) * on;
     }
+    this.rests = rests ? this.stand : null;
     this.went = went;
     this.at.x = s.x;
     this.at.y = s.feet;
@@ -559,7 +562,7 @@ export class FootCam {
       ground: this.footing,
       wish: s.wants,
       coil: s.coils,
-      rest: rests ? this.stand : null,
+      rest: this.rests,
       swim: !!s.swimming && !s.flying,
       wade: s.flying ? 0 : s.wade ?? 0,
       notice: s.notice ?? null,
