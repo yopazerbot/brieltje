@@ -1,5 +1,5 @@
 {
-  "_note": "The horses in the meadow across the road (our own model, tools/horse.py): each walks between its spots (x, z) and grazes at each for `graze` seconds, on the shared clock (horse i is i * 11 s ahead); you can ride them. Speeds in m/s; a gallop uses stamina (0..1 a second; back to galloping from `resume`); a jump clears `height` metres over `time` seconds. Shared by the browser and the server.",
+  "_note": "The horses in the meadow across the road (our own model, tools/horse.py): each walks between its spots (x, z) and grazes at each for `graze` seconds, on the shared clock (horse i is i * 11 s ahead); you can ride them. Those with a `yaw` are the jumping course's own: saddled in a bay by its way in (web/src/world/jumpPlace.ts BAYS), each stands on its one spot facing that way, and goes back there when it is left (shared/horseCall.mjs goesHome). `dark` (mane, tail, legs), `marking` and `pad` (its saddle cloth) are the plain model's colours where they are not the usual ones; the finer one's are in web/src/world/horseFine.ts, in the same order. Speeds in m/s; a gallop uses stamina (0..1 a second; back to galloping from `resume`); a jump clears `height` metres over `time` seconds. Shared by the browser and the server.",
   "speed": 1.1,
   "reach": 2.4,
   "walk": 1.8,
@@ -10,6 +10,10 @@
   "herd": [
     { "coat": "#7a4628", "loop": [[-18, 70], [-6, 64], [2, 82], [-14, 92]], "graze": 28 },
     { "coat": "#9c5226", "loop": [[-4, 100], [8, 112], [-2, 126], [-16, 112]], "graze": 34 },
-    { "coat": "#c9c4bb", "loop": [[-22, 104], [-10, 118], [-24, 128], [-26, 86]], "graze": 40 }
+    { "coat": "#c9c4bb", "marking": "#c9c4bb", "loop": [[-22, 104], [-10, 118], [-24, 128], [-26, 86]], "graze": 40 },
+    { "coat": "#1b1614", "pad": "#8e2226", "loop": [[-25.6, 339.9]], "yaw": -1.8, "graze": 0 },
+    { "coat": "#a5793f", "dark": "#d8c7a0", "pad": "#234a78", "loop": [[-26.28, 342.41]], "yaw": -1.87, "graze": 0 },
+    { "coat": "#a8845a", "marking": "#a8845a", "pad": "#c79a2b", "loop": [[-26.95, 344.92]], "yaw": -1.83, "graze": 0 },
+    { "coat": "#d8d5cd", "dark": "#8d8a86", "marking": "#d8d5cd", "pad": "#2f6a41", "loop": [[-27.62, 347.43]], "yaw": -1.79, "graze": 0 }
   ]
 }

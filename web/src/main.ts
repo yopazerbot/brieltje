@@ -1564,7 +1564,7 @@ scene.add(santa.group);
 // The notice board on the church square with the best Zombies runs behind its glass (world/townBoard.ts); its blocks from the start, its model with the village.
 const townBoard = new TownBoard(world, (x, z) => house.ground + terrain.height(x, z));
 scene.add(townBoard.group);
-// Three horses grazing in the meadow across the road.
+// The horses: three grazing in the meadow across the road, four saddled by the jumping course.
 const horses = new Horses(world);
 scene.add(horses.group);
 const seatClock = new SeatClock(); // for every wait for a seat or a saddle: the page's own stops hardly count (src/carSeat.ts)
@@ -3898,7 +3898,7 @@ async function travel(to: Destination, via: 'portal' | 'chat'): Promise<void> {
       await Promise.race([streetBakes, new Promise((r) => setTimeout(r, 6000))]);
     }
     await new Promise((r) => setTimeout(r, 180)); // the flash at its brightest (together too: the answer came before it)
-    await Promise.race([there, new Promise((r) => setTimeout(r, 3000))]); // the jumping course's ring
+    await Promise.race([there, new Promise((r) => setTimeout(r, 3000))]); // the jumping course's ring and horses
     ready = true;
   } catch (e) {
     console.error('travel failed', e);

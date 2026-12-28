@@ -60,7 +60,8 @@ async function rider(woman, herd = 0) {
   const box = new THREE.BoxGeometry(0.1, 0.1, 0.1), paint = new THREE.MeshBasicMaterial();
   const body = buildSwat('', '#888888', { main: '#444444', dark: '#222222' }, paint, box, box, null, undefined, woman ? 1 : 0);
   const holder = new THREE.Group().add(body.root), eye = new THREE.Vector3(), h = horses.horses[herd];
-  horses.update(dt, eye);
+  for (let i = 0; i < 3; i++) horses.update(dt, eye); // (one a frame gets its model)
+  await new Promise((r) => setTimeout(r, 0));
   horses.mount(herd, 'me');
   const step = ({ throttle = 0, gallop = false, steer = 0, jump = false, armed = false, aim = false, weapon = 'pistol' } = {}) => {
     horses.ride(dt, { throttle, brake: 0, steer, gallop, jump });

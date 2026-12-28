@@ -4,13 +4,16 @@
 // horse): on his page he sits behind her and his gun is put away; on Carol's and Alice's he sits behind the saddle. Alice
 // rides on with W: Bob goes along on every page. Alice gets off: Bob is off too, on his feet beside the horse. Pictures
 // of all three pages on the way. With --phone, a fourth run alone on a phone (touch, Low): holding the Use button with
-// nothing to use whistles, and a horse comes.
-//   node tools/dev/horse2p_mp.mjs --url http://localhost:5437/ --ports 9741,9742,9743 --out <folder> [--phone 9744]
+// nothing to use whistles, and a horse comes. With --at jumping they start at the jumping course: one of its own horses
+// comes out of its bay.
+//   node tools/dev/horse2p_mp.mjs --url http://localhost:5437/ --ports 9741,9742,9743 --out <folder> [--phone 9744] [--at jumping]
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { launch, localOnly, options, ownEyes, startGame } from './cdp.mjs';
 
-const o = options({ url: 'http://localhost:5437/', ports: '9741,9742,9743', out: '', phone: '' });
+const o = options({ url: 'http://localhost:5437/', ports: '9741,9742,9743', out: '', phone: '', at: 'house' });
+/** Where Alice whistles, Bob and Carol, and the way they look. */
+const [ALICE, BOB, CAROL, LOOK] = { house: [[-6, 50], [-9, 47], [0, 46], Math.PI], jumping: [[-37, 329], [-40, 331.5], [-32, 324], -2.44] }[o.at];
 localOnly(o.url, '--url'); // three players join: a throwaway server on this computer only
 const ports = o.ports.split(',').map(Number);
 if (o.out) mkdirSync(o.out, { recursive: true });
@@ -27,7 +30,7 @@ async function player(port, name) {
   browsers.push(b);
   console.log(name, 'browser PID:', b.pid);
   await ownEyes(b);
-  await b.send('Page.addScriptToEvaluateOnNewDocument', { source: "localStorage.setItem('briel.graphics','low');localStorage.setItem('briel.lang','en');localStorage.setItem('briel.look','b0s3o0c4');localStorage.setItem('briel.spawn','house');localStorage.setItem('briel.playMode','action');localStorage.setItem('briel.feedback','later');" });
+  await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('briel.graphics','low');localStorage.setItem('briel.lang','en');localStorage.setItem('briel.look','b0s3o0c4');localStorage.setItem('briel.spawn','${o.at}');localStorage.setItem('briel.playMode','action');localStorage.setItem('briel.feedback','later');` });
   const url = new URL(o.url);
   url.searchParams.set('nobake', '');
   await b.send('Page.navigate', { url: url.href });
@@ -58,7 +61,7 @@ const press = async (b, code, ms = 80) => {
 };
 const view = (b) => b.evaluate(`(() => ({
   mounted: briel.horses.mounted, behind: briel.horseCall.behind,
-  horses: [0, 1, 2].map((i) => { const h = briel.horses.body(i); return { i, x: +h.x.toFixed(2), z: +h.z.toFixed(2), rider: h.state.rider, pillion: h.state.pillion ?? null, speed: +h.speed.toFixed(2) }; }),
+  horses: briel.horses.horses.map((_, i) => { const h = briel.horses.body(i); return { i, x: +h.x.toFixed(2), z: +h.z.toFixed(2), rider: h.state.rider, pillion: h.state.pillion ?? null, speed: +h.speed.toFixed(2) }; }),
   gun: !briel.weapon.hiddenFlag, x: +briel.player.x.toFixed(2), z: +briel.player.z.toFixed(2),
 }))()`);
 /** Where the page draws `name`'s figure, and the seat it sits on (world/horses.ts seat). */
@@ -83,12 +86,12 @@ try {
   const carol = await player(ports[2], C);
   const all = [['alice', alice], ['bob', bob], ['carol', carol]];
 
-  // Alice on the meadow's road side; she whistles with H.
-  await Promise.all([goTo(alice, -6, 50, Math.PI), goTo(bob, -9, 47, Math.PI), goTo(carol, 0, 46, Math.PI)]);
+  // Alice on the meadow's road side, or by the course's bays; she whistles with H.
+  await Promise.all([goTo(alice, ...ALICE, LOOK), goTo(bob, ...BOB, LOOK), goTo(carol, ...CAROL, LOOK)]);
   await press(alice, 'KeyH');
   await alice.sleep(600);
-  const called = await alice.evaluate(`[0, 1, 2].find((i) => briel.horses.called(i, briel.horses.sharedMs()))`);
-  ok('H whistles: a horse is called to Alice', typeof called === 'number', String(called));
+  const called = await alice.evaluate('briel.horses.horses.findIndex((_, i) => briel.horses.called(i, briel.horses.sharedMs()))');
+  ok('H whistles: a horse is called to Alice', called >= 0, String(called));
   await carol.sleep(1200);
   await shots('1_coming', all);
   await alice.sleep(14000);
@@ -168,8 +171,8 @@ try {
       await p.sleep(1200);
       await p.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       await p.sleep(600);
-      const c2 = await p.evaluate(`[0, 1, 2].find((i) => briel.horses.called(i, briel.horses.sharedMs()))`);
-      ok('holding Use whistles on a phone: a horse comes', typeof c2 === 'number', String(c2));
+      const c2 = await p.evaluate('briel.horses.horses.findIndex((_, i) => briel.horses.called(i, briel.horses.sharedMs()))');
+      ok('holding Use whistles on a phone: a horse comes', c2 >= 0, String(c2));
       if (o.out) await p.screenshot(join(o.out, '5_phone_whistle.png'));
     }
   }

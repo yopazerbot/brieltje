@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { CALL, PILLION, callPos, callTarget, callTime, pillionOff, type HorseCallRun } from '../../shared/horseCall.mjs';
+import HORSES from '../../shared/horses.json';
+import { bayOf, CALL, PILLION, callPos, callRun, callTime, pillionOff, type HorseCallRun } from '../../shared/horseCall.mjs';
 import { sound } from '../sound';
 import type { World } from './collision';
 import type { Horses } from './horses';
@@ -40,7 +41,7 @@ export class HorseCall {
   /** A horse as the server sends it (a 'horse' message, the welcome's list): its call, if it has one. */
   heard(h: { i: number; call?: unknown; rider?: string | null }): void {
     const c = h.call as Partial<HorseCallRun> | null | undefined;
-    const ok = !!c && typeof c === 'object' && [c.x0, c.z0, c.x1, c.z1, c.at, c.until].every((v) => typeof v === 'number' && Number.isFinite(v)) && typeof c.by === 'string';
+    const ok = !!c && typeof c === 'object' && [c.x0, c.z0, c.x1, c.z1, c.at, c.until, c.yaw ?? 0, c.out ?? 0].every((v) => typeof v === 'number' && Number.isFinite(v)) && typeof c.by === 'string';
     if (ok && !h.rider) this.calls.set(h.i, c as HorseCallRun);
     else this.calls.delete(h.i);
   }
@@ -72,11 +73,10 @@ export class HorseCall {
     }
     if (best < 0) return false;
     const b = this.horses.body(best)!;
-    const to = callTarget(b.x, b.z, x, z);
-    const call: HorseCallRun = { by: this.me(), x0: b.x, z0: b.z, x1: to.x, z1: to.z, at: ms, yaw: b.yaw, until: 0 };
+    const call: HorseCallRun = { by: this.me(), ...callRun(b, x, z, bayOf(HORSES.herd[best])), at: ms, until: 0 };
     call.until = ms + callTime(call) + CALL.waitMs;
     this.calls.set(best, call);
-    this.horses.setAll([{ ...b.state, i: best, x: to.x, z: to.z, yaw: callPos(call, call.until).heading, speed: 0, jump: 0, parked: true, rider: null }], this.me());
+    this.horses.setAll([{ ...b.state, i: best, x: call.x1, z: call.z1, yaw: callPos(call, call.until).heading, speed: 0, jump: 0, parked: true, rider: null }], this.me());
     return true;
   }
 

@@ -3,11 +3,13 @@
 // both heights; one with a restless hand, who presses late, touches poles and stops, and nobody falls off; a fallen pole
 // lies there and is back up for the next round; the key asks for a round, takes the other height before the start line and
 // stops it; a ride without a round knocks a pole down that comes back; the best rounds are kept; solo Zombies has no ring line.
+// One of the course's own horses, taken in its bay with the key, carries its rider out, in and round the course, and left there
+// it is back in its bay once nobody is near.
 // --together: three pages on a throwaway server (tools/dev/jumping_server.mjs) behind the dev server's proxy. Two ride at
 // the same moment, one well and one badly: the server counts each round as the rider's own page does, each rider sees
 // only their own poles, the third, who only watches, sees all of them; a round asked for without a horse is refused.
 //
-//   node tools/dev/jumping.mjs --url http://localhost:5490/ --port 15840 [--quality medium] [--only small,big,bad,key,free,zombies] [--shots <folder>] [--trace]
+//   node tools/dev/jumping.mjs --url http://localhost:5490/ --port 15840 [--quality medium] [--only small,big,bad,key,free,bay,zombies] [--shots <folder>] [--trace]
 //   (cd web && ADMIN_PASSWORD=... PORT=8821 node ../tools/dev/jumping_server.mjs) and (API_PORT=8821 npx vite --port 5490), then
 //   node tools/dev/jumping.mjs --url http://localhost:5490/ --together --ports 15840,15843,15844
 //
@@ -37,6 +39,20 @@ const HELPERS = `(async () => {
     /** On horse i, by the gate */
     at(i, side) { const [x, z] = P.place(-41.5, side + 1.4), [hx, hz] = P.place(-40, side); return { x, z, y: G(x, z), hx, hz, hy: G(hx, hz), yaw: Math.atan2(...P.way(1, 0)), horse: i }; },
     go(how) { this.rider = T.pageRider(briel, P.COURSE, how); },
+    /** In front of horse i in its bay, the nose half a metre off. */
+    bay(i) { const h = briel.horses.body(i), a = 1.9; return { x: h.x + Math.sin(h.yaw) * a, z: h.z + Math.cos(h.yaw) * a, yaw: h.yaw }; },
+    /** From its bay straight out, then round and up to the way in. */
+    out() {
+      const now = () => briel.horses.body(briel.horses.mounted), h = now(), a = Math.PI / 2 - h.yaw, line = [], [gx, gz] = P.place(-40, 0), into = P.way(1, 0);
+      for (let d = 0; d <= 4; d += 0.5) line.push([h.x + Math.cos(a) * d, h.z + Math.sin(a) * d]);
+      const [x, z] = line.at(-1), follow = new T.Follower([...line, ...T.lineTo({ x, z, a }, { x: gx, z: gz, a: Math.atan2(into[1], into[0]) }, 3.5)]);
+      this.there = false;
+      this.rider = () => {
+        const h = now();
+        this.there ||= P.COURSE.toRing(h.x, h.z)[0] > -41;
+        briel.hold(this.there ? { brake: h.speed > 0.2 ? 1 : 0 } : { throttle: 0.42, moveX: follow.steer(h.x, h.z, h.yaw, h.speed) });
+      };
+    },
     rest() { this.rider = null; briel.hold({}); },
   };
   let last = performance.now();
@@ -75,7 +91,7 @@ const pressKey = (b) => js(b, 'briel.jumping.press()');
 const shot = async (b, name) => o.shots && b.screenshot(join(o.shots, `${name}.png`));
 
 async function alone() {
-  const all = ['small', 'big', 'bad', 'key', 'free', 'zombies'], only = new Set(o.only ? o.only.split(',') : all);
+  const all = ['small', 'big', 'bad', 'key', 'free', 'bay', 'zombies'], only = new Set(o.only ? o.only.split(',') : all);
   const b = await launch({ port: Number(o.port), width: 1280, height: 720 });
   try {
     const url = new URL(o.url);
@@ -151,6 +167,38 @@ async function alone() {
       check('free: without a round a pole that is hit falls', lying.length > 0, JSON.stringify(lying));
       await b.waitFor('briel.jumping.state().lying.length === 0', 60000).catch(() => {});
       check('free: and is back up after a while', !(await state(b)).lying.length);
+    }
+    if (only.has('bay')) {
+      await js(b, 'J.rest(); briel.jumping.mine = null; briel.getOffHorse(); briel.horses.horses[0].state.parked = false'); // (that one back to its meadow, out of the way in)
+      const i = await js(b, 'briel.horses.horses.findIndex((h) => J.course.toRing(h.x, h.z)[0] < -36 && Math.hypot(h.x - J.course.gate.x, h.z - J.course.gate.z) < 25 && h.state.i > 2)');
+      const from = await read(b, `(({ x, z, yaw }) => ({ x, z, yaw }))(briel.horses.body(${i}))`);
+      await js(b, `{ const a = J.bay(${i}); briel.teleport(a.x, a.z, briel.world.groundAt(a.x, a.z, 60, 0).y, a.yaw, -0.05); } void 0`);
+      await b.sleep(1200);
+      await shot(b, 'bay_before');
+      const line = await js(b, "document.getElementById('prompt').textContent");
+      for (const type of ['keyDown', 'keyUp']) await b.send('Input.dispatchKeyEvent', { type, code: 'KeyE', key: 'e' });
+      await b.waitFor(`briel.horses.mounted === ${i}`, 5000).catch(() => {});
+      check('bay: on the horse in its bay with the key', await js(b, `briel.horses.mounted === ${i}`), `horse ${i}, ${line}`);
+      await b.sleep(3000);
+      await shot(b, 'bay_up');
+      await js(b, 'J.out()');
+      await b.waitFor('J.there', 60000).catch(() => {});
+      check('bay: out of it and to the way in', await js(b, 'J.there'), JSON.stringify(await read(b, `J.course.toRing(briel.horses.body(${i}).x, briel.horses.body(${i}).z).map((n) => +n.toFixed(1))`)));
+      await b.sleep(1200);
+      await shot(b, 'bay_out');
+      const s = await ask(1);
+      await js(b, 'J.go({})');
+      const { was, end } = await round(b);
+      check('bay: round the whole course on it, clear', s.size === 1 && end.at === 'done' && was?.points === 0, JSON.stringify({ asked: s, next: was?.next, points: was?.points, end: end.at }));
+      // Left there, and you 300 m off: a minute later it stands in its bay.
+      await js(b, `{ J.rest(); briel.getOffHorse(); const x = J.course.ring.x, z = J.course.ring.z - 300; briel.teleport(x, z, briel.world.groundAt(x, z, 60, 0).y, 0, 0); } void 0`);
+      await b.sleep(2500);
+      const off = `Math.hypot(briel.horses.body(${i}).x - ${from.x}, briel.horses.body(${i}).z - ${from.z})`;
+      const left = await js(b, off);
+      await js(b, `briel.horses.horses[${i}].since -= 61000`); // (the minute it waits)
+      await b.sleep(2500);
+      check('bay: left in the ring, it is back in its bay once nobody is in earshot', left > 10 && (await js(b, off)) < 0.01, `${left.toFixed(0)} m, then ${(await js(b, off)).toFixed(2)} m from it`);
+      await mount();
     }
     if (only.has('zombies')) {
       await gate();

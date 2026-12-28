@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { CALL, callPos, callTime } from '../shared/horseCall.mjs';
+import { CALL, callPos, callTime, STRAY } from '../shared/horseCall.mjs';
 import { HOMES, homeAt } from '../shared/homes.mjs';
 import { makeTerrain } from '../shared/terrain.mjs';
 import { horseFields, readHorse } from '../shared/wire.mjs';
@@ -11,6 +11,7 @@ import { aimFor } from './testAim.mjs';
 // The horses' whistle and their second saddle (server/horseRide.mjs). The server decides which horse comes and who sits
 // where; nothing a page says moves a horse to it or puts it on one.
 
+const HERD = JSON.parse(readFileSync(new URL('../shared/horses.json', import.meta.url), 'utf8')).herd;
 const TERRAIN = makeTerrain(JSON.parse(readFileSync(new URL('../shared/terrain.json', import.meta.url), 'utf8')));
 const ground = (x, z) => TERRAIN.height(x, z); // the relief: near enough the ground for the seats' 1.5 m height check
 
@@ -130,6 +131,102 @@ test('out of earshot: nothing comes, and the caller is told', () => {
   s.send(far, { t: 'whistle' });
   assert.deepEqual(s.said(far), ['horseCallNone']);
   assert.equal(JSON.stringify(s.game.horses), before);
+});
+
+/** One of the jumping course's own (shared/horses.json, with a `yaw`), ridden by ann to `d` m west of its bay and left there. */
+function strayed(d) {
+  const s = setup(), told = [];
+  s.game.broadcastThing = (m) => told.push(structuredClone(m));
+  const h = s.game.horses.find((x) => HERD[x.i].yaw !== undefined), bay = s.where(h), ann = s.beside('ann', h);
+  ride(s, ann, h);
+  Object.assign(h, { x: bay.x - d, parked: false }); // ridden there, as its rider's steps take it
+  ann.state = { ...ann.state, x: h.x };
+  s.send(ann, { t: 'horse', op: 'off', x: h.x, z: h.z, yaw: 1 });
+  assert.equal(h.rider, null);
+  const away = () => Math.hypot(s.where(h).x - bay.x, s.where(h).z - bay.z);
+  assert.ok(Math.abs(away() - d) < 3, `left ${away()} m off`);
+  /** `seconds` on the server's clock, looked at every second. */
+  const wait = (seconds) => {
+    for (let i = 0; i < seconds; i++) s.game.horseRide.homeward(s.at(1000));
+  };
+  return { ...s, h, bay, ann, away, wait, told };
+}
+
+test('the jumping course\'s own horses stand each in its bay, and no two alike', () => {
+  const s = setup(), own = s.game.horses.filter((h) => HERD[h.i].yaw !== undefined);
+  assert.ok(own.length >= 3);
+  for (const h of own) {
+    const at = s.where(h);
+    s.at(37_000);
+    assert.deepEqual(s.where(h), at, 'it stays where it stands');
+    assert.deepEqual([at.x, at.z, at.yaw], [...HERD[h.i].loop[0], HERD[h.i].yaw]);
+  }
+  assert.equal(new Set(own.map((h) => HERD[h.i].coat + HERD[h.i].pad)).size, own.length);
+});
+
+test('one of them called: it comes out of its bay first, and the server has it where the pages do', () => {
+  const s = setup(), h = s.game.horses.find((x) => HERD[x.i].yaw !== undefined), bay = s.where(h);
+  const ann = s.player('ann', bay.x + Math.sin(bay.yaw) * 12 + 6, bay.z + Math.cos(bay.yaw) * 12);
+  for (const o of s.game.horses) if (o !== h && HERD[o.i].yaw !== undefined) o.rider = 'bob'; // (else a nearer one comes)
+  s.send(ann, { t: 'whistle' });
+  assert.equal(h.call?.by, 'ann');
+  assert.ok(h.call.out > 2 && h.call.yaw === HERD[h.i].yaw);
+  s.at(900);
+  const out = s.where(h), along = (out.x - bay.x) * Math.sin(bay.yaw) + (out.z - bay.z) * Math.cos(bay.yaw);
+  assert.ok(along > 1 && Math.abs(Math.hypot(out.x - bay.x, out.z - bay.z) - along) < 1e-6 && out.yaw === bay.yaw, 'straight ahead');
+  s.at(callTime(h.call));
+  assert.ok(Math.abs(Math.hypot(s.where(h).x - ann.state.x, s.where(h).z - ann.state.z) - CALL.stop) < 1e-6);
+});
+
+test('one of them left somewhere goes back to its bay: a minute with nobody in earshot, four with nobody near', () => {
+  const { h, bay, ann, away, wait, told } = strayed(300);
+  wait(100);
+  assert.ok(away() > 290, 'its rider stands beside it');
+  ann.state.x = h.x + STRAY.by + 5; // in earshot: they may still whistle
+  wait(100);
+  assert.ok(away() > 290);
+  told.length = 0;
+  wait(60);
+  assert.equal(away(), 0, 'four minutes in all');
+  assert.deepEqual(told.map((m) => [m.t, m.horse.i, m.horse.x, m.horse.z, m.horse.yaw, m.horse.parked]), [['horse', h.i, bay.x, bay.z, bay.yaw, false]], 'told once, to everyone');
+  const far = strayed(300);
+  far.ann.state.x = far.h.x + CALL.range + 5;
+  far.wait(50);
+  assert.ok(far.away() > 290);
+  far.wait(15);
+  assert.equal(far.away(), 0);
+});
+
+test('never from under a rider, off a call, onto somebody in the bay; one of the meadow stays where it was left', () => {
+  const one = strayed(300);
+  one.ann.state.x = one.bay.x; // she walked back and stands in the bay
+  one.ann.state.z = one.bay.z;
+  one.wait(400);
+  assert.ok(one.away() > 290, 'not onto her');
+  one.ann.state.z += STRAY.room + 1;
+  one.wait(2);
+  assert.equal(one.away(), 0);
+  const two = strayed(300);
+  two.wait(30);
+  two.beside('bob', two.h);
+  two.send(two.game.players.get('bob'), { t: 'horse', op: 'on', i: two.h.i });
+  assert.equal(two.h.rider, 'bob');
+  two.ann.state.x = two.game.players.get('bob').state.x = two.h.x + 400; // (as if the server had lost them both)
+  two.wait(400);
+  assert.ok(two.away() > 290, 'ridden');
+  const three = strayed(100);
+  three.send(three.ann, { t: 'whistle' });
+  assert.equal(three.h.call?.by, 'ann');
+  three.ann.state.x += 400;
+  three.wait(10);
+  assert.ok(three.away() > 50, 'called');
+  const s = setup(), m = s.game.horses.find((x) => HERD[x.i].yaw === undefined), cas = s.beside('cas', m);
+  ride(s, cas, m);
+  s.send(cas, { t: 'horse', op: 'off', x: m.x, z: m.z, yaw: 1 });
+  cas.state.x += 500;
+  const left = s.where(m);
+  for (let i = 0; i < 600; i++) s.game.horseRide.homeward(s.at(1000));
+  assert.deepEqual(s.where(m), left);
 });
 
 test('one whistle per two seconds: a held key or a flood moves nothing more', () => {

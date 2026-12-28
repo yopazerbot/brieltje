@@ -50,13 +50,13 @@ const world = { groundAt: () => ({ y: 0, mat: 'grass' }), boxInBounds: () => tru
 const cm = (m) => `${(m * 100).toFixed(1)} cm`;
 const mesh = (h, name) => h.fine.model.getObjectByName(`horse_${name}`);
 
-/** The herd with its finer horses in, and the eye `far` from the first. */
-async function herd(far = 3) {
-  const horses = new Horses(world), eye = new THREE.Vector3(), h = horses.horses[0];
+/** The herd with its finer horses in (those near you), and the eye `far` from horse `one`: the meadow's three, or the jumping course's four. */
+async function herd(far = 3, one = 0) {
+  const horses = new Horses(world), eye = new THREE.Vector3(), h = horses.horses[one], near = one ? horses.horses.slice(3) : horses.horses.slice(0, 3);
   const step = (d = far) => (eye.set(h.x + d, 1.2, h.z), horses.update(dt, eye, chip));
   await new Promise((r) => setTimeout(r, 0));
-  for (let i = 0; i < 400 && !horses.horses.every((q) => q.fine); i++) step(), await new Promise((r) => setTimeout(r, 5));
-  assert.ok(horses.horses.every((q) => q.fine), 'they are in');
+  for (let i = 0; i < 400 && !near.every((q) => q.fine); i++) step(), await new Promise((r) => setTimeout(r, 5));
+  assert.ok(near.every((q) => q.fine), 'they are in');
   step();
   /** Left where it is, its head down in the grass or up: the herd goes by the clock. */
   const stay = (grazes) => {
@@ -65,7 +65,7 @@ async function herd(far = 3) {
     for (let i = 0; i < 150; i++) step();
     assert.ok(Math.abs(h.grazing - (grazes ? 1 : 0)) < 0.01 && h.speed === 0, `grazing ${h.grazing}`);
   };
-  return { horses, h, step, eye, stay };
+  return { horses, h, near, step, eye, stay };
 }
 
 test('Low and phones keep the horse they have, and fetch nothing of the finer one', async () => {
@@ -75,17 +75,33 @@ test('Low and phones keep the horse they have, and fetch nothing of the finer on
   for (let i = 0; i < 60; i++) horses.update(dt, new THREE.Vector3(horses.horses[0].x + 2, 1.7, horses.horses[0].z));
   await new Promise((r) => setTimeout(r, 30));
   assert.ok(!asked.some((u) => /horse_fine|models\/horse\//.test(u)), String(asked));
-  assert.ok(horses.horses.every((h) => h.plain.visible && !h.fine));
+  assert.ok(horses.horses.slice(0, 3).every((h) => h.plain.visible && !h.fine));
+  assert.ok(horses.horses.slice(3).every((h) => !h.plain && !h.group.visible), 'those of the jumping course, far off: not made');
+  const [a, b] = horses.horses.slice(0, 2).map((h) => h.joints.Neck.children.find((o) => o.isMesh).geometry.attributes);
+  assert.ok(a.position === b.position && a.normal === b.normal && a.color !== b.color, 'one shape, each its own colours');
 });
 
 test('from Medium on the finer one takes its place, no two in the same colours; down to Low and up again they change over', async () => {
-  const { horses, h, step, eye } = await herd();
-  assert.ok(horses.horses.every((q) => !q.plain.visible && q.fine.model.visible));
-  assert.equal(new Set(horses.horses.map((q) => mesh(q, 'near').material.uuid)).size, 3);
+  const { horses, h, near, step, eye } = await herd();
+  assert.ok(near.every((q) => !q.plain.visible && q.fine.model.visible));
+  assert.equal(new Set(near.map((q) => mesh(q, 'near').material.uuid)).size, 3);
   horses.update(dt, eye, null);
   assert.ok(h.plain.visible && !h.fine.model.visible);
   step();
   assert.ok(!h.plain.visible && h.fine.model.visible);
+});
+
+test('the jumping course\'s own stand in their bays, each in its own colours, and look about', async () => {
+  const { h, near, step } = await herd(3, 3);
+  assert.equal(new Set(near.map((q) => mesh(q, 'near').material.uuid)).size, 4);
+  const at = near.map((q) => [q.x, q.z, q.yaw]), heads = [];
+  for (let i = 0; i < 600; i++) {
+    step();
+    if (i % 60 === 0) heads.push(h.fine.model.getObjectByName('horse_Head').getWorldQuaternion(new THREE.Quaternion()).toArray().map((v) => v.toFixed(3)).join());
+  }
+  assert.deepEqual(near.map((q) => [q.x, q.z, q.yaw]), at);
+  for (const q of near) assert.ok(q.speed === 0 && q.grazing === 0);
+  assert.ok(new Set(heads).size > 3, `its head moves: ${heads}`);
 });
 
 test('as fine as it is near: its coat stands off it, then lies flat, then the coarser body; one of them throws the shadow', async () => {

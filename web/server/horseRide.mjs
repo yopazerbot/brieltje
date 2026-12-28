@@ -6,6 +6,8 @@
 // The second saddle (a 'horse' 'on' at a horse someone else rides): the asker sits behind the rider. Their own position
 // is never taken; they are where the horse is, and the rider's every step takes them along, as a car's passenger.
 // When the rider gets off (or leaves, dies, respawns), the one behind gets off too.
+// The jumping course's own horses, left somewhere, go back to their bays there (homeward): the server's own clock, places
+// and rule; no page asks for it, and none can take a horse from who rides, called or stands by it.
 //
 // Guarded against (the attack table: DECISIONS.md, "Whistle for a horse, and ride two on one"):
 // - horse theft and denial: a whistle never takes a ridden horse or one another player called and that still waits for
@@ -23,7 +25,7 @@
 //   budget; taken along into a code-locked home they have no right to, the rider's step is put back, as a car's;
 // - shooting and taking from the seat: the one behind counts as seated (carSeats.seated), so SEAT_REFUSED holds for them,
 //   as for a car's passenger.
-import { CALL, PILLION, callPos, callTarget, callTime, pillionOff } from '../shared/horseCall.mjs';
+import { CALL, PILLION, STRAY, bayOf, callPos, callRun, callTime, goesHome, pillionOff } from '../shared/horseCall.mjs';
 import { HOMES, homeAt } from '../shared/homes.mjs';
 
 export class HorseRide {
@@ -36,6 +38,9 @@ export class HorseRide {
     this.horses = horses;
     this.onLoop = onLoop;
     this.free = free;
+    /** Horse -> since when one of the course's own has been left somewhere (ms) */
+    this.left = new Map();
+    this.nextLook = 0;
   }
 
   /** Horse `h`'s call while it runs or waits for its caller (`now` ms), or null. */
@@ -62,6 +67,28 @@ export class HorseRide {
     return { x: p.x, z: p.z, yaw: Number.isNaN(p.heading) ? h.yaw : p.heading };
   }
 
+  /** Every tick (it looks once a second): a horse of the jumping course's own that was left alone long enough stands in its bay again (shared/horseCall.mjs goesHome). */
+  homeward(now) {
+    if (now < this.nextLook) return;
+    this.nextLook = now + 1000;
+    const g = this.game;
+    const players = [...g.players.values()].map((p) => p.state).filter(Boolean);
+    g.horses.forEach((h, i) => {
+      const own = this.horses.herd[i].yaw !== undefined;
+      if (!own || h.rider || !h.parked || this.callOf(h, now)) return void this.left.delete(i);
+      if (!this.left.has(i)) this.left.set(i, now);
+      const nearest = Math.min(...players.map((s) => Math.hypot(s.x - h.x, s.z - h.z)));
+      const bay = this.onLoop(i, now / 1000);
+      // Not onto somebody who stands there, nor into another horse.
+      const taken = [...players, ...g.horses.filter((o) => o !== h).map((o) => this.where(o, now))].some((o) => Math.hypot(o.x - bay.x, o.z - bay.z) < STRAY.room);
+      if (taken || !goesHome(now - this.left.get(i), nearest)) return;
+      this.left.delete(i);
+      g.horseHomes.delete(i);
+      Object.assign(h, { x: bay.x, z: bay.z, yaw: bay.heading, speed: 0, jump: 0, parked: false, call: null });
+      g.broadcastThing({ t: 'horse', horse: h }, 'horse', h);
+    });
+  }
+
   /** `name` whistles: the nearest free horse in range comes, or they are told none hears it. */
   whistle(name, p, now) {
     const g = this.game;
@@ -84,14 +111,14 @@ export class HorseRide {
     }
     if (!best) return g.send(p.ws, { t: 'system', text: 'No horse within earshot.', code: 'horseCallNone' });
     const { h, at } = best;
-    let to = callTarget(at.x, at.z, st.x, st.z);
+    const run = callRun(at, st.x, st.z, bayOf(this.horses.herd[h.i]));
     // Never into a code-locked home or outside the edge: then up to the caller's own spot (outside both, as checked above).
     // Tested at every height band of every home, not the caller's height alone: a whistle from a roof stops no horse inside.
-    if (!g.fence().inside(to.x, to.z) || inAnyHome(to.x, to.z)) to = { x: st.x, z: st.z };
-    const call = { by: name, x0: at.x, z0: at.z, x1: to.x, z1: to.z, at: now, yaw: at.yaw, until: 0 };
+    if (!g.fence().inside(run.x1, run.z1) || inAnyHome(run.x1, run.z1)) Object.assign(run, { x1: st.x, z1: st.z });
+    const call = { by: name, ...run, at: now, until: 0 };
     call.until = now + callTime(call) + CALL.waitMs;
     const end = callPos(call, call.until);
-    Object.assign(h, { x: to.x, z: to.z, yaw: end.heading, speed: 0, jump: 0, parked: true, call });
+    Object.assign(h, { x: run.x1, z: run.z1, yaw: end.heading, speed: 0, jump: 0, parked: true, call });
     g.horseHomes.delete(h.i); // out in the open: by the caller, who stands in no home
     g.broadcastThing({ t: 'horse', horse: h }, 'horse', h);
     // One call per player: a horse called before by them stops where it is now and is anyone's again.

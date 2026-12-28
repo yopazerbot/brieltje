@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { poleId, type Fence, type Size } from '../../shared/jumping.mjs';
-import { ARCH, BALE, BALES, COURSE, HUT, place, RAIL, RUNS, STAND, WING } from './jumpPlace';
+import { ARCH, BALE, BALES, BAYS, COURSE, HUT, PADS, place, RAIL, RUNS, STAND, TROUGH, WING } from './jumpPlace';
 import { snowy } from './snowCover';
 
 /**
  * The jumping course as you see it: the white rail with its way in, the fences with their wings, flags and flowers, the
- * judges' hut and the bales of straw. All our own, made here in code, no letters or numbers anywhere: each number has two
+ * bays of its own horses, the judges' hut and the bales of straw. All our own, made here in code, no letters or numbers anywhere: each number has two
  * colours and a picture of the village on its wings (a hen, a heart, a fir, the sun, a horseshoe, the church, the
  * brook, a leaf, a cow's coat, the flag's three colours); a red flag on the right, a white one on the left.
  *
@@ -583,6 +583,7 @@ export class JumpRing {
     }
     for (const [c, s] of PICTURES.shoe()) across(0, 0.52).flat(s.map(([x, y]) => [x * 1.1, y * 1.1]), c === DARK ? 0.075 : 0.05, c === DARK ? c : '#b98a2e', !plain);
     this.hut(b, frame, rand);
+    this.bays(b, yaw, numbers(1213));
     for (const [u, v, turn] of BALES) this.bale(b, frame(u, v, turn), rand);
     for (const f of COURSE.fences) this.fence(b, f, rand);
     const g = b.geometry();
@@ -642,6 +643,68 @@ export class JumpRing {
     for (const s of [-0.2, 0.2]) b.on(s, -0.004, 0).box(0.012, h + 0.012, d + 0.03, '#8a3b2a');
     b.on(0, 0, 0);
     b.mud = mud;
+  }
+
+  /**
+   * The bays of the course's own horses: round posts with two poles between them, in each its horse's colour (its saddle
+   * cloth's): a band and a board with a horseshoe on its post, its rope, its bucket and its rug over the pole; beside them
+   * a trough, and straw on the ground.
+   */
+  private bays(b: Build, yaw: number, rand: () => number): void {
+    const { plain, ground } = this, { u, v: [back, front], high, poles } = BAYS, some = () => ['#8f6f4b', '#866843', '#97764f', '#7f6140'][Math.floor(rand() * 4)];
+    const at = (a: number, c: number, turn = 0) => {
+      const [x, z] = place(a, c);
+      return b.at(x, ground(x, z), z, yaw - turn);
+    };
+    const post = (a: number, c: number) => at(a, c).on(0, high / 2 - 0.15, 0, 0, Math.PI / 2).rod(0.065, high + 0.3, plain ? 5 : 9, [some()]);
+    const pole = (a0: number, c0: number, a1: number, c1: number, y: number) => {
+      const [[x0, z0], [x1, z1]] = [place(a0, c0), place(a1, c1)], [g0, g1] = [ground(x0, z0), ground(x1, z1)], l = Math.hypot(x1 - x0, z1 - z0);
+      b.at((x0 + x1) / 2, (g0 + g1) / 2, (z0 + z1) / 2, yaw - Math.atan2(c1 - c0, a1 - a0)).on(0, y, 0, 0, Math.atan2(g1 - g0, l)).rod(0.044, l + 0.16, plain ? 5 : 8, [some()]);
+    };
+    u.forEach((a, i) => {
+      for (const c of [back, front]) post(a, c);
+      for (const y of poles) {
+        pole(a, back, a, front, y);
+        if (i) pole(u[i - 1], back, a, back, y);
+      }
+      const pad = PADS[i];
+      if (!pad) return;
+      const n = plain ? 6 : 14;
+      at(a, front).on(0, high - 0.2, 0, 0, Math.PI / 2).rod(0.072, 0.16, plain ? 5 : 9, [pad]);
+      const bucket = at(a + 0.34, front - 0.3);
+      bucket.on(0, 0.14, 0, 0, Math.PI / 2).rod(0.155, 0.28, n, [pad]);
+      bucket.on(0, 0.281, 0, 0, Math.PI / 2).rod(0.137, 0.008, n, ['#35444a']);
+      if (plain) return;
+      // Its rug over the upper pole, with a light edge; its rope in a coil on the post; the board with the horseshoe.
+      const rug = at(a, (back + front) / 2 - 0.3, Math.PI / 2);
+      for (const s of [-1, 1]) {
+        rug.on(0, poles[1] + 0.04 - 0.26, s * 0.055, 0, 0, s * -0.05).box(0.74, 0.52, 0.016, pad, true);
+        rug.on(0, poles[1] + 0.04 - 0.51, s * 0.069, 0, 0, s * -0.05).box(0.75, 0.035, 0.018, '#d9d2bf', true);
+      }
+      rug.on(0, poles[1] + 0.05, 0).box(0.74, 0.018, 0.12, pad, true);
+      const face = at(a, front);
+      for (let k = 0; k < 12; k++) {
+        const q = (k / 12) * Math.PI * 2;
+        for (const r of [0.1, 0.122]) face.on(0.075 + 0.006 * rand(), 0.92 + 1.25 * r * Math.sin(q), r * Math.cos(q), Math.PI / 2, -(q + Math.PI / 2)).box(r * 0.62, 0.018, 0.018, pad, true);
+      }
+      face.on(0.08, 0.7, 0.03).box(0.018, 0.26, 0.018, pad, true);
+      face.on(0, high - 0.43, 0.078).box(0.3, 0.3, 0.022, pad, true);
+      for (const [c, shape] of PICTURES.shoe()) face.on(0, high - 0.43, 0.092).flat(shape.map(([x, y]) => [x * 0.42, y * 0.42]), c === DARK ? 0.012 : 0.008, c === DARK ? '#5b4a35' : '#e8e2d2', false);
+    });
+    // The trough: four boards round the water.
+    const [long, tall, deep] = TROUGH.size, box = at(...TROUGH.at, Math.PI / 2);
+    for (const s of [-1, 1]) {
+      box.on(0, 0, s * (deep / 2 - 0.025)).box(long, tall, 0.05, '#7d6a52');
+      box.on(s * (long / 2 - 0.025), 0, 0).box(0.05, tall, deep - 0.1, '#73614b');
+    }
+    box.on(0, tall - 0.09, 0).box(long - 0.1, 0.01, deep - 0.1, '#33434a', true);
+    if (plain) return;
+    const straw = ['#b8a26a', '#a8935f', '#c4b078'];
+    for (let i = 0; i < 190; i++) {
+      const bay = i % 4, spill = rand() < 0.2;
+      at(u[bay] + 0.2 + 2.2 * rand(), spill ? front + 1.1 * rand() : back + 0.15 + (front - back) * rand(), rand() * 6.3).on(0, 0.03 + 0.012 * rand(), 0, 0, 0.1 * (rand() - 0.5)).box(0.12 + 0.2 * rand(), 0.006, 0.008, straw[Math.floor(rand() * 3)], true);
+    }
+    b.on(0, 0, 0);
   }
 
   /** The judges' hut: boards on a plinth, a wide opening on the ring, a pent roof, steps and a bell. */

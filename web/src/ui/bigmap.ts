@@ -118,7 +118,7 @@ export interface Mark {
 }
 
 const portal = (id: string) => PORTALS.find((p) => p.id === id);
-const herd = HORSES.herd.flatMap((h) => h.loop);
+const herd = HORSES.herd.flatMap((h) => (h.yaw === undefined ? h.loop : [])); // those in the meadow (the jumping course's stand there)
 const PLACES: Place[] = [
   { name: 'place.house', sub: 'Briel', x: 4.45, z: -3, color: '#4fc3f7', portal: portal('house') },
   { name: 'place.bungalow', sub: 'Briel', x: 83.5, z: 189.7, color: '#ffb74d', portal: portal('bungalow') },

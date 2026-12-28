@@ -119,6 +119,7 @@ export class Jumping {
   private solids = new Map<string, number>();
   private said: { text: () => string; until: number } | null = null;
   private jumps = 0; // clean ones so far, for the hint
+  private strays = 0; // s until its horses are looked for again, alone
   private near = false;
 
   constructor(private readonly o: JumpingOptions) {
@@ -317,6 +318,10 @@ export class Jumping {
     const now = performance.now(), { horses } = this.o;
     const far = Math.hypot(eye.x - X, eye.z - Z);
     horses.ring = this.enabled ? this.ride : null;
+    if ((this.strays -= dt) <= 0) {
+      this.strays = 1;
+      if (!this.o.send()) horses.strays(eye.x, eye.z); // together the server brings them back (server/horseRide.mjs homeward)
+    }
     if (!this.enabled && (this.mine || this.rounds.size)) {
       this.mine = null;
       this.rounds.clear();
@@ -425,10 +430,10 @@ export class Jumping {
     this.life?.update(dt, !!rider && !low && this.enabled, rider);
   }
 
-  /** On the way to (x, z), through a portal or from the chat (main.ts travel): the ring made ready, so it is there as you come out. */
+  /** On the way to (x, z), through a portal or from the chat (main.ts travel): the ring and the horses that stand there made ready, so they are there as you come out. */
   async expect(x: number, z: number): Promise<void> {
-    const low = this.o.low();
-    if (!this.ring && Math.hypot(x - X, z - Z) < (low ? SEEN_LOW : SEEN)) await (this.job ??= this.fetch(low));
+    const low = this.o.low(), near = Math.hypot(x - X, z - Z) < (low ? SEEN_LOW : SEEN);
+    await Promise.all([this.o.horses.expect(x, z), near && !this.ring && (this.job ??= this.fetch(low))]);
   }
 
   private async fetch(low: boolean): Promise<void> {

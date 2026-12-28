@@ -7,7 +7,7 @@ import HELI_DATA from '../../shared/heli.json';
 import { PORTALS } from '../../shared/portals.mjs';
 import { keptClear } from '../../shared/trail.mjs';
 import { groundNoise } from './groundNoise';
-import { GROUNDS } from './jumpPlace';
+import { GROUNDS, YARD } from './jumpPlace';
 import { leafLight } from './leaves';
 import { areaOf, CELL, clearRound, Kind, plan, STRIDE, type Area, type Ring } from './pasturePlan';
 import { reflectionSkips } from './reflections';
@@ -215,6 +215,7 @@ export function growPasture(pieces: MeadowGround[], height: (x: number, z: numbe
   }
   made.keepOff([FOOTBALL.plot as Ring], 1);
   made.keepOff([GROUNDS as Ring], 1); // the jumping course's ring is mown
+  made.keepOff([YARD as Ring], 0.3); // and by its horses' bays it is trodden
   for (const p of HELI_DATA.pads) made.keepClear(p.x, p.z, 9);
   for (const [x, z, r] of keptClear()) made.keepClear(x, z, r); // the track in the woods, where it runs out over the meadow
   for (const f of Object.values(FIELDS)) {

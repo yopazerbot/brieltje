@@ -77,7 +77,7 @@ const TILES: Tile[] = [
   {
     id: 'jumps', title: 'todo.jumps.title', where: 'todo.jumps.where', lead: () => t('todo.jumps.lead'),
     tips: (c) => [
-      { text: t('todo.byPortal', { place: t('portal.jumping') }) }, { text: t('todo.jumps.horse') }, { key: k('jump', c), text: t('todo.jumps.jump') },
+      { text: t('todo.byPortal', { place: t('portal.jumping') }) }, { key: k('use', c), text: t('todo.jumps.horse') }, { key: k('jump', c), text: t('todo.jumps.jump') },
       c === 'touch' ? { text: t('todo.jumps.startTouch') } : { key: k('race', c), text: t('todo.jumps.start') },
       { text: t('todo.jumps.size') },
     ],

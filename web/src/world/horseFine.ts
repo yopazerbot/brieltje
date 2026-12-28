@@ -29,12 +29,18 @@ export interface HorseDress {
 }
 
 const TACK: HorseTack = { leather: '#4a2a17', seat: '#3c2214', cloth: '#1d2b44', edge: '#cfc6b0', metal: '#bdbcb8' };
-/** The herd's, in its order: a bay, a chestnut with a stripe and socks, a dappled grey; and a black one with a blaze. */
+/**
+ * The herd's, in its order (shared/horses.json): a bay, a chestnut with a stripe and socks, a dappled grey; and the jumping
+ * course's own, each with a cloth in its bay's colour: a black one with a blaze, a palomino, a buckskin and a white one.
+ */
 export const DRESSES: readonly HorseDress[] = [
   { look: { coat: '#45291d', belly: '#694935', points: '#120d0b', mane: '#120e0c', tail: '#120e0c', dark: 1, dapple: 0, face: [0.03, 0, 0, 0.012], socks: [0, 0, 0.17, 0], gloss: 1, seed: 1 }, tack: TACK },
   { look: { coat: '#583625', belly: '#7a5841', points: '#492a1c', mane: '#543726', tail: '#503423', dark: 0.5, dapple: 0, face: [0.04, 0.026, 0.6, 0.022], socks: [0.24, 0, 0.3, 0.22], gloss: 1.1, seed: 2 }, tack: { ...TACK, leather: '#3a2013', seat: '#2e1a10', cloth: '#2c3a2a' } },
   { look: { coat: '#a9a7a2', belly: '#c2c0ba', points: '#3a3a3c', mane: '#b9b6ae', tail: '#c6c3ba', dark: 0.85, dapple: 0.8, face: [0, 0, 0, 0], socks: [0, 0, 0, 0], gloss: 0.8, seed: 3 }, tack: { ...TACK, leather: '#1c1614', seat: '#191412', cloth: '#5a1f24' } },
-  { look: { coat: '#1b1614', belly: '#2a201b', points: '#100d0c', mane: '#0f0d0d', tail: '#0f0d0d', dark: 1, dapple: 0, face: [0.045, 0.034, 0.62, 0.03], socks: [0.3, 0.27, 0.36, 0.33], gloss: 1.2, seed: 4 }, tack: TACK },
+  { look: { coat: '#1b1614', belly: '#2a201b', points: '#100d0c', mane: '#0f0d0d', tail: '#0f0d0d', dark: 1, dapple: 0, face: [0.045, 0.034, 0.62, 0.03], socks: [0.3, 0.27, 0.36, 0.33], gloss: 1.2, seed: 4 }, tack: { ...TACK, leather: '#1c1614', seat: '#191412', cloth: '#8e2226' } },
+  { look: { coat: '#8b6233', belly: '#b08a55', points: '#80592f', mane: '#cdbd98', tail: '#d6c8a6', dark: 0.3, dapple: 0.1, face: [0.05, 0.036, 0.6, 0.026], socks: [0.22, 0, 0.27, 0.3], gloss: 1.15, seed: 5 }, tack: { ...TACK, cloth: '#234a78' } },
+  { look: { coat: '#8f6f47', belly: '#ab8c62', points: '#16110e', mane: '#130f0d', tail: '#130f0d', dark: 1, dapple: 0, face: [0.024, 0, 0, 0], socks: [0, 0, 0, 0], gloss: 1, seed: 6 }, tack: { ...TACK, leather: '#3a2013', seat: '#2e1a10', cloth: '#c79a2b' } },
+  { look: { coat: '#cbc8c0', belly: '#d8d5cd', points: '#6f6c68', mane: '#d6d3ca', tail: '#dedbd2', dark: 0.45, dapple: 0.1, face: [0, 0, 0, 0], socks: [0, 0, 0, 0], gloss: 0.8, seed: 7 }, tack: { ...TACK, cloth: '#2f6a41' } },
 ];
 
 /** m from the eye: its coat stands off it whole up to the first, not at all from the second on; from the third on the coarser body */

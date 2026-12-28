@@ -38,6 +38,7 @@ export function paintJoints(root: THREE.Object3D, joints: string[], recolor: Rec
     const mesh = new THREE.Mesh(mergeGeometries(parts), painted);
     mesh.castShadow = true;
     mesh.userData.ignoreRay = true;
+    mesh.userData.paints = meshes.map((m, i) => [(m.material as THREE.Material).name, parts[i].attributes.position.count]);
     for (const m of meshes) {
       if (m === joint) {
         // The joint is itself a mesh: keep it as the node, without its own drawing.
@@ -46,4 +47,27 @@ export function paintJoints(root: THREE.Object3D, joints: string[], recolor: Rec
     }
     joint.add(mesh);
   }
+}
+
+/** Another of a model that paintJoints painted, some of its materials (by name) in other colours: the shapes are shared, so it holds only its colours. */
+export function repainted(root: THREE.Object3D, recolor: Record<string, THREE.ColorRepresentation>): THREE.Object3D {
+  const copy = root.clone(true);
+  copy.traverse((o) => {
+    const paints = o.userData.paints as [string, number][] | undefined;
+    if (!(o instanceof THREE.Mesh) || !paints) return;
+    const from = o.geometry as THREE.BufferGeometry, colors = Float32Array.from(from.attributes.color.array);
+    let at = 0;
+    for (const [name, count] of paints) {
+      if (recolor[name] !== undefined) {
+        const c = new THREE.Color(recolor[name]);
+        for (let i = at; i < at + count; i++) colors.set([c.r, c.g, c.b], i * 3);
+      }
+      at += count;
+    }
+    const g = (o.geometry = new THREE.BufferGeometry());
+    g.setAttribute('position', from.attributes.position);
+    g.setAttribute('normal', from.attributes.normal);
+    g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  });
+  return copy;
 }

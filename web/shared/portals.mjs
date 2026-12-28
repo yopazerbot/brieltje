@@ -60,9 +60,9 @@ export const PORTALS = [
     x: -288.54, z: -1195.52, yaw: 1.297, out: [-292.15, -1191.52, 1.297], car: [-282.5, -1222.0, Math.PI],
   },
   // The jumping course for horses (Yoshi, 28 Dec 2026: "also a portal teleport at horse jumping track"; shared/jumping.json):
-  // the pad in the meadow before the ring, 7 m to the side of the way riders come in; you come out with the way in on your
-  // right and the fences before you; the car on the field lane, the ring ahead of it. It is there from the start, not with
-  // the village.
+  // the pad in the meadow before the ring, 7 m to the side of the way riders come in; you come out with the course's own
+  // saddled horses (shared/horses.json, in their bays) on your left, the way in on your right and the fences between them;
+  // the car on the field lane, the ring ahead of it. It is there from the start, not with the village.
   {
     id: 'jumping', name: 'Jumping course', sub: 'Briel', color: '#e040fb', words: ['jump', 'jumps', 'springen', 'springwei', 'paardenspringen', 'horse', 'horses', 'paard', 'paarden', 'piste'],
     x: -30.2, z: 327.69, yaw: 2.979, out: [-30.82, 331.56, 2.979], car: [-13.89, 331, 2.914],

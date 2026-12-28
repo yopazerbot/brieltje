@@ -506,9 +506,10 @@ const GOAL_ALL_TIME = ['foot', 'bike', 'mtb'];
 const TRAVEL_MS = 1500; // at most one trip through the portals this often
 const TRAVEL_SLACK = 3; // m: the server's idea of where you are may lag a little behind yours
 
-/** Where horse i is on its walk at time t (s, the shared clock): the same as horseOnLoop in horses.ts. */
+/** Where horse i is on its walk, or in its bay, at time t (s, the shared clock): the same as horseOnLoop in horses.ts. */
 function horseOnLoop(i, t) {
-  const { loop, graze } = HORSES.herd[i];
+  const { loop, graze, yaw } = HORSES.herd[i];
+  if (yaw !== undefined) return { x: loop[0][0], z: loop[0][1], heading: yaw };
   const legs = loop.map((p, k) => {
     const q = loop[(k + 1) % loop.length];
     return { from: p, to: q, time: Math.hypot(q[0] - p[0], q[1] - p[1]) / HORSES.speed };
@@ -3670,6 +3671,7 @@ export class Game {
     safely('tick.hall', () => this.hallTick(now)); // the hall beside the school shut in Zombies and the games of two teams
     safely('tick.treats', () => this.treats.tick(now));
     safely('tick.jumping', () => this.jumping?.tick());
+    safely('tick.horses', () => this.horseRide.homeward(now)); // the jumping course's own horses, left somewhere, back in their bays (server/horseRide.mjs)
     safely('tick.snapshot', () => this.snapshot(now), () => wedged('tick.snapshot'), now, this); // a page's own part fails on its own (snapshot); this is the part every page shares
   }
 

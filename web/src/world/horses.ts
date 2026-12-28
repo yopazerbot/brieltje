@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import HORSES from '../../shared/horses.json';
-import { PILLION } from '../../shared/horseCall.mjs';
+import { goesHome, PILLION, STRAY } from '../../shared/horseCall.mjs';
 import type { HorseSample } from '../../shared/wire.mjs';
 import { netClock, Track } from '../net/track';
 import { sound } from '../sound';
 import type { World } from './collision';
 import { helmet, type Helmet } from './helmet';
 import { horseInTime } from './horseModel';
-import { paintJoints } from './paint';
+import { paintJoints, repainted } from './paint';
 import type { FineHorse } from './horseFine';
 import type { HorseWay } from './horseGait';
 import { HorseLeap } from './horseLeap';
@@ -18,6 +18,9 @@ import { LiveReins, type ReinHold } from './reins';
  * Three horses in the meadow across the road (our own model, tools/horse.py): a bay, a chestnut
  * and a grey. Each walks from spot to spot in the field and grazes a while at each, on the shared
  * clock like the cats, so every player sees them in the same place without anything being sent.
+ * Four more are the jumping course's own (Yoshi, 28 Dec 2026: "put a few horses near the horse jumping course"): a black,
+ * a palomino, a buckskin and a white one, saddled, each standing in its bay by the way in (world/jumpPlace.ts BAYS) and
+ * looking about. Left somewhere, they go back there (shared/horseCall.mjs goesHome).
  *
  * You can ride them (E next to one): W to walk and trot, Shift to gallop while it has the breath
  * for it, A/D to steer, Space to jump a hedge or a fence; seen from the saddle, which rises and
@@ -136,6 +139,7 @@ interface Horse {
   fine?: FineHorse; // and the finer one (world/horseFine.ts), once it is in: Medium and up
   fineReins?: LiveReins;
   wants?: number; // s until its files are asked for again; Infinity: on their way
+  since?: number; // ms (this page's): alone, since when one of the course's own has been left somewhere
   breath: number; // s until it breathes out
   slope: number; // how far its body goes with the ground's slope (rad, nose down)
   wore: number; // its yaw as it was last drawn
@@ -145,13 +149,17 @@ interface Horse {
 
 /** m: from here on in a horse is fetched in its finer form, on Medium and up. */
 const FINE_M = 150;
+/** m: a horse nobody rides is made as you first come this near and drawn up to here, on Low and phones up to the second. */
+const SEEN = 300;
+const SEEN_LOW = 160;
 
 /** An angle the short way round (rad). */
 const around = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 
-/** Where a horse is at time t on its walk: walking between spots, or grazing at one (and how far into it). */
+/** Where a horse is at time t on its walk: walking between spots, or grazing at one (and how far into it); one of the course's own stands in its bay. */
 export function horseOnLoop(i: number, t: number): { x: number; z: number; heading: number; grazing: number } {
-  const { loop, graze } = HORSES.herd[i];
+  const { loop, graze, yaw } = HORSES.herd[i];
+  if (yaw !== undefined) return { x: loop[0][0], z: loop[0][1], heading: yaw, grazing: 0 };
   const legs = loop.map((p, k) => {
     const q = loop[(k + 1) % loop.length];
     return { from: p, to: q, time: Math.hypot(q[0] - p[0], q[1] - p[1]) / HORSES.speed };
@@ -270,16 +278,33 @@ export class Horses {
   constructor(private world: World) {
     for (const h of this.horses) this.group.add(h.group);
     void horseInTime().then((scene) => {
-      this.horses.forEach((h, i) => {
-        const model = scene.clone(true);
-        const coat = HORSES.herd[i].coat;
-        // Its own coat (the grey without white markings: they are painted in its coat). One draw call a joint.
-        paintJoints(model, JOINTS, { Coat: coat, ...(i === 2 ? { Marking: coat } : {}) });
-        model.traverse((o) => (o.userData.ignoreRay = true));
-        h.group.add((h.plain = model));
-        h.joints = Object.fromEntries(JOINTS.map((n) => [n, model.getObjectByName(n)]));
-      });
+      paintJoints(scene, JOINTS); // one draw call a joint
+      scene.traverse((o) => (o.userData.ignoreRay = true));
+      this.model = scene;
     });
+  }
+
+  /** The painted model, each horse's made from it (make). */
+  private model: THREE.Object3D | null = null;
+
+  /** Horse `h`'s own, in its colours, as you first come near: at a start far from them none is made. */
+  private async make(h: Horse, ridden: boolean): Promise<void> {
+    const { coat, dark, marking, pad } = HORSES.herd[h.state.i];
+    const plain = (h.plain = repainted(this.model!, { Coat: coat, ...(dark && { Dark: dark }), ...(marking && { Marking: marking }), ...(pad && { Pad: pad }) }));
+    h.joints = Object.fromEntries(JOINTS.map((n) => [n, plain.getObjectByName(n)]));
+    if (!ridden) await Promise.resolve(this.prepare(plain)).catch(() => {}); // somebody on it: now
+    h.group.add(plain);
+  }
+
+  /** On the way to (x, z) (world/jumping.ts expect): the horses that stand there made ready, on Medium and up the finer ones too. */
+  async expect(x: number, z: number): Promise<void> {
+    const fine = this.fine;
+    if (!this.model) return;
+    await Promise.all(this.horses.map(async (h, i) => {
+      const { loop: [[hx, hz]], yaw } = HORSES.herd[i];
+      if (yaw === undefined || Math.hypot(hx - x, hz - z) > FINE_M) return;
+      await Promise.all([!h.plain && this.make(h, false), fine && !h.fine && h.wants !== Infinity && this.refine(h, fine)]);
+    }));
   }
 
   private get now(): number {
@@ -355,6 +380,20 @@ export class Horses {
       h.state = { ...h.state, rider: null, parked: false, speed: 0, jump: 0 };
       h.track.clear();
     }
+  }
+
+  /** Alone, now and then (world/jumping.ts): a horse of the course's own, left somewhere, is back in its bay by the server's rule; (x, z): you. */
+  strays(x: number, z: number): void {
+    const now = performance.now();
+    this.horses.forEach((h, i) => {
+      const away = h.state.parked && !h.state.rider && i !== this.mounted && HORSES.herd[i].yaw !== undefined && !this.called(i, this.sharedMs());
+      if (!away) return void (h.since = undefined);
+      h.since ??= now;
+      const [bx, bz] = HORSES.herd[i].loop[0];
+      if (!goesHome(now - h.since, Math.hypot(h.x - x, h.z - z)) || [{ x, z }, ...this.horses].some((o) => o !== h && Math.hypot(o.x - bx, o.z - bz) < STRAY.room)) return;
+      h.state = { ...h.state, parked: false };
+      h.since = undefined;
+    });
   }
 
   /** Back to their walks (playing alone). */
@@ -592,6 +631,7 @@ export class Horses {
   update(dt: number, eye: THREE.Vector3, fine: THREE.WebGLRenderer | null = null): void {
     const now = this.now;
     this.fine = fine;
+    let made = false; // one a frame, but the ridden
     this.horses.forEach((h, i) => {
       const s = h.state;
       let grazing = 0;
@@ -624,7 +664,7 @@ export class Horses {
         const p = horseOnLoop(i, now);
         // The finer one steps round to where it goes; its hooves hold on to the ground.
         if (!Number.isNaN(p.heading)) h.yaw = h.reins && h.reins === h.fineReins ? h.yaw + Math.max(-1.6 * dt, Math.min(1.6 * dt, around(p.heading - h.yaw))) : p.heading;
-        h.speed = p.grazing === 0 ? HORSES.speed : 0;
+        h.speed = p.grazing === 0 && HORSES.herd[i].yaw === undefined ? HORSES.speed : 0;
         [h.x, h.z] = [p.x, p.z];
         grazing = p.grazing;
         h.y = this.world.groundAt(h.x, h.z, 0.5, 0).y;
@@ -636,7 +676,16 @@ export class Horses {
       }
       // Lowering or raising the head takes a moment.
       h.grazing += Math.sign(grazing - h.grazing) * Math.min(Math.abs(grazing - h.grazing), dt / BLEND);
-      this.pose(h, dt, now, eye);
+      const ridden = i === this.mounted || !!s.rider, seen = ridden || Math.hypot(h.x - eye.x, h.y - eye.y, h.z - eye.z) < (fine ? SEEN : SEEN_LOW);
+      if (seen && !h.plain && this.model && (ridden || !made)) {
+        void this.make(h, ridden);
+        made = true;
+      }
+      if ((h.group.visible = seen)) this.pose(h, dt, now, eye);
+      else {
+        h.group.position.set(h.x, h.y, h.z);
+        h.group.rotation.set(0, h.yaw, 0, 'YXZ');
+      }
       // A block where the horse stands, so you can't walk through it.
       const fx = Math.sin(h.yaw);
       const fz = Math.cos(h.yaw);
@@ -649,8 +698,7 @@ export class Horses {
   private wear(h: Horse, eye: THREE.Vector3, dt: number): FineHorse | null {
     const on = !!this.fine && !!h.fine;
     if (this.fine && !h.fine && (h.wants = (h.wants ?? 0) - dt) <= 0 && h.plain && h.group.position.distanceTo(eye) < FINE_M) {
-      h.wants = Infinity;
-      void this.fetchFine(h, this.fine).catch(() => void (h.wants = 20));
+      void this.refine(h, this.fine);
     }
     if (h.plain && h.plain.visible === on) {
       h.plain.visible = !on;
@@ -659,6 +707,12 @@ export class Horses {
       h.reins = on ? h.fineReins : h.plainReins;
     }
     return on ? h.fine! : null;
+  }
+
+  /** Its finer form, asked for once; again in a while when that failed. */
+  private async refine(h: Horse, renderer: THREE.WebGLRenderer): Promise<void> {
+    h.wants = Infinity;
+    await this.fetchFine(h, renderer).catch(() => void (h.wants = 20));
   }
 
   private async fetchFine(h: Horse, renderer: THREE.WebGLRenderer): Promise<void> {
