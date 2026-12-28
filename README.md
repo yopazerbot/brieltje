@@ -49,7 +49,7 @@ Ladders, scaffolding and iron rungs take you up on the roofs around the church. 
 
 ### Cars, bikes, a horse and a helicopter
 
-Get into any car, parked or driving by, and take it over the village's roads. You see yourself from behind, on foot and on wheels; V shows the view from your own eyes. Bikes stand in racks at the portals. Ride a horse across the fields, with a breath bar for the gallop. Whistle and the nearest free horse comes to you. A friend can sit behind you. Take a helicopter up from its pad, and jump out with a parachute over the roofs. You arrive in the game the same way, by skydive.
+Get into any car, parked or driving by, and take it over the village's roads. You see yourself from behind, on foot and on wheels; V shows the view from your own eyes: a real cabin round you, mirrors with the road behind you in them, wipers when it rains, or your own hands on the bars or the reins. Bikes stand in racks at the portals. Ride a horse across the fields, with a breath bar for the gallop. Whistle and the nearest free horse comes to you. A friend can sit behind you. Take a helicopter up from its pad, and jump out with a parachute over the roofs. You arrive in the game the same way, by skydive.
 
 | | |
 |---|---|

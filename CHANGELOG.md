@@ -4,6 +4,10 @@ What changed in Brieltje, newest first. The game itself is described in the [REA
 
 ## 28 December 2026
 
+- **A real cabin round you in the car.** Press V in a car: there are dials that move, a map that turns with you, seats, doors and a ceiling, in all five kinds of car. The mirrors show what is behind you. Rain runs over the glass and the wipers take it off. A crash leaves cracks in the glass before you. The mirrors, the drops and the cracks are there from Medium up. Moving the mouse up now looks up in the car as well; it was the wrong way round.
+- **The helicopter from its seats.** The panel lives: speed, height, heading, climb and a map of the village, from the real flight. There are lined walls, stitched seats and windows with frames. Your hands and feet move with the stick, the lever and the pedals. At night the panel lights the cabin. Rain runs down the glass and streams back when you fly fast. From Medium up.
+- **Your own hands on a bike, a quad and a horse.** With V you see the handlebars and your hands on them, the front wheel that steers, or the horse's neck and the reins. Your head stays calmer on rough ground. At night the lamp of your own bike lights the way (from Medium up).
+- **Signs on the church square with smooth shapes.** The parking signs and the school's board were made of blocks. The helicopter's pad is really round now.
 - **Plants give way.** Grass, ferns and reeds bend aside when you walk, ride or drive through them. They rise again after a while, so a trail stays behind you. Tyres leave tracks across a lawn, and in a wood dead leaves whirl up. From Medium up.
 - **Real swimming pools.** The pools in the gardens were hard blue plates. Now there is water in them, with tiles under it. You can fall in, swim and climb out over any side. At night some of them are lit.
 - **More to knock over.** Crates of bottles behind the cafés, cones, buckets, footballs, scooters, pots of heather, straw bales with tins on top. Stacks come down and balls roll. Other players, horses and zombies push them too. The new ones are there from Medium up.
