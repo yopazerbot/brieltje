@@ -1,0 +1,156 @@
+// How the figures walk, jog, run, crouch, set off and stop, measured as people are measured in a movement lab, on the figures as
+// the game poses them. (28 Dec 2026: before, jogging the hips went straight as if on a rail and the hands never came behind the
+// shoulders; crouched they hung 7 to 8 degrees to the right; a jog stopped with the foot only 11 cm ahead of the hips; and
+// they jumped from standing without going down for it. The bounds lie round what the recorded people do: tools/player_rig.py
+// CAPTURED.)
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import '../../../tools/dev/pose_compare.mjs'; // the game's modules in node
+
+const THREE = await import('three');
+const { bodyReady, buildSwat } = await import('./swat.ts');
+const { ownStep, stopsIn } = await import('../footMove.ts');
+assert.ok((await bodyReady(0)) && (await bodyReady(1)), 'the models are in');
+
+const box = new THREE.BoxGeometry(0.1, 0.1, 0.1);
+const PLACES = ['Body', 'Neck', 'Head', ...['L', 'R'].flatMap((s) => ['UpperArm', 'LowerArm', 'Wrist', 'UpperLeg', 'LowerLeg', 'Foot', 'Toe'].map((n) => n + s))];
+const DEG = 180 / Math.PI;
+const WALK = 1.4, JOG = 2.45, SPRINT = 3.5;
+
+/** A figure on the flat with the keys `keys(t)` (m/s to the right and ahead) for `secs`, seen as from behind: a row of bone places (x right, y up, z ahead; m) per picture. */
+function takes(kind, secs, keys, more = {}, hz = 60) {
+  const real = Math.random;
+  let seed = 5;
+  Math.random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  try {
+    const body = buildSwat('', '#888', { main: '#444', dark: '#222' }, new THREE.MeshBasicMaterial(), box, box, null, undefined, kind);
+    const holder = new THREE.Group().add(body.root), bones = PLACES.map((n) => body.root.getObjectByName(n)), v = { x: 0, z: 0 }, p = new THREE.Vector3(), rows = [];
+    let rest = { x: 0, z: 0 };
+    for (let f = 0; f < secs * hz; f++) {
+      const [right, ahead] = keys(f / hz), wish = { x: right, z: -ahead }, moves = Math.hypot(right, ahead) > 0;
+      const went = Math.hypot(v.x, v.z);
+      if (moves) rest = null;
+      else rest ??= { x: holder.position.x + (v.x / went) * stopsIn(went, true), z: holder.position.z + (v.z / went) * stopsIn(went, true) };
+      ownStep(v, wish.x, wish.z, 1 / hz, 1);
+      holder.position.x += v.x / hz;
+      holder.position.z += v.z / hz;
+      holder.updateMatrixWorld(true);
+      const extra = typeof more === 'function' ? more(f / hz) : more;
+      body.animate(1 / hz, { speed: Math.hypot(v.x, v.z), forward: -v.z, side: v.x, armed: false, aim: false, alive: true, crouch: false, flying: false, pitch: 0, weapon: 'pistol', yaw: 0, air: 0, vy: 0, look: { yaw: 0, pitch: 0 }, ground: () => 0, rest, wish, seat: null, far: 3, ...extra });
+      holder.updateMatrixWorld(true);
+      rows.push(Object.fromEntries(bones.map((b, i) => (p.setFromMatrixPosition(b.matrixWorld), [PLACES[i], { x: p.x, y: p.y, z: -p.z }]))));
+    }
+    body.dispose?.();
+    return rows;
+  } finally {
+    Math.random = real;
+  }
+}
+const spread = (l) => Math.max(...l) - Math.min(...l);
+const mean = (l) => l.reduce((a, b) => a + b, 0) / l.length;
+/** 1: two rows go up and down together, -1: against each other. */
+const alike = (a, b) => {
+  const [p, q] = [a, b].map((l) => l.map((v) => v - mean(l)));
+  return mean(p.map((v, i) => v * q[i])) / Math.sqrt(mean(p.map((v) => v * v)) * mean(q.map((v) => v * v)));
+};
+const angle = (a, b, c) => {
+  const u = [a.x - b.x, a.y - b.y, a.z - b.z], w = [c.x - b.x, c.y - b.y, c.z - b.z];
+  return Math.acos(Math.max(-1, Math.min(1, (u[0] * w[0] + u[1] * w[1] + u[2] * w[2]) / Math.hypot(...u) / Math.hypot(...w)))) * DEG;
+};
+/** How far (degrees) a line from left to right is turned to the left, and how far the trunk leans ahead and to the right. */
+const turned = (r, part) => Math.atan2(r[`${part}R`].z - r[`${part}L`].z, r[`${part}R`].x - r[`${part}L`].x) * DEG;
+const ahead = (r) => Math.atan2(r.Neck.z - r.Body.z, r.Neck.y - r.Body.y) * DEG;
+const aside = (r) => Math.atan2(r.Neck.x - r.Body.x, r.Neck.y - r.Body.y) * DEG;
+/** The upper arm out from the body, degrees. */
+const out = (r, s) => Math.asin(((s === 'R' ? 1 : -1) * (r[`LowerArm${s}`].x - r[`UpperArm${s}`].x)) / Math.hypot(...['x', 'y', 'z'].map((k) => r[`LowerArm${s}`][k] - r[`UpperArm${s}`][k]))) * DEG;
+
+/** What a movement lab writes down of someone going straight ahead. */
+function lab(rows) {
+  const pelvis = rows.map((r) => turned(r, 'UpperLeg')), chest = rows.map((r) => turned(r, 'UpperArm'));
+  const arms = rows.map((r) => r.WristL.z - r.WristR.z), legs = rows.map((r) => r.FootL.z - r.FootR.z);
+  const hands = ['L', 'R'].flatMap((s) => rows.map((r) => r[`Wrist${s}`].z - r[`UpperArm${s}`].z)), elbows = ['L', 'R'].flatMap((s) => rows.map((r) => angle(r[`UpperArm${s}`], r[`LowerArm${s}`], r[`Wrist${s}`])));
+  // A foot that bears the body keeps its place: how far its ball goes from where it came down, as long as it is down.
+  let slides = 0;
+  for (const s of ['L', 'R']) {
+    const low = Math.min(...rows.map((r) => r[`Toe${s}`].y));
+    let from = null, n = 0;
+    for (const r of rows) {
+      const t = r[`Toe${s}`];
+      if (t.y > low + 0.012) { from = null; n = 0; continue; }
+      if (++n === 3) from = t; // (it has come to rest)
+      if (from) slides = Math.max(slides, Math.hypot(t.x - from.x, t.z - from.z));
+    }
+  }
+  return {
+    'hips aside': spread(rows.map((r) => r.Body.x)) * 100, 'hips up and down': spread(rows.map((r) => r.Body.y)) * 100,
+    'pelvis turns': spread(pelvis), 'chest turns': spread(chest), 'arms with legs': alike(arms, legs),
+    'hand behind': -Math.min(...hands) * 100, 'hand ahead': Math.max(...hands) * 100, 'elbow bent to': Math.min(...elbows), 'elbow open to': Math.max(...elbows),
+    'elbows out': Math.max(mean(rows.map((r) => out(r, 'L'))), mean(rows.map((r) => out(r, 'R')))), 'trunk ahead': mean(rows.map(ahead)), 'trunk aside': Math.abs(mean(rows.map(aside))), 'foot slides': slides * 100,
+  };
+}
+const said = (o) => Object.entries(o).map(([k, v]) => `${k} ${v.toFixed(1)}`).join(', ');
+const within = (what, got, bounds) => {
+  if (process.env.SAY) console.log(`${what}: ${said(got)}`);
+  for (const [k, [least, most]] of Object.entries(bounds)) assert.ok(got[k] >= least && got[k] <= most, `${what}: ${k} ${got[k].toFixed(1)} is not within ${least} and ${most} (${said(got)})`);
+};
+const WHO = ['a man', 'a woman'];
+const FREE = { 'arms with legs': [-1, -0.7], 'foot slides': [0, 3], 'trunk aside': [0, 3] };
+
+for (const kind of [0, 1]) {
+  test(`${WHO[kind]} walking: the weight goes over from foot to foot, pelvis and chest turn with the steps, the arms hang and swing against the legs`, () => {
+    within('walking', lab(takes(kind, 5, () => [0, WALK]).slice(120)), { ...FREE, 'hips aside': [1, 6], 'pelvis turns': [6, 32], 'chest turns': [6, 30], 'hand behind': [5, 35], 'hand ahead': [15, 45], 'elbow open to': [150, 180], 'elbows out': [0, 25], 'trunk ahead': [-6, 6] });
+  });
+  test(`${WHO[kind]} jogging and at a sprint: the elbows go back past the body, close to it, and the trunk leans a little`, () => {
+    for (const [name, pace] of [['jogging', JOG], ['at a sprint', SPRINT]]) within(name, lab(takes(kind, 5, () => [0, pace]).slice(120)), { ...FREE, 'hips aside': [0.8, 8], 'hips up and down': [4, 15], 'pelvis turns': [6, 32], 'chest turns': [20, 65], 'hand behind': [2, 45], 'hand ahead': [10, 45], 'elbow bent to': [30, 85], 'elbow open to': [70, 160], 'elbows out': [0, 30], 'trunk ahead': [1, 15] });
+  });
+  test(`${WHO[kind]} jogging with a pistol in hand: that elbow stays by the body too`, () => {
+    const rows = takes(kind, 4, () => [0, JOG], { armed: true }).slice(120), right = mean(rows.map((r) => out(r, 'R'))), left = mean(rows.map((r) => out(r, 'L')));
+    assert.ok(Math.abs(right) < 32 && Math.abs(left) < 32, `the elbows ${right.toFixed(0)} and ${left.toFixed(0)} degrees out`);
+  });
+  test(`${WHO[kind]} going crouched, ahead or backwards, doesn't hang over to one side`, () => {
+    for (const pace of [0.63, -0.63]) {
+      const lean = mean(takes(kind, 6, () => [0, pace], { crouch: true }).slice(120).map(aside));
+      assert.ok(Math.abs(lean) < 4, `${pace} m/s: ${lean.toFixed(1)} degrees`);
+    }
+  });
+  test(`${WHO[kind]} setting off leans into it and pushes off, at any frame rate; stopping, a foot goes ahead of the body`, () => {
+    const off = {};
+    for (const hz of [30, 60, 144]) {
+      const rows = takes(kind, 3, (t) => (t < 0.5 ? [0, 0] : [0, JOG]), {}, hz), at = (a, b) => rows.slice(Math.round(a * hz), Math.round(b * hz));
+      const line = (r) => Math.atan2(r.Neck.z - Math.min(r.ToeL.z, r.ToeR.z), r.Neck.y) * DEG; // from the foot that pushes to the neck
+      off[hz] = Math.max(...at(0.5, 0.95).map(ahead));
+      const push = Math.max(...at(0.6, 1).map(line)), then = mean(at(2, 3).map(ahead));
+      if (process.env.SAY) console.log(`setting off at ${hz} Hz: the trunk ${off[hz].toFixed(1)} ahead, the line from the foot ${push.toFixed(1)}; jogging then ${then.toFixed(1)}`);
+      assert.ok(off[hz] > then + 4 && off[hz] < 28, `${hz} Hz: the trunk leans ${off[hz].toFixed(1)} degrees as they set off, ${then.toFixed(1)} going on`);
+      assert.ok(push > 14, `${hz} Hz: from the foot that pushes to the neck ${push.toFixed(1)} degrees`);
+    }
+    assert.ok(Math.abs(off[30] - off[144]) < 4, `${said(off)} degrees`);
+    for (const pace of [JOG, SPRINT]) {
+      const rows = takes(kind, 4, (t) => (t < 2 ? [0, pace] : [0, 0])), after = rows.slice(120);
+      const front = Math.max(...after.slice(0, 40).map((r) => Math.max(r.FootL.z, r.FootR.z) - r.Body.z)) * 100;
+      const still = after.slice(100), moves = Math.max(...PLACES.flatMap((n) => still.slice(1).map((r, i) => Math.hypot(r[n].x - still[i][n].x, r[n].y - still[i][n].y, r[n].z - still[i][n].z) * 60)));
+      if (process.env.SAY) console.log(`stopping from ${pace}: a foot ${front.toFixed(0)} cm ahead of the hips; after 1.7 s the fastest bone ${moves.toFixed(2)} m/s`);
+      assert.ok(front > 25 && front < 70, `from ${pace} m/s: the foot that brakes ${front.toFixed(0)} cm ahead of the hips`);
+      assert.ok(moves < 0.35, `from ${pace} m/s: after 1.7 s something still goes at ${moves.toFixed(2)} m/s`);
+    }
+  });
+  test(`${WHO[kind]} jumping from standing goes down in the knees first, the hands back`, () => {
+    const rows = takes(kind, 1.2, () => [0, 0], (t) => ({ coil: t >= 1 && t < 1.11 })), before = rows[58], down = rows[66];
+    const by = (before.Body.y - down.Body.y) * 100, hands = mean(['L', 'R'].map((s) => before[`Wrist${s}`].z - down[`Wrist${s}`].z)) * 100;
+    if (process.env.SAY) console.log(`before a jump: the hips ${by.toFixed(1)} cm down, the hands ${hands.toFixed(1)} cm back`);
+    assert.ok(by > 6 && by < 25, `the hips ${by.toFixed(1)} cm down`);
+    assert.ok(hands > 4, `the hands ${hands.toFixed(1)} cm back`);
+  });
+}
+
+test('standing, one leg bears the weight and both soles are on the ground; they breathe and look round, and never stand like a statue', () => {
+  for (const kind of [0, 1]) {
+    const rows = takes(kind, 14, () => [0, 0]).slice(60), knee = (r, s) => angle(r[`UpperLeg${s}`], r[`LowerLeg${s}`], r[`Foot${s}`]);
+    const knees = ['L', 'R'].map((s) => mean(rows.map((r) => knee(r, s)))).sort((a, b) => a - b), feet = Math.max(...['L', 'R'].map((s) => spread(rows.map((r) => r[`Foot${s}`].y)))) * 100;
+    const head = Math.hypot(spread(rows.map((r) => r.Head.x)), spread(rows.map((r) => r.Head.z))) * 100;
+    if (process.env.SAY) console.log(`standing: knees ${knees.map((k) => k.toFixed(0))}, the feet go ${feet.toFixed(1)} cm up, the head ${head.toFixed(1)} cm about`);
+    assert.ok(knees[1] > 160 && knees[1] < 178 && knees[0] > 145, `the knees ${knees.map((k) => k.toFixed(0))} degrees`);
+    assert.ok(feet < 2.5, `the feet go ${feet.toFixed(1)} cm up and down`);
+    assert.ok(head > 1, `the head goes about by ${head.toFixed(1)} cm`);
+  }
+});
