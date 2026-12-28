@@ -46,6 +46,8 @@ const HAND_S = 0.45;
 const SWING_S = 1.8;
 /** A drop that begins somewhere at once: filmed from this far round to a side first (rad), and from so near (m). */
 const FIRST = { round: 0.75, dist: 2.7 };
+/** The light on your chest strap: this high over your feet, and this far out before you, past your hands (m). */
+const LAMP = { up: 1.05, out: 1.1 };
 
 const _q = new THREE.Quaternion();
 const _e = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -153,6 +155,12 @@ export class DropView {
   /** Seen from behind now (the figure shows; your eyes' parachute view doesn't). */
   get outside(): boolean {
     return this.mix > 0.45 || this.down < STAYS;
+  }
+
+  /** Where the light on your chest starts, out before you the way `camera` looks: none of you is in its beam (world/torch.ts). */
+  lamp(camera: THREE.Camera): THREE.Vector3 {
+    camera.getWorldDirection(_l).multiplyScalar(LAMP.out).add(this.at).y += LAMP.up;
+    return _l;
   }
 
   private driftYaw = 0;

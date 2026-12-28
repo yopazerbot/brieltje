@@ -2,7 +2,9 @@ import * as THREE from 'three';
 
 /**
  * The torch on your gun: a cone of warm light where you look, on by itself once it is dark and you
- * hold a gun, off again by day. One spot light without a shadow, made with the game and kept in
+ * hold a gun, off again by day. In a drop it sits on your chest strap instead, and finds the ground in the last twenty
+ * metres. Filmed from outside it never lights you: it starts ahead of all of you, not at the camera (it burnt a bright disc
+ * into your own pack: Yoshi's picture of 28 Dec 2026). One spot light without a shadow, made with the game and kept in
  * the scene for good: a light added or taken away later makes every lit shader compile again (a
  * stutter each dusk), so by day it stays where it is with no strength. Not on phones (main.ts makes
  * none there): every lit surface pays a little for it, and a phone has little to spare.
@@ -38,6 +40,8 @@ const FLAME_DECAY = 1;
 const FLAME_WIDE = 1.35;
 /** How much stronger quick shots make the beam, and how far its colour goes to the flame's. */
 const WARMED = [0.2, 0.45];
+/** m: a torch carried by a figure seen from outside starts at least this far before its eyes: its hands and its gun are behind that. */
+const BEFORE = 0.6;
 
 export class Torch {
   readonly light = new THREE.SpotLight('#fff1d6', 0, REACH, BEAM, 0.6, DECAY);
@@ -46,14 +50,24 @@ export class Torch {
   /** How far it is on, 0 to 1 */
   level = 0;
   private ahead = new THREE.Vector3();
+  private eye = new THREE.Vector3();
+  private at = new THREE.Vector3();
+  private held: () => THREE.Vector3 | null;
+  private clear: (a: THREE.Vector3, b: THREE.Vector3) => number;
 
-  constructor(scene: THREE.Scene) {
+  /**
+   * `held`: while you are filmed from outside, where on you it is (the muzzle of your figure's gun, before your chest in a
+   * drop), else null; asked only while it burns. `clear`: how much of the way between two points is free of walls (0 to 1).
+   */
+  constructor(scene: THREE.Scene, held: () => THREE.Vector3 | null = () => null, clear: (a: THREE.Vector3, b: THREE.Vector3) => number = () => 1) {
+    this.held = held;
+    this.clear = clear;
     this.light.castShadow = false;
     scene.add(this.light, this.light.target);
   }
 
   /**
-   * `on` 0..1: how dark it is, with a gun in your hands (0: by day, or unarmed). Follows the eye. `flame` 0..1: a
+   * `on` 0..1: how dark it is, with a gun in your hands (0: by day, or unarmed). Follows the eye (`camera`: yours, or the drop's camera). `flame` 0..1: a
    * shot's flame now, at `muzzle`, `night` 0..1. `warmth` 0..1: how warm quick shots have made the beam.
    */
   update(camera: THREE.Camera, on: number, dt: number, flame = 0, muzzle?: THREE.Vector3, night = 0, warmth = 0): void {
@@ -65,11 +79,17 @@ export class Torch {
     this.light.angle = lit ? FLAME_WIDE : BEAM;
     this.light.decay = lit ? FLAME_DECAY : DECAY;
     if (this.light.intensity === 0) return;
-    camera.getWorldPosition(this.light.position);
+    const { position } = this.light, held = lit ? null : this.held();
+    camera.getWorldPosition(position);
     camera.getWorldDirection(this.ahead);
-    // A little ahead of and under the eye, where the gun is held, so the beam's edge shows on what is close.
-    this.light.position.addScaledVector(this.ahead, 0.25).y -= 0.12;
-    if (lit) this.light.position.copy(muzzle);
+    if (held) {
+      // Out before the figure that carries it; on foot (`camera` in its eyes, not far behind it) not through a wall it stands at.
+      this.eye.copy(position);
+      const before = this.at.copy(held).sub(position).dot(this.ahead);
+      this.at.copy(held).addScaledVector(this.ahead, Math.max(0, BEFORE - before));
+      position.lerp(this.at, before < 2 ? this.clear(this.eye, this.at) : 1);
+    } else position.addScaledVector(this.ahead, 0.25).y -= 0.12; // a little ahead of and under the eye, where the gun is held, so the beam's edge shows on what is close
+    if (lit) position.copy(muzzle);
     this.light.target.position.copy(this.light.position).addScaledVector(this.ahead, 12);
     this.light.target.updateMatrixWorld();
   }

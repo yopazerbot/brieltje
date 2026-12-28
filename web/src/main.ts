@@ -808,7 +808,7 @@ const poles = [...(house.surroundings?.poles ?? [])];
 // The weather and time of day (world/weather.ts): alone the settings' pick, together the admin's; lamps on these poles at night.
 const weather = new Weather(renderer, scene, sun, indoorLight, environmentReady, poles, house.ground);
 // The torch on your gun, on by itself in the dark (world/torch.ts): made now, before any shader is compiled. Not on phones.
-const torch = phone ? null : new Torch(scene);
+const torch = phone ? null : new Torch(scene, () => (dropView.outside ? dropView.lamp(camera) : weapon.shotNear > 0 ? weapon.muzzlePoint() : null), (a, b) => world.clearance(a, b));
 const detailAt: [number, number][] = [[4.45, -3]]; // trees get their full crowns within 160 m of these (and the village's landmarks)
 const detail = (x: number, z: number) => detailAt.some(([cx, cz]) => Math.hypot(x - cx, z - cz) < 160);
 // The houses round the two portals at home are our own models (world/homeStreet.ts): their open-data blocks aren't drawn.
