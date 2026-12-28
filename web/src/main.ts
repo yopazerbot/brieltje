@@ -1432,6 +1432,7 @@ const treadSheen = phone ? null : new TreadSheen(house.ground); // their trail o
 if (treadSheen) scene.add(treadSheen.mesh);
 tread.leavesAt = (x, z) => grassTufts.leavesAt(x, z);
 tread.onLeaves = (x, y, z, vx, vz, n) => rotorWash.dust.kick(x, y, z, vx, vz, n, mood.wet, 0.75);
+rotorWash.dust.torch = torch?.light ?? null;
 const treaders = new Treaders(tread, {
   me: () => (!driving && !riding && horses.mounted < 0 && !bikes.mounted && !helis.aboard && player.chute === null && combat.alive ? player : null),
   people: [(...a) => avatars.treading(...a), (...a) => villagers.treading(...a), (...a) => zombies.treading(...a)],

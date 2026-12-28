@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { phone as PHONE } from '../device';
 import { daylight } from './daylight';
+import { lampColour, lampSpots, REACH as LAMP_REACH, SLOTS } from './lampLight';
 import { reflectionSkips } from './reflections';
 import { particleSheet } from './sprites';
 import { windAt } from './wind';
@@ -18,11 +19,13 @@ import { windAt } from './wind';
  * - The bits: one instanced set of small flat flakes racing outward low and fast, skipping along the ground and
  *   fluttering: chaff, clippings and November's leaves off grass, grit off gravel and earth, drops off the wet, flakes
  *   off snow. Never under about two pixels on screen, so the stream shows from 30 m. Opaque (cut out), so no
- *   order matters. One draw.
+ *   order matters. One draw. A leaf has a leaf's outline, tumbles both ways round and comes to lie flat.
  * - The sheen: on grass, a flat disc on the ground under each machine (two at most) where the pressed blades shine or
  *   show dark by the way they lie, in uneven gusts running outward; it reads from any distance and on Low, where no blades are drawn.
  *
- * Everything takes the day's light (dark at night). Low and phones: half as many sprites and bits, smaller.
+ * Everything takes the day's light (dark at night); the bits also the street lamps' near them (world/lampLight.ts) and
+ * your torch's: the leaves round your feet were black balls in its beam (28 Dec 2026). Low and phones: half as many
+ * sprites and bits, smaller.
  */
 
 /** What the ground under a spot is, for the wash (world/rotorWash.ts). */
@@ -69,34 +72,77 @@ void main() {
 }`;
 
 const BIT_VERT = /* glsl */ `
-attribute vec4 iPos;   // x, y, z, size (m)
+attribute vec4 iPos;   // x, y, z, size (m); under 0: a leaf, that long
 attribute vec4 iColor; // rgb, turn
 uniform float pxScale; // pixels per metre at 1 m
+uniform float light;
+uniform vec4 lampSpots[ ${SLOTS + 2} ]; // world/lampLight.ts
+uniform vec3 lampLit;
+uniform vec3 torchAt;
+uniform vec4 torchTo;  // which way it shines, the cosine of its beam's edge
+uniform vec4 torchLit; // its colour times its strength, the cosine from which it is full
 varying vec3 vColor;
 varying vec2 vUv;
+varying float vLeaf;
+/** The light of the lamps nearest the eye and of your torch on something small at p, that turns every way. */
+vec3 lit(vec3 p) {
+  vec3 sum = vec3(0.0);
+  for (int i = 0; i < ${SLOTS}; i++) {
+    vec4 lamp = lampSpots[i];
+    if (lamp.w <= 0.0) break;
+    vec3 to = lamp.xyz - p;
+    float d2 = dot(to, to), r = d2 * ${(1 / (LAMP_REACH * LAMP_REACH)).toExponential(4)};
+    if (r < 1.0) sum += lampLit * lamp.w * clamp(to.y * inversesqrt(d2) * 2.0 + 0.3, 0.0, 1.0) * (1.0 - r * r) * (1.0 - r * r) / (d2 + 1.0);
+  }
+  if (torchLit.r > 0.0) {
+    vec3 to = p - torchAt;
+    float d = max(length(to), 0.05);
+    sum += torchLit.rgb * smoothstep(torchTo.w, torchLit.w, dot(to / d, torchTo.xyz)) / sqrt(d);
+  }
+  return sum * 0.2; // over pi, and it meets the light at a slant
+}
 void main() {
-  vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
-  vec3 up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
   vec4 mv = viewMatrix * vec4(iPos.xyz, 1.0);
   // Never under about two pixels: a stream of bits still shows from 30 m.
-  float size = max(iPos.w, 2.0 * -mv.z / pxScale);
-  // Fluttering: the flake turns, and its width swings as it tumbles.
-  float c = cos(iColor.a), s = sin(iColor.a);
-  vec2 k = vec2(position.x * (0.35 + 0.65 * abs(c)), position.y);
-  k = vec2(c * k.x - s * k.y, s * k.x + c * k.y) * size;
-  vec3 world = iPos.xyz + right * k.x + up * k.y;
+  float size = max(abs(iPos.w), 2.0 * -mv.z / pxScale);
+  float c = cos(iColor.a), s = sin(iColor.a), shine;
+  vec3 world = iPos.xyz;
+  vLeaf = iPos.w < 0.0 ? 1.0 : 0.0;
+  if (vLeaf > 0.5) {
+    // Tumbling both ways round while it turns; at every half turn it lies level, and so it comes to rest.
+    float b = iColor.a * 0.43 + iPos.w * 60.0;
+    vec3 along = normalize(vec3(cos(b), 0.9 * s, sin(b)));
+    vec3 across = normalize(cross(along, vec3(-1.4 * s * sin(b), 1.0, 1.4 * s * cos(b))));
+    world += (along * position.y + across * position.x) * size;
+    shine = 0.8 + 0.35 * abs(cross(across, along).y);
+  } else {
+    vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
+    vec3 up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
+    // Fluttering: the flake turns, and its width swings as it tumbles.
+    vec2 k = vec2(position.x * (0.35 + 0.65 * abs(c)), position.y);
+    k = vec2(c * k.x - s * k.y, s * k.x + c * k.y) * size;
+    world += right * k.x + up * k.y;
+    shine = 0.75 + 0.35 * abs(s); // catching the light as it turns
+  }
   gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
   vUv = position.xy * 2.0;
-  vColor = iColor.rgb * (0.75 + 0.35 * abs(s)); // catching the light as it turns
+  vColor = iColor.rgb * shine * (light + lit(iPos.xyz));
 }`;
 
 const BIT_FRAG = /* glsl */ `
-uniform float light;
 varying vec3 vColor;
 varying vec2 vUv;
+varying float vLeaf;
 void main() {
-  if (dot(vUv, vUv) > 1.0) discard;
-  gl_FragColor = vec4(vColor * light, 1.0);
+  float shade = 1.0;
+  if (vLeaf > 0.5) {
+    // An oval with a point and a short stalk; its halves folded up along a paler midrib.
+    float x = abs(vUv.x), y = vUv.y;
+    float wide = 0.56 * pow(max(0.0, 1.0 - y * y * 1.12), 0.75) * (1.0 - 0.14 * y);
+    if (x > max(wide, y < 0.0 ? 0.045 : 0.0)) discard;
+    shade = mix(1.3, vUv.x < 0.0 ? 0.82 : 1.04, smoothstep(0.03, 0.1, x));
+  } else if (dot(vUv, vUv) > 1.0) discard;
+  gl_FragColor = vec4(vColor * shade, 1.0);
 }`;
 
 const SHEEN_VERT = /* glsl */ `
@@ -175,6 +221,7 @@ interface Sprite {
 interface Bit {
   x: number; y: number; z: number; vx: number; vy: number; vz: number;
   age: number; life: number; size: number; ground: number; rot: number; spin: number; gravity: number; drag: number; r: number; g: number; b: number;
+  leaf?: boolean;
 }
 
 /** One emission: from under a machine at (x, z), the ground there `ground` (y) of kind `kind`. */
@@ -209,6 +256,9 @@ export class WashDust {
   private sGeo = new THREE.InstancedBufferGeometry();
   private bGeo = new THREE.InstancedBufferGeometry();
   private light = { value: 1 };
+  /** Your torch, if there is one (world/torch.ts): it lights the bits in its beam */
+  torch: THREE.SpotLight | null = null;
+  private beam = { torchAt: { value: new THREE.Vector3() }, torchTo: { value: new THREE.Vector4() }, torchLit: { value: new THREE.Vector4() } };
   private pxScale = { value: 500 };
   private sheens: { mesh: THREE.Mesh; u: { time: { value: number }; strength: { value: number }; light: { value: number }; color: { value: THREE.Color }; shade: { value: THREE.Color } } }[] = [];
   private order: number[] = [];
@@ -238,7 +288,7 @@ export class WashDust {
       this.sGeo,
       new THREE.ShaderMaterial({ uniforms: { map: { value: particleSheet() }, light: this.light }, vertexShader: SPRITE_VERT, fragmentShader: SPRITE_FRAG, transparent: true, depthWrite: false }),
     );
-    this.bitMesh = new THREE.Mesh(this.bGeo, new THREE.ShaderMaterial({ uniforms: { light: this.light, pxScale: this.pxScale }, vertexShader: BIT_VERT, fragmentShader: BIT_FRAG, side: THREE.DoubleSide }));
+    this.bitMesh = new THREE.Mesh(this.bGeo, new THREE.ShaderMaterial({ uniforms: { light: this.light, pxScale: this.pxScale, lampSpots, lampLit: { value: lampColour }, ...this.beam }, vertexShader: BIT_VERT, fragmentShader: BIT_FRAG, side: THREE.DoubleSide }));
     this.bitMesh.onBeforeRender = (renderer, _s, camera) => {
       renderer.getDrawingBufferSize(this.size);
       this.pxScale.value = this.size.y / (2 * Math.tan((((camera as THREE.PerspectiveCamera).fov ?? 60) * Math.PI) / 360));
@@ -347,15 +397,16 @@ export class WashDust {
       let size = 0.06;
       let gravity = 7;
       let drag = 0.7;
+      let leaf = false;
       if (wet) [list, size, gravity, drag] = [C.drops, 0.035, 9, 0.5];
       else if (g.kind === 'snow') [list, size, gravity, drag] = [C.flakes, 0.05, 2.5, 1.6];
       else if (g.kind === 'grass') {
-        const leaf = o.autumn && Math.random() < 0.35;
+        leaf = o.autumn && Math.random() < 0.35;
         [list, size, gravity, drag] = leaf ? [C.leaves, 0.1, 3, 1.4] : Math.random() < 0.8 ? [C.chaff, 0.06, 4, 1.1] : [C.clippings, 0.05, 4, 1.1];
       } else if (g.kind === 'earth') [list, size] = [C.earth, 0.04];
       else if (g.kind === 'bare') continue;
       else {
-        const leaf = o.autumn && Math.random() < 0.2;
+        leaf = o.autumn && Math.random() < 0.2;
         [list, size, gravity, drag] = leaf ? [C.leaves, 0.1, 3, 1.4] : [C.grit, 0.035, 9, 0.5];
       }
       const c = pick(list);
@@ -364,7 +415,7 @@ export class WashDust {
         x, y: g.y + 0.05 + Math.random() * 0.25, z,
         vx: Math.cos(a) * speed, vy: 0.6 + Math.random() * 2.2, vz: Math.sin(a) * speed,
         age: 0, life: 1.1 + Math.random() * 1.3, size: size * (0.7 + Math.random() * 0.6), ground: g.y, rot: Math.random() * 6.283,
-        spin: (Math.random() - 0.5) * 30, gravity, drag, r: c.r, g: c.g, b: c.b,
+        spin: (Math.random() - 0.5) * 30, gravity, drag, r: c.r, g: c.g, b: c.b, leaf,
       });
     }
   }
@@ -381,8 +432,8 @@ export class WashDust {
       this.bit({
         x: x + (Math.random() - 0.5) * 0.35, y: y + 0.04, z: z + (Math.random() - 0.5) * 0.35,
         vx: vx * along + Math.cos(a) * s, vy: (0.7 + Math.random() * 1.3 + Math.min(1.5, pace * 0.12)) * (1 - 0.5 * wet), vz: vz * along + Math.sin(a) * s,
-        age: 0, life: 1.1 + Math.random() * 1.3, size: 0.055 + Math.random() * 0.05, ground: y, rot: Math.random() * 6.283,
-        spin: (Math.random() - 0.5) * 16, gravity: 3.4, drag: 1.7, r: c.r * shade, g: c.g * shade, b: c.b * shade,
+        age: 0, life: 1.6 + Math.random() * 1.6, size: 0.07 + Math.random() * 0.05, ground: y, rot: Math.random() * 6.283,
+        spin: (Math.random() < 0.5 ? -1 : 1) * (4 + Math.random() * 7), gravity: 3.4, drag: 1.9, r: c.r * shade, g: c.g * shade, b: c.b * shade, leaf: true,
       });
     }
   }
@@ -406,6 +457,13 @@ export class WashDust {
     const d = Math.min(0.05, Math.max(0, dt));
     const light = daylight();
     this.light.value = light;
+    const t = this.torch, { torchAt, torchTo, torchLit } = this.beam;
+    if (t && t.intensity > 0) {
+      torchAt.value.copy(t.position);
+      this.v.copy(t.target.position).sub(t.position).normalize();
+      torchTo.value.set(this.v.x, this.v.y, this.v.z, Math.cos(t.angle));
+      torchLit.value.set(t.color.r * t.intensity, t.color.g * t.intensity, t.color.b * t.intensity, Math.cos(t.angle * (1 - t.penumbra)));
+    } else torchLit.value.set(0, 0, 0, 1);
     for (const s of this.sheens) {
       s.u.time.value = time;
       s.u.light.value = light;
@@ -454,7 +512,16 @@ export class WashDust {
         b.vx *= 0.8;
         b.vz *= 0.8;
       }
-      b.rot += b.spin * d;
+      if (b.leaf) {
+        // On its way down it slides to and fro; on the ground it turns no further than till it lies flat.
+        const down = b.y <= b.ground + 0.02;
+        if (down) b.rot += (Math.round(b.rot / Math.PI) * Math.PI - b.rot) * (1 - Math.exp(-14 * d));
+        else {
+          b.rot += b.spin * d;
+          b.x += Math.cos(b.rot * 0.7) * 0.45 * d;
+          b.z += Math.sin(b.rot * 0.7) * 0.45 * d;
+        }
+      } else b.rot += b.spin * d;
     }
     // Back to front, so the soft cloud never pops.
     const n = sp.length;
@@ -481,7 +548,7 @@ export class WashDust {
     const BC = this.bAttr.color.array as Float32Array;
     for (let j = 0; j < bt.length; j++) {
       const b = bt[j];
-      BP.set([b.x, b.y, b.z, b.size * Math.min(1, (b.life - b.age) * 4)], j * 4); // gone small, not at once
+      BP.set([b.x, b.y, b.z, (b.leaf ? -1 : 1) * b.size * Math.min(1, (b.life - b.age) * 4)], j * 4); // gone small, not at once
       BC.set([b.r, b.g, b.b, b.rot], j * 4);
     }
     for (const [a, count] of [[this.sAttr.pos, n], [this.sAttr.color, n], [this.sAttr.misc, n], [this.bAttr.pos, bt.length], [this.bAttr.color, bt.length]] as const) {
