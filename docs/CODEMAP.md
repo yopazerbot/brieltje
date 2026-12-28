@@ -442,6 +442,8 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/world/bikeBoard.ts`: Getting on a bike and off it (Yoshi: "proper leg movement at all speeds and all movements").
 - `web/src/world/bikeLamp.test.mjs`: The lamp of the bike you ride (bikeLamp.ts): on at night only, on your bike only, and its place among the cars' lights given back.
 - `web/src/world/bikeLamp.ts`: The lights of the bike you ride at night: its lamp's light on the ground ahead, the glow of the lamp and of the red one under the rack.
+- `web/src/world/bikeRide.test.mjs`: How a bike rides (world/bike.ts, bikeRider.ts), without a page: the sprint on Shift, on the flat, on a hill, on soft ground and round the track in the...
+- `web/src/world/bikeRider.ts`: Who rides a bike, and how hard (Yoshi, 28 Dec 2026: "also make shift bike faster").
 - `web/src/world/bikeSound.ts`: A bike's sounds, all made in code (nothing to download), from where the bike is:
 - `web/src/world/bikeStand.test.mjs`: A bike that stands rests on its rider's left foot (world/bikeStand.ts): down as it stops, still while it stands, stepping along when it is walked back, on...
 - `web/src/world/bikeStand.ts`: A ridden bike that stands rests on its rider's left foot (world/bike.ts).

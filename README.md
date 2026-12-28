@@ -129,7 +129,7 @@ It plays best on a laptop or desktop. A graphics preset is picked for your devic
 | | Keyboard and mouse | Controller | Touch |
 |---|---|---|---|
 | Move, look | W A S D (Z Q S D on AZERTY), mouse | Left stick, right stick | Drag on the left, drag on the right |
-| Jump, sprint | Space, Shift | ✕ / A, L3 | On-screen buttons |
+| Jump, sprint (on a bike too) | Space, Shift | ✕ / A, L3 | On-screen buttons |
 | Walk (the move keys jog) | Alt | Stick tilted a little | Stick pushed a little |
 | Look behind in a car or on a bike (held) | C | R3 | |
 | Climb onto a ledge (up to 1.6 m), over a fence or low wall (up to 1.3 m) | Space facing it | ✕ / A facing it | Jump button facing it |

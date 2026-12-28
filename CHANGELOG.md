@@ -4,6 +4,9 @@ What changed in Brieltje, newest first. The game itself is described in the [REA
 
 ## 28 December 2026
 
+- **Sprint on a bike.** Hold Shift: you come out of the saddle and push. A city bike does 40 km/h then, a mountain bike 44. On a controller it is L3, on a phone a button.
+- **Two more portals.** One at the jumping course for horses, one at the track in the woods. That makes thirteen. Type a place's number in the list, from 10 on too.
+- **Horses at the jumping course.** Four of them stand saddled beside the way in: a black one, a palomino, a buckskin and a white one. Left somewhere, they are back in their bay after a while.
 - **A real cabin round you in the car.** Press V in a car: there are dials that move, a map that turns with you, seats, doors and a ceiling, in all five kinds of car. The mirrors show what is behind you. Rain runs over the glass and the wipers take it off. A crash leaves cracks in the glass before you. The mirrors, the drops and the cracks are there from Medium up. Moving the mouse up now looks up in the car as well; it was the wrong way round.
 - **The helicopter from its seats.** The panel lives: speed, height, heading, climb and a map of the village, from the real flight. There are lined walls, stitched seats and windows with frames. Your hands and feet move with the stick, the lever and the pedals. At night the panel lights the cabin. Rain runs down the glass and streams back when you fly fast. From Medium up.
 - **Your own hands on a bike, a quad and a horse.** With V you see the handlebars and your hands on them, the front wheel that steers, or the horse's neck and the reins. Your head stays calmer on rough ground. At night the lamp of your own bike lights the way (from Medium up).

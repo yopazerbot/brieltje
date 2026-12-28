@@ -4,6 +4,8 @@ Last update: 2026-12-28
 
 <!-- The handover: rewrite these four at the end of every session (AGENTS.md, "Working efficiently"). Keep each short. -->
 
+**28 Dec, in the evening (with rows in DECISIONS.md):** a **sprint on the bikes** (`web/src/world/bikeRider.ts`, check: `tools/dev/track_mp.mjs --only sprint`), **two more portals** (jumping course, track in the woods; `web/src/ui/typedNumber.ts` for places from 10 on) and **four horses at the jumping course** (`web/shared/horses.json`, check: `tools/dev/horse2p_mp.mjs --at jumping`). Being worked on: how the figures move on foot, the parachute jump, how the bikes ride.
+
 **28 Dec, towards the evening (with rows in DECISIONS.md):** the **fields** stand up from the ground near you (`web/src/world/fieldGround.ts`, `fieldPlants.ts`, beside `fields.ts`); what the browser needs for the page's own parts is made as the page opens (`web/src/ui/firstPaint.ts`, checked with `tools/dev/late_page.mjs`), and a car's lit screen is ready before you look at it.
 
 **28 Dec, later (with rows in DECISIONS.md):** everything you ride, **through your own eyes**. The cars have an inside of their own (`tools/car_inside.py`, `web/src/world/car{Cockpit,Inside,Screens,Mirrors,Rain}.ts`), the helicopter too (`tools/heli_cabin.py`, `web/src/world/heli{Cockpit,Screens,Readings}.ts`), and on a bike, a quad and a horse you see your own hands (`web/src/world/riderEyes.ts`). After a change there: `node tools/dev/carseat.mjs`, `carpeople_mp.mjs`, `helipeople.mjs`, and `late_shaders.mjs --parts ride`. The church square's signs are drawn in `tools/school.py`.
