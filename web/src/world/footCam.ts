@@ -654,8 +654,10 @@ export class FootCam {
   }
 
   private build(look: string): void {
+    const was = this.body;
     this.drop();
     const body = this.figure();
+    if (was) body.goesOn?.(was);
     // Never in the way of a shot or a look-up: no hit boxes (you are never hit by your own shots).
     for (const hit of body.hits) hit.removeFromParent();
     body.hits.length = 0;

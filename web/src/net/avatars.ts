@@ -847,6 +847,7 @@ export class Avatars {
     // server says so once, and who had gone into a locked home stood outside it again, to be seen and hit.)
     const { body, color: was, root, tag, role, marks, glint, ...theirs } = a;
     Object.assign(b, theirs);
+    b.body.goesOn?.(body);
     b.root.visible = a.root.visible;
     if (b.guest) this.spare(b);
     this.setRole(name, a.role);
