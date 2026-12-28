@@ -27,8 +27,10 @@ export interface Cutout {
   open: THREE.BufferGeometry;
 }
 export interface Fit {
-  /** Drawn from near by (`fine`: stitches, rounded edges), or from afar and on Low */
+  /** As it is drawn from near by (`fine`: stitches, rounded edges), or from afar and on Low; the other one while this isn't cut yet */
   worn(fine: boolean): Cutout;
+  /** Cuts the one or the other, a little at each step. */
+  cut(fine: boolean): Work<void>;
   /** On the left and right shoulder: the rings the risers hang from, and where the risers come over from the pack */
   rings: [Carried, Carried];
   tops: [Carried, Carried];
@@ -45,6 +47,18 @@ const smooth = (a: number, b: number, x: number): number => {
   const u = Math.max(0, Math.min(1, (x - a) / (b - a)));
   return u * u * (3 - 2 * u);
 };
+
+/**
+ * Work in steps of a millisecond or two: a harness takes some fifty from the figure's measures to the last stitch, and when
+ * somebody else is the first of their build to jump out, that must not hold up a picture (world/parachutes.ts sweep).
+ */
+export type Work<T> = Generator<void, T>;
+/** The same all at once: your own, behind the start screen. */
+export function whole<T>(work: Work<T>): T {
+  let step = work.next();
+  while (!step.done) step = work.next();
+  return step.value;
+}
 
 /** The clothes on the trunk and the thighs, as points close together, each with the mesh's own point next to it; and in rows by their height. */
 interface Cloth {
@@ -65,12 +79,13 @@ const TRUNK = /^(Body|Hips|Abdomen|Torso|Chest|Shoulder[LR]|UpperLeg[LR])$/;
 /** An everyday person's trousers, as their mesh marks them (tools/crowd_maps.py); a soldier's are what goes with the thigh's bone. */
 const TROUSERS = 3;
 
-function clothOf(geometry: THREE.BufferGeometry, names: string[]): Cloth {
+function* clothOf(geometry: THREE.BufferGeometry, names: string[]): Work<Cloth> {
   const place = geometry.getAttribute('restAt') ?? geometry.getAttribute('position');
   const si = geometry.getAttribute('skinIndex'), sw = geometry.getAttribute('skinWeight'), index = geometry.index!, what = geometry.getAttribute('cWhat');
   const trunk = names.map((n) => TRUNK.test(n)), thigh = names.map((n) => n.startsWith('UpperLeg'));
   const all = new Float32Array(place.count * 3), on = new Uint8Array(place.count); // on: 1 the harness lies on it, 2 trousers
   for (let i = 0; i < place.count; i++) {
+    if (i % 4096 === 4095) yield;
     let share = 0, leg = 0;
     for (let c = 0; c < 4; c++) {
       const b = si.getComponent(i, c), w = sw.getComponent(i, c);
@@ -82,7 +97,12 @@ function clothOf(geometry: THREE.BufferGeometry, names: string[]): Cloth {
   }
   const at: number[] = [], of: number[] = [], legs: number[] = [];
   const far = (a: number, b: number) => (all[a * 3] - all[b * 3]) ** 2 + (all[a * 3 + 1] - all[b * 3 + 1]) ** 2 + (all[a * 3 + 2] - all[b * 3 + 2]) ** 2;
+  let pause = 3000;
   for (let t = 0; t < index.count; t += 3) {
+    if (t % 12288 === 12285 || of.length > pause) {
+      pause = of.length + 3000;
+      yield;
+    }
     const a = index.getX(t), b = index.getX(t + 1), c = index.getX(t + 2);
     if (!on[a] || !on[b] || !on[c]) continue;
     const size = Math.sqrt(Math.max(far(a, b), far(b, c), far(c, a)));
@@ -96,6 +116,7 @@ function clothOf(geometry: THREE.BufferGeometry, names: string[]): Cloth {
       legs.push(on[nearest] - 1);
     }
   }
+  yield;
   const count = of.length, last = Math.ceil(2 / ROW), rows = new Uint32Array(last + 2), order = new Uint32Array(count);
   const row = (i: number) => Math.max(0, Math.min(last, Math.floor(at[i * 3 + 1] / ROW)));
   for (let i = 0; i < count; i++) rows[row(i) + 1]++;
@@ -256,9 +277,10 @@ function ring(cut: Cut, c: THREE.Vector3, out: THREE.Vector3, up: THREE.Vector3,
 }
 
 /** Takes the figure's measures once, and cuts the harness by them. */
-function tailor(geometry: THREE.BufferGeometry, person: Person): Fit {
+function* tailor(geometry: THREE.BufferGeometry, person: Person): Work<Fit> {
   const names = person.skeleton.bones.map((b) => b.name);
-  const cloth = clothOf(geometry, names);
+  const cloth = yield* clothOf(geometry, names);
+  yield;
   const sh = person.restOf('UpperArmL'), neck = person.restOf('Neck'), hips = person.restOf('Hips'), leg = person.restOf('UpperLegL');
 
   // ---- The back: how far it comes out at each place, across and up.
@@ -277,6 +299,7 @@ function tailor(geometry: THREE.BufferGeometry, person: Person): Fit {
     }
     back[ky * NX + kx] = best;
   }
+  yield;
   /** The pack's side on the back: soft over the shoulder blades and the hollow of the back, never inside the cloth. */
   const board = back.slice();
   for (let pass = 0; pass < 14; pass++) {
@@ -323,7 +346,9 @@ function tailor(geometry: THREE.BufferGeometry, person: Person): Fit {
   const y0 = hips.y + 0.035, y1 = sh.y - 0.15; // the strap round the side to the pack, and the one over the chest
   const PAD_FROM = 34, PAD_TO = 126;
   const padded = (a: number) => 0.0055 + 0.0085 * Math.max(0, Math.sin(Math.PI * smooth(28, 74, a) * 0.5)) * (1 - 0.6 * smooth(96, 124, a));
-  const sides = [1, -1].map((s) => {
+  yield;
+  const sides: { s: number; waist: Station[]; main: Station[]; pad: Station[]; stripe: Station[]; rings: Station[]; top: THREE.Vector3; handle: Station[]; thigh: Station[][] }[] = [];
+  for (const s of [1, -1]) {
     const over = tape(cloth, [at0.y - 0.12, sh.y + 0.2], 62, false, 0.25, (x, y, z, to) => {
       const a = (Math.atan2(y - at0.y, z - at0.z) * 180) / Math.PI, deg = a < -90 ? a + 360 : a;
       to.at = (deg - FROM) / (TO - FROM);
@@ -338,6 +363,7 @@ function tailor(geometry: THREE.BufferGeometry, person: Person): Fit {
       const a = from + ((to - from) * i) / (n - 1);
       return spot(a, off(a));
     }), () => new THREE.Vector3(s * lane * 0.8, at0.y, at0.z));
+    yield;
     // Up the front from the leg strap on, then round over the shoulder.
     const chest = tape(cloth, [HEM - 0.03, UP], 24, false, 0.3, (x, y, z, to) => {
       to.at = (y - HEM + 0.03) / (UP + 0.03 - HEM);
@@ -349,6 +375,7 @@ function tailor(geometry: THREE.BufferGeometry, person: Person): Fit {
       return new THREE.Vector3(s * low(y), y, chest((y - HEM + 0.03) / (UP + 0.03 - HEM)) - 1 + 0.001);
     });
     const main = [...front, ...Array.from({ length: 13 }, (_, i) => spot(4 + (i * 58) / 12, 0.001))];
+    yield;
     // Round the thigh, higher at the hip than between the legs.
     const c = new THREE.Vector3(s * leg.x, leg.y - 0.062, leg.z - 0.005);
     const ex = new THREE.Vector3(s * 0.84, 0.54, 0).normalize(), ez = new THREE.Vector3(-s * 0.03, 0.16, 1).normalize(), en = new THREE.Vector3().crossVectors(ez, ex).normalize();
@@ -368,6 +395,7 @@ function tailor(geometry: THREE.BufferGeometry, person: Person): Fit {
       const a = (i / 30) * Math.PI * 2, on = loop(i / 30), r = Math.max(on - 0.006, Math.min(on, hangs[Math.floor((i / 30) * HANGS)] - 0.016)) + off;
       return c.clone().addScaledVector(ex, Math.cos(a) * r).addScaledVector(ez, Math.sin(a) * r);
     }), () => c, true);
+    yield;
     // Round the side from the front strap to the bottom of the pack.
     const side = tape(cloth, [y0 - 0.02, y0 + 0.02], 40, false, 0.5, (x, _y, z, to) => {
       to.at = Math.atan2(x * s, z) / Math.PI;
@@ -379,12 +407,13 @@ function tailor(geometry: THREE.BufferGeometry, person: Person): Fit {
       const u = 0.24 + (0.62 * i) / 15, a = u * Math.PI, r = side(u) + 0.001;
       return new THREE.Vector3(s * Math.sin(a) * r, y0 + 0.015 * smooth(0.3, 0.86, u), Math.cos(a) * r);
     }), () => axis);
-    return {
+    sides.push({
       s, waist, main: outOf(main, (i) => new THREE.Vector3(s * lane * 0.8, Math.min(at0.y, main[i].y), at0.z)),
       pad: run(PAD_FROM, PAD_TO, 20, () => 0.002), stripe: run(58, PAD_TO, 14, (a) => 0.003 + padded(a) * 1.06), rings: run(33, 50, 3, () => 0.011), top: spot(96, 0.02),
       handle: outOf(front.slice(9, 12).map((p) => p.clone().setZ(p.z + 0.006)), (i) => new THREE.Vector3(s * lane * 0.8, front[9 + i].y, 0)), thigh: [thigh(0.001), thigh(0.0085)],
-    };
-  });
+    });
+    yield;
+  }
   const bust = tape(cloth, [y1 - 0.016, y1 + 0.016], 24, false, 1, (x, _y, z, to) => {
     to.at = x / 0.3 + 0.5;
     to.out = z + 1;
@@ -394,9 +423,10 @@ function tailor(geometry: THREE.BufferGeometry, person: Person): Fit {
     const x = (lane + 0.012) * (i / 6 - 1);
     return new THREE.Vector3(x, y1, bust(x / 0.3 + 0.5) - 1 + 0.006);
   }), (i) => new THREE.Vector3((lane + 0.012) * (i / 6 - 1) * 0.6, y1, 0));
-  const carry = carriers(cloth, names, { top: TOP, low: LOW });
+  yield;
+  const carry = yield* carriers(cloth, names, { top: TOP, low: LOW });
 
-  const cutout = (fine: boolean): Cutout => {
+  const cutout = function* (fine: boolean): Work<Cutout> {
   const cut = new Cut(fine);
   const P = new THREE.Vector3(), Q = new THREE.Vector3();
   const US = fine ? [-1, -0.985, -0.94, -0.86, -0.74, -0.55, -0.3, 0, 0.3, 0.55, 0.74, 0.86, 0.94, 0.985, 1] : [-1, -0.94, -0.74, 0, 0.74, 0.94, 1];
@@ -417,6 +447,7 @@ function tailor(geometry: THREE.BufferGeometry, person: Person): Fit {
     }));
   }
   cut.sheet(rows);
+  yield;
   // The ends, rounded off onto the back.
   for (const [row, v, flip] of [[rows[0], 0, true], [rows[rows.length - 1], 1, false]] as const) {
     const under = row.map((_, k) => {
@@ -443,10 +474,12 @@ function tailor(geometry: THREE.BufferGeometry, person: Person): Fit {
     }
     cut.sheet(all, group);
   };
+  yield;
   // The reserve: its top flap in the player's colour, the pin's cover on it, the side panels.
   if (fine) flap(-0.9, 0.9, 0.05, 0.395, 0.0045, PANEL);
   flap(-0.56, 0.56, 0.03, 0.385, 0.009, null, 0.34);
   if (fine) flap(-0.23, 0.23, 0.17, 0.405, 0.0135, CORDURA, 0.2);
+  yield;
   // The main one: two flaps from the sides, one over them, a stripe in the player's colour down each side.
   if (fine) flap(-0.9, 0.9, 0.51, 0.95, 0.0045, PANEL, 0, false);
   flap(-0.86, -0.64, 0.525, 0.94, 0.0085, null, 0, false);
@@ -454,6 +487,7 @@ function tailor(geometry: THREE.BufferGeometry, person: Person): Fit {
   if (fine) flap(-0.4, 0.4, 0.5, 0.76, 0.0115, CORDURA, 0.45, false);
 
   for (const { s, main, pad, stripe, rings, handle, thigh, waist } of sides) {
+    yield;
     // The main strap, and the pad over the shoulder on top of it.
     strap(cut, main, () => 0.044 * wide, () => 0.0045, WEB);
     strap(cut, pad, (u) => (0.048 + 0.018 * smooth(0, 0.4, u)) * wide, (u) => padded(PAD_FROM + (PAD_TO - PAD_FROM) * u), PAD, false, GEAR, TAPE);
@@ -478,7 +512,8 @@ function tailor(geometry: THREE.BufferGeometry, person: Person): Fit {
   // The handle at the bottom of the pack on the right.
   const grip = pack(-0.86, 0.9, 0.012, 1, new THREE.Vector3());
   strap(cut, outOf([0, 1, 2, 3].map((k) => new THREE.Vector3(grip.x - 0.012 + 0.003 * Math.sin(k), grip.y + 0.034 - 0.02 * k, grip.z)), () => new THREE.Vector3(0, grip.y, 0)), () => 0.022, () => 0.016, RED, false, GEAR, '');
-  return sew(cut, carry);
+  yield;
+  return yield* sew(cut, carry);
   };
 
   const made: [Cutout | null, Cutout | null] = [null, null];
@@ -486,7 +521,13 @@ function tailor(geometry: THREE.BufferGeometry, person: Person): Fit {
   const carried = (at: THREE.Vector3, [b, w]: Weights): Carried => ({ at, bones: b.map((k) => names[k]), shares: w });
   const on = (at: THREE.Vector3) => carried(at, carry.cloth(at.x, at.y, at.z));
   return {
-    worn: (fine) => (made[fine ? 1 : 0] ??= cutout(fine)),
+    worn: (fine) => made[fine ? 1 : 0] ?? made[fine ? 0 : 1] ?? (made[fine ? 1 : 0] = whole(cutout(fine))),
+    *cut(fine) {
+      const k = fine ? 1 : 0;
+      if (made[k]) return;
+      const done = yield* cutout(fine);
+      made[k] ??= done;
+    },
     rings: sides.map(({ rings: [, r] }) => on(r.at.clone().addScaledVector(r.out, 0.004))) as [Carried, Carried],
     tops: sides.map(({ top }) => on(top)) as [Carried, Carried],
     main: carried(main, carry.back(main.y)),
@@ -496,8 +537,13 @@ function tailor(geometry: THREE.BufferGeometry, person: Person): Fit {
 /** Up to four bones and their shares. */
 type Weights = [number[], number[]];
 
+interface Carry {
+  cloth(x: number, y: number, z: number, legs?: boolean): Weights;
+  back(y: number): Weights;
+}
+
 /** Which bones carry something worn: by the cloth right under it (the trousers only, for a leg's), or as the back goes at its height. */
-function carriers(cloth: Cloth, names: string[], ends: { top: number; low: number }): { cloth(x: number, y: number, z: number, legs?: boolean): Weights; back(y: number): Weights } {
+function* carriers(cloth: Cloth, names: string[], ends: { top: number; low: number }): Work<Carry> {
   const { geometry } = cloth;
   const si = geometry.getAttribute('skinIndex'), sw = geometry.getAttribute('skinWeight');
   const trunk = names.map((n) => TRUNK.test(n)), chest = names.indexOf('Chest');
@@ -528,6 +574,7 @@ function carriers(cloth: Cloth, names: string[], ends: { top: number; low: numbe
       if (Math.abs(x) < 0.07 && z < -0.02) add(i, 1 - Math.abs(y - at) / 0.05);
     });
     spine.push(four());
+    if (k % 6 === 5) yield;
   }
   return {
     cloth(px, py, pz, legs = false) {
@@ -547,10 +594,13 @@ function carriers(cloth: Cloth, names: string[], ends: { top: number; low: numbe
 }
 
 /** The two geometries, their points on the bones that carry them. */
-function sew(cut: Cut, carry: ReturnType<typeof carriers>): Cutout {
+function* sew(cut: Cut, carry: Carry): Work<Cutout> {
   const n = cut.with.length, bones = new Float32Array(n * 4), shares = new Float32Array(n * 4);
   const { knots } = cut, tied: Weights[] = [];
-  for (let k = 0; k < knots.length; k += 4) tied.push(carry.cloth(knots[k], knots[k + 1], knots[k + 2], knots[k + 3] > 0));
+  for (let k = 0; k < knots.length; k += 4) {
+    tied.push(carry.cloth(knots[k], knots[k + 1], knots[k + 2], knots[k + 3] > 0));
+    if (k % 48 === 44) yield;
+  }
   for (let i = 0; i < n; i++) {
     const [b, w] = cut.with[i] < 0 ? carry.back(cut.at[i * 3 + 1]) : tied[cut.with[i]];
     for (let c = 0; c < 4; c++) (bones[i * 4 + c] = b[c]), (shares[i * 4 + c] = w[c]);
@@ -570,17 +620,24 @@ function sew(cut: Cut, carry: ReturnType<typeof carriers>): Cutout {
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 1.9); // any pose, as the figure's
     return g;
   };
-  return { packed: made(cut.at), open: made(cut.bent) };
+  yield;
+  const packed = made(cut.at);
+  yield;
+  return { packed, open: made(cut.bent) };
 }
 
-const fits = new Map<string, Fit>();
-/**
- * The harness for a figure drawn as `mesh`, cut the first time somebody of that build in that kind of clothes wears one (some
- * tens of ms: main.ts has yours cut behind the start screen).
- */
-export function fitted(mesh: THREE.Mesh, person: Person): Fit {
+const fits = new Map<string, { work: Work<Fit>; fit: Fit | null }>();
+/** The harness for a figure drawn as `mesh`, measured the first time somebody of that build in that kind of clothes wears one: in steps. */
+export function* fitting(mesh: THREE.Mesh, person: Person): Work<Fit> {
   const { x, y } = person.restOf('UpperArmL'), who = `${mesh.name} ${x.toFixed(3)} ${y.toFixed(3)}`;
   let f = fits.get(who);
-  if (!f) fits.set(who, (f = tailor(mesh.geometry, person)));
-  return f;
+  if (!f) fits.set(who, (f = { work: tailor(mesh.geometry, person), fit: null }));
+  while (!f.fit) {
+    const step = f.work.next(); // whoever asks takes it a step further: two of the same build share the work
+    if (step.done) f.fit = step.value;
+    else yield;
+  }
+  return f.fit;
 }
+/** The same at once. */
+export const fitted = (mesh: THREE.Mesh, person: Person): Fit => whole(fitting(mesh, person));

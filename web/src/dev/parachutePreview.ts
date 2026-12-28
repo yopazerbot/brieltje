@@ -306,7 +306,7 @@ export interface Film {
 /** Strips of a drop on an even clock, one for each view: each picture with its moment on it (a JPEG as a data URL). */
 function film(f: Film): Record<string, string> {
   filming = true;
-  parachutes.pace = 0; // it runs faster than the clock
+  Object.assign(parachutes, { pace: 0, sew: Infinity }); // it runs faster than the clock
   for (const j of jumpers) j.leave();
   jumpers = [];
   const { fps = 10, from = 0, views = ['drop', 'side'], cell: [w, h] = [260, 260], cols = 10, near = 0.42, far = 4.4 } = f, dt = 1 / 60;

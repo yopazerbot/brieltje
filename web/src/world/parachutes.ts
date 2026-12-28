@@ -6,7 +6,7 @@ import { DROP } from '../../shared/parachute.mjs';
 import { Person } from './bodyPose';
 import { daylight } from './daylight';
 import { asFloats } from './drawAhead';
-import { fitted, type Fit } from './harness';
+import { fitting, whole, type Fit, type Work } from './harness';
 import { mood } from './mood';
 import { OPENS, Skydive, unpacked } from './skydive';
 
@@ -119,6 +119,8 @@ interface Flight {
   person: Person | null;
   sky: Skydive;
   worn: Worn | null;
+  /** Its harness is cut as from near by, or that has been asked for */
+  fine: boolean;
   shed: Shed | null;
   /** Round the shoulders it hangs from: the canopy's lean and tip; and the parachute in it, its feet where the figure's are */
   frame: THREE.Group;
@@ -195,9 +197,11 @@ export class Parachutes {
   private glowing = new Set<THREE.MeshStandardMaterial>();
   /** The materials that don't glow (the gear: lines, risers, harness, pack), and how much of them the night takes */
   private gear = new Map<THREE.MeshStandardMaterial, number>();
-  /** Harnesses still to be cut for others, one every `pace` ms (sweep): a whole room can jump at once */
+  /** Harnesses still to be cut for others: a whole room can jump at once. One after the other, `pace` ms between two, a picture gives it `sew` ms or a little more (sweep) */
   pace = 120;
-  private tailor: (() => void)[] = [];
+  sew = 2;
+  private tailor: Work<void>[] = [];
+  private sewing = false;
   private sewn = 0;
 
   /**
@@ -247,6 +251,7 @@ export class Parachutes {
     if (lod !== f.lod) this.showLod(f, lod);
     if (f.worn) {
       const near = !figuresPlain() && far < NEAR, { packed, open } = f.worn.fit.worn(near);
+      if (near && !f.fine) (f.fine = true), this.tailor.push(f.worn.fit.cut(true)); // the stitches once somebody is there to see them
       f.worn.mesh.geometry = f.openT !== null && f.openT > OPENS.empty ? open : packed;
       f.worn.mesh.castShadow = near;
       if (f.phase === 'land' && (f.t > OFF || (own && !own.outside))) this.shrug(f, near);
@@ -329,17 +334,20 @@ export class Parachutes {
   }
 
   /** The harness on the figure, cut to it. */
-  private dress(f: Flight): void {
+  private *dress(f: Flight): Work<void> {
     const { body, person } = f;
-    if (!body || !person) return;
+    const off = () => this.flights.get(f.key) !== f || f.body !== body || !!f.worn || f.phase === 'land'; // gone, or down, before it was their turn
+    if (!body || !person || (!f.own && off())) return;
     let cloth: THREE.SkinnedMesh | null = null;
     body.root.traverse((o) => {
       const mesh = o as THREE.SkinnedMesh;
       if (mesh.name === 'EverydayFigure' ? mesh.visible : mesh.name === 'SwatFigure' && !cloth) cloth = mesh; // what it is drawn in
     });
     if (!cloth) return;
-    const fit = fitted(cloth, person);
-    const mesh = new THREE.SkinnedMesh(fit.worn(f.own && !figuresPlain()).packed, [this.fabric!, this.accent(this.dyed!, f.colour)]);
+    const fit = yield* fitting(cloth, person), fine = f.own && !figuresPlain();
+    yield* fit.cut(fine);
+    if (!f.own && off()) return;
+    const mesh = new THREE.SkinnedMesh(fit.worn(fine).packed, [this.fabric!, this.accent(this.dyed!, f.colour)]);
     mesh.name = 'Harness';
     mesh.bind(person.skeleton, new THREE.Matrix4());
     mesh.boundingSphere = mesh.geometry.boundingSphere!.clone();
@@ -509,9 +517,10 @@ export class Parachutes {
   /** After everyone's `fly`: parachutes stowed, or nobody flew for a second (the player left), are taken away. */
   sweep(): void {
     const now = performance.now();
-    if (this.tailor.length && now - this.sewn >= this.pace) {
-      this.sewn = now;
-      this.tailor.shift()!();
+    if (this.tailor.length && (this.sewing || now - this.sewn >= this.pace)) {
+      do this.sewing = !this.tailor[0].next().done;
+      while (this.sewing && performance.now() - now < this.sew);
+      if (!this.sewing) this.tailor.shift(), (this.sewn = now);
     }
     for (const [key, f] of this.flights) if (f.done || now - f.seen >= 1000) this.remove(key, f);
     if (this.flights.size) {
@@ -627,7 +636,7 @@ export class Parachutes {
       return [n, { bone, p: bone.position.clone(), q: bone.quaternion.clone(), s: bone.scale.clone(), rest: bone.position.clone() }];
     })) as Flight['hung'];
     const f: Flight = {
-      key, own, holder, body, person, colour, sky: new Skydive(), worn: null, shed: null, frame, rig, root: hung.Canopy.bone.parent!, hung, base: new THREE.Vector3(), baseYaw: 0, lies: LAND, falls: Math.random() < 0.5 ? 1 : -1,
+      key, own, holder, body, person, colour, sky: new Skydive(), worn: null, fine: own, shed: null, frame, rig, root: hung.Canopy.bone.parent!, hung, base: new THREE.Vector3(), baseYaw: 0, lies: LAND, falls: Math.random() < 0.5 ? 1 : -1,
       shoulders, mixer, act, lods, lod: -1, phase: 'pack', t: 0, openT,
       at: holder.getWorldPosition(new THREE.Vector3()), vel: new THREE.Vector3(), was: new THREE.Vector3(), yaw: holder.rotation.y, ahead: 0, side: 0, dive: 0, steer: 0,
       p: { glide: 0, flare: 0, land: 0 }, seen: performance.now(), done: false,
@@ -661,8 +670,9 @@ export class Parachutes {
   private restart(f: Flight, openT: number | null): void {
     this.undress(f);
     // Your own at once (behind the start screen, main.ts); another's when it is its turn.
-    if (f.own) this.dress(f);
-    else this.tailor.push(() => this.flights.get(f.key) === f && !f.worn && f.phase !== 'land' && this.dress(f), () => !figuresPlain() && f.worn?.fit.worn(true));
+    f.fine = f.own;
+    if (f.own) whole(this.dress(f));
+    else this.tailor.push(this.dress(f));
     f.mixer.stopAllAction(); // every bone where the model has it
     for (const n of HUNG) this.kept(f.hung[n]);
     f.p = { glide: 0, flare: 0, land: 0 };

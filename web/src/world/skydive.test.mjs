@@ -42,7 +42,7 @@ const THREE = await import('three');
 const { bodyReady, buildSwat, restSkeleton } = await import('../net/swat.ts');
 const { shapeOf } = await import('../net/everyday.ts');
 const { ARM_AT, ANGLES, AT, LIMITS, Person, nameOf } = await import('./bodyPose.ts');
-const { fitted } = await import('./harness.ts');
+const { fitted, fitting, whole } = await import('./harness.ts');
 const { Parachutes } = await import('./parachutes.ts');
 const { Skydive } = await import('./skydive.ts');
 const { DropView } = await import('./dropView.ts');
@@ -329,7 +329,7 @@ test('on a slow page too, and as another player is seen (their keys unknown)', a
   for (const [per, own] of [[12, true], [20, false], [60, false]]) {
     const f = await figure(FIGURES[1]);
     await chutes.load();
-    chutes.pace = 0; // another's harness is cut in its turn (sweep): here at once
+    Object.assign(chutes, { pace: 0, sew: Infinity }); // another's harness is cut in its turn, a little each picture (sweep): here at once
     fly(f, chutes, {
       per, own,
       each(t, s) {
@@ -341,10 +341,28 @@ test('on a slow page too, and as another player is seen (their keys unknown)', a
   }
 });
 
+test("somebody else's harness: cut a little each picture, and the same as one cut at once", async () => {
+  // (28 Dec 2026: the first of a build to jump out held up everybody else's picture for 50 ms.)
+  const f = await figure(FIGURES[0]), at = fitted(f.cloth, f.person), work = fitting(Object.assign(Object.create(f.cloth), { name: 'as new' }), f.person);
+  let step = work.next(), steps = 1;
+  for (; !step.done; step = work.next()) steps++;
+  assert.ok(steps > 20, `measured in ${steps} steps`);
+  const fit = step.value;
+  for (const fine of [false, true]) {
+    whole(at.cut(fine));
+    const parts = [...fit.cut(fine)].length;
+    assert.ok(parts > 12, `cut in ${parts} steps`);
+    for (const k of ['packed', 'open']) for (const a of ['position', 'color', 'skinIndex', 'skinWeight']) assert.deepEqual(fit.worn(fine)[k].attributes[a].array, at.worn(fine)[k].attributes[a].array);
+    if (!fine) assert.equal(fit.worn(true), fit.worn(false), 'from near by the plain one, until the other is cut');
+  }
+  assert.ok(fit.worn(true).packed.index.count > 3 * fit.worn(false).packed.index.count);
+});
+
 test('the harness: close to the back and round the legs in every pose, cut to all four, and not too fine', async () => {
   for (const who of FIGURES) {
     const f = await figure(who), fit = fitted(f.cloth, f.person);
     for (const [fine, most] of [[true, 9000], [false, 1600]]) {
+      whole(fit.cut(fine));
       const { packed, open } = fit.worn(fine), faces = packed.index.count / 3;
       assert.ok(faces > most / 4 && faces < most, `${who[0]}: ${faces} faces`);
       assert.equal(open.index, packed.index);
