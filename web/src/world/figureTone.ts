@@ -34,10 +34,10 @@ const NIGHT = 0.6;
  * By night the light from all round is all there is, and dark clothes throw so little of it back that a figure was a hole in
  * the picture, black on black, most of all your own from behind now that your torch no longer lights your back (28 Dec 2026).
  * Cloth is fuzzy: its fibres stand up into the light and catch it from everywhere, along the edge of a body most of all. So it
- * gets more of that light the darker it is, in its own colour; light clothes hardly any (net/figureLook.ts figCaught). After
+ * gets more of that light the darker it is, most of it as grey; light clothes hardly any (net/figureLook.ts figCaught). After
  * the "fuzziness" in Ghost of Tsushima's cloth (J. Patry, Samurai Shading, SIGGRAPH 2020). In a room the lamps do it.
  */
-const FILL = [11, 7];
+const FILL = [8, 7];
 let dark = 0;
 const caught = (): unknown => figureTone.figFill.value.set(FILL[0], FILL[1]).multiplyScalar(dark * (1 - figureTone.figRoom.value.w / ROOM));
 
