@@ -170,6 +170,8 @@ import { hedgeCardMesh } from './world/hedgeCards';
 import { buildTile, dipMesh, onTreesLeftOut, setTreeDetail, treeKey, treesLeftOut, waterMesh } from './world/surroundings';
 import { neverCards, treesByDate, treesMayPaint, unpaintedOut } from './world/leafCards';
 import { FLOAT, setWaterDetail, waterLevel, wetGround } from './world/water';
+import { poolStep } from './world/poolWater';
+import { poolCuts, poolDips } from './world/poolGround';
 import { buildHorizon } from './world/horizon';
 import { FarTrees, patchFarLand, setArea as setFarArea } from './world/farLand';
 import { patchMeadowLook } from './world/meadowLook';
@@ -261,11 +263,11 @@ import { laid, Roads } from './world/roadFeel';
 import { RoadLife } from './world/roadLife';
 import { looseProps, type Mover } from './world/looseProps';
 import { RotorWash } from './world/rotorWash';
-import { Crash } from './world/crash';
-import { Breakage } from './world/breakage';
 import { Tread } from './world/tread';
 import { TreadSheen } from './world/treadSheen';
 import { Treaders } from './world/treaders';
+import { Crash } from './world/crash';
+import { Breakage } from './world/breakage';
 import { CarWear } from './world/carDamage';
 import { TyreSpray } from './world/tyreSpray';
 import { clearCovers, clearFences, clearOpenGround, cutBlocks, cutOut, fitStreetModel, loadStreetModel } from './world/streetModel';
@@ -718,7 +720,8 @@ const grassMat = grassMaterial(renderer);
 grassMat.polygonOffset = true;
 grassMat.polygonOffsetFactor = 2;
 grassMat.polygonOffsetUnits = 2;
-const groundCuts: GroundCuts = { cells: [...(house.groundCuts?.cells ?? [])], tris: [...(house.groundCuts?.tris ?? [])] };
+const poolHoles = poolCuts(house.surroundings?.prisms ?? [], house.groundCuts?.cells); // under the gardens' swimming pools (world/poolGround.ts)
+const groundCuts: GroundCuts = { cells: [...(house.groundCuts?.cells ?? []), ...poolHoles.cells], tris: [...(house.groundCuts?.tris ?? []), ...poolHoles.tris] };
 const grass = new THREE.Group();
 /** Each piece of the ground: drawn in full near the eye, its coarse version (16 m squares) when all of it is further than GROUND_FAR. */
 const groundMeshes = new Map<string, { near: THREE.Mesh; far: THREE.Mesh; box: THREE.Box3 }>();
@@ -1100,10 +1103,10 @@ function placeShadow(): void {
   if (sunShadow.farDue || (sunShadow.follows ? sunShadow.due : camera.position.distanceTo(center) < 250)) renderer.shadowMap.needsUpdate = true;
 }
 
+const tread = new Tread(); // plants that give way to whoever goes through them (world/tread.ts), wired further down
 const snowPrints = new SnowPrints(scene, camera.position); // prints in the snow (world/snowPrints.ts), wired further down
 /** Samples a pixel for the scene (0: one). On Low the chip's own plain mean of them: no pass over the whole screen there. */
 function setSamples(n: number): void {
-const tread = new Tread(); // plants that give way to whoever goes through them (world/tread.ts), wired further down
   const fine = n > 0 && quality !== 'low';
   if (fine && !samplesPass.enabled) samplesPass.warm(renderer);
   composer.samples = n;
@@ -1122,10 +1125,10 @@ function applyQuality(q: Quality, from: Size | null = null): void {
   snowFine.value = phone || q === 'low' ? 0 : 1; // lying snow's dents and glints
   snowPrints.low = phone || q === 'low';
   blankets.on = !snowPrints.low;
+  tread.on = !snowPrints.low;
   sun.castShadow = preset.shadowMap > 0;
   sun.shadow.radius = preset.shadowSoft; // softer edges on the bigger presets (graphics.ts)
   if (preset.shadowMap && sun.shadow.mapSize.x !== preset.shadowMap) {
-  tread.on = !snowPrints.low;
     sun.shadow.mapSize.set(preset.shadowMap, preset.shadowMap);
     sun.shadow.map?.dispose();
     sun.shadow.map = null; // rebuilt at the new size on the next frame
@@ -1310,7 +1313,7 @@ const trunkBlocks = new TrunkBlocks(world);
 trunkBlocks.add([...(house.surroundings?.trees ?? []), ...(ringPlots?.trees ?? []), FIELD_GARDEN.trunk]);
 const slideSound = new SlideSound();
 const dropSound = new DropSound(); // the wind and the canopy in your own drop
-world.setDips(house.dips ?? []);
+world.setDips([...(house.dips ?? []), ...poolDips(house.surroundings?.prisms ?? [], house.ground)]);
 bankPlants.addBodies(house.dips ?? [], world, house.surroundings?.grass?.lawns);
 // The edge of the game (shared/bounds.json): round the built-up area, or round the two houses while a game in the house runs.
 const edges = loadBounds(BOUNDS);
@@ -2155,7 +2158,7 @@ player.onLand = (speed, fallen, rolled) => {
   if (fallen > FALL.free) fell(fallen, rolled);
   if (rolled) parachutes.stow(''); // one still folding up behind you would go over with you
   const level = waterLevel(player.x, player.z); // a jump into the water (the ground under you is its floor)
-  if (level !== null && (player.ground.mat === 'water' || player.ground.mat === 'swim')) effects.splashes.plunge(player.x, player.z, level, speed);
+  if (level !== null && (player.ground.mat === 'water' || player.ground.mat === 'swim' || player.ground.mat === 'pool_water')) effects.splashes.plunge(player.x, player.z, level, speed);
   weapon.land(speed);
   if (!player.water?.swimming) camWeight.land(speed);
   // A drop you feel in your hands: from 4 m/s (about a metre) a short thump on the controller, heavier the harder.
@@ -3452,10 +3455,10 @@ function explode(at: THREE.Vector3, mine: boolean, w: 'bazooka' | 'grenade' = 'b
   toys?.scare(at);
   alarm(at, 'blast');
   zombies.blast(at, radius, w); // the fallen near it thrown a little outward (only how they fall: the server decides who)
+  tread.blast(at.x, at.y, at.z, radius * 0.7); // the grass laid flat round it, dead leaves blown out
   looseProps.blast(at, radius); // bins and bikes thrown, posts bent (on this page only)
   if (!mine || down()) return; // reconnecting: nothing it breaks or fells is decided here
   spiritFight.blast(at, radius, w === 'grenade' ? GRENADE.damage : ROCKET.damage); // alone only (together the server's blast)
-  tread.blast(at.x, at.y, at.z, radius * 0.7); // the grass laid flat round it, dead leaves blown out
   for (const i of glass.near(at, radius * 0.7)) if (glass.break(i, at, at)) net.send({ t: 'glass', i });
   baubles.blast(at, radius * 0.8); // the Christmas baubles caught in it
   for (const i of cats.near(at, radius)) catHit(i, at, w);
@@ -5359,15 +5362,15 @@ const roundYou = (() => {
     }],
     ['the weather', () => weather.update(dt, camera.position, inside, cabin)], // the rain round the eye (stopping at roofs), the wind, the street lamps
     ['tracks in the snow', () => { if (mood.snowing || mood.snow > 0) snowTracks(groundShade, renderer, feetAtMarket); }], // where wheels and a crowd go, the snow stays off
-    ['prints in the snow', () => snowPrints.update(dt)], // and where feet and wheels went, they left a print
-    ['the church café', () => keetLife.update(dt, camera.position, mood.night, !phone && quality !== 'low')], // the church café's two lights, its terrace (world/keet.ts)
-    ['the cafés', () => { for (const c of cafes) c.update(dt, camera.position, mood.night, !phone && quality !== 'low', indoorLight); }], // the three cafés' rooms (world/cafeRooms.ts)
     ['the plants giving way', () => { // under feet, hooves and wheels (world/tread.ts)
       treaders.update(dt, camera.position);
       if (!treadSheen) return;
       treadSheen.follow(camera.position.x, camera.position.z);
       treadSheen.mesh.visible = tread.on && mood.snow < 0.15; // snow keeps its own prints (world/snowPrints.ts)
     }],
+    ['prints in the snow', () => snowPrints.update(dt)], // and where feet and wheels went, they left a print
+    ['the church café', () => keetLife.update(dt, camera.position, mood.night, !phone && quality !== 'low')], // the church café's two lights, its terrace (world/keet.ts)
+    ['the cafés', () => { for (const c of cafes) c.update(dt, camera.position, mood.night, !phone && quality !== 'low', indoorLight); }], // the three cafés' rooms (world/cafeRooms.ts)
     ['the LAN party', () => lan?.update(dt, camera.position, driving || riding || horses.mounted >= 0 ? null : lanEye.set(player.x, player.feet + (toys?.rest.sitting ? 1.2 : 1.6), player.z), mood.night, !phone && quality !== 'low', hallShut())], // the LAN party in the hall (world/lanParty.ts)
     ['the church', () => church?.update(dt, camera, mood.night, !phone && quality !== 'low', indoorLight)], // the church's (world/churchRooms.ts)
     ['the homes', () => insides.update(camera.position, mood.night, !phone && quality !== 'low', indoorLight, camera.getWorldDirection(villagerLook))], // the homes' rooms with their light (world/homeRooms.ts)
@@ -5399,6 +5402,10 @@ const roundYou = (() => {
       effects.particles.budget = quality === 'low' ? 0.5 : quality === 'medium' ? 0.75 : 1; // big smoke puffs are many pixels each
       // Splashes: rings round you afloat, spray from the wheels of a car through a ford (world/splashes.ts).
       effects.splashes.swim(player.x, player.z, player.water, dt);
+      poolStep(dt, mood.night * powerLeft.value, (wade) => { // the gardens' pools (world/poolWater.ts)
+        wade(player, player.x, player.feet, player.z);
+        avatars.treading(camera.position, 40, wade);
+      });
       for (const c of cars) {
         if (!c.ready || Math.hypot(c.x - camera.position.x, c.z - camera.position.z) >= 80) continue;
         effects.splashes.wheels(c.id, c.x, c.z, c.y, c.yaw, c.spec.length / 2, c.spec.width / 2, dt);
@@ -7033,7 +7040,10 @@ async function buildVillage(begun: () => void): Promise<void> {
   // school's play tower (its own ladder, platform, little roof and slide).
   const towerBox = boxAround(playTower.prisms().flatMap((p) => p.p[0]), 1);
   void playing.then(() => villageRoofs(world, models, house.ground, endHouse, [towerBox], () => player)).then(() => hidden!.roofsIn());
-  world.addDips(data.dips);
+  world.addDips([...data.dips, ...poolDips(data.prisms ?? [], house.ground)]);
+  const poolHoles = poolCuts(data.prisms ?? [], data.groundCuts.cells);
+  data.groundCuts.cells.push(...poolHoles.cells);
+  data.groundCuts.tris.push(...poolHoles.tris);
   addDips(data.dips);
   bankPlants.addBodies(data.dips, world, data.grass?.lawns);
   groundCuts.cells.push(...data.groundCuts.cells);
@@ -7408,6 +7418,7 @@ if (import.meta.env.DEV) {
       jumping, // the jumping course for horses (world/jumping.ts)
       hearts, // the hearts to find (src/hearts.ts): hearts.lying their numbers in shared/hearts.json
       snowPrints, // the prints in the snow (world/snowPrints.ts)
+      tread, // plants that give way (world/tread.ts)
       cats,
       car,
       cars,
@@ -7418,7 +7429,6 @@ if (import.meta.env.DEV) {
       jacks, carCrashes,
       streetRide,
       /** What cars break (world/breakage.ts): breakage.nearest('hedge', x, z), breakage.count. */
-      tread, // plants that give way (world/tread.ts)
       breakage,
       /** The people in the helicopters (world/heliPeople.ts): heliPeople.dummy(helis.machines[0], 1, '#d8452f') fills a seat, heliPeople.report(m) the fit. */
       heliPeople,

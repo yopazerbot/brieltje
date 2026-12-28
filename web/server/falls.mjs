@@ -29,8 +29,9 @@ import { allOf, wound } from './hearts.mjs';
 
 /** m under the ground's own height from which feet are in deep water (world/water.ts: you float 1.8 m under a pond's bank; a ditch is 1 m deep) */
 const DEEP = 1.25;
-/** m a landing may be off the top of the block that softened it */
+/** m a landing may be off the top of the block that softened it; in a swimming pool the feet go on down to its floor (world/poolShape.ts: 1.75 m at most) */
 const NEAR = 0.3;
+const POOL = 2;
 /** m/s down: faster than anybody comes down under a parachute they opened themselves (DROP.jumpSink at its opening), and a little */
 const BRAKED = DROP.jumpSink + 1.5;
 /** m/s across: faster than anyone runs, the admin's extremely fast walking, whose way down is no fall */
@@ -100,7 +101,7 @@ export class Falls {
     let share = 1;
     for (const p of (this.soft ??= this.gather()).get(`${Math.floor(x / CELL)},${Math.floor(z / CELL)}`) ?? []) {
       const top = p.y1 + (p.d ? this.env.height(x, z) : 0);
-      if (Math.abs(top - y) < NEAR && p.p.reduce((hit, ring) => (inside(x, z, ring) ? !hit : hit), false)) share = Math.min(share, softness(p.m));
+      if (y < top + NEAR && y > top - (p.m === 'pool_water' ? POOL : NEAR) && p.p.reduce((hit, ring) => (inside(x, z, ring) ? !hit : hit), false)) share = Math.min(share, softness(p.m));
     }
     return share;
   }

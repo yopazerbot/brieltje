@@ -227,6 +227,7 @@ export class World {
       }
       const index = this.solids.length;
       this.solids.push({ y0: p.y0, y1: hopOver(p), lift: !!p.d, rings: p.p, name: p.n, mat: p.m, key: p.k, noFloor: p.n === 'trunk', modelled: stoodFor, minX, maxX, minZ, maxZ });
+      if (p.m === 'pool_water') this.solids[index].off = true; // no plate to walk on: water (world/water.ts addPool)
       if (p.m === 'glass' && Number.isInteger(p.glass)) this.panes.set(p.glass!, index);
       for (let i = cellOf(minX); i <= cellOf(maxX); i++) {
         for (let j = cellOf(minZ); j <= cellOf(maxZ); j++) {

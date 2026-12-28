@@ -164,6 +164,10 @@ test('a hedge and bales of straw take a half, deep water and a swimming pool all
     s.fall('ann', p, 9, q);
     assert.ok(Math.abs(p.hp - hp) <= 1, `${m}: ${p.hp}`);
   }
+  // Down in the pool, where the water is shallow and where you float.
+  const pool = spot((n) => n === 'pool_water');
+  for (const [deep, share] of [[0.1, 0], [0.4, 0], [1.1, 0], [1.8, 0]]) assert.equal(s.game.falls.share({ ...pool, y: pool.y - deep }), share, `${deep} m under its edge`);
+  assert.equal(s.game.falls.share({ ...pool, y: pool.y + 0.5 }), 1, 'over it: no water');
   // Afloat in a pond: 1.8 m under its bank; on the bottom of a ditch 1 m under it.
   for (const [deep, hp] of [[1.8, 100], [1, 34]]) {
     const p = s.player('ann');

@@ -13,7 +13,11 @@ import { streetHeight } from './roadDetail';
 import { brickLook, byteAttribute, frameColour, glazeable, Houses, isBrick, renderable, roofLook, stable } from './facadeLook';
 import { brickSurface } from './brickSurface';
 import { toneClayRoof } from './roofTone';
-import { addWater, waterClock, waterLine, waterMaterial } from './water';
+import { addPool, addWater, waterClock, waterLine, waterMaterial } from './water';
+import { poolKerb } from './poolGround';
+import { poolCopings } from './poolShape';
+import { poolLadder, poolMaterial, poolSurface } from './poolWater';
+import { phone } from '../device';
 import { bankMesh, bankWater } from './banks';
 import { leafy } from './leaves';
 import { treeCrown, treeTrunk } from './vegetation';
@@ -867,11 +871,23 @@ export function buildTile(data: TileData, poles: Pole[], renderer: THREE.WebGLRe
     mat.color.setRGB(0.814, 1.036, 1.447); // the picture's middle colour (0.489, 0.384, 0.275, linear) made its own grey
     return sunOnWalls(snowy(mat));
   });
+  const ladders: THREE.BufferGeometry[] = [];
+  const pools = (data.prisms ?? []).some((p) => p.m === 'pool_water') ? poolCopings(data.prisms ?? []) : null;
   for (const p of data.prisms ?? []) {
     if (p.w) { // round a pasture (world/pastureFence.ts)
       if (p.w === 2) put(gateMaterial, gateGeometry(p, groundAt), 'fence', true, undefined, true);
       else put(strandMaterial(), prismGeometry(p), 'fence', false);
       continue;
+    }
+    if (p.m === 'pool_water') {
+      // A swimming pool (world/poolWater.ts): water you see the floor through and swim in; on a phone its plain plate, as wet.
+      const ring = p.p[0] as [number, number][];
+      const pool = addPool(ring, p.y1);
+      if (pool && !phone) {
+        put(poolMaterial(), poolSurface(pool, ring), 'water', false, COVER_ORDER);
+        ladders.push(paint(poolLadder(pool), new THREE.Color('#aeb4b8')));
+        continue;
+      }
     }
     const { material: mat, tint, tag } = blockMaterial(p.m, renderer);
     // A house wall's base: a plinth following the ground, where the house has one (world/housePlan.ts, world/houseTrim.ts).
@@ -884,6 +900,14 @@ export function buildTile(data: TileData, poles: Pole[], renderer: THREE.WebGLRe
       const wall = base ? g : walls(p.m, houses.keyOf(p), g);
       put(wallMat(mat), faces ? cutWall(wall, faces) : wall, tag);
     } else if (p.m !== 'nb_roof' || p.lm) put(STANDING.has(p.m) ? sunOnWalls(mat) : mat, coloured(mat) ? paint(g, tint) : g, tag, true, GROUND_COVERS.has(p.m) ? COVER_ORDER : undefined);
+    if (pools && p.m === 'stone') {
+      // A pool's coping: the kerb round it, where the lawn stands higher or lower (world/poolGround.ts).
+      const c = pools.find((q) => q.ring === (p.p[0] as [number, number][]));
+      if (c) {
+        const kerb = poolKerb(c.ring, c.top, groundAt), made = g.index ? kerb : kerb.toNonIndexed();
+        put(sunOnWalls(mat), coloured(mat) ? paint(made, tint) : made, tag);
+      }
+    }
     if (p.m === 'nb_roof' && !p.lm) {
       // A flat roof: its house, found from a point inside the lid (the middle of an L-shaped one is outside it) and the
       // walls under it.
@@ -1012,6 +1036,7 @@ export function buildTile(data: TileData, poles: Pole[], renderer: THREE.WebGLRe
     out.push({ material: mat, geometry: geos.length > 1 ? mergeGeometries(geos) : geos[0], tag, shadow, order, small, close });
     if (geos.length > 1) geos.forEach((g) => g.dispose());
   }
+  if (ladders.length) out.push({ material: edgeMat, geometry: ladders.length > 1 ? mergeGeometries(ladders) : ladders[0], tag: 'alu', shadow: true, small: true, close: true });
   // Not those that would stand out of their house, over its walls and roof (world/housePlan.ts `planFloating`).
   const openings = (data.openings ?? []).filter((o) => !index.floating.has(o));
   if (index.made) for (const p of data.prisms ?? []) openings.push(...(index.made.get(p) ?? [])); // with their wall's block, whose hole they fill

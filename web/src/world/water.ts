@@ -3,6 +3,7 @@ import { bankAt, bankOf, type Bank, type BankPoint } from './bankShape';
 import type { Ground } from './collision';
 import type { DipSpec } from './houseData';
 import { mood } from './mood';
+import { inPool, poolOf, standsAt, type Pool } from './poolShape';
 import { terrain } from './terrain';
 import { washWaterOn } from './washShader';
 import { wind } from './wind';
@@ -68,14 +69,51 @@ const SHALLOW = new THREE.Color('#5a5a3c');
 const MUD = new THREE.Color('#4a4030');
 
 let material: THREE.MeshStandardMaterial | null = null;
-const time = { value: 0 };
+export const waterTime = { value: 0 };
 /** The wind as the ponds read it: its turn from WIND (cos, sin) and how rough (waterClock) */
-const windNow = { value: new THREE.Vector3(1, 0, 1) };
+export const waterWind = { value: new THREE.Vector3(1, 0, 1) };
 /** How hard it rains on the water now (0 to 1), 0 on Low */
-const rain = { value: 0 };
+export const waterRain = { value: 0 };
 let detail = true;
 /** The mirror lying on the water (world/wetGround.ts): its height (m), and how much of it shows (0 to 1) */
 export const waterMirror = { value: new THREE.Vector2(-1e4, 0) };
+
+/** Rings of raindrops on water, for a shader that has `waterTime` and `waterRain` (also the pools': world/poolWater.ts). */
+export const RAIN_GLSL = /* glsl */ `vec2 rainHash(vec2 c) {
+          return fract(sin(vec2(dot(c, vec2(127.1, 311.7)), dot(c, vec2(269.5, 183.3)))) * 43758.5453);
+        }
+        // Rain drops on the water: in each half-metre cell one drop at a time, its ring spreading to 15 cm and
+        // dying away; a new drop somewhere else in the cell each time. Fewer cells have one in light rain.
+        void rainRings(vec2 p, float layer, float keep, inout vec2 grad) {
+          vec2 q = p * 2.0 + layer * vec2(0.37, 0.61);
+          vec2 cell = floor(q);
+          float cycle = waterTime * 0.8 + rainHash(cell + layer * 7.3).x * 9.0;
+          float t = fract(cycle);
+          vec2 h = rainHash(cell + floor(cycle) * vec2(1.7, 3.1));
+          vec2 d = q - (cell + 0.3 + 0.4 * h);
+          float r = length(d);
+          float x = r - t * 0.3;
+          float wave = sin(x * 70.0) * exp(-x * x * 900.0) * (1.0 - t) * (1.0 - t);
+          grad += d / max(r, 1e-3) * wave * 1.1 * keep * step(h.y, waterRain * 0.85 + 0.1);
+        }`;
+
+/** The mirror lying on the water, after <lights_fragment_maps>: from `vWater`, `vWaterY`, `vWaterLens` and the waves' slope `waterBend`. */
+export const MIRROR_GLSL = /* glsl */ `#if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )
+        {
+          // What stands round the water, where the mirror lies on this water's level (a ditch falls along its length).
+          float on = waterMirror.y * (1.0 - smoothstep(0.08, 0.3, abs(vWaterY - waterMirror.x)));
+          if (on > 0.0) {
+            vec4 at = mirrorMatrix * vec4(vWater.x, vWaterY, vWater.y, 1.0);
+            // A wave that leans by a turns the ray by 2a: on the picture that is a times the lens, mostly up and down.
+            vec2 ahead = normalize(vWater - cameraPosition.xz + 1e-4);
+            float lean = dot(waterBend, ahead), aside = dot(waterBend, vec2(-ahead.y, ahead.x));
+            vec2 uv = at.xy / at.w + vec2(aside * vWaterLens.x * 0.4, lean * vWaterLens.y);
+            vec2 in2 = smoothstep(vec2(0.0), vec2(0.04), uv) * smoothstep(vec2(0.0), vec2(0.04), 1.0 - uv);
+            vec3 seen = min(textureLod(mirrorPic, clamp(uv, 0.001, 0.999), roughnessFactor * 8.0).rgb, vec3(20000.0));
+            radiance = mix(radiance, seen, on * in2.x * in2.y);
+          }
+        }
+        #endif`;
 
 /** Clear in the shallows (Medium and up): blended over the bank, its reflection added in full. */
 function clearWater(m: THREE.MeshStandardMaterial, on: boolean): void {
@@ -96,9 +134,9 @@ export function waterMaterial(): THREE.MeshStandardMaterial {
   m.name = 'water';
   clearWater(m, detail);
   m.onBeforeCompile = (shader) => {
-    shader.uniforms.waterTime = time;
-    shader.uniforms.waterRain = rain;
-    shader.uniforms.waterWind = windNow;
+    shader.uniforms.waterTime = waterTime;
+    shader.uniforms.waterRain = waterRain;
+    shader.uniforms.waterWind = waterWind;
     shader.uniforms.waterMirror = waterMirror;
     shader.uniforms.mirrorPic = wet.mirror;
     shader.uniforms.mirrorMatrix = wet.mirrorMatrix;
@@ -134,23 +172,7 @@ export function waterMaterial(): THREE.MeshStandardMaterial {
           grad += k * a * cos(dot(k, p) - w * waterTime + phase) * keep;
           fade += keep;
         }
-        vec2 rainHash(vec2 c) {
-          return fract(sin(vec2(dot(c, vec2(127.1, 311.7)), dot(c, vec2(269.5, 183.3)))) * 43758.5453);
-        }
-        // Rain drops on the water: in each half-metre cell one drop at a time, its ring spreading to 15 cm and
-        // dying away; a new drop somewhere else in the cell each time. Fewer cells have one in light rain.
-        void rainRings(vec2 p, float layer, float keep, inout vec2 grad) {
-          vec2 q = p * 2.0 + layer * vec2(0.37, 0.61);
-          vec2 cell = floor(q);
-          float cycle = waterTime * 0.8 + rainHash(cell + layer * 7.3).x * 9.0;
-          float t = fract(cycle);
-          vec2 h = rainHash(cell + floor(cycle) * vec2(1.7, 3.1));
-          vec2 d = q - (cell + 0.3 + 0.4 * h);
-          float r = length(d);
-          float x = r - t * 0.3;
-          float wave = sin(x * 70.0) * exp(-x * x * 900.0) * (1.0 - t) * (1.0 - t);
-          grad += d / max(r, 1e-3) * wave * 1.1 * keep * step(h.y, waterRain * 0.85 + 0.1);
-        }`,
+        ${RAIN_GLSL}`,
       )
       .replace(
         '#include <color_fragment>',
@@ -217,22 +239,7 @@ export function waterMaterial(): THREE.MeshStandardMaterial {
       .replace(
         '#include <lights_fragment_maps>',
         `#include <lights_fragment_maps>
-        #if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )
-        {
-          // What stands round the water, where the mirror lies on this water's level (a ditch falls along its length).
-          float on = waterMirror.y * (1.0 - smoothstep(0.08, 0.3, abs(vWaterY - waterMirror.x)));
-          if (on > 0.0) {
-            vec4 at = mirrorMatrix * vec4(vWater.x, vWaterY, vWater.y, 1.0);
-            // A wave that leans by a turns the ray by 2a: on the picture that is a times the lens, mostly up and down.
-            vec2 ahead = normalize(vWater - cameraPosition.xz + 1e-4);
-            float lean = dot(waterBend, ahead), aside = dot(waterBend, vec2(-ahead.y, ahead.x));
-            vec2 uv = at.xy / at.w + vec2(aside * vWaterLens.x * 0.4, lean * vWaterLens.y);
-            vec2 in2 = smoothstep(vec2(0.0), vec2(0.04), uv) * smoothstep(vec2(0.0), vec2(0.04), 1.0 - uv);
-            vec3 seen = min(textureLod(mirrorPic, clamp(uv, 0.001, 0.999), roughnessFactor * 8.0).rgb, vec3(20000.0));
-            radiance = mix(radiance, seen, on * in2.x * in2.y);
-          }
-        }
-        #endif`,
+${MIRROR_GLSL}`,
       )
       .replace(
         '#include <opaque_fragment>',
@@ -251,11 +258,11 @@ export function waterMaterial(): THREE.MeshStandardMaterial {
 
 /** Keeps the waves moving: call as the water is drawn (a mesh's onBeforeRender). */
 export function waterClock(): void {
-  time.value = performance.now() / 1000;
-  rain.value = detail ? mood.rain : 0;
+  waterTime.value = performance.now() / 1000;
+  waterRain.value = detail ? mood.rain : 0;
   // The wind now (world/wind.ts): its turn from the sunny day's (cos, sin) and how hard, the sun's breeze 1.
   const d = wind.dir.value;
-  windNow.value.set(WIND.x * d.x + WIND.y * d.y, WIND.x * d.y - WIND.y * d.x, Math.min(1.5, 0.3 + 0.7 * wind.speed.value));
+  waterWind.value.set(WIND.x * d.x + WIND.y * d.y, WIND.x * d.y - WIND.y * d.x, Math.min(1.5, 0.3 + 0.7 * wind.speed.value));
 }
 
 /**
@@ -283,6 +290,8 @@ interface Body {
   pond: boolean;
   /** Its banks (world/bankShape.ts): the level and the bed read off them point by point */
   bank?: Bank;
+  /** A garden's swimming pool (world/poolShape.ts) */
+  pool?: Pool;
   minX: number;
   maxX: number;
   minZ: number;
@@ -316,6 +325,18 @@ export function addWater(d: DipSpec, ring: [number, number][], level: number, ba
   const zs = bank ? [bank.minZ, bank.maxZ] : ring.map((v) => v[1]);
   bodies.push({ ring, level, drawn: d.depth - (d.water ?? 0), pond: d.name === 'pond', bank, minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) });
 }
+
+/** A swimming pool to jump into (world/surroundings.ts, as its tile is made): its plate's outline and top. The pool, or null: no rectangle. */
+export function addPool(ring: [number, number][], top: number): Pool | null {
+  const pool = poolOf(ring, top);
+  if (!pool || bodies.some((b) => b.pool && Math.hypot(b.pool.x - pool.x, b.pool.z - pool.z) < 0.1)) return pool;
+  const xs = ring.map((v) => v[0]), zs = ring.map((v) => v[1]);
+  bodies.push({ ring, level: pool.level, drawn: 0, pond: false, pool, minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) });
+  return pool;
+}
+
+/** Whether feet at (x, y, z) are in a swimming pool's water. */
+export const inPoolWater = (x: number, y: number, z: number): boolean => y < (bodyAt(x, z)?.pool?.level ?? -Infinity);
 
 function insideRing(x: number, z: number, r: [number, number][]): boolean {
   let hit = false;
@@ -360,7 +381,7 @@ function bodyAt(x: number, z: number): Body | null {
 }
 
 /** How near (m) a pond and a ditch must be for the mirror to lie on them (a ditch shows little of it further off). */
-const MIRROR_NEAR = { pond: 45, ditch: 14 };
+const MIRROR_NEAR = { pond: 45, ditch: 14, pool: 22 };
 const _p = new THREE.Vector3();
 
 /**
@@ -381,7 +402,7 @@ export function mirrorPlane(eye: THREE.Vector3, view: THREE.Frustum, now: number
     }
   };
   for (const b of bodies) {
-    const near = b.pond ? MIRROR_NEAR.pond : MIRROR_NEAR.ditch;
+    const near = b.pool ? MIRROR_NEAR.pool : b.pond ? MIRROR_NEAR.pond : MIRROR_NEAR.ditch;
     if (eye.x < b.minX - near || eye.x > b.maxX + near || eye.z < b.minZ - near || eye.z > b.maxZ + near) continue;
     if (b.bank) {
       // The middle and both sides of each cross-section.
@@ -405,11 +426,21 @@ export function waterLevel(x: number, z: number): number | null {
 /**
  * Standing at (x, z) on `ground` (world/collision.ts groundAt): in the water, or null when it is dry there (no
  * water, or a bank or footbridge above it). In the water `ground` is changed to what you stand on: a pond's
- * deeper floor, or where you float when it is out of your depth; its `mat` 'water' (wading) or 'swim'.
+ * deeper floor, or where you float when it is out of your depth; its `mat` 'water' (wading; in a pool 'pool_water') or 'swim'.
  */
 export function wetGround(x: number, z: number, ground: Ground): Wet | null {
   const b = bodyAt(x, z);
   const level = here.level;
+  if (b?.pool) {
+    // The land runs on under the water here, just below it (world/poolWater.ts draws the depth): whatever stands higher than
+    // the coping is over it.
+    const at = ground.y < level + 0.15 ? inPool(b.pool, x, z) : null;
+    if (!at) return null;
+    const depth = standsAt(b.pool, ...at), swimming = depth > FLOAT;
+    ground.y = level - Math.min(depth, FLOAT);
+    ground.mat = swimming ? 'swim' : 'pool_water';
+    return { level, depth, swimming };
+  }
   if (!b || ground.y > level - 0.02) return null;
   let depth = level - ground.y;
   if (b.bank) {
