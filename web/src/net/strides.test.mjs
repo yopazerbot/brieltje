@@ -9,7 +9,7 @@ import '../../../tools/dev/pose_compare.mjs'; // the game's modules in node
 
 const THREE = await import('three');
 const { bodyReady, buildSwat } = await import('./swat.ts');
-const { ownStep, stopsIn } = await import('../footMove.ts');
+const { footStep, ownStep, stopsIn } = await import('../footMove.ts');
 assert.ok((await bodyReady(0)) && (await bodyReady(1)), 'the models are in');
 
 const box = new THREE.BoxGeometry(0.1, 0.1, 0.1);
@@ -17,8 +17,8 @@ const PLACES = ['Body', 'Neck', 'Head', ...['L', 'R'].flatMap((s) => ['UpperArm'
 const DEG = 180 / Math.PI;
 const WALK = 1.4, JOG = 2.45, SPRINT = 3.5;
 
-/** A figure on the flat with the keys `keys(t)` (m/s to the right and ahead) for `secs`, seen as from behind: a row of bone places (x right, y up, z ahead; m) per picture. */
-function takes(kind, secs, keys, more = {}, hz = 60) {
+/** A figure on the flat with the keys `keys(t)` (m/s to the right and ahead) for `secs`, seen as from behind (or `another`: a player who plays from their own eyes, seen by you): a row of bone places (x right, y up, z ahead; m) per picture. */
+function takes(kind, secs, keys, more = {}, hz = 60, another = false) {
   const real = Math.random;
   let seed = 5;
   Math.random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
@@ -30,13 +30,13 @@ function takes(kind, secs, keys, more = {}, hz = 60) {
       const [right, ahead] = keys(f / hz), wish = { x: right, z: -ahead }, moves = Math.hypot(right, ahead) > 0;
       const went = Math.hypot(v.x, v.z);
       if (moves) rest = null;
-      else rest ??= { x: holder.position.x + (v.x / went) * stopsIn(went, true), z: holder.position.z + (v.z / went) * stopsIn(went, true) };
-      ownStep(v, wish.x, wish.z, 1 / hz, 1);
+      else rest ??= { x: holder.position.x + (v.x / went) * stopsIn(went, !another), z: holder.position.z + (v.z / went) * stopsIn(went, !another) };
+      (another ? footStep : ownStep)(v, wish.x, wish.z, 1 / hz, 1);
       holder.position.x += v.x / hz;
       holder.position.z += v.z / hz;
       holder.updateMatrixWorld(true);
       const extra = typeof more === 'function' ? more(f / hz) : more;
-      body.animate(1 / hz, { speed: Math.hypot(v.x, v.z), forward: -v.z, side: v.x, armed: false, aim: false, alive: true, crouch: false, flying: false, pitch: 0, weapon: 'pistol', yaw: 0, air: 0, vy: 0, look: { yaw: 0, pitch: 0 }, ground: () => 0, rest, wish, seat: null, far: 3, ...extra });
+      body.animate(1 / hz, { speed: Math.hypot(v.x, v.z), forward: -v.z, side: v.x, armed: false, aim: false, alive: true, crouch: false, flying: false, pitch: 0, weapon: 'pistol', yaw: 0, air: 0, vy: 0, ground: () => 0, seat: null, far: 3, ...(another ? { look: null, rest: rest ?? undefined } : { look: { yaw: 0, pitch: 0 }, rest, wish }), ...extra });
       holder.updateMatrixWorld(true);
       rows.push(Object.fromEntries(bones.map((b, i) => (p.setFromMatrixPosition(b.matrixWorld), [PLACES[i], { x: p.x, y: p.y, z: -p.z }]))));
     }
@@ -64,28 +64,32 @@ const aside = (r) => Math.atan2(r.Neck.x - r.Body.x, r.Neck.y - r.Body.y) * DEG;
 /** The upper arm out from the body, degrees. */
 const out = (r, s) => Math.asin(((s === 'R' ? 1 : -1) * (r[`LowerArm${s}`].x - r[`UpperArm${s}`].x)) / Math.hypot(...['x', 'y', 'z'].map((k) => r[`LowerArm${s}`][k] - r[`UpperArm${s}`][k]))) * DEG;
 
-/** What a movement lab writes down of someone going straight ahead. */
-function lab(rows) {
-  const pelvis = rows.map((r) => turned(r, 'UpperLeg')), chest = rows.map((r) => turned(r, 'UpperArm'));
-  const arms = rows.map((r) => r.WristL.z - r.WristR.z), legs = rows.map((r) => r.FootL.z - r.FootR.z);
-  const hands = ['L', 'R'].flatMap((s) => rows.map((r) => r[`Wrist${s}`].z - r[`UpperArm${s}`].z)), elbows = ['L', 'R'].flatMap((s) => rows.map((r) => angle(r[`UpperArm${s}`], r[`LowerArm${s}`], r[`Wrist${s}`])));
-  // A foot that bears the body keeps its place: how far its ball goes from where it came down, as long as it is down.
-  let slides = 0;
+/** A foot that bears the body keeps its place: how far (m) its ball goes from where it came down, as long as it is down. */
+function slides(rows) {
+  let most = 0;
   for (const s of ['L', 'R']) {
-    const low = Math.min(...rows.map((r) => r[`Toe${s}`].y));
+    const low = rows.map((r) => r[`Toe${s}`].y).sort((a, b) => a - b)[Math.floor(rows.length * 0.02)];
     let from = null, n = 0;
     for (const r of rows) {
       const t = r[`Toe${s}`];
       if (t.y > low + 0.012) { from = null; n = 0; continue; }
       if (++n === 3) from = t; // (it has come to rest)
-      if (from) slides = Math.max(slides, Math.hypot(t.x - from.x, t.z - from.z));
+      if (from) most = Math.max(most, Math.hypot(t.x - from.x, t.z - from.z));
     }
   }
+  return most;
+}
+
+/** What a movement lab writes down of someone going straight ahead. */
+function lab(rows) {
+  const pelvis = rows.map((r) => turned(r, 'UpperLeg')), chest = rows.map((r) => turned(r, 'UpperArm'));
+  const arms = rows.map((r) => r.WristL.z - r.WristR.z), legs = rows.map((r) => r.FootL.z - r.FootR.z);
+  const hands = ['L', 'R'].flatMap((s) => rows.map((r) => r[`Wrist${s}`].z - r[`UpperArm${s}`].z)), elbows = ['L', 'R'].flatMap((s) => rows.map((r) => angle(r[`UpperArm${s}`], r[`LowerArm${s}`], r[`Wrist${s}`])));
   return {
     'hips aside': spread(rows.map((r) => r.Body.x)) * 100, 'hips up and down': spread(rows.map((r) => r.Body.y)) * 100,
     'pelvis turns': spread(pelvis), 'chest turns': spread(chest), 'arms with legs': alike(arms, legs),
     'hand behind': -Math.min(...hands) * 100, 'hand ahead': Math.max(...hands) * 100, 'elbow bent to': Math.min(...elbows), 'elbow open to': Math.max(...elbows),
-    'elbows out': Math.max(mean(rows.map((r) => out(r, 'L'))), mean(rows.map((r) => out(r, 'R')))), 'trunk ahead': mean(rows.map(ahead)), 'trunk aside': Math.abs(mean(rows.map(aside))), 'foot slides': slides * 100,
+    'elbows out': Math.max(mean(rows.map((r) => out(r, 'L'))), mean(rows.map((r) => out(r, 'R')))), 'trunk ahead': mean(rows.map(ahead)), 'trunk aside': Math.abs(mean(rows.map(aside))), 'foot slides': slides(rows) * 100,
   };
 }
 const said = (o) => Object.entries(o).map(([k, v]) => `${k} ${v.toFixed(1)}`).join(', ');
@@ -132,6 +136,22 @@ for (const kind of [0, 1]) {
       if (process.env.SAY) console.log(`stopping from ${pace}: a foot ${front.toFixed(0)} cm ahead of the hips; after 1.7 s the fastest bone ${moves.toFixed(2)} m/s`);
       assert.ok(front > 25 && front < 70, `from ${pace} m/s: the foot that brakes ${front.toFixed(0)} cm ahead of the hips`);
       assert.ok(moves < 0.35, `from ${pace} m/s: after 1.7 s something still goes at ${moves.toFixed(2)} m/s`);
+    }
+  });
+  // (28 Dec 2026: the last foot of a stop scraped along the ground for up to 47 cm, its toes hanging as the stride had them, and
+  // turned on the spot by 28 degrees as it stood; other players' figures, who stop quicker, did it at every other stop.)
+  for (const another of [false, true]) test(`${WHO[kind]}${another ? ' as another player sees them' : ''} coming to a stand sets the feet down where they stay, with a rifle and without`, () => {
+    for (const armed of [false, true]) for (const pace of [WALK, JOG, SPRINT]) {
+      // Going for 1.5 to 2.1 s at a time, so that the key comes up at every moment of the stride.
+      const goes = [1.5, 1.98, 1.78, 1.63, 2.05, 1.87, 1.56], turns = goes.map((g, i) => goes.slice(0, i).reduce((a, b) => a + b + 1.2, 0));
+      const going = (t) => { const i = turns.findLastIndex((at) => t >= at); return t - turns[i] < goes[i]; };
+      const rows = takes(kind, turns.at(-1) + goes.at(-1) + 1.2, (t) => (going(t) ? [0, pace] : [0, 0]), { armed, weapon: 'rifle' }, 60, another);
+      const slid = slides(rows.slice(60)) * 100, neck = Math.max(...rows.slice(61).map((r, i) => Math.hypot(r.Neck.x - rows[i + 60].Neck.x, r.Neck.y - rows[i + 60].Neck.y, r.Neck.z - rows[i + 60].Neck.z) * 60)), bends = Math.max(...rows.slice(60).map((r) => Math.abs(ahead(r))));
+      const what = `${armed ? 'with a rifle ' : ''}from ${pace} m/s`;
+      if (process.env.SAY) console.log(`stopping ${another ? '(another) ' : ''}${what}: a foot on the ground slides ${slid.toFixed(1)} cm; the neck ${neck.toFixed(1)} m/s at most, the trunk ${bends.toFixed(0)} degrees`);
+      assert.ok(slid < 4.5, `${what}: a foot on the ground slides ${slid.toFixed(1)} cm`);
+      assert.ok(neck < pace + 1.5, `${what}: the neck goes ${neck.toFixed(1)} m/s`);
+      assert.ok(bends < 28, `${what}: the trunk leans ${bends.toFixed(0)} degrees`);
     }
   });
   test(`${WHO[kind]} jumping from standing goes down in the knees first, the hands back`, () => {
