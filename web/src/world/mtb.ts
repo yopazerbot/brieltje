@@ -4,7 +4,7 @@ import * as THREE from 'three';
  * The mountain bikes of the track in the woods (Yoshi, 26 Dec 2026: "Make quad/mountainbike nicely and a cool track in the
  * woods"). world/bike.ts rides and draws them as it does the city bikes; here is what is theirs alone:
  *
- * - its numbers (`MTB`): lower geared, stronger brakes, 43 km/h down a hill, bars that turn in sharper where the ground
+ * - its numbers (`MTB`): lower geared, stronger brakes, 49 km/h down a hill, bars that turn in sharper where the ground
  *   banks, steeper slopes than the city bike takes;
  * - its height (`Springs.rise`): it falls as anything falls, so it leaves the ground over a lip when it goes faster than the
  *   ground bends away, and comes down on both wheels. A jump key hops it, and at a lip that takes it higher;
@@ -24,8 +24,8 @@ export interface BikeKind {
   shadows: readonly string[];
   wb: number;
   wheel: number;
-  /** Wheel turns per turn of the cranks */
-  gear: number;
+  /** Wheel turns per turn of the cranks: its lowest gear and its highest (bikeRider.ts gearAt) */
+  gear: readonly [number, number];
   crank: number;
   /** The pedal's top over its spindle */
   sole: number;
@@ -34,6 +34,10 @@ export interface BikeKind {
   max: number;
   accel: number;
   power: number;
+  /** The same at a sprint: nothing past `top` on the flat, a stronger pull and more power (bikeRider.ts) */
+  sprint: { top: number; accel: number; power: number };
+  /** Its rider up on the pedals at one: the hips over the ground and behind the middle (m), the lean over the bars (rad) */
+  stands: { y: number; back: number; lean: number };
   brake: number;
   /** The steepest slope it feels, as rise per metre */
   slope: number;
@@ -50,8 +54,9 @@ export const MTB_PARTS = ['FramePaint', 'Frame', 'SwingPaint', 'Swing', 'Shock',
 
 export const MTB: BikeKind = {
   model: '/models/mtb.glb', parts: MTB_PARTS, painted: ['FramePaint', 'SwingPaint'], shadows: ['FramePaint', 'SwingPaint', 'Steer', 'Lower', 'WheelF', 'WheelR'],
-  wb: 1.2, wheel: 0.372, gear: 1.75, crank: 0.17, sole: 0.012,
-  pedal: 7.8, max: 12, accel: 2.8, power: 520, brake: 6, slope: 0.62, lean: 0.8, parked: 0,
+  wb: 1.2, wheel: 0.372, gear: [1.6, 2.95], crank: 0.17, sole: 0.012,
+  pedal: 7.8, max: 13.5, accel: 2.8, power: 520, brake: 6, slope: 0.62, lean: 0.8, parked: 0,
+  sprint: { top: 12.2, accel: 4.4, power: 1700 }, stands: { y: 1.1, back: 0.22, lean: 1.05 },
   far: 3.7, farther: 0.1, over: 1.55,
 };
 
@@ -144,9 +149,10 @@ export class Springs {
 
   /**
    * One frame of its springs and its rider, as drawn: `y` where the bike is, `ground` under the front and the back wheel,
-   * `pitch` its nose up, `v` m/s, `ridden`, `pedals` (they pedal), `soft` (off the road), `down` how steep it goes (rise per m).
+   * `pitch` its nose up, `v` m/s, `ridden`, `pedals` (they pedal), `soft` (off the road), `down` how steep it goes (rise per m),
+   * `sprint` how far they are up over the bars for one (0..1).
    */
-  feel(dt: number, y: number, ground: readonly [number, number], v: number, ridden: boolean, pedals: boolean, soft: boolean, down: number): void {
+  feel(dt: number, y: number, ground: readonly [number, number], v: number, ridden: boolean, pedals: boolean, soft: boolean, down: number, sprint = 0): void {
     const line = (ground[0] + ground[1]) / 2;
     const flying = y - line > 0.05;
     const vy = Number.isNaN(this.lastY) ? 0 : clamp((y - this.lastY) / dt, -9, 9);
@@ -196,15 +202,18 @@ export class Springs {
     const fast = clamp((Math.abs(v) - 1.5) / 2, 0, 1);
     const stands = !ridden ? 0 : flying ? 1 : fast * (pedals ? (soft ? clamp(0.55 + this.rough + (down > 0.1 ? 0.3 : 0), 0, 1) : clamp(this.rough * 1.5 - 0.3, 0, 1)) : soft ? 1 : clamp(-down * 8 + this.rough, 0, 1));
     this.stand += (stands - this.stand) * (1 - Math.exp(-dt * (stands > this.stand ? 6.5 : 3)));
+    this.stand = Math.max(this.stand, sprint);
     const w = this.stand;
     const tuck = flying ? 1 : 0;
     // Going down: hips back and low, further over the bars so the arms still reach them; up: forward.
     const back = clamp(-down * 0.3, -0.04, 0.12);
     const steep = clamp(-down, 0, 0.45);
     const ease = 1 - Math.exp(-dt * 9);
-    this.hipY += (1.1 + (STANCE.y - 0.09 * tuck - 0.32 * steep - 1.1) * w - this.hipY) * ease;
-    this.hipBack += (0.335 + (STANCE.back + back + 0.07 * tuck - 0.335) * w - this.hipBack) * ease;
-    this.bow += (0.34 + (STANCE.lean + 0.16 * tuck + 0.85 * steep + 0.4 * clamp(down, 0, 0.5) - 0.34) * w - this.bow) * ease;
+    const { stands: race } = MTB, r = sprint * (1 - tuck);
+    const to = (as: number, over: number) => as + (over - as) * r; // at a sprint: over the cranks and the bars
+    this.hipY += (to(1.1 + (STANCE.y - 0.09 * tuck - 0.32 * steep - 1.1) * w, race.y - 0.2 * steep) - this.hipY) * ease;
+    this.hipBack += (to(0.335 + (STANCE.back + back + 0.07 * tuck - 0.335) * w, race.back + back) - this.hipBack) * ease;
+    this.bow += (to(0.34 + (STANCE.lean + 0.16 * tuck + 0.85 * steep + 0.4 * clamp(down, 0, 0.5) - 0.34) * w, race.lean) - this.bow) * ease;
   }
 
   /** The hips' own give on arms and legs (m), only as far as the rider stands. */

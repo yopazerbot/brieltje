@@ -490,16 +490,18 @@ const BIKE_SPEED = BIKES.maxSpeed * 1.3; // m/s on a bike: its top speed (downhi
 const bikeSpeed = (id) => (BIKES.bikes[id]?.maxSpeed ?? BIKES.maxSpeed) * 1.3; // the mountain bikes at the track in the woods go faster
 /**
  * The timed routes the server times itself (server/goals.mjs): the budgets above per way; the most a whole
- * run may average, the honest top and 5 % (running; pedalling flat out on this loop averages 7 m/s, a tenth over the
- * pedalling speed; the car's top speed); the numbers for the floors (server/floors.mjs). The car's route counts for
+ * run may average, the honest top and 5 % (running; a bike at a sprint all the way, which on this loop averages 11.1 m/s;
+ * the car's top speed); the numbers for the floors (server/floors.mjs). The car's route counts for
  * tonight only until its floor is shown to be solid against a page driven as fast as it goes.
  */
 const GOALS = readGoals();
-const MTB = { pedal: 7.8, max: 12, accel: 2.8, power: 520 }; // the mountain bikes (src/world/mtb.ts)
+// The bikes at a sprint (Shift: src/world/bike.ts, bikeRider.ts), the fastest an honest page rides them.
+const BIKE = { pedal: BIKES.sprintSpeed, max: BIKES.maxSpeed, accel: 3.8, power: 1400 };
+const MTB = { pedal: 8.784, max: 13.5, accel: 4.4, power: 1700 }; // the mountain bikes (src/world/mtb.ts), on the track's earth
 const GOAL_PACE = { foot: RUN_SPEED, bike: BIKE_SPEED, car: CAR_SPEED, mtb: MTB.max * 1.3, quad: QUAD_TOP * 1.3 };
 const CAR_TOP = Math.max(...Object.values(CARS.cars).map((c) => c.maxSpeed));
-const GOAL_AVG = { foot: (RUN_SPEED / 1.3) * 1.05, bike: BIKES.pedalSpeed * 1.1 * 1.05, car: CAR_TOP * 1.05, mtb: MTB.max, quad: QUAD_TOP };
-const GOAL_MODELS = { bike: { pedal: BIKES.pedalSpeed, max: BIKES.maxSpeed }, car: { top: CAR_TOP }, mtb: MTB, quad: { top: QUAD_TOP } };
+const GOAL_AVG = { foot: (RUN_SPEED / 1.3) * 1.05, bike: Math.min(BIKES.sprintSpeed * 1.1 * 1.05, BIKES.maxSpeed), car: CAR_TOP * 1.05, mtb: MTB.pedal * 1.3 * 1.05, quad: QUAD_TOP };
+const GOAL_MODELS = { bike: BIKE, car: { top: CAR_TOP }, mtb: MTB, quad: { top: QUAD_TOP } };
 const GOAL_ALL_TIME = ['foot', 'bike', 'mtb'];
 const TRAVEL_MS = 1500; // at most one trip through the portals this often
 const TRAVEL_SLACK = 3; // m: the server's idea of where you are may lag a little behind yours

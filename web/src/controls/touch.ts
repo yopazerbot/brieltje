@@ -35,7 +35,7 @@ const BUTTONS: [Button, Partial<Record<TouchState, PlainKey | '⇄' | '☰'>>][]
   ['use', { walk: 'touch.use', fight: 'touch.use', drive: 'touch.use', car: 'touch.use', bike: 'touch.use', heli: 'touch.use' }],
   ['down', { walk: 'touch.down', fight: 'touch.down', fall: 'touch.dive', heli: 'touch.down' }],
   ['view', { walk: 'touch.view', fight: 'touch.view', heli: 'touch.view' }], // on foot: your eyes or behind you (world/footCam.ts); the helicopter: behind it or from the pilot's seat
-  ['run', { walk: 'touch.run', fight: 'touch.run' }],
+  ['run', { walk: 'touch.run', fight: 'touch.run', bike: 'touch.sprint' }],
   ['menu', { walk: '☰', fight: '☰', drive: '☰', car: '☰', bike: '☰', fall: '☰', canopy: '☰', heli: '☰' }],
 ];
 /** At the wheel the stick's sideways push counts this much more, so a thumb pushed up and aside still turns the wheel all the way. */

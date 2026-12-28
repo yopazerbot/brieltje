@@ -7,6 +7,8 @@
 //
 // With --only ramp the big ramp instead (web/shared/bigRamp.mjs): Bas rides up the boardwalk, over the lip and back to the
 // start while Ann watches; then she walks up on foot, he sees her up there, and she walks off the lip: that costs health.
+// With --only sprint: Bas rides the first 200 m, first at an ordinary pace, then with the sprint key held (Shift). The server
+// takes the speed (on Ann's page he is as fast and never leaps), and she sees him out of the saddle for the sprint only.
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { climbLine, climbTop, LAND_TO, LIP, onRun, PLATFORM, runTop, runWay } from '../../web/shared/bigRamp.mjs';
@@ -52,7 +54,7 @@ async function player(port, name) {
       if (now - __stood > 2500) { window.__back = now + 1500; window.__stood = now + 1500; }
       if (now < window.__back) return { throttle: 0, brake: 1, steer: 0, handbrake: false };
       const p = L[Math.round((s + 1.6 + 0.42 * Math.max(1, k.speed)) * 2) % n], w = Math.atan2(k.x - p[0], k.z - p[1]) - k.yaw;
-      return { throttle: k.speed < __top ? 1 : 0, brake: 0, steer: Math.max(-1, Math.min(1, -2.8 * Math.atan2(Math.sin(w), Math.cos(w)))), handbrake: false };
+      return { throttle: k.speed < __top ? 1 : 0, brake: 0, steer: Math.max(-1, Math.min(1, -2.8 * Math.atan2(Math.sin(w), Math.cos(w)))), handbrake: false, sprint: !!window.__sprint };
     };
     window.__top = 8; window.__end = 125; window.__go = false;
     for (const c of briel.cars) if (c.spec.quad) { const drive = c.drive; c.drive = function (dt, input, others) { return drive.call(this, dt, __keys(this), others); }; }
@@ -91,6 +93,7 @@ try {
   }));
   console.log('  from', JSON.stringify([await read(ann, '[briel.player.x, briel.player.z]'), await read(bas, '[briel.player.x, briel.player.z]')]));
   if (o.only === 'ramp') await ramp(stand);
+  else if (o.only === 'sprint') await sprint(stand);
   else await track(stand);
 } catch (e) {
   ok('the check ran to its end', false, String(e.message).slice(0, 300));
@@ -173,6 +176,45 @@ async function ramp(stand) {
   await ann.sleep(2500);
   const [after, low] = [await ann.evaluate('briel.combat.hp'), await ann.evaluate('briel.player.feet - briel.world.baseGround')];
   ok('stepping off the lip costs her health, not her life', low < 0 && after < before && after > 0, `${before} to ${after}, down at ${low.toFixed(2)} m`);
+  for (const [n, b] of [['Ann', ann], ['Bas', bas]]) { const e = await read(b, 'window.__errs'); ok(`no errors on ${n}'s page`, !e.length, e.slice(0, 3).join(' | ')); }
+}
+
+/** Bas by mountain bike, pedalling and then at a sprint; Ann stands by the start and sees him go by. */
+async function sprint(stand) {
+  const bike = "briel.bikes.byId.get('track1')";
+  const k = await read(bas, `(({ x, z }) => ({ x, z }))(${bike})`);
+  await Promise.all([stand(bas, k.x + 0.8, k.z), stand(ann, -345, -88)]);
+  const t1 = Date.now();
+  while (Date.now() - t1 < 60000 && (await bas.evaluate("briel.bikes.mounted ?? ''")) !== 'track1') {
+    await bas.evaluate("briel.getOnBike('track1')", false);
+    await bas.sleep(2500);
+  }
+  ok('Bas rides a mountain bike', (await bas.evaluate("briel.bikes.mounted ?? ''")) === 'track1');
+  // On both pages, every frame: where along the loop it is, how fast it goes by there (over a quarter of a second), its rider's pose.
+  for (const b of [ann, bas]) await b.evaluate(`(() => { window.__log = []; const past = []; const look = (t) => { const k = ${bike};
+      if (k.rider) { past.push([t, k.x, k.z]); while (past.length > 2 && t - past[1][0] > 250) past.shift(); const [t0, x, z] = past[0], [s, off] = __along(k);
+        if (t - t0 > 150 && off < 3) __log.push([+s.toFixed(1), +(Math.hypot(k.x - x, k.z - z) / ((t - t0) / 1000)).toFixed(2), +k.effort.push.toFixed(2)]); }
+      requestAnimationFrame(look); }; requestAnimationFrame(look); })()`, false);
+  await watch(ann, `(${bike}.rider ? ${bike} : null)`);
+  await bas.evaluate('window.__top = 7; window.__end = 300; window.__sprint = false; window.__go = true', false);
+  await bas.waitFor('window.__s > 95 && window.__s < 150', 60000);
+  await bas.evaluate('window.__top = 99; window.__sprint = true', false);
+  await bas.waitFor('window.__s > 130 && window.__s < 180', 60000);
+  await shot(ann, 's1_ann_sees'); await shot(bas, 's1_bas');
+  await bas.waitFor('window.__s > 255 && window.__s < 320', 60000);
+  await bas.evaluate('window.__sprint = false; window.__end = 262', false);
+  await bas.sleep(4500);
+  const [saw, his] = [await read(ann, '__log'), await read(bas, '__log')];
+  const [top, most] = [(l, from, to) => Math.max(0, ...l.filter(([s]) => s > from && s < to).map((r) => r[1])), (l, from, to) => Math.max(0, ...l.filter(([s]) => s > from && s < to).map((r) => r[2]))];
+  ok('pedalling he goes at an ordinary pace, in the saddle', top(his, 30, 90) < 8.5 && most(his, 30, 90) < 0.05, `${top(his, 30, 90)} m/s`);
+  ok('and so she sees him', most(saw, 30, 90) < 0.05, `${top(saw, 30, 90)} m/s, out of the saddle ${most(saw, 30, 90)}`);
+  ok('with the sprint he is a good deal faster', top(his, 120, 250) > 9.5, `${top(his, 120, 250)} m/s`);
+  ok('the server takes it: as fast on her page', Math.abs(top(saw, 120, 250) - top(his, 120, 250)) < 1.5, `${top(saw, 120, 250)} m/s`);
+  ok('and she sees him out of the saddle', most(saw, 120, 250) > 0.8, `${most(saw, 120, 250)}`);
+  const seen = await read(ann, '__seen');
+  ok('he never leaps', seen.step < 22, `${seen.step.toFixed(1)} m/s at most between two frames`);
+  const at = await Promise.all([ann, bas].map((b) => read(b, `[${bike}.x, ${bike}.z]`)));
+  ok('the bike ends at one place on both pages', Math.hypot(at[0][0] - at[1][0], at[0][1] - at[1][1]) < 0.6, JSON.stringify(at));
   for (const [n, b] of [['Ann', ann], ['Bas', bas]]) { const e = await read(b, 'window.__errs'); ok(`no errors on ${n}'s page`, !e.length, e.slice(0, 3).join(' | ')); }
 }
 

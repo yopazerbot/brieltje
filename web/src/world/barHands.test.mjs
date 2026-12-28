@@ -66,7 +66,7 @@ function rides(k, s, top) {
   const ahead = 1.6 + 0.42 * Math.max(1, k.speed), p = point(on + ahead), q = point(on + ahead + 0.5), w = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, out = p[2] * 0.6;
   const want = Math.atan2(-(p[0] - ((q[1] - p[1]) / w) * out - k.x), -(p[1] + ((q[0] - p[0]) / w) * out - k.z));
   const off = Math.atan2(Math.sin(want - k.yaw), Math.cos(want - k.yaw));
-  return { on, input: { steer: Math.max(-1, Math.min(1, -off * 2.6)), throttle: k.speed < top ? 1 : 0, brake: k.speed > top + 1 ? 0.7 : 0, handbrake: false } };
+  return { on, input: { steer: Math.max(-1, Math.min(1, -off * 2.6)), throttle: k.speed < top ? 1 : 0, brake: k.speed > top + 1 ? 0.7 : 0, handbrake: false, sprint: top > 8 } }; // (a bike gets to 11 at a sprint only)
 }
 const start = (k) => {
   const [x, z] = point(0), [a, b] = point(0.5);
@@ -165,6 +165,44 @@ for (const [id, what] of [['track1', 'mountain bike'], ['bike1', 'city bike']]) 
       const h = Object.assign(new Hands(other.body.root, () => k.grips), { hold });
       h.look(0, k.matrix);
       assert.ok(Math.max(...h.most) <= 1, `leaning ${(lean * k.kind.lean).toFixed(2)}, bars ${steer}, nose ${pitch}, standing ${stand}: ${h.most.map((v) => v.toFixed(1))} cm`);
+    }
+    // And up over the bars at a sprint, the bike swinging under them, wherever the pedals are.
+    const { stands } = k.kind;
+    for (const pitch of [-0.1, 0, 0.12]) for (const steer of [-0.1, 0, 0.1]) for (const rock of [-0.23, 0, 0.23]) for (const crank of [0, 1.6, 3.1, 4.7]) {
+      Object.assign(k, { lean: 0, steer, pitch, crank });
+      Object.assign(k.effort, { up: 1, rock, side: -0.1 * rock, bob: -0.02 });
+      if (k.springs) Object.assign(k.springs, { stand: 1, bow: stands.lean, hipBack: stands.back, hipY: stands.y });
+      bikes.place(k);
+      for (let i = 0; i < 12; i++) other.sits(bikes.seatOf(k));
+      const h = Object.assign(new Hands(other.body.root, () => k.grips), { hold });
+      h.look(0, k.matrix);
+      assert.ok(Math.max(...h.most) <= 1, `a sprint, swung ${rock}, bars ${steer}, nose ${pitch}, cranks ${crank}: ${h.most.map((v) => v.toFixed(1))} cm`);
+    }
+  });
+
+  test(`${what}: pulling away at a sprint, hands on the grips and feet on the pedals`, async (t) => {
+    const { bikes, k, frame, other } = await onBike(id), was = world.groundAt;
+    world.groundAt = () => ({ y: 0, mat: 'road' });
+    try {
+      Object.assign(k, { x: 0, z: 0, y: 0, yaw: 0, speed: 0, fresh: true });
+      for (let i = 0; i < 40; i++) frame();
+      const riders = [['you', bikes.own.root], ['another', other.body.root]].map(([who, root]) => [who, root, new Hands(root, () => k.grips)]);
+      const feet = [0, 0], ball = new THREE.Vector3();
+      for (let i = 0; i < 360; i++) {
+        bikes.ride(DT, { throttle: 1, brake: 0, steer: 0, sprint: true }, []);
+        frame();
+        riders.forEach(([, root, h], r) => {
+          h.look(i, k.matrix);
+          if (i > 30) for (const s of [0, 1]) feet[r] = Math.max(feet[r], root.getObjectByName(s ? 'ToeR' : 'ToeL').getWorldPosition(ball).distanceTo(k.pedals[s]) * 100);
+        });
+      }
+      assert.ok(k.effort.up > 0.99 && k.speed > 10.5, 'at a sprint');
+      riders.forEach(([who, , h], r) => {
+        h.check(t, `${what}, a sprint, ${who}`);
+        assert.ok(feet[r] < 1.8, `${who}: a foot ${feet[r].toFixed(1)} cm off its pedal`); // (1.2: the ball of the foot over the pedal's top)
+      });
+    } finally {
+      world.groundAt = was;
     }
   });
 }

@@ -62,9 +62,10 @@ test('every bike in the data stands on the map with its paint, and the bike spee
     assert.match(k.paint, /^#[0-9a-f]{6}$/);
     for (const v of [k.park.x, k.park.y, k.park.z, k.park.yaw]) assert.ok(Number.isFinite(v), id);
   }
-  // 25 km/h pedalling, at most 36 km/h downhill: much more than running, far less than a car.
+  // 25 km/h pedalling, 40 at a sprint (Shift), at most 45 km/h downhill: much more than running, far less than a car.
   assert.ok(Math.abs(BIKES.pedalSpeed * 3.6 - 25) < 0.1);
-  assert.ok(BIKES.maxSpeed > BIKES.pedalSpeed && BIKES.maxSpeed * 3.6 <= 40);
+  assert.ok(Math.abs(BIKES.sprintSpeed * 3.6 - 40) < 0.1);
+  assert.ok(BIKES.maxSpeed > BIKES.sprintSpeed && BIKES.maxSpeed * 3.6 <= 45);
   assert.ok(BIKE_SPEED > RUN_SPEED * 2 && BIKE_SPEED < 20);
 });
 
@@ -162,7 +163,7 @@ test('each bike has a top speed of its own: a mountain bike\'s is not lent to an
   ask('ben', ben, { t: 'bike', op: 'on', id: 'track1' });
   assert.equal(game.bikes.track1.rider, 'ben');
   const top = BIKES.bikes.track1.maxSpeed * 1.3;
-  assert.ok(top > BIKE_SPEED && top < 17);
+  assert.ok(top > BIKE_SPEED && top < 18); // (17 before the sprint: 49 km/h downhill, and the room for jitter)
   const a = ben.state.z;
   ben.budget = 0;
   const b = move(send, 'ben', ben, 40, 500);

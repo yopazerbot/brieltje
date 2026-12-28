@@ -162,9 +162,10 @@ const ROUNDS = 20;
 for (const [id, by, path, speed, start] of [
   ['foot', 'foot', LAP.slice(1), 3.5, LAP[0]],
   ['bike', 'bike', BIKE_PATH, 6.9, before(BIKE_PATH, 12)],
+  ['bike', 'bike', BIKE_PATH, 11.1, before(BIKE_PATH, 12)], // the sprint key held all the way round
   ['car', 'car', CAR_PATH, 24, before(CAR_PATH, 40)],
 ]) {
-  test(`${id}: ${ROUNDS} honest laps with jitter, hiccups up to 800 ms, their bursts and standing starts all count`, async () => {
+  test(`${id} at ${speed} m/s: ${ROUNDS} honest laps with jitter, hiccups up to 800 ms, their bursts and standing starts all count`, async () => {
     const s = session(by, 'player', start);
     try {
       const floor = s.game.goals.floor[id];
@@ -258,7 +259,7 @@ test('hovering 2.9 m up (no flying flag) passes no wall: the tightest line throu
 });
 
 test('the review\'s edited pages by bike and by car: the tightest line through the houses, at any speed: no time', async () => {
-  for (const [id, speeds] of [['bike', [12.9, 11.25, 10, 6.94]], ['car', [66.4, 60.66, 55.6]]]) {
+  for (const [id, speeds] of [['bike', [16.2, 12.9, 11.25, 10, 6.94]], ['car', [66.4, 60.66, 55.6]]]) {
     const cut = cutLine(ROUTES[id]);
     for (const speed of speeds) {
       const s = session(id, 'player', cut[0]);

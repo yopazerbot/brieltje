@@ -1,6 +1,6 @@
 // Rides the track in the woods (web/shared/trail.mjs) in a fresh browser with a bike or a quad: a driver in the page steers
 // along the loop, frame by frame through the vehicle's own code, at three speeds (a child's, an easy one, as fast as it
-// goes), the bikes' own line and the way back from the big ramp (the ramp itself: ramp_ride.mjs). Says for each: the time round, how far off the middle it came, what it hit, every
+// goes), the bikes' own line and the way back from the big ramp (the ramp itself: ramp_ride.mjs); on a bike flat out also with the sprint key held all the way. Says for each: the time round, how far off the middle it came, what it hit, every
 // flight and landing. Fails when it stands still, leaves the track or hits something.
 //
 //   node tools/dev/trail_ride.mjs --url http://localhost:5480/ --port 15830 [--with bike|quad] [--quality low] [--out dir]
@@ -66,7 +66,7 @@ try {
     console.log(`drawn earth, ${drawn.length} corners over the ground: ${share(0)} mm lowest, ${share(0.05)} to ${share(0.95)} for most, ${share(1)} highest`);
     if (!drawn.length || drawn[0] < -0.06 || drawn[drawn.length - 1] > 0.12) failed = true;
   }
-  const run = (line, from, top) => b.evaluate(`JSON.stringify((() => {
+  const run = (line, from, top, sprint = false) => b.evaluate(`JSON.stringify((() => {
     const k = __put('${line}', ${from}, '${quad ? 'quad1' : 'track1'}');
     ${quad ? 'k.vx = k.vz = k.turn = k.vy = k.pedal = 0; k.air = false; k.fresh = true;' : "if (briel.bikes.mounted !== 'track1') briel.getOnBike('track1');"}
     let vy = 0;
@@ -77,8 +77,8 @@ try {
       const d = __drive('${line}', s, k, v, ${top});
       went += d.s - s; s = ${line === 'loop' ? 'd.s % __t.loop.long' : 'd.s'};
       far = Math.max(far, d.off); if (far === d.off) worst = s;
-      const hit = ${quad ? 'k.drive(dt, { ...d, handbrake: false }, [])' : 'briel.bikes.ride(dt, d, [])'};
-      ${quad ? 'k.update(dt, true);' : ''}
+      const hit = ${quad ? 'k.drive(dt, { ...d, handbrake: false }, [])' : `briel.bikes.ride(dt, { ...d, sprint: ${sprint} }, [])`};
+      ${quad ? 'k.update(dt, true);' : 'briel.bikes.feel(k, dt, true);' /* what is under its wheels */}
       const flies = ${quad ? 'k.air' : 'k.springs.air > 0.05'}; if (${quad ? 'k.air' : 'false'}) vy = k.vy; const landed = ${quad ? '-vy' : 'k.springs.landed'};
       if (flies && !air) { air = t; from = s; }
       if (!flies && air) { if (t - air > 0.12) flights.push([+from.toFixed(0), +(t - air).toFixed(2), +((s - from + __t.loop.long) % __t.loop.long).toFixed(1), +landed.toFixed(1)]); air = 0; }
@@ -90,9 +90,9 @@ try {
     }
     return { done: went >= need, s: +s.toFixed(1), time: +t.toFixed(1), off: +far.toFixed(2), at: +worst.toFixed(0), top: +most.toFixed(1), slowest: +low.toFixed(1), hits: hits.slice(0, 8), flights };
   })())`).then((r) => JSON.parse(r));
-  if (!o.only || o.only === 'runs') for (const [line, from, top] of [['loop', 0, 4.2], ['loop', 0, 7], ['loop', 0, 99], ...(quad ? [] : [['side', 1, 5], ['side', 1, 99], ['back', 1, 5], ['back', 1, 99]])]) {
-    const r = await run(line, from, top);
-    console.log(line, top === 99 ? 'flat out' : `${top} m/s`, JSON.stringify(r));
+  if (!o.only || o.only === 'runs') for (const [line, from, top, sprint] of [['loop', 0, 4.2], ['loop', 0, 7], ['loop', 0, 99], ...(quad ? [] : [['loop', 0, 99, true], ['side', 1, 5], ['side', 1, 99], ['side', 1, 99, true], ['back', 1, 5], ['back', 1, 99], ['back', 1, 99, true]])]) {
+    const r = await run(line, from, top, sprint);
+    console.log(line, sprint ? 'at a sprint' : top === 99 ? 'flat out' : `${top} m/s`, JSON.stringify(r));
     if (!r.done || r.off > 2.3 || r.hits.length) failed = true;
   }
   if (o.out) {

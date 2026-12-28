@@ -136,6 +136,8 @@ export class Input {
   private mouseY = 0;
   private prevButtons: boolean[] = [];
   private padSprint = false;
+  /** On a bike (main.ts): pedalling with R2 keeps L3's sprint on, though the left stick is let go */
+  pedals = false;
   private touchpadAt = 0; // when the map button went down: a short press is the map, holding it the scores
   private navKey = ''; // the left stick's push in the menu ('x,y'), and when it next repeats (navX, navY)
   private navAt = 0;
@@ -301,7 +303,7 @@ export class Input {
       out.lookY = -rys;
       // L3 switches sprint on; it stays on until the left stick is released, like in most games.
       if (edge(BTN.l3)) this.padSprint = true;
-      if (lx === 0 && ly === 0) this.padSprint = false;
+      if (lx === 0 && ly === 0 && !(this.pedals && (p.buttons[BTN.r2]?.value ?? 0) > 0.05)) this.padSprint = false;
       out.sprint ||= this.padSprint;
       out.steadyHeld ||= !!pressed[BTN.l3];
       if (edge(BTN.options)) out.menuPressed = true;

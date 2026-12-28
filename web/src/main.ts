@@ -168,7 +168,6 @@ import { carLights } from './world/carLights';
 import { skidMarks } from './world/skidMarks';
 import { boxesOverlap, boxPoints, clearOfPortals, indoorName, indoorRings, makeIndoors } from '../shared/parking.mjs';
 import CARS from '../shared/car.json';
-import BIKES_DATA from '../shared/bike.json';
 import { hedgeCardMesh } from './world/hedgeCards';
 import { buildTile, dipMesh, onTreesLeftOut, setTreeDetail, treeKey, treesLeftOut, waterMesh } from './world/surroundings';
 import { neverCards, treesByDate, treesMayPaint, unpaintedOut } from './world/leafCards';
@@ -5359,7 +5358,7 @@ const roundYou = (() => {
     ['damage to vehicles', () => vehicleWear.update(dt, camera.position, driving || riding ? { k: 'car', id: car.id } : helis.heli ? { k: 'heli', id: helis.heli.spec.id } : null)], // smoke, fire, wrecks, your vehicle's health
     ['the speedometer', () => {
       const cycling = driving || riding ? null : bikes.ridden;
-      speedometer.update(!menu.open && combat.alive ? (driving || riding ? car.speed : cycling?.speed ?? null) : null, cycling ? BIKES_DATA.maxSpeed : car.spec.maxSpeed);
+      speedometer.update(!menu.open && combat.alive ? (driving || riding ? car.speed : cycling?.speed ?? null) : null, cycling?.most ?? car.spec.maxSpeed);
     }],
     ["the horse's breath", () => horseBreath.update(!menu.open && horses.mounted >= 0 ? { breath: horses.stamina, winded: horses.winded } : null)], // the gallop's breath (ui/horseBreath.ts)
     ['the gallop', () => {
@@ -5681,6 +5680,7 @@ renderer.setAnimationLoop((now: number) => {
   seatClock.frame(now - last);
   last = now;
   frameLog.tick(now); // the last 10 s of frame times, for a report (ui/reportLog.ts)
+  input.pedals = !!bikes.mounted;
   // While the player still chooses (src/start.ts headStart) the start screen reads the controller itself.
   const polled = menu.world === 'none' ? { ...NO_INPUT } : import.meta.env.DEV && devHold ? { ...input.poll(), ...devHold } : input.poll();
   // The feedback card takes the keys while it shows, and for a moment after (its Esc isn't the menu's).
@@ -5911,9 +5911,9 @@ renderer.setAnimationLoop((now: number) => {
       player.place(r.x, r.z, r.y, camera.rotation.y, camera.rotation.x);
       player.ground = world.groundAt(r.x, r.z, r.y + 0.1, 0.3);
     } else if (bikes.mounted) {
-      // On a bike: W/S (or R2/L2, or the stick) pedal and brake, A/D steer, the jump key rings the bell; the camera close behind.
+      // On a bike: W/S (or R2/L2, or the stick) pedal and brake, A/D steer, Shift sprints, the jump key rings the bell; the camera close behind.
       const [turn, tilt] = player.look(dt, frame);
-      const hit = bikes.ride(dt, { throttle: Math.max(frame.throttle, frame.moveY), brake: Math.max(frame.brake, -frame.moveY), steer: frame.moveX }, avatars.obstacles());
+      const hit = bikes.ride(dt, { throttle: Math.max(frame.throttle, frame.moveY), brake: Math.max(frame.brake, -frame.moveY), steer: frame.moveX, sprint: frame.sprint }, avatars.obstacles());
       if (hit > 2) {
         rumble(Math.min(1, hit / 8), 0.4, 100);
         camWeight.quake(Math.min(0.3, hit / 25));
@@ -6091,8 +6091,9 @@ renderer.setAnimationLoop((now: number) => {
         use: () => getOffHorse(),
       },
       bikeOff: onBike && { line: () => (bikeHint <= 0 ? ''
-        : bikes.ridden?.kind === 'mtb' ? mode === 'touch' ? t('prompt.mtbTouch', { speed: kmh(bikes.ridden.speed), use }) : t('prompt.mtbRiding', { speed: kmh(bikes.ridden.speed), jump: key('jump', mode), view: key('horseView', mode), use })
-        : t('prompt.cycling', { speed: kmh(bikes.ridden?.speed ?? 0), bell: key('bell', mode), use })), use: () => getOffBike() },
+        : mode === 'touch' ? t('prompt.bikeTouch', { speed: kmh(bikes.ridden?.speed ?? 0), sprint: key('bikeSprint', mode), use })
+        : bikes.ridden?.kind === 'mtb' ? t('prompt.mtbRiding', { speed: kmh(bikes.ridden.speed), sprint: key('bikeSprint', mode), jump: key('jump', mode), view: key('horseView', mode), use })
+        : t('prompt.cycling', { speed: kmh(bikes.ridden?.speed ?? 0), sprint: key('bikeSprint', mode), bell: key('bell', mode), use })), use: () => getOffBike() },
       seat: toys?.sitting && {
         line: () => (lan?.party?.hint ? t(lan.party.hint === 'run' ? 'prompt.lanRun' : 'prompt.lanPlay', { use, move: key('move', mode), fire: key(action ? 'shoot' : 'click', mode) }) : toyLine()),
         use: () => void (lan?.party?.stop() || toys!.stand()),

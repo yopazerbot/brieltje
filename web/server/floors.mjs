@@ -2,8 +2,8 @@
 // through its rings, and how fast each way of moving goes along it by the page's own numbers. Worked out once, at start.
 //
 // - On foot: running at the real pace (shared/pace.mjs).
-// - By bike: src/world/bike.ts as a point: pedalling's pull and power, rolling and air, the slope of the ground;
-//   pedalling adds nothing past pedalCap (25 km/h on the flat), downhill it rolls on to maxSpeed. No corner slows it:
+// - By bike: src/world/bike.ts as a point: a sprint's pull and power, rolling and air, the slope of the ground; the
+//   sprint adds nothing past its cap (40 km/h on the flat), downhill it rolls on to maxSpeed. No corner slows it:
 //   a lower bound.
 // - By car: src/world/car.ts as a point: the motor's pull (less towards the top speed), the brakes, and the tyres'
 //   grip sideways on dry asphalt for every corner of the line, braking before it in time. The best grip there is.
@@ -79,9 +79,9 @@ function resample(pts, ds) {
 /** Seconds running a line flat out. */
 export const footTime = (pts) => lengthOf(pts) / RUN;
 
-/** Seconds riding a line flat out (`height(x, z)`: the ground), from a flying start at the pedalling speed. */
+/** Seconds riding a line flat out (`height(x, z)`: the ground), from a flying start at `pedal`, the speed its rider keeps up on the flat. */
 export function bikeTime(pts, height, { pedal, max, accel = BIKE.ACCEL, power = BIKE.POWER }) {
-  const cap = (slope) => pedal * (1 - clamp(slope * 8, -0.3, 0.35)); // bike.ts pedalCap
+  const cap = (slope) => pedal * (1 - clamp(slope * 8, -0.3, 0.35)); // bike.ts pedalCap, sprintCap
   const line = resample(pts, 1);
   let v = pedal, t = 0;
   for (let i = 1; i < line.length; i++) {
@@ -139,7 +139,7 @@ export function carTime(pts, { top }) {
  * model's (a runner can take nearly that line on the page, and the times have the network's play); by bike the model's
  * own (no corner slows it, and a bike can't take the line through the houses: the honest best clear of them is 5 % over
  * it); by car well under (the point model is rough, the car's route counts for tonight only). `models`: { height,
- * bike: { pedal, max }, car: { top } }.
+ * bike: { pedal, max, accel, power }, car: { top } }.
  */
 export function floors(routes, models, slack = { foot: 0.97, bike: 1, car: 0.9, mtb: 0.9, quad: 0.9 }) {
   const out = {};

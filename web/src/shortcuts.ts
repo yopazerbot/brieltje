@@ -42,6 +42,8 @@ const TABLE = {
   look: { kbm: say('key.mouse'), pad: say('key.rightStick'), touch: say('tctl.look') },
   /** Sprint on foot, gallop on a horse. */
   sprint: { kbm: own('ShiftLeft', named('Shift')), pad: pad('l3'), touch: say('touch.run') },
+  /** On a bike, out of the saddle (world/bikeRider.ts): on touch its button has a name of its own. */
+  bikeSprint: { kbm: own('ShiftLeft', named('Shift')), pad: pad('l3'), touch: say('touch.sprint') },
   /** Walk instead of jog: Alt held; on a stick, tilted a little. */
   walk: { kbm: named('Alt'), pad: say('key.tiltLittle'), touch: say('touch.walkLittle') },
   /** Jump, fly up (held), the handbrake in a car. */
@@ -204,7 +206,7 @@ function padOrKeyGroups(control: 'kbm' | 'pad', action: boolean): Group[] {
         [t('ctl.whistle'), k('whistle')], [t('ctl.rideBehind'), k('use')],
       ],
     },
-    { title: t('ctl.bikes'), rows: [[t('ctl.getOn'), k('use')], [t('ctl.pedal'), k('drive')], [t('ctl.steer'), k('steer')], [t('ctl.bell'), k('bell')], [t('ctl.lookBack'), t('key.hold', { key: k('lookBack') })]] },
+    { title: t('ctl.bikes'), rows: [[t('ctl.getOn'), k('use')], [t('ctl.pedal'), k('drive')], [t('ctl.sprint'), kbm ? hold('sprint') : k('sprint')], [t('ctl.steer'), k('steer')], [t('ctl.bell'), k('bell')], [t('ctl.lookBack'), t('key.hold', { key: k('lookBack') })]] },
     heliGroup(k),
     {
       title: t('ctl.other'),
@@ -271,7 +273,7 @@ function touchGroups(action: boolean): Group[] {
       title: t('ctl.horses'),
       rows: [[t('ctl.getOn'), k('use')], [t('ctl.faster'), k('drive')], [t('ctl.steer'), k('steer')], [t('ctl.gallop'), k('sprint')], [t('ctl.jump'), k('jump')], [t('ctl.horseView'), k('horseView')], [t('ctl.whistle'), k('whistle')], [t('ctl.rideBehind'), k('use')]],
     },
-    { title: t('ctl.bikes'), rows: [[t('ctl.getOn'), k('use')], [t('ctl.pedal'), k('drive')], [t('ctl.steer'), k('steer')], [t('ctl.bell'), k('bell')], [t('ctl.lookBack'), t('key.hold', { key: k('lookBack') })]] },
+    { title: t('ctl.bikes'), rows: [[t('ctl.getOn'), k('use')], [t('ctl.pedal'), k('drive')], [t('ctl.sprint'), k('bikeSprint')], [t('ctl.steer'), k('steer')], [t('ctl.bell'), k('bell')], [t('ctl.lookBack'), t('key.hold', { key: k('lookBack') })]] },
     heliGroup(k),
     {
       title: t('ctl.portals'),

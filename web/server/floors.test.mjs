@@ -16,9 +16,13 @@ const constant = (src, name) => Number(new RegExp(`const ${name} = ([0-9.]+);`).
 const TERRAIN = makeTerrain(json('../shared/terrain.json'));
 const BIKES = json('../shared/bike.json');
 const CARS = json('../shared/car.json');
-const MODELS = { height: (x, z) => TERRAIN.height(x, z), bike: { pedal: BIKES.pedalSpeed, max: BIKES.maxSpeed }, car: { top: Math.max(...Object.values(CARS.cars).map((c) => c.maxSpeed)) } };
-// The mountain bikes' numbers, as the page has them (src/world/mtb.ts).
-const MTB = Object.fromEntries([...text('../src/world/mtb.ts').matchAll(/\b(pedal|max|accel|power): ([0-9.]+),/g)].map((m) => [m[1], Number(m[2])]));
+const SPRINT = { accel: constant(text('../src/world/bike.ts'), 'SPRINT_ACCEL'), power: constant(text('../src/world/bike.ts'), 'SPRINT_POWER') };
+const MODELS = { height: (x, z) => TERRAIN.height(x, z), bike: { pedal: BIKES.sprintSpeed, max: BIKES.maxSpeed, ...SPRINT }, car: { top: Math.max(...Object.values(CARS.cars).map((c) => c.maxSpeed)) } };
+// The mountain bikes' numbers at a sprint, as the page has them (src/world/mtb.ts), on the track in the woods (src/world/bikeRider.ts TRAIL).
+const mtb = text('../src/world/mtb.ts');
+const [, top, accel, power] = /sprint: \{ top: ([0-9.]+), accel: ([0-9.]+), power: ([0-9.]+) \}/.exec(mtb).map(Number);
+const TRAIL = Number(/export const TRAIL = ([0-9.]+);/.exec(text('../src/world/bikeRider.ts'))[1]);
+const MTB = { pedal: Math.round(top * TRAIL * 1000) / 1000, max: Number(/\bmax: ([0-9.]+),/.exec(mtb)[1]), accel, power };
 MODELS.mtb = MTB;
 MODELS.quad = { top: CARS.cars.quad1.maxSpeed };
 const SIDE = trailLine('side');
@@ -27,6 +31,9 @@ test('the page\'s numbers copied here are still the page\'s (src/world/bike.ts, 
   const bike = text('../src/world/bike.ts');
   for (const k of ['ACCEL', 'POWER', 'MASS', 'ROLL', 'DRAG']) assert.equal(constant(bike, k), BIKE[k], `bike.ts ${k}`);
   assert.match(bike, /return PEDAL \* \(1 - clamp\(slope \* 8, -0\.3, 0\.35\)\);/, 'bike.ts pedalCap');
+  assert.match(bike, /const SPRINT = BIKES\.sprintSpeed;/, 'bike.ts SPRINT');
+  assert.match(bike, /Math\.min\(k\.kind\.max, \(pedalCap\(slope\) \/ PEDAL\) \* k\.kind\.sprint\.top \* sprintShare\(k\.tread, k\.trail\)\)/, 'bike.ts sprintCap');
+  assert.ok(text('./game.mjs').includes(`const BIKE = { pedal: BIKES.sprintSpeed, max: BIKES.maxSpeed, accel: ${SPRINT.accel}, power: ${SPRINT.power} };`), 'the bikes\' sprint');
   const car = text('../src/world/car.ts');
   for (const k of ['ACCEL', 'BRAKE', 'TYRE']) assert.equal(constant(car, k), CAR[k], `car.ts ${k}`);
   assert.match(car, /\(this\.spec\.accel \?\? ACCEL\) \* this\.pedal \* Math\.max\(0, 1 - 0\.65 \* \(u \/ max\) \*\* 2\)/, 'car.ts: the pull less towards the top');
@@ -51,7 +58,7 @@ test('each floor: the tightest line at the page\'s top, a little under; every ho
   const routes = readGoals().routes;
   const f = floors(routes, MODELS);
   // The floors as built (ms) from today's layouts.
-  assert.deepEqual(Object.fromEntries(Object.entries(f).map(([id, v]) => [id, Math.round(v.ms / 100) / 10])), { foot: 26.4, bike: 75.6, car: 39.8, mtb: 48.9, quad: 30.8 });
+  assert.deepEqual(Object.fromEntries(Object.entries(f).map(([id, v]) => [id, Math.round(v.ms / 100) / 10])), { foot: 26.4, bike: 47.7, car: 39.8, mtb: 39.9, quad: 30.8 });
   // Along the road register (the sat-nav's line), at the page's own top: over the floor, for each way.
   const net = makeRoads(json('../src/data/streets.json').graph);
   for (const r of routes) {
@@ -73,8 +80,9 @@ test('each floor: the tightest line at the page\'s top, a little under; every ho
     const s = r.by === 'foot' ? footTime(road) : r.by === 'bike' ? bikeTime(road, MODELS.height, MODELS.bike) : carTime(road, MODELS.car);
     assert.ok(s * 1000 > f[r.id].ms, `${r.id}: the roads in ${s.toFixed(1)} s, the floor ${f[r.id].ms} ms`);
   }
-  // A bike at its pedalling speed on the flat, without a slope: the model holds it there.
-  assert.ok(Math.abs(bikeTime([[0, 0], [1000, 0]], () => 0, MODELS.bike) - 1000 / BIKES.pedalSpeed) < 3);
+  // A bike at its sprint on the flat, without a slope: the model holds it there; and pedalling along, slower, there.
+  assert.ok(Math.abs(bikeTime([[0, 0], [1000, 0]], () => 0, MODELS.bike) - 1000 / BIKES.sprintSpeed) < 1);
+  assert.ok(Math.abs(bikeTime([[0, 0], [1000, 0]], () => 0, { pedal: BIKES.pedalSpeed, max: BIKES.maxSpeed }) - 1000 / BIKES.pedalSpeed) < 3);
   // A car on a straight 1 km from its top speed: the top speed all the way.
   assert.ok(Math.abs(carTime([[0, 0], [1000, 0]], MODELS.car) - 1000 / MODELS.car.top) < 0.5);
 });

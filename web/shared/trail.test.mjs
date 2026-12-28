@@ -99,7 +99,7 @@ test('the mountain bikes stand in the rack on the start\'s deck, on its planks',
     assert.ok(Math.abs(ox * d.dx + oz * d.dz) < START_DECK.long / 2 - 0.3, id);
     assert.ok(Math.abs(-ox * d.dz + oz * d.dx) < START_DECK.wide / 2, id);
     assert.ok(Math.abs(k.park.y - (-0.1 + terrain.height(k.park.x, k.park.z))) < 0.01, `${id} stands at ${k.park.y}`);
-    assert.equal(k.maxSpeed, 12);
+    assert.equal(k.maxSpeed, 13.5);
   }
 });
 

@@ -1,6 +1,6 @@
 // Rides the big ramp of the track in the woods (web/shared/bigRamp.mjs) in a fresh browser, frame by frame through the
 // bike's own code: up the boardwalk (steering along it, and with the bars let go: its rails lead), down the run and off the
-// lip in every way a player may (pedalling, rolling, braking a little, hopping on the lip, the bars held to one side), down
+// lip in every way a player may (pedalling, sprinting, rolling, braking a little, hopping on the lip, the bars held to one side), down
 // on the landing and back to the start. Says for each how fast, how far and how it came down. Fails when a ride leaves the
 // wood, hits something or doesn't come down on the landing.
 //
@@ -43,6 +43,7 @@ try {
       if (${stop}) break;
       const flew = k.springs.air > 0.05;
       const hit = briel.bikes.ride(dt, (${input})(k, t, u, v), []);
+      briel.bikes.feel(k, dt, true); // what is under its wheels
       const [a, c] = __along(k.x, k.z);
       if (!lip && a > ${LIP} && k.springs.air > 0) lip = [+k.speed.toFixed(2), +c.toFixed(2)];
       if (k.springs.air > 0.05) { air += dt; top = Math.max(top, k.y - briel.world.baseGround); }
@@ -76,6 +77,9 @@ try {
     'the bars held left': [start(1), '(k, t, u) => ({ throttle: 1, brake: 0, steer: u > 3.5 ? -1 : 0 })'],
     'the bars held right': [start(1), '(k, t, u) => ({ throttle: 1, brake: 0, steer: u > 3.5 ? 1 : 0 })'],
     'askew from the platform\'s side': [start(1.6, 1.1, 0.5), '() => ({ throttle: 1, brake: 0, steer: 0 })'],
+    'the sprint key held': [start(1), '() => ({ throttle: 1, brake: 0, steer: 0, sprint: true })'],
+    'a sprint over the edge': [start(1, 0, 0, 8.7), '() => ({ throttle: 1, brake: 0, steer: 0, sprint: true })'],
+    'a sprint and a hop on the lip': [start(1, 0, 0, 8.7), `(k, t, u) => { if (u > ${LIP} - 1.1 && u < ${LIP} - 0.6) briel.bikes.hop(); return { throttle: 1, brake: 0, steer: 0, sprint: true }; }`],
     'twisting in the air': [start(1), `(k, t, u) => ({ throttle: 1, brake: 0, steer: u > ${LIP} ? 1 : 0 })`],
   };
   for (const [name, [from, input]] of Object.entries(ways)) {
