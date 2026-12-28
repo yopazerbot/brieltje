@@ -75,19 +75,21 @@ const ann = await player(pa, A);
 const bas = await player(pb, B);
 const quad = "briel.carById('quad1')";
 try {
-  // Both walk there, straight, at 4.2 m/s: about a minute and a half. (Put there at once, the server only follows at a run,
+  // Both walk to their places, straight, at 4.2 m/s. (Put there at once, the server only follows at a run,
   // and slower still: a page that stands still tells it little.)
-  const stand = (b, x, z) => b.evaluate(`(async () => { const p = briel.player, t0 = performance.now(); let last = t0;
+  // Something in the way right there (another bike in the rack): as near as they get will do, after 3 s.
+  const stand = (b, x, z) => b.evaluate(`(async () => { const p = briel.player, t0 = performance.now(); let last = t0, best = 1e9, nearer = t0;
     while (last - t0 < 260000) { await new Promise((r) => requestAnimationFrame(r)); const now = performance.now(), dt = Math.min(0.4, (now - last) / 1000), d = Math.hypot(${x} - p.x, ${z} - p.z); last = now; if (d < 0.02) break;
+      if (d < best - 0.05) (best = d), (nearer = now); else if (d < 3 && now - nearer > 3000) break;
       const s = Math.min(d, 4.2 * dt), nx = p.x + (${x} - p.x) / d * s, nz = p.z + (${z} - p.z) / d * s; p.place(nx, nz, briel.world.groundAt(nx, nz, 60, 0).y, Math.atan2(p.x - ${x}, p.z - ${z}), -0.1); } })()`, true);
-  // From the church, where new players start, it is a kilometre over the roofs: through the portal to the house first.
+  // From the church, where new players start, through the track's own portal.
   // (First the drop at its start place: until that begins a page stands by the house, and a trip asked in the air does nothing.)
   await Promise.all([ann, bas].map(async (b) => {
     await b.waitFor("document.getElementById('overlay').classList.contains('hidden')", 180000);
     await b.waitFor('briel.player.chute !== null', 60000).catch(() => {});
     await landed(b);
-    for (let i = 0; i < 20 && !(await b.evaluate('briel.player.chute === null && Math.hypot(briel.player.x, briel.player.z) < 60')); i++) {
-      await b.evaluate("briel.player.chute === null && void briel.travel('house')", false);
+    for (let i = 0; i < 20 && !(await b.evaluate('briel.player.chute === null && Math.hypot(briel.player.x + 328.6, briel.player.z + 126.6) < 40')); i++) {
+      await b.evaluate("briel.player.chute === null && void briel.travel('track')", false);
       await b.sleep(4000);
     }
   }));
@@ -268,7 +270,9 @@ async function track(stand) {
   const off = await read(bas, `({ d: Math.hypot(briel.player.x - ${quad}.x, briel.player.z - ${quad}.z), riding: !!briel.riding?.() })`);
   ok('Bas gets off beside it', off.d < 2.5 && off.d > 0.5 && !off.riding, JSON.stringify(off));
   const k = await read(bas, "(({ x, y, z, yaw }) => ({ x, y, z, yaw }))(briel.bikes.byId.get('track1'))");
-  await stand(bas, k.x + 0.8, k.z);
+  // Beside it on the side he comes from: the bike itself stops who walks through it.
+  const at = await read(bas, '({ x: briel.player.x, z: briel.player.z })'), far = Math.max(0.1, Math.hypot(at.x - k.x, at.z - k.z));
+  await stand(bas, k.x + ((at.x - k.x) / far) * 1.1, k.z + ((at.z - k.z) / far) * 1.1);
   const t1 = Date.now();
   while (Date.now() - t1 < 60000 && (await bas.evaluate("briel.bikes.mounted ?? ''")) !== 'track1') {
     await bas.evaluate("briel.getOnBike('track1')", false);
@@ -277,7 +281,7 @@ async function track(stand) {
   ok('Bas rides a mountain bike', (await bas.evaluate("briel.bikes.mounted ?? ''")) === 'track1');
   for (const b of [ann, bas]) await watch(b, "(briel.bikes.byId.get('track1').rider ? briel.bikes.byId.get('track1') : null)");
   await bas.evaluate('window.__top = 9; window.__end = 108; window.__go = true', false);
-  await bas.waitFor('window.__s > 57 && window.__s < 62', 60000);
+  await bas.waitFor('window.__s > 57 && window.__s < 100', 60000); // (a busy PC looks only now and then)
   await shot(bas, '3_bas_table');
   await bas.waitFor('window.__s > 105 && window.__s < 160', 60000);
   await bas.sleep(3500);
