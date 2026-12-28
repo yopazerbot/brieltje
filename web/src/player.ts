@@ -131,6 +131,8 @@ export class Player {
   private crouchT = 0;
   /** Seconds left of running out a parachute's landing, and its speed (m/s across, world) */
   private runOut = 0;
+  /** Down with the canopy's brake (back) still held: it counts as a step back only once let go of (braking) */
+  private braked = false;
   private outX = 0;
   private outZ = 0;
   /** 0..1: lowers and tilts the view when you die */
@@ -704,6 +706,12 @@ export class Player {
     camera.position.set(this.x, this.eyeY - this.down * 1.3, this.z);
     camera.rotation.set(this.pitch, this.yaw, roll, 'YXZ');
     return true;
+  }
+
+  /** The keys of this picture, before `update`: braking down to the ground you come to a stand there, you don't turn round and walk back. */
+  braking(input: FrameInput): void {
+    this.braked = input.moveY < -0.3 && (this.chute === null ? this.braked : this.canopy !== null);
+    if (this.braked && this.chute === null) input.moveY = 0;
   }
 
   /**

@@ -1631,6 +1631,7 @@ const footNow = (aimHeld: boolean): OnFoot => {
     scope: weapon.current === 'sniper' || weapon.hasScope(weapon.current), weapon: weapon.current, touch: menu.mode === 'touch',
     ledge: player.ledgeHold,
     swimming: !!player.water?.swimming,
+    dropping: player.chute !== null,
     wade: player.water && !player.water.swimming ? player.water.depth : 0,
     ladder: player.ride?.kind === 'ladder' ? playTower.onLadder(player.x, player.z, player.feet, true) : roofs.ladder,
     slide: player.ride?.kind === 'slide' ? playTower.onSlide(player.x, player.z, player.feet, true) : toys?.mine ?? null,
@@ -5583,16 +5584,17 @@ const roundYou = (() => {
     ['the sound of the drop', () => dropSound.update(dt, player.chute !== null, player.airSpeed, player.canopy, player.steer)],
     ['your parachute', () => {
       myChute.position.set(player.x, player.feet, player.z);
-      myChute.rotation.y = player.yaw;
+      const faces = player.chute === null ? footCam.facing ?? player.yaw : player.yaw; // down, your figure turns the way it walks (world/footCam.ts)
+      myChute.rotation.y = faces;
       parachutes.far = quality === 'low' ? 15 : 35;
       // Your own figure while filmed from behind: its own animation first (as the others'), then the parachute poses it.
       ownFigure = dropView.own(myColour(), player.chute !== null);
       if (ownFigure?.root.visible) {
         // Down, it walks the glide out (standing still its feet slid along).
-        const v = player.chute === null ? player.velocity : { x: 0, z: 0 }, sin = Math.sin(player.yaw), cos = Math.cos(player.yaw);
+        const v = player.chute === null ? player.velocity : { x: 0, z: 0 }, sin = Math.sin(faces), cos = Math.cos(faces);
         ownFigure.animate(dt, {
           speed: Math.hypot(v.x, v.z), forward: -v.x * sin - v.z * cos, side: v.x * cos - v.z * sin, armed: false, alive: true, crouch: false, flying: false, pitch: 0, weapon: weapon.current,
-          yaw: player.yaw, air: player.air, vy: 0, seat: null, far: camera.position.distanceTo(myChute.position),
+          yaw: faces, air: player.air, vy: 0, seat: null, far: camera.position.distanceTo(myChute.position),
         });
       }
       const keys = menu.open || !combat.alive ? NO_INPUT : frame; // behind the menu it goes on hands off
@@ -5947,6 +5949,7 @@ renderer.setAnimationLoop((now: number) => {
       player.filmed = footCam.third;
       lan?.keys(dt, frame, toys?.rest); // at a computer of the LAN party: its little game's keys (world/lanGame.ts)
       if (lan?.seated && !footCam.third) player.pitch = lan.look(player.pitch, camera.fov, dt); // at a computer of the LAN party: no further down than your hands
+      player.braking(frame); // the brake held down to the ground is no step back
       player.update(dt, dead || games.blindfolded ? still : frame, camera, took - dt);
       // From behind you or your own eyes (world/footCam.ts). R3 stays the found scope's while you aim with that gun.
       const ownScope = frame.viewPressed && weapon.scopeOwned && frame.aimHeld;

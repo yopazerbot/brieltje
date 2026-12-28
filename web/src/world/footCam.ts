@@ -93,6 +93,8 @@ export interface OnFoot {
   ledge?: { x: number; y: number; z: number; dx: number; dz: number; w: number } | null;
   /** Out of your depth in a pond or ditch (Player.water): the figure swims */
   swimming?: boolean;
+  /** In a drop (Player.chute): the keys steer it, so the figure keeps to where you look */
+  dropping?: boolean;
   /** Wading: how deep the water you stand in is (m; 0 on dry land) */
   wade?: number;
   /** Someone close by, their eyes (net/swat.ts NOTICE): the figure looks at them now and then */
@@ -520,7 +522,7 @@ export class FootCam {
       if (!this.mirrored) return;
     }
     const eyes = !!s.hold && !this.third; // carrying something, seen out of your own eyes: the figure goes with them
-    const withView = !filmed || s.aiming || s.firing || s.flying || eyes;
+    const withView = !filmed || s.aiming || s.firing || s.flying || s.dropping || eyes;
     this.own = !withView && s.alive;
     const was = jumped ? NaN : this.face;
     if (s.alive) this.face = jumped ? s.yaw : facing(this.face, s.yaw, this.v.x, this.v.z, withView, dt, this.spin, s.swimming || s.ledge ? null : this.wish);

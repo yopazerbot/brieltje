@@ -1034,7 +1034,7 @@ export class Avatars {
       const t = a.track.shown;
       const [x, y, z, look, lookPitch, face] = p;
       // Filmed from behind and walking their own way (`fy`), their figure faces that way, not where they look (as on their own screen).
-      const own = t.fy !== null && t.fy !== undefined;
+      const own = t.fy !== null && t.fy !== undefined && !t.chute;
       const ladder = this.ladderAt?.(x, z, y) ?? (t.d ? null : this.ways?.onLadder(x, z, y)) ?? null; // on the play tower's ladder or one to a roof: facing it
       const slide = ladder ? null : this.slideAt?.(x, z, y) ?? this.toy?.other(name, x, z, y, own ? face : look, !!t.c, a.forward, dt) ?? null; // going down its slide: facing down it; or on a swing
       const rope = ladder || slide || t.d || t.flying || t.chute || !t.alive ? null : this.ways?.other(name, x, z, y, look, dt) ?? null; // on a rope between two roofs: facing along it
