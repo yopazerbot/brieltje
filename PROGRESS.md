@@ -24,7 +24,7 @@ Last update: 2026-12-28
 
 **What is live:** everything on `main`: the parts above, and by date below.
 
-**Half done:** a paper round (branch `claude/fun2-papers`, local only). Small things seen and left: five shaders are still made after play begins in Zombies; another player's figure makes no gesture when it sets something down.
+**Half done:** a paper round (branch `claude/fun2-papers`, local only). Small things seen and left: another player's figure makes no gesture when it sets something down.
 
 **Not tested:** thirty real browsers at once, a real phone since the new parts, a thin laptop with one power budget for chip and processor, sound by ear, team games around the hall with real pages.
 
