@@ -478,16 +478,19 @@ export function foothold(x: number, z: number, fx: number, fz: number, y: number
 /**
  * The height the hips hang from (m, in the world). Standing it goes to what the feet ask for as a body does, from the speed
  * it had: stopping on a stair it was there in one frame, 17 cm down (measured 25 Dec 2026). Moving it is as asked at once,
- * and what was still to go fades.
+ * and what was still to go fades, on from the speed it had as well (setting off again on a stair they jerked: 29 Dec 2026).
  */
 export class Level {
   at = NaN;
   private by = 0;
   private left = 0;
+  private goes = 0; // how fast what is left changes (m/s)
+  private wanted = NaN;
+  private fresh = false; // that way has just begun: how fast it goes itself is known a picture later
   private stood = false;
 
   to(want: number, stands: boolean, dt: number): number {
-    if (!(Math.abs(this.at - want) < 0.8)) (this.at = want), (this.by = this.left = 0);
+    if (!(Math.abs(this.at - want) < 0.8)) (this.at = want), (this.by = this.left = this.goes = 0);
     else if (stands) {
       const x = this.at - want;
       const j = this.by + STAIR.settle * x;
@@ -495,11 +498,18 @@ export class Level {
       this.at = want + (x + j * dt) * e;
       this.by = (this.by - STAIR.settle * j * dt) * e;
     } else {
-      this.left = (this.stood ? this.at - want : this.left) * Math.exp(-10 * dt);
       const was = this.at;
+      if (this.stood && dt > 0) (this.left = this.at + this.by * dt - want), (this.goes = this.by), (this.fresh = true);
+      else if (this.left || this.goes) {
+        if (this.fresh) (this.goes -= Math.max(-1.5, Math.min(1.5, (want - this.wanted) / Math.max(dt, 1e-3)))), (this.fresh = false);
+        const j = this.goes + 14 * this.left, e = Math.exp(-14 * dt);
+        this.left = (this.left + j * dt) * e;
+        this.goes = (this.goes - 14 * j * dt) * e;
+      }
       this.at = want + this.left;
       this.by = Math.max(-1.5, Math.min(1.5, (this.at - was) / Math.max(dt, 1e-3)));
     }
+    this.wanted = want;
     this.stood = stands;
     return this.at;
   }

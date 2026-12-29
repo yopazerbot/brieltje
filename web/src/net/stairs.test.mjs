@@ -226,6 +226,20 @@ test('the hips: standing they go there smoothly, moving as asked', () => {
   assert.equal(level.to(5, true, dt), 5); // put somewhere else: there at once
 });
 
+test('the hips: setting off again they go on from the speed they had', () => {
+  for (const hz of [30, 60, 144]) {
+    const level = new Level(), dt = 1 / hz, at = [];
+    for (let i = 0; i < hz; i++) level.to(0.3, true, dt);
+    for (let t = 0; t < 0.1; t += dt) at.push(level.to(0, true, dt)); // down onto a lower tread, and halfway there
+    const on = at.length;
+    for (let t = 0; t < 0.6; t += dt) at.push(level.to(at[0] - 0.25 + Math.min(1.2 * t, 0.2), false, dt)); // on again, up the next ones
+    let jerk = 0;
+    for (let i = on; i < on + 0.1 * hz; i++) jerk = Math.max(jerk, Math.abs(at[i] - 2 * at[i - 1] + at[i - 2]) * hz);
+    assert.ok(jerk < 1, `${hz}/s: their speed changes by ${jerk.toFixed(2)} m/s at once`);
+    assert.ok(Math.abs(at.at(-1) - (at[0] - 0.05)) < 0.01, 'and there they are');
+  }
+});
+
 test('a landing is brought to its tread in the course of the swing, also when the stride stands still', () => {
   for (const u of [0, 0.3, 0.92, 0.95, 1]) assert.equal(brought(0, u), 0, `standing still at ${u}`); // (it was 0 / 0)
   for (const by of [0.01, 0.03, 0.09]) {
