@@ -1043,8 +1043,9 @@ export class Avatars {
       const slide = ladder ? null : this.slideAt?.(x, z, y) ?? this.toy?.other(name, x, z, y, own ? face : look, !!t.c, a.forward, dt) ?? null; // going down its slide: facing down it; or on a swing
       const rope = ladder || slide || t.d || t.flying || t.chute || !t.alive ? null : this.ways?.other(name, x, z, y, look, dt) ?? null; // on a rope between two roofs: facing along it
       const place = ladder ?? slide ?? rope;
-      const yaw = a.onto.turn(place ? place.yaw : own ? face : look, !!place, a.look?.yaw ?? NaN, dt);
-      const pitch = own || rope ? 0 : lookPitch;
+      const alive = t.alive && !a.killed, fell = !alive && a.look; // (fallen, they lie the way they faced: their page says no more which way that is, and one who ran towards their own camera spun half round as they fell)
+      const yaw = fell ? fell.yaw : a.onto.turn(place ? place.yaw : own ? face : look, !!place, a.look?.yaw ?? NaN, dt);
+      const pitch = fell ? fell.pitch : own || rope ? 0 : lookPitch;
       if (a.hiddenWarp === null) a.root.visible = true;
       // Velocity, and how much of it is forwards and sideways (for walk, strafe and run-back animations),
       // from where their states put them (a teleport or the first state isn't a run).
@@ -1059,7 +1060,6 @@ export class Avatars {
       a.forward += (-vx * Math.sin(yaw) - vz * Math.cos(yaw) - a.forward) * k;
       a.side += (vx * Math.cos(yaw) - vz * Math.sin(yaw) - a.side) * k;
       a.vy += (Math.max(-20, Math.min(20, vy)) - a.vy) * Math.min(1, k * 2);
-      const alive = t.alive && !a.killed;
       a.look = { yaw, pitch, crouch: !!t.c, car: !!t.d, alive };
       const far = eye ? Math.hypot(x - eye.x, y - eye.y, z - eye.z) : 0;
       const seen = far * zoom; // how far off they look to be: what their figure's detail goes by
