@@ -2,7 +2,7 @@
 // the pace the keys ask for (the server's bound on running, server/game.mjs RUN_SPEED, is never in reach).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { OVER, SIDE, footStep, overWay, ownStep, sprintShare, stopsIn } from './footMove.ts';
+import { OVER, SIDE, footStep, overWay, ownStep, roundsIn, sprintShare, stopsIn } from './footMove.ts';
 
 const WALK = 1.4;
 const SPRINT = 3.5;
@@ -185,6 +185,23 @@ test('seen from behind they run round a corner in a bend, without stopping; turn
   }
   const { speeds } = own({ x: JOG, z: 0 }, -JOG, 0, 1);
   assert.ok(Math.min(...speeds) < 0.4 && speeds.at(-1) > 0.97 * JOG, 'right round: slowed to nought and off again');
+});
+
+test('turning right round at a run they brake over a step or two, as people do, and how far that takes is known beforehand', () => {
+  for (const pace of [2, JOG, 3, SPRINT]) for (const hz of [30, 60, 144]) {
+    const v = { x: pace, z: 0 }, dt = 1 / hz, { far, secs } = roundsIn(pace);
+    let d = 0, t = 0;
+    for (; v.x > 0 && t < 1; t += dt) {
+      const was = v.x;
+      ownStep(v, -pace, 0, dt, 1);
+      d += ((was + Math.max(0, v.x)) / 2) * dt;
+      assert.ok(Math.abs(v.z) < 1e-9, 'straight on: no bend');
+    }
+    assert.ok(Math.abs(t - secs) <= dt + 1 / 120, `${pace} m/s at ${hz}/s: ${t.toFixed(3)} s, said ${secs.toFixed(3)}`);
+    assert.ok(Math.abs(d - far) < 0.02, `${pace} m/s at ${hz}/s: ${d.toFixed(3)} m, said ${far.toFixed(3)}`);
+  }
+  // Recordings of people take 0.6 to 0.8 s for all of it; a game's figure has to answer sooner.
+  assert.ok(roundsIn(JOG).secs > 0.2 && roundsIn(SPRINT).secs < 0.33 && roundsIn(SPRINT).far < 0.55 && roundsIn(0).far === 0);
 });
 
 test('with weight, too, never faster than the larger of where you were and where the keys go; in the air as before', () => {

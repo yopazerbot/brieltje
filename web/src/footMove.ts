@@ -70,14 +70,22 @@ export function stopsIn(speed: number, own = false): number {
  * - `stop`: `a` and `k` as in STOP: from a jog in 0.39 s and 42 cm, from a sprint in 0.5 s and 74 cm: one long step.
  * - `turn`: another way, up to `round` rad off, is taken in a bend: the way they go turns with at most `side` m/s2 aside and
  *   `most` rad/s, softly at its end (`soft` 1/s), a little slower the sharper it is (`slow` of the pace, at a right angle).
- *   Further round than that they stop, turn on a foot and push off (net/pivot.ts), at the rates above. Under `from` m/s
- *   they just set off the new way.
+ *   Further round than that they stop, turn on a foot and push off. Under `from` m/s they just set off the new way.
+ * - `round`: stopping to turn round, as STOP: 0.3 s and 0.5 m from a sprint, 0.24 s and 0.27 m from a jog. (Real people take
+ *   0.5 to 0.7 s; at the rates above it was 0.17 s, and no recording of a person could be shown that fast: net/moves.ts.)
  */
 export const OWN = {
   start: { a: 4.6, walk: 3, k: 2, soft: 9, last: 0.4 },
   stop: { a: 4.4, k: 1.8 },
   turn: { side: 13, most: 11, soft: 14, round: 2.2, slow: 0.25, from: 0.5 },
+  round: { a: 8.8, k: 1.5 },
 } as const;
+
+/** Turning round at `speed` m/s (OWN.round): how far on they still go (m), and for how long (s). */
+export function roundsIn(speed: number): { far: number; secs: number } {
+  const { a, k } = OWN.round, c = a / k, l = Math.log(1 + Math.max(0, speed) / c);
+  return { far: Math.max(0, (speed - c * l) / k), secs: l / k };
+}
 
 /** `speed` m/s after `dt` s of building up to `want`. */
 function gather(speed: number, want: number, dt: number, scale: number): number {
@@ -109,8 +117,9 @@ export function ownStep(v: { x: number; z: number }, tx: number, tz: number, dt:
     }
     const ux = tx / want, uz = tz / want;
     if (speed < OWN.turn.from * scale) {
-      // From standing, or as good as: off the new way.
-      const now = gather(Math.max(0, v.x * ux + v.z * uz), want, h, scale);
+      // From standing, or as good as: off the new way (what is left of the old one first).
+      const along = v.x * ux + v.z * uz;
+      const now = along < -1e-9 ? -close(-along, OWN.round.a * scale, OWN.round.k, h) : gather(Math.max(0, along), want, h, scale);
       const px = v.x - (v.x * ux + v.z * uz) * ux, pz = v.z - (v.x * ux + v.z * uz) * uz;
       const across = Math.hypot(px, pz);
       const keep = across > 1e-9 ? close(across, STOP.a * scale, STOP.k, h) / across : 0;
@@ -121,7 +130,9 @@ export function ownStep(v: { x: number; z: number }, tx: number, tz: number, dt:
     const cos = (v.x * ux + v.z * uz) / speed, sin = (v.x * uz - v.z * ux) / speed;
     const off = Math.atan2(sin, cos); // from the way they go to the way asked for
     if (Math.abs(off) > OWN.turn.round) {
-      footStep(v, tx, tz, h, scale);
+      const by = close(speed, OWN.round.a * scale, OWN.round.k, h) / speed;
+      v.x *= by;
+      v.z *= by;
       continue;
     }
     const turn = Math.sign(off) * Math.min(Math.abs(off), h * Math.min(OWN.turn.most, (OWN.turn.side * scale) / speed, 0.4 + Math.abs(off) * OWN.turn.soft));

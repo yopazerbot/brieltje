@@ -10,10 +10,10 @@
  */
 
 export const PIVOT = {
-  /** Going at least this fast (m/s), pushed back at least this hard (m/s2) and squarely (the cosine), turning at least this fast (rad/s) */
-  from: 1.7, push: 9, square: -0.88, spin: 3,
+  /** Going at least this fast (m/s), pushed back at least this hard (m/s2; or `slow` times its pace, when it goes slower with a gun) and squarely (the cosine), turning at least this fast (rad/s) */
+  from: 1.5, push: 9, slow: 3.5, square: -0.88, spin: 3,
   /** The whole of it (s), or until the foot it turns on is this far behind (m) */
-  time: 0.36, reach: 0.6,
+  time: 0.42, reach: 0.6,
   /** The way that foot falls behind is at least this long (m); the footwork goes at most this fast (parts of it a second) */
   least: 0.2, rate: 6,
   /** The body sinks and comes up over these (s) */
@@ -22,8 +22,8 @@ export const PIVOT = {
   drop: 0.1, full: 3.4,
   /** The stride's place (0..1) where the one foot pushes off behind and the other comes down ahead: turning on the left foot, on the right */
   left: 0.44, right: 0.94,
-  /** The strides go on as at this share of the pace it had, while it goes through standing still */
-  pace: 0.85,
+  /** The strides go on as at this share of the pace it had, while it goes through standing still; once it is over they come down to the real pace at most this fast (m/s2) */
+  pace: 0.85, eases: 6,
 };
 
 export interface Going {
@@ -33,6 +33,8 @@ export interface Going {
   yaw: number;
   /** On its feet and free to: alive, on the ground, going its own way (not turned by its aim) */
   free: boolean;
+  /** Coming to a stand: then one doesn't begin (a tap back, let go again: they stood on their toes for half a second, and the hips hopped) */
+  stops?: boolean;
   /** The stride (0..1: the right foot comes down at 0.5, the left at 1) */
   phase: number;
 }
@@ -97,7 +99,7 @@ export class Pivot {
     const was = Math.hypot(this.wasX, this.wasZ);
     const push = Math.hypot(this.pushX, this.pushZ);
     let began = false;
-    if (this.t < 0 && g.free && was > PIVOT.from && push > PIVOT.push && Math.abs(spin) > PIVOT.spin) {
+    if (this.t < 0 && g.free && !g.stops && was > PIVOT.from && push > Math.min(PIVOT.push, PIVOT.slow * was) && Math.abs(spin) > PIVOT.spin) {
       const back = (this.pushX * this.wasX + this.pushZ * this.wasZ) / was / push;
       if (back < PIVOT.square) {
         began = true;
@@ -157,7 +159,7 @@ export class Pivot {
     return this.out ? smooth(this.w) : 0;
   }
 
-  private stop(): void {
+  stop(): void {
     this.t = -1;
     this.done = 1;
   }

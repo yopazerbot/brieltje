@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Pivot, PIVOT } from './pivot.ts';
-import { footStep } from '../footMove.ts';
+import { footStep, ownStep } from '../footMove.ts';
 import { facing } from '../footView.ts';
 
 const DT = 1 / 60;
@@ -10,7 +10,7 @@ const DT = 1 / 60;
  * Someone on foot as the game moves and turns them (footMove.ts, footView.ts), the figure's speed eased as world/footCam.ts
  * gives it: `keys(frame)` the way they want to go (a yaw) or null, at `speed`. The pivot's state after each frame.
  */
-function go(frames, keys, speed = 3.5, { phase = 0.1, free = true } = {}) {
+function go(frames, keys, speed = 3.5, { phase = 0.1, free = true, own = false, stops = true } = {}) {
   const v = { x: 0, z: 0 };
   const e = { x: 0, z: 0 };
   const spin = { v: 0, to: NaN };
@@ -21,16 +21,17 @@ function go(frames, keys, speed = 3.5, { phase = 0.1, free = true } = {}) {
   const out = [];
   for (let i = 0; i < frames; i++) {
     const way = keys(i);
-    footStep(v, way === null ? 0 : -Math.sin(way) * speed, way === null ? 0 : -Math.cos(way) * speed, DT, speed / 1.4);
+    if (own) ownStep(v, way === null ? 0 : -Math.sin(way) * speed, way === null ? 0 : -Math.cos(way) * speed, DT, 1);
+    else footStep(v, way === null ? 0 : -Math.sin(way) * speed, way === null ? 0 : -Math.cos(way) * speed, DT, speed / 1.4);
     at.x += v.x * DT;
     at.z += v.z * DT;
     const k = 1 - Math.exp(-DT * 12);
     e.x += (v.x - e.x) * k;
     e.z += (v.z - e.z) * k;
     yaw = facing(yaw, 0, e.x, e.z, false, DT, spin, way);
-    const began = pivot.step(DT, { vx: e.x, vz: e.z, yaw, free, phase: p });
+    const began = pivot.step(DT, { vx: e.x, vz: e.z, yaw, free, phase: p, stops: stops && way === null });
     p = pivot.on ? pivot.phase : (p + (Math.hypot(e.x, e.z) * DT) / 2.6) % 1;
-    out.push({ i, began, on: pivot.on, foot: pivot.foot, w: pivot.weight, done: pivot.done, x: pivot.x, z: pivot.z, round: pivot.round, phase: p, at: { ...at } });
+    out.push({ i, began, on: pivot.on, foot: pivot.foot, w: pivot.weight, done: pivot.done, goes: Math.hypot(e.x, e.z), x: pivot.x, z: pivot.z, round: pivot.round, phase: p, at: { ...at } });
   }
   return out;
 }
@@ -49,6 +50,24 @@ test('turning right round at a sprint and at a jog: it begins within four frames
   }
 });
 
+test('seen from behind they brake softer: it waits until they do, and the foot they turn on is not left behind before they stand', () => {
+  for (const speed of [3.5, 2.45]) for (const phase of [0.1, 0.35, 0.6, 0.85]) {
+    const outs = go(140, back(60), speed, { own: true, phase }), began = outs.filter((o) => o.began);
+    assert.equal(began.length, 1, `${speed} m/s`);
+    const { i, goes, at } = began[0];
+    assert.ok(goes <= 0.8 * speed + 1e-9 && goes > 0.3 && i <= 72, `${speed} m/s: ${goes.toFixed(2)} m/s, frame ${i - 60} after the key`);
+    const on = outs.filter((o) => o.on), furthest = Math.max(...on.map((o) => Math.hypot(o.at.x - at.x, o.at.z - at.z)));
+    assert.ok(furthest < PIVOT.reach, `${speed} m/s: ${furthest.toFixed(2)} m on from where it began`);
+  }
+});
+
+test('nor does a heavy gun keep them from it, that slows their run (weapon.ts WEIGHT)', () => {
+  for (const weight of [0.94, 0.87, 0.8]) for (const phase of [0.1, 0.35, 0.6, 0.85]) {
+    const outs = go(140, back(60), 2.45 * weight, { own: true, phase });
+    assert.equal(outs.filter((o) => o.began).length, 1, `${(2.45 * weight).toFixed(2)} m/s, stride at ${phase}`);
+  }
+});
+
 test('no such turn: setting off, stopping, a bend, a turn to the side, turning on the spot, walking', () => {
   const none = (name, keys, speed, over) => assert.ok(!go(180, keys, speed, over).some((o) => o.began), name);
   none('setting off', () => 0);
@@ -58,7 +77,12 @@ test('no such turn: setting off, stopping, a bend, a turn to the side, turning o
   none('a little back', (i) => (i < 60 ? 0 : 1.7));
   none('from standing', (i) => (i < 60 ? null : Math.PI));
   none('walking', back(60), 1.4);
+  none('walking, seen from behind', back(60), 1.4, { own: true });
   none('not on its feet', back(60), 3.5, { free: false });
+  // A tap back, let go again: the turn began as they stood, half a second on their toes. (Without `stops` it still does.)
+  const tap = (i) => (i < 60 ? 0 : i < 63 ? Math.PI - 0.001 : null);
+  none('a tap back and nothing more', tap, 2.45, { own: true });
+  assert.ok(go(180, tap, 2.45, { own: true, stops: false }).some((o) => o.began), 'the tap is one that would');
 });
 
 test('it turns on the foot that bears it or comes down next, and leaves the other one ahead', () => {
