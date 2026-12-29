@@ -1,5 +1,5 @@
 import { SADDLE_NEAR, Saddling, type BikeSeat } from '../world/bikeBoard';
-import { Onto } from '../footView';
+import { AsBody, Onto } from '../footView';
 import { TakeOver } from '../world/standIn';
 import { Mounting, type HorseSeat, type Mounted } from '../world/horseBoard';
 import { BOARD_NEAR, BOARD_S, boarded, copySeat, seatCopy, type CarSeat } from '../world/carBoard';
@@ -421,6 +421,7 @@ export interface Seat {
 }
 const _tagQ = new THREE.Quaternion();
 const _foot = new THREE.Vector3();
+const newest = [0, 0, 0, 0, 0, 0], going = [0, 0]; // what is known of one a moment ahead of where they are drawn
 const _stood = new THREE.Vector3();
 const noticeMe = new THREE.Vector3(); // NOTICE: your eyes, for a figure close by to look at
 
@@ -502,6 +503,8 @@ interface Avatar {
   look?: { yaw: number; pitch: number; crouch: boolean; car: boolean; alive: boolean };
   /** Turning onto a swing, a slide or a ladder, and off it again (footView.ts) */
   onto: Onto;
+  /** Turning round with their body, as a person does */
+  asBody: AsBody;
   /**
    * Getting on or off a horse: how far into the saddle (0 on the ground .. 1 seated), where they stood before getting on,
    * and the last saddle (its place, way and stirrups) for the way down.
@@ -807,7 +810,7 @@ export class Avatars {
     this.group.add(root);
     this.boxes = null;
     this.avatars.set(name, {
-      body, color, root, tag, track: new Track<PlayerSample>(ANGLES, JUMP), onto: new Onto(), latest: null, killed: false, hiddenWarp: null, hiddenAt: 0, reloadAt: -1, high: 0, top: 0, duckAt: -Infinity, ducked: false, roll: null, held: '',
+      body, color, root, tag, track: new Track<PlayerSample>(ANGLES, JUMP), onto: new Onto(), asBody: new AsBody(), latest: null, killed: false, hiddenWarp: null, hiddenAt: 0, reloadAt: -1, high: 0, top: 0, duckAt: -Infinity, ducked: false, roll: null, held: '',
       role: null, marks: [], ropes: new RopeTip(), speed: 0, forward: 0, side: 0, steps: 0, x: NaN, y: 0, z: 0, vy: 0, push: new THREE.Vector2(), want: new THREE.Vector2(),
     });
   }
@@ -920,7 +923,8 @@ export class Avatars {
       if (a.away) a.body.afresh?.(); // not posed meanwhile: a throw as they went in isn't finished as they come out
       a.away = false;
       a.track.push(st - s.age, [s.x, s.y, s.z, s.yaw, s.pitch, s.fy ?? s.yaw], s, warped);
-      if (warped) a.killed = false; // back in the game
+      // Back in the game; and from here on they face as they are told: come out of a home in the middle of a turn they spun round like a top.
+      if (warped) (a.killed = false), (a.asBody = new AsBody()), (a.body.turns = null);
       if (a.hiddenWarp !== null && (s.warp !== a.hiddenWarp || now - a.hiddenAt > 1500)) a.hiddenWarp = null;
       a.latest = s;
     }
@@ -1044,7 +1048,7 @@ export class Avatars {
       const rope = ladder || slide || t.d || t.flying || t.chute || !t.alive ? null : this.ways?.other(name, x, z, y, look, dt) ?? null; // on a rope between two roofs: facing along it
       const place = ladder ?? slide ?? rope;
       const alive = t.alive && !a.killed, fell = !alive && a.look; // (fallen, they lie the way they faced: their page says no more which way that is, and one who ran towards their own camera spun half round as they fell)
-      const yaw = fell ? fell.yaw : a.onto.turn(place ? place.yaw : own ? face : look, !!place, a.look?.yaw ?? NaN, dt);
+      const yaw = fell ? fell.yaw : a.asBody.turn(a.onto.turn(place ? place.yaw : own ? face : look, !!place, (a.look?.yaw ?? NaN) - a.asBody.off, dt), own && !place ? a.body.turns ?? null : null, dt);
       const pitch = fell ? fell.pitch : own || rope ? 0 : lookPitch;
       if (a.hiddenWarp === null) a.root.visible = true;
       // Velocity, and how much of it is forwards and sideways (for walk, strafe and run-back animations),
@@ -1130,6 +1134,7 @@ export class Avatars {
         look: (own || rope) && !seat ? { yaw: Math.atan2(Math.sin(look - yaw), Math.cos(look - yaw)), pitch: lookPitch } : null,
         ground: seen < 25 && !seat ? this.groundAt : null, // each foot on its own step, near enough to see it
         rest: stands ? { x: a.root.position.x + stands[0] - x, z: a.root.position.z + stands[2] - z } : undefined, // coming to a stand
+        next: own && !place && !seat && !saddle && a.latest?.fy != null && a.track.next(newest, going) ? { x: going[0], z: going[1], yaw: newest[5], far: Math.hypot(newest[0] - x, newest[2] - z) } : null, // (they are drawn a moment behind; aiming or firing they face where they look: no turning round)
         swim: alive && !seat && !saddle && !t.flying && !!this.swimAt?.(x, z, y),
         wade: !seat && !saddle && !t.flying ? this.wadeAt?.(x, z, y) ?? 0 : 0,
         notice: me && !seat && !saddle ? noticeMe.set(me.x, y + 1.6, me.z) : null, // you, if close by and in front (NOTICE)

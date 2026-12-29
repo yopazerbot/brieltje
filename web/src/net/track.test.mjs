@@ -27,3 +27,27 @@ test('coming to a stand: the newest state is no further on', () => {
   netClock.tick(2600, 1000);
   assert.equal(track.rests(), null);
 });
+
+test('a moment on: the newest state and how fast it goes there, as long as it is newer than what is drawn', () => {
+  netClock.reset();
+  const track = new Track([false, false, true, false], 5, [0, 1]), out = [0, 0, 0], drawn = [0, 0, 0, 0], way = [0, 0];
+  assert.equal(track.next(out, way), false, 'nobody yet');
+  netClock.tick(1000, 0);
+  track.push(1000, [1, 2, 0, 0], null);
+  assert.equal(track.next(out, way), false, 'one state goes nowhere');
+  track.push(1050, [1.1, 2, 0.3, 0], null);
+  track.push(1100, [1.2, 1.85, 0.6, 0], null);
+  track.at(1060, drawn);
+  assert.equal(track.next(out, way), true);
+  assert.deepEqual(out, [1.2, 1.85, 0.6], 'as much of it as is asked for');
+  assert.ok(Math.abs(way[0] - 2) < 1e-6 && Math.abs(way[1] + 3) < 1e-6, `${way} m/s`);
+  track.at(1100, drawn);
+  assert.equal(track.next(out, way), false, 'it is drawn there');
+  track.at(1130, drawn);
+  assert.equal(track.next(out, way), false, 'and carried on past it');
+  track.push(1150, [1.2, 1.85, 0.6, 0], null); // it stands
+  assert.equal(track.next(out, way), true);
+  assert.deepEqual(way, [0, 0]);
+  netClock.reset(); // another server's clock: nothing is known
+  assert.equal(track.next(out, way), false);
+});

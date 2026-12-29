@@ -82,17 +82,17 @@ export function legsTo(a: number): number {
   return Math.sign(a) * (x <= FACE.free ? x : FACE.free + more * Math.tanh((x - FACE.free) / more));
 }
 
-/** Matching (phaseFor): a foot `up` m over the ground swings; the wrong foot swinging counts as `wrong` m; it goes on `later` (part of the stride) after the moment found. */
-export const MATCH = { up: 0.03, wrong: 0.08, later: 0.04 } as const;
+/** Matching (phaseFor): a foot `up` m over the ground swings; the wrong foot swinging counts as `wrong` m, one that stands swinging as `stands`; it goes on `later` (part of the stride) after the moment found. */
+export const MATCH = { up: 0.03, wrong: 0.08, stands: 0.6, later: 0.04 } as const;
 
 /**
  * The moment of a stride (0..1) when its feet are nearest to where a figure's feet are now, so that it goes on from there:
  * the foot left behind goes first, at once (pose matching, as motion matching does it, for the feet alone). `feet`: for
  * each moment the left and the right foot, how far ahead of the hips the way it goes and how high over their rest (m);
  * `by`: times as long; `left`, `right`: how far ahead of the hips the feet are now; `first`: the foot that swings, or is
- * to go first where it makes no difference (-1 left, 1 right, 0 either).
+ * to go first where it makes no difference (-1 left, 1 right, 0 either); `stands`: the foot that stands on the ground.
  */
-export function phaseFor(feet: Float32Array, by: number, left: number, right: number, first: number): number {
+export function phaseFor(feet: Float32Array, by: number, left: number, right: number, first: number, stands = 0): number {
   const n = feet.length / 4;
   let most = 0;
   for (let i = 0; i < n; i++) most = Math.max(most, Math.abs(feet[4 * i]) * by, Math.abs(feet[4 * i + 1]) * by);
@@ -102,7 +102,8 @@ export function phaseFor(feet: Float32Array, by: number, left: number, right: nu
   let least = Infinity;
   for (let i = 0; i < n; i++) {
     const swings = first === 0 || feet[4 * i + (first < 0 ? 2 : 3)] > MATCH.up;
-    const cost = (feet[4 * i] * by - l) ** 2 + (feet[4 * i + 1] * by - r) ** 2 + (swings ? 0 : MATCH.wrong ** 2);
+    const down = stands === 0 || feet[4 * i + (stands < 0 ? 2 : 3)] <= MATCH.up;
+    const cost = (feet[4 * i] * by - l) ** 2 + (feet[4 * i + 1] * by - r) ** 2 + (swings ? 0 : MATCH.wrong ** 2) + (down ? 0 : MATCH.stands ** 2);
     if (cost < least) (least = cost), (best = i);
   }
   return (best / n + MATCH.later) % 1;

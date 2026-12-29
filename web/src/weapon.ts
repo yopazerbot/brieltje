@@ -90,7 +90,7 @@ const NO_DRIFT = new THREE.Vector2();
  * How fast you walk with each gun, of your free pace: the pistol hardly counts, the long and heavy ones
  * do. Aiming slows you a quarter more (carrySpeed).
  */
-const WEIGHT: Record<WeaponId, number> = { pistol: 1, rifle: 0.94, shotgun: 0.93, sniper: 0.87, bazooka: 0.8, launcher: 0.9, laser: 0.92 };
+export const WEIGHT: Record<WeaponId, number> = { pistol: 1, rifle: 0.94, shotgun: 0.93, sniper: 0.87, bazooka: 0.8, launcher: 0.9, laser: 0.92 };
 /**
  * The sniper rifle's bullet, m/s. Slower than a real one (about 800) so that its flight shows at the
  * distances this village has: 100 m takes a quarter of a second and drops 34 cm, 190 m takes half a

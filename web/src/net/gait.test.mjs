@@ -141,4 +141,10 @@ test('setting off and turning back, the stride begins where the feet are: the on
   assert.ok(near(phaseFor(feet, 1, 0, 0, -1), 0.8 + MATCH.later) < 0.03, 'side by side, the left first');
   assert.ok(near(phaseFor(feet, 1, 0, 0, 1), 0.3 + MATCH.later) < 0.03, 'and the right');
   assert.ok(near(phaseFor(feet, 0.5, -0.17, 0.11, 0), 0.6 + MATCH.later) < 0.03, 'a short stride');
+  // A foot known to stand on the ground stands in it (out of a recorded turn: net/moves.ts), also when the feet are a little nearer at another moment.
+  assert.ok(near(phaseFor(feet, 1, 0, 0, 0, -1), 0.3 + MATCH.later) < 0.03 && near(phaseFor(feet, 1, 0, 0, 0, 1), 0.8 + MATCH.later) < 0.03, 'the one that stands');
+  for (let l = -0.4; l <= 0.4; l += 0.05) for (let r = -0.4; r <= 0.4; r += 0.05) for (const stands of [-1, 1]) {
+    const i = Math.round(((phaseFor(feet, 1, l, r, 0, stands) - MATCH.later + 1) % 1) * n) % n;
+    assert.ok(feet[4 * i + (stands < 0 ? 2 : 3)] <= MATCH.up, `${l.toFixed(2)} and ${r.toFixed(2)}: it is ${feet[4 * i + (stands < 0 ? 2 : 3)].toFixed(2)} m up`);
+  }
 });

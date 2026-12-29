@@ -1,7 +1,7 @@
 // The third-person view on foot (src/footView.ts): the framing, how walls bring it in, and which way your figure faces.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { backOff, facing, frameFor, Onto, turnOf, viewKey } from './footView.ts';
+import { AsBody, backOff, facing, frameFor, Onto, turnOf, viewKey } from './footView.ts';
 
 const DO = { alive: true, armed: false, aiming: false, flying: false, speed: 0, touch: false };
 
@@ -110,4 +110,28 @@ test('onto a swing or a ladder and off it, a figure turns there in steps, not in
     assert.ok(fastest > 0.05 && fastest < 0.18, `${fastest.toFixed(3)} rad in a frame`);
   }
   assert.equal(new Onto().turn(1, true, NaN, dt), 1); // seen there for the first time: at once
+});
+
+test('another player who turns round faces as their body turns, smoothly over to that and back, and never the other way about', () => {
+  // What their states say comes up to half a radian ahead of the body or behind it; broken off, right behind them.
+  const go = (t, from, rate) => Math.min(Math.PI, Math.max(0, t - from) * rate);
+  for (const hz of [30, 60, 144]) for (const [name, says, body, from, to] of [
+    ['their states ahead', (t) => go(t, 0.2, 12), (t) => go(t, 0.3, 8), 0.3, 1.2],
+    ['round and back again', (t) => (t < 0.45 ? go(t, 0.2, 12) : Math.max(0, 3 - (t - 0.45) * 10)), (t) => go(t, 0.3, 8), 0.3, 0.6],
+    ['the other way round than they say', (t) => go(t, 0.2, 6), (t) => -go(t, 0.25, 6), 0.25, 1.2],
+  ]) {
+    const as = new AsBody(), dt = 1 / hz, what = `${name}, ${hz}/s`;
+    let was = 0, went = 0;
+    for (let i = 1; i < 2 * hz; i++) {
+      const t = i * dt, there = t > from && t < to, yaw = as.turn(turnOf(says(t)), there ? body(t) : null, dt), by = turnOf(yaw - was);
+      if (there && t > from + 0.5) assert.ok(Math.abs(turnOf(yaw - body(t))) < 0.1, `${what}: ${turnOf(yaw - body(t)).toFixed(2)} rad off their body at ${t.toFixed(2)} s`);
+      assert.ok(Math.abs(by) * hz < 20, `${what}: ${(by * hz).toFixed(0)} rad/s at ${t.toFixed(2)} s`);
+      if (Math.abs(t - to) < 1.5 * dt) assert.ok(Math.abs(by - went) * hz < 3 + 250 * dt, `${what}: ${((by - went) * hz).toFixed(1)} rad/s at once as it is over`);
+      (went = by), (was = yaw);
+    }
+    assert.ok(Math.abs(turnOf(was - says(2))) < 0.01, `${what}: as they say again in the end`);
+  }
+  const as = new AsBody();
+  as.turn(0, null, 0.1), as.turn(0, 1, 0.1);
+  assert.equal(as.turn(0.2, 1, 0), as.turn(0.2, null, 0), 'a picture without time changes nothing');
 });

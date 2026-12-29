@@ -1,13 +1,19 @@
 // What you see of somebody is what a shot hits: the boxes a shot is tried against (net/swat.ts hits) go over with the body as it
 // leans. (28 Dec 2026: the body's stood upright on the feet while the chest went up to 38 cm ahead of them: seen from the side,
-// half the shots at the middle of the chest of someone jogging to and fro went through.)
+// half the shots at the middle of the chest of someone jogging to and fro went through. 29 Dec 2026: with the recordings of people
+// (net/moves.ts) one in ten at someone turning round, down on both legs; and as the box got shorter to follow them down, a strip of
+// 16 cm between it and the head of somebody who crouched.)
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import '../../../tools/dev/pose_compare.mjs'; // the game's modules in node
 
 const THREE = await import('three');
-const { bodyReady, buildSwat } = await import('./swat.ts');
+const { bodyReady, buildSwat, playMoves } = await import('./swat.ts');
+const recorded = await import('./moves.ts'), file = readFileSync(new URL('../../public/models/moves.bin', import.meta.url));
+recorded.giveMoves(file.buffer.slice(file.byteOffset, file.byteOffset + file.length));
 const { footStep, ownStep, stopsIn } = await import('../footMove.ts');
+const { another } = await import('../../../tools/dev/figure_lab.mjs');
 assert.ok((await bodyReady(0)) && (await bodyReady(1)), 'the models are in');
 
 const headBox = new THREE.SphereGeometry(0.15, 8, 6), bodyBox = new THREE.BoxGeometry(0.5, 1.45, 0.42); // as net/avatars.ts has them
@@ -84,10 +90,52 @@ function through(kind, step, keys, more) {
 
 for (const kind of [0, 1]) for (const [step, who] of [[footStep, 'from their own eyes'], [ownStep, 'from behind']]) {
   test(`${kind ? 'a woman' : 'a man'}, ${who}: every shot at the middle of the chest, the belly and the hips hits, however they go`, () => {
-    for (const [name, keys] of Object.entries(MOVES)) for (const more of [{}, { crouch: true }]) {
+    for (const people of [true, false]) for (const [name, keys] of Object.entries(MOVES)) for (const more of [{}, { crouch: true }]) {
+      playMoves(people ? recorded : null); // (turning, setting off and stopping as recorded people do, or as on Low)
       const share = through(kind, step, keys, more);
-      if (process.env.SAY) console.log(kind, who, name, more, `${(share * 100).toFixed(1)} %`);
-      assert.ok(share === 0, `${name}${more.crouch ? ', crouched' : ''}: ${(share * 100).toFixed(1)} % go through`);
+      if (process.env.SAY) console.log(kind, who, name, more, people, `${(share * 100).toFixed(1)} %`);
+      assert.ok(share === 0, `${name}${more.crouch ? ', crouched' : ''}${people ? ', as recorded people' : ''}: ${(share * 100).toFixed(1)} % go through`);
     }
   });
 }
+
+/** Another player as you see them, network and all: what they hold by the time (s), and their hit box looked at every few pictures. */
+const GO = { moveY: 1 }, RUN = { moveY: 1, sprint: true }, BACK = { moveY: -1, sprint: true }, LOW = { downHeld: true }, AIM = { aiming: true };
+const seen = {
+  'turning round and back': [(t) => (Math.floor(t / 0.9) % 2 ? BACK : RUN)],
+  'off and to a stand': [(t) => (t % 1.6 < 0.9 ? RUN : {})],
+  'round at a jog, off to the side': [(t) => [GO, { moveY: -1 }, { moveX: 1 }][Math.floor(t / 0.8) % 3]],
+  'on the run, aiming': [(t) => (Math.floor(t / 1.1) % 2 ? { moveY: -1 } : GO), AIM],
+};
+const still = { stands: [() => ({})], 'stands, aiming': [() => ({}), AIM], jogs: [() => GO], sprints: [() => RUN], crouched: [() => LOW], 'crouched, aiming': [() => LOW, AIM], 'crouched, on the go': [() => ({ ...GO, ...LOW })] };
+const watch = (kind, [keys, state = {}], look) => {
+  let n = 0, at = null;
+  another({ kind, seed: 7, secs: 4.5, keys: (t) => (t < 0.2 ? {} : keys(t)), state: () => ({ armed: true, weapon: 'rifle', ...state }), sees: (t, body) => {
+    if (++n < 70 || n % 4) return;
+    body.root.parent.updateMatrixWorld(true);
+    look(body, (at ??= aims(body)), body.root.parent.rotation.y);
+  } });
+};
+
+test('another player on your screen, who turns round, sets off and stops as recorded people do: every shot at their chest, belly and hips hits', () => {
+  for (const [name, scene] of Object.entries(seen)) for (const kind of [0, 1]) {
+    let shots = 0, miss = 0;
+    watch(kind, scene, (body, at, face) => ((shots += 9), (miss += missed(body, trunk(at), face, [LEFT, RIGHT, 0]))));
+    if (process.env.SAY) console.log(kind, name, `${miss} of ${shots}`);
+    assert.ok(shots > 400 && miss === 0, `${name}: ${miss} of ${shots} go through`);
+  }
+});
+
+test('and between their chest and their head there is no more than a neck to shoot through', () => {
+  for (const [name, scene] of Object.entries({ ...still, 'to and fro': seen['turning round and back'] })) for (const kind of [0, 1]) {
+    let sum = 0, n = 0;
+    watch(kind, scene, (body, { torso }, face) => {
+      const from = new THREE.Vector3().setFromMatrixPosition(torso.matrixWorld), head = body.hits[0].getWorldPosition(new THREE.Vector3()), long = head.distanceTo(from), steps = Math.round(long * 100);
+      const places = Array.from({ length: steps + 1 }, (_, i) => from.clone().lerp(head, i / steps));
+      (sum += (missed(body, places, face, [LEFT, 0, Math.PI]) / 3) * (long / steps) * 100), n++;
+    });
+    const strip = sum / n;
+    if (process.env.SAY) console.log(kind, name, `${strip.toFixed(1)} cm`);
+    assert.ok(strip < (name.startsWith('crouched') ? 6 : 11), `${name}: a strip of ${strip.toFixed(1)} cm that no shot hits`);
+  }
+});

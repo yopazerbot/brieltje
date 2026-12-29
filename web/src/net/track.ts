@@ -211,6 +211,19 @@ export class Track<T> {
     return Math.hypot(v[i] - was.v[i], v[k] - was.v[k]) <= (0.1 * Math.max(TICK_MS, t - was.t)) / 1000 ? v : null;
   }
 
+  /**
+   * What it does a moment from where it is drawn: its newest state into `out`, and into `way` how fast it goes there (m/s, in
+   * x and in z). False when nothing newer than what is drawn has come.
+   */
+  next(out: number[], way: number[]): boolean {
+    const n = this.size;
+    if (n < 2 || !(this.buf[n - 1].t > this.lastR)) return false;
+    const a = this.buf[n - 2], b = this.buf[n - 1], [i, k] = this.xz, s = (b.t - a.t) / 1000;
+    for (let j = 0; j < out.length; j++) out[j] = b.v[j];
+    (way[0] = (b.v[i] - a.v[i]) / s), (way[1] = (b.v[k] - a.v[k]) / s);
+    return true;
+  }
+
   /** Where it is at the drawing time `r`, into `out`; false when there is nothing to draw (yet). */
   at(r: number, out: number[]): boolean {
     if (!this.size || Number.isNaN(r)) return false;

@@ -117,6 +117,36 @@ export class Onto {
 }
 
 /**
+ * Another player who turns round as a person does (net/moves.ts) faces as that body does, their gun with it: what their states
+ * say comes in steps, and up to half a radian ahead of the body or behind it. Smoothly over to that, and back to the states.
+ */
+export class AsBody {
+  private on = false;
+  private t = 0; // since they went over to that, or back
+  private gap = 0; // how far the body is off what the states say (past half way round it goes on, not the other way about)
+  private rest = 0; // what is left of how they were before that, and how fast it changes
+  private goes = 0;
+  /** How far they are drawn off what their states say now (rad). */
+  off = 0;
+  private by = 0;
+
+  /** The way they face now: `yaw` by their states, `body` as the body turns (null: it doesn't by itself). */
+  turn(yaw: number, body: number | null, dt: number): number {
+    if (dt <= 0) return turnOf(yaw + this.off);
+    if ((body !== null) !== this.on) (this.on = !this.on), (this.t = this.gap = 0), (this.rest = this.off = turnOf(this.off)), (this.goes = this.by);
+    this.t += dt;
+    const e = Math.exp(-ONTO * dt), v = this.goes + ONTO * this.rest;
+    this.rest = (this.rest + v * dt) * e;
+    this.goes = (this.goes - ONTO * v * dt) * e;
+    if (body !== null) this.gap += turnOf(body - yaw - this.gap);
+    const off = this.rest + this.gap * (1 - (1 + ONTO * this.t) * Math.exp(-ONTO * this.t));
+    this.by = (off - this.off) / dt;
+    this.off = off;
+    return turnOf(yaw + off);
+  }
+}
+
+/**
  * How much of the way back (0..1) the camera can go: `free(k)` says whether the point at k is clear and in sight of you.
  * Looks from the far end first (nearly always clear), then halves in on where it stops being so.
  */

@@ -533,7 +533,12 @@ export class FootCam {
     const withView = !filmed || s.aiming || s.firing || s.flying || s.dropping || eyes;
     this.own = !withView && s.alive;
     const was = jumped ? NaN : this.face;
-    if (s.alive) this.face = jumped ? s.yaw : facing(this.face, s.yaw, this.v.x, this.v.z, withView, dt, this.spin, s.swimming || s.ledge ? null : this.wish);
+    const turns = withView || jumped || dt <= 0 || !seen ? null : this.body?.turns ?? null;
+    if (s.alive && turns !== null) {
+      // Turning round as a person does, it faces as they did, and goes on from there (net/moves.ts).
+      Object.assign(this.spin, { v: turnOf(turns - this.face) / dt, to: this.wish ?? this.spin.to, since: 0 });
+      this.face = turns;
+    } else if (s.alive) this.face = jumped ? s.yaw : facing(this.face, s.yaw, this.v.x, this.v.z, withView, dt, this.spin, s.swimming || s.ledge ? null : this.wish);
     const own = s.ladder ?? s.slide ?? s.play;
     // On the ladder facing it, on the slide down it.
     if (s.alive && own) this.face = this.onto.turn(own.yaw, true, was, dt);
