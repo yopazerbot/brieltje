@@ -83,13 +83,15 @@ test('on the way it goes on with its stride, instead of from a stand', async (t)
     assert.ok(go > 0.9 && on > 0 && on < 0.2, `the stride ${go.toFixed(2)} of it, from ${phase.toFixed(2)} on to ${now.toFixed(2)}`);
     tick(7);
   }
-  // Its pose is that of the figure it was, had it stayed.
+  // Its pose is that of the figure it was, had it stayed, whichever way they go. (29 Dec 2026: backwards the feet leapt 60 cm, and who went crouched stood up.)
   const box = new THREE.BoxGeometry(0.1, 0.1, 0.1), made = () => { const b = buildSwat('', '#888', { main: '#444', dark: '#222' }, new THREE.MeshBasicMaterial(), box, box); new THREE.Group().add(b.root); return b; };
   const joints = (b) => (b.root.parent.updateMatrixWorld(true), ['Body', 'Neck', 'WristL', 'WristR', 'LowerLegL', 'LowerLegR', 'FootL', 'FootR'].map((n) => b.root.getObjectByName(n).getWorldPosition(new THREE.Vector3())));
-  const goes = (b) => { b.root.parent.position.z -= 2.45 / 60; b.root.parent.updateMatrixWorld(true); b.animate(1 / 60, pose); };
-  const a = made(), pose = { speed: 2.45, forward: 2.45, side: 0, armed: false, aim: false, alive: true, crouch: false, flying: false, pitch: 0, weapon: 'rifle', yaw: 0, air: 0, vy: 0, seat: null, far: 5 };
-  for (const armed of [false, true]) {
-    pose.armed = armed;
+  const jog = { speed: 2.45, forward: 2.45, side: 0, armed: false, aim: false, alive: true, crouch: false, flying: false, pitch: 0, weapon: 'rifle', yaw: 0, air: 0, vy: 0, seat: null, far: 5 };
+  for (const [way, how] of Object.entries({
+    ahead: {}, 'with a rifle': { armed: true }, 'back with a rifle': { forward: -2.45, armed: true }, aside: { forward: 0, side: 2.45 }, crouched: { crouch: true, speed: 1.2, forward: 1.2 },
+  })) {
+    const a = made(), pose = { ...jog, ...how };
+    const goes = (b) => { b.root.parent.position.x += pose.side / 60; b.root.parent.position.z -= pose.forward / 60; b.root.parent.updateMatrixWorld(true); b.animate(1 / 60, pose); };
     for (let i = 0; i < 100; i++) goes(a);
     for (let i = 0; i < 12; i++) {
       for (let k = 0; k < 7; k++) goes(a);
@@ -98,7 +100,7 @@ test('on the way it goes on with its stride, instead of from a stand', async (t)
       b.goesOn(a);
       goes(a), goes(b);
       const [p, q] = [a, b].map(joints), off = Math.max(...p.map((v, n) => v.distanceTo(q[n])));
-      assert.ok(off < 0.12, `${armed ? 'with a rifle, ' : ''}${(off * 100).toFixed(0)} cm from where it was`);
+      assert.ok(off < 0.12, `${way}: ${(off * 100).toFixed(0)} cm from where it was`);
     }
   }
 });

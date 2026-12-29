@@ -188,8 +188,11 @@ export interface Body {
   see?(share: number): void;
   /** Drawn again after a while out of the picture (a ride, looking out of its own eyes): its feet start where it stands now */
   afresh?(): void;
-  /** Its stride as posed last: where in it (0..1), how much of it (and the frame before), a run or a walk, its feet held on the ground; the gun carried low, and across the chest */
-  readonly stride?: { phase: number; go: number; last: number; run: boolean; held: number; low: number; port: number };
+  /**
+   * Its stride as posed last: where in it (0..1), how much of it (and the frame before), a run or a walk, its feet held on the ground; the
+   * way its legs face, the way they go from there, and how much of it goes backwards; crouched; the gun carried low, and across the chest
+   */
+  readonly stride?: { phase: number; go: number; last: number; run: boolean; held: number; yaw: number; way: Facing; back: number; duck: number; low: number; port: number };
   /** Made instead of `was` (another look, another team, a model that came in): it goes on with that one's stride, instead of from a stand */
   goesOn?(was: Body): void;
   /** Where the balls of its feet and its wrists are, left then right, as drawn last: getting on a bike starts from there (world/bikeBoard.ts) */
@@ -1987,11 +1990,13 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       if (peak) peak.visible = share > 0.6;
     },
     get stride() {
-      return { phase, go: goEase, last: goLast, run: gait.run, held: lockW, low: lowW, port: portS.w };
+      return { phase, go: goEase, last: goLast, run: gait.run, held: lockW, yaw: legYaw, way: facing, back: backW, duck: crouchW, low: lowW, port: portS.w };
     },
     goesOn({ stride: s }) {
       if (!s) return;
-      ({ phase, go: goEase, last: goLast, run: gait.run, held: lockW } = s);
+      ({ phase, go: goEase, last: goLast, run: gait.run, held: lockW, yaw: legYaw, back: backW } = s);
+      Object.assign(facing, s.way);
+      crouchW = crouchS.w = s.duck;
       lowW = lowS.w = legLow = s.low;
       portS.w = s.port;
     },
