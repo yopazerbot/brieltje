@@ -123,6 +123,9 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `web/src/net/nameSight.ts`: An opponent's name in a game of two teams: over their head only while you can see them.
 - `web/src/net/officer.ts`: The village police's officer (server/police.mjs, world/police.ts): a patrol officer built in Blender by tools/police.py (web/public/models/police.glb): a...
 - `web/src/net/officerReal.ts`: The police officers near by on Medium and up: people with a real skin, hair and clothes under a sewn vest, a duty belt and a cap (tools/officers.py), in...
+- `web/src/net/onStairs.test.mjs`: Another player on a stair is on its treads in every picture, never for a moment in the air.
+- `web/src/net/onward.test.mjs`: What is told to go elsewhere goes on from where it is drawn (net/onward.ts): no leap, and it ends where it is told to be.
+- `web/src/net/onward.ts`: What is told to go elsewhere goes on from where it is drawn, as fast as it went there (29 Dec 2026; measured on the figures' feet: stopping and going on...
 - `web/src/net/outbox.test.mjs`: Tests for outbox, e.g. "the kinds: the state is the newest only, shot and hit reports may drop, the rest is kept".
 - `web/src/net/outbox.ts`: What the page sends while its connection is slow (src/net/client.ts send), as logic without a socket so node can test it (outbox.test.mjs).
 - `web/src/net/pivot.test.mjs`: Turning round on the run (src/net/pivot.ts): when it begins, on which foot, how long it takes, and what is no such turn.

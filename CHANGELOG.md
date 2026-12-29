@@ -2,10 +2,11 @@
 
 What changed in Brieltje, newest first. The game itself is described in the [README](README.md). Every choice and the reason for it is in [DECISIONS.md](DECISIONS.md).
 
-## 28 December 2026
+## 29 December 2026
 
 - **Figures that move like people.** Walking, strolling, jogging, running and standing are made from recordings of people now: a woman's for her, a man's for him. They fall into their first step, brake with a foot out ahead, turn round over it, and go down in the knees before they jump.
 - **Your figure has weight.** Seen from behind you need half a second to get to a jog, and half a second to stop from a sprint. Aiming, shooting and the view from your own eyes are as quick as they were. A jump pushes you on: from a standstill you get a metre and a half.
+- **Stop, go on, turn back.** Let go of the key and press it again, turn round or go aside: a foot in the air goes on from where it is. It used to drop to its new place in one picture. On stairs the whole body sometimes hopped a step; that is over too, for you and for everybody you see.
 - **Nobody stands like a statue.** Someone who waits looks round, shakes out the arms or touches their hair now and then.
 - **A drop like a skydiver's.** You step out, arch, and the wind carries you: arms and legs bent the way a person's bend, sliding, turning and diving with the whole body. Your hand throws the little chute, you swing up under the canopy, steer with both hands and bend your knees at the ground. The harness and the pack are cut to whoever wears them.
 - **Down on your feet.** The camera is nearer in the fall, shows the whole canopy, and stays with you until you stand. Braking down to the ground no longer makes you walk backwards. At night your torch no longer lights your own back.
@@ -13,6 +14,9 @@ What changed in Brieltje, newest first. The game itself is described in the [REA
 - **Room on the big ramp.** Branches stuck through the boardwalk and the jump in the woods. Eight trees stand a little aside now: nothing touches you on the way up, down the run or in the air.
 - **What you see is what you hit.** People lean when they set off, stop and turn. A shot at the chest of someone who does no longer goes through.
 - **Leaves that are leaves.** What whirls up round your feet in the woods tumbles down and lies flat again. At night your torch lights it.
+
+## 28 December 2026
+
 - **Bikes that ride like bikes.** They lean into a bend before they turn. Grass, gravel, rain and snow each feel different, and a back wheel can slide for a moment. The wheels go up a kerb one by one. The rider moves along with all of it.
 - **Along a wall.** A wall or a hedge no longer stops a bike dead: you slide along it. Only head-on you stop, with a jolt.
 - **Sprint on a bike.** Hold Shift: you come out of the saddle and push. A city bike does 40 km/h then, a mountain bike 44. On a controller it is L3, on a phone a button.
