@@ -28,8 +28,8 @@ export const STAIR = {
   sure: 0.6,
   /** The stride goes over to another number of treads this quickly (per s), once that is this much (treads) off. */
   fits: 14, keeps: 0.65,
-  /** A riser: so much higher or lower (m) within one look. Less is a slope, more a ledge. */
-  least: 0.05, most: 0.32,
+  /** A riser: so much higher or lower (m) within one look. Less is a slope, more a ledge. Its place is `found` to within so much (m). */
+  least: 0.05, most: 0.32, found: 0.01,
   /** The ground further from under them than this (m) is not what they walk on. */
   under: 0.7,
   /** The foot from its ankle: to the heel, to the tip of the toes, half its width (m). */
@@ -209,8 +209,16 @@ export class Stairs {
       [this.far, this.last] = this.scan(1, 0, far + STAIR.again, under, h);
     };
     if (s >= 0 && s < this.far && aside < 0.01 && along > 0.9999 && k === this.k && !k) {
+      const was = this.h(s);
       while (this.at.length && this.at[0] < s - STAIR.back) this.at.shift(), this.up.shift(), this.askew.shift();
-      for (let i = 0; i < this.at.length; i++) this.at[i] -= s;
+      for (let i = 0; i < this.at.length; i++) {
+        this.at[i] -= s;
+        // A riser is found to within some mm: one right under them lies on the side the ground there tells. (Counted twice or
+        // left out, the whole line was a tread off until the next look, and the hips and feet with it: 18 to 23 cm in one
+        // picture, on up to one flight in ten; measured 29 Dec 2026.)
+        const past = this.at[i] >= 0 ? 1 : -1;
+        if (Math.abs(this.at[i]) < STAIR.found && (under - was) * this.up[i] * past > this.up[i] ** 2 / 2) this.at[i] = -past * 1e-6;
+      }
       this.far -= s;
       this.base = under;
       Object.assign(this, { x, z, dx, dz });

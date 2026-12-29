@@ -130,6 +130,26 @@ test('the hips go up in a line: no jump, at the flight\'s own slope', () => {
   assert.ok(Math.abs(s.steep(1) - 0.625) < 0.04);
 });
 
+test('the hips go up in a line wherever the stair is looked at anew: never a tread more or less in one picture', () => {
+  // (29 Dec 2026: a riser is found to within some mm, and one right under them as they looked was counted twice or left out:
+  // on up to one flight in ten, the live game's as well, the whole body went a tread, 18 to 23 cm, up or down in one picture.)
+  for (const up of [1, -1]) for (const pace of [1.4, 2.45, 3.5]) for (const hz of [30, 60, 144]) {
+    const g = flight(0.175 * up, 0.25, 14, 1);
+    let leaps = 0;
+    for (let i = 0; i < 60; i++) {
+      const s = new Stairs();
+      let was = NaN;
+      for (let d = (i * 0.61803) % 0.25; d < 5; d += pace / hz) {
+        s.look(0, -d, 0, -1, g(0, -d), 1.2, g, 0);
+        const y = s.ramp(s.s(0, -d));
+        if (Math.abs(y - was) > 0.09 + (pace / hz) * 0.7) leaps++;
+        was = y;
+      }
+    }
+    assert.equal(leaps, 0, `${up > 0 ? 'up' : 'down'} at ${pace} m/s, ${hz} pictures a second: ${leaps} leaps on 60 flights`);
+  }
+});
+
 test('a foot rises early going up and comes down late going down', () => {
   assert.ok(swungUp(0.4, true) > 0.65 && swungUp(1, true) === 1);
   assert.ok(swungUp(0.4, false) < 0.1 && swungUp(1, false) === 1);
