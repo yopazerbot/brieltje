@@ -640,7 +640,13 @@ export function* fitting(mesh: THREE.Mesh, person: Person): Work<Fit> {
   let f = fits.get(who);
   if (!f) fits.set(who, (f = { work: tailor(mesh.geometry, person), fit: null }));
   while (!f.fit) {
-    const step = f.work.next(); // whoever asks takes it a step further: two of the same build share the work
+    let step: IteratorResult<void, Fit>;
+    try {
+      step = f.work.next(); // whoever asks takes it a step further: two of the same build share the work
+    } catch (e) {
+      fits.delete(who); // (work that failed has no next step: whoever asked after that would have waited here for good)
+      throw e;
+    }
     if (step.done) f.fit = step.value;
     else yield;
   }

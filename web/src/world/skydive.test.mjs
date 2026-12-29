@@ -358,6 +358,11 @@ test("somebody else's harness: cut a little each picture, and the same as one cu
   assert.ok(fit.worn(true).packed.index.count > 3 * fit.worn(false).packed.index.count);
 });
 
+test('a harness that cannot be cut is an error each time somebody asks for it, never a wait without end', async () => {
+  const f = await figure(FIGURES[0]), torn = Object.assign(Object.create(f.cloth), { name: 'torn', geometry: new THREE.BufferGeometry() });
+  for (let i = 0; i < 2; i++) assert.throws(() => whole(fitting(torn, f.person))); // (the second time round it went on and on)
+});
+
 test("the pack is closed on the body's side: on the ground with its straps up you don't look through it", async () => {
   // (Seen on film, 29 Dec 2026: grass where the pack's back should have been. On a back nobody sees that side.)
   for (const who of FIGURES) {
