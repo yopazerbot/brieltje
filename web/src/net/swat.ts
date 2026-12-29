@@ -453,6 +453,8 @@ const PLAY = { ease: 9, lift: 0.045, step: 0.5, tip: 0.021, back: [0.62, 0.23, 0
  * and an elbow went across at 10 m/s in one frame (28 Dec 2026).
  */
 const ROLL = { in: [0, 0.4], out: [0.72, 0.94], ahead: 0.2, below: 0.12, bend: 0.8, chin: 0.35 } as const;
+/** The body's hit box: the middle of the trunk on its bone, `up` and `ahead` (m), and how far `over` that its top is (the trunk gets no shorter as they go down); it is `high` m whole, and gets no lower than `least` of that. */
+const BOX = { up: 0.115, ahead: 0.05, over: 0.24, high: 1.455, least: 0.6 } as const;
 /**
  * Wading deep, as GTA's figure does (Yoshi, 18 Dec 2026; filmed, the arms and the gun carried low swung through the
  * water): from `from` m deep, fully at `full`, the free hands come up `over` m above the surface, a little ahead and
@@ -1541,7 +1543,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   }
   const gunList = [...guns.values()];
 
-  // Hit boxes: the head follows the head bone, the body stays upright (and lower, crouching).
+  // Hit boxes: the head's follows the head bone, the body's the trunk (BOX).
   const hitHead = new THREE.Mesh(headBox, hitMaterial);
   hitHead.position.y = 0.1;
   hitHead.userData = { player: name, part: 'head' };
@@ -3851,11 +3853,20 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
       else weights[i].afresh();
 
       figure.castShadow = !sitting; // in a car, the car casts the shadow
-      // The body's hit box goes down with the hips, and over with the whole body (LEAN): what you see is what you hit.
-      const low = 1 - 0.25 * crouchW;
+      // The body's hit box goes over and down with the trunk as it is drawn (leaning, crouched, turning round, braking): what
+      // you see is what you hit. It stands on the ground under them, and passes as near to the hips as to the chest.
+      let low = 1 - 0.25 * crouchW;
+      swimT.copy(UP);
+      if (onLegs) {
+        root.worldToLocal(swimA.set(0, BOX.up, BOX.ahead).applyMatrix4(spine[1]!.matrixWorld));
+        root.worldToLocal(worldPos(hips, swimB));
+        const n = Math.max(0.1, swimA.y * swimA.y + swimB.y * swimB.y); // (rolling, both may be near the ground)
+        swimT.set((swimA.x * swimA.y + swimB.x * swimB.y) / n, 1, (swimA.z * swimA.y + swimB.z * swimB.y) / n).normalize();
+        low = Math.max(BOX.least, Math.min(1, (swimA.length() + BOX.over) / BOX.high));
+      }
       hitBody.scale.y = low;
-      hitBody.position.set(0, 0.73 * low, 0).applyQuaternion(leanQ);
-      hitBody.quaternion.copy(leanQ);
+      hitBody.quaternion.setFromUnitVectors(UP, swimT);
+      hitBody.position.copy(swimT).multiplyScalar(0.73 * low);
       body.crouched = crouchW;
 
       const armedNow = p.armed && alive && swimW < 0.5 && ladW < 0.3 && sitW < 0.3; // swimming, climbing: put away

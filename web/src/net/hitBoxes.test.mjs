@@ -21,22 +21,44 @@ const MOVES = {
   stands: () => 0,
 };
 
-/** The share of shots at the middle of the drawn chest that hit nothing, from the left, the right and ahead of them. */
+/** The bones of a figure's chest and hips, and the middle of its chest as its Torso has it. */
+function aims(body) {
+  let mesh = null;
+  body.root.traverse((o) => { if (o.name === 'SwatFigure') mesh = o; });
+  const { bones } = mesh.skeleton, torso = bones.findIndex((b) => b.name === 'Torso'), chest = new THREE.Box3(), p = new THREE.Vector3();
+  const { position, skinIndex, skinWeight } = mesh.geometry.attributes, toBone = mesh.skeleton.boneInverses[torso];
+  for (let i = 0; i < position.count; i++) for (let c = 0; c < 4; c++) {
+    if (skinIndex.getComponent(i, c) === torso && skinWeight.getComponent(i, c) > 0.6) chest.expandByPoint(p.fromBufferAttribute(position, i).applyMatrix4(mesh.bindMatrix));
+  }
+  // Half-way between the front of the chest and the back under the pack: 12 cm in.
+  const middle = new THREE.Vector3((chest.min.x + chest.max.x) / 2, (chest.min.y + chest.max.y) / 2, chest.max.z - 0.12).applyMatrix4(toBone);
+  return { torso: bones[torso], pelvis: bones.find((b) => b.name === 'Body'), middle };
+}
+const LEFT = Math.PI / 2, RIGHT = -Math.PI / 2, dir = new THREE.Vector3(), ray = new THREE.Raycaster();
+/** How many of the shots at these places, from these sides of one who faces `face`, hit nothing. */
+function missed(body, places, face, sides) {
+  let miss = 0;
+  for (const at of places) for (const side of sides) {
+    dir.set(Math.sin(face + side), 0, Math.cos(face + side));
+    ray.set(at.clone().addScaledVector(dir, -8), dir);
+    if (!ray.intersectObjects(body.hits, false).length) miss++;
+  }
+  return miss;
+}
+/** The middle of the chest, the hips and the belly between them. */
+function trunk({ torso, pelvis, middle }) {
+  const chest = middle.clone().applyMatrix4(torso.matrixWorld), low = new THREE.Vector3().setFromMatrixPosition(pelvis.matrixWorld);
+  return [chest, low, chest.clone().lerp(low, 0.5)];
+}
+
+/** The share of shots at the middle of the drawn chest, the hips and the belly between them that hit nothing, from the left, the right and ahead of them. */
 function through(kind, step, keys, more) {
   const real = Math.random;
   let seed = 5;
   Math.random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
   try {
     const body = buildSwat('', '#888', { main: '#444', dark: '#222' }, new THREE.MeshBasicMaterial(), headBox, bodyBox, null, undefined, kind), holder = new THREE.Group().add(body.root);
-    let mesh = null;
-    body.root.traverse((o) => { if (o.name === 'SwatFigure') mesh = o; });
-    const { bones } = mesh.skeleton, torso = bones.findIndex((b) => b.name === 'Torso'), chest = new THREE.Box3(), p = new THREE.Vector3(), middle = new THREE.Vector3(), dir = new THREE.Vector3(), ray = new THREE.Raycaster();
-    const { position, skinIndex, skinWeight } = mesh.geometry.attributes, toBone = mesh.skeleton.boneInverses[torso];
-    for (let i = 0; i < position.count; i++) for (let c = 0; c < 4; c++) {
-      if (skinIndex.getComponent(i, c) === torso && skinWeight.getComponent(i, c) > 0.6) chest.expandByPoint(p.fromBufferAttribute(position, i).applyMatrix4(mesh.bindMatrix));
-    }
-    // Half-way between the front of the chest and the back under the pack: 12 cm in.
-    middle.set((chest.min.x + chest.max.x) / 2, (chest.min.y + chest.max.y) / 2, chest.max.z - 0.12).applyMatrix4(toBone);
+    const at = aims(body);
     const v = { x: 0, z: 0 }, slow = step === ownStep;
     let face = 0, rest = null, shots = 0, miss = 0;
     for (let i = 0; i < 9 * HZ; i++) {
@@ -51,13 +73,7 @@ function through(kind, step, keys, more) {
       body.animate(DT, { speed: went, forward: -v.z * Math.cos(face), side: -v.z * Math.sin(face), armed: true, aim: false, alive: true, crouch: false, flying: false, pitch: 0, weapon: 'rifle', yaw: face, air: 0, vy: 0, look: slow ? { yaw: 0, pitch: 0 } : null, ground: () => 0, rest, seat: null, far: 5, ...more });
       if (i < HZ || i % 3) continue;
       holder.updateMatrixWorld(true);
-      p.copy(middle).applyMatrix4(bones[torso].matrixWorld);
-      for (const turn of [Math.PI / 2, -Math.PI / 2, 0]) {
-        dir.set(Math.sin(face + turn), 0, Math.cos(face + turn));
-        ray.set(p.clone().addScaledVector(dir, -8), dir);
-        shots++;
-        if (!ray.intersectObjects(body.hits, false).length) miss++;
-      }
+      (shots += 9), (miss += missed(body, trunk(at), face, [LEFT, RIGHT, 0]));
     }
     body.dispose?.();
     return miss / shots;
@@ -66,8 +82,8 @@ function through(kind, step, keys, more) {
   }
 }
 
-for (const kind of [0, 1]) for (const [step, who] of [[footStep, 'another player'], [ownStep, 'you, from behind']]) {
-  test(`${kind ? 'a woman' : 'a man'}, ${who}: every shot at the middle of the chest hits, however they go`, () => {
+for (const kind of [0, 1]) for (const [step, who] of [[footStep, 'from their own eyes'], [ownStep, 'from behind']]) {
+  test(`${kind ? 'a woman' : 'a man'}, ${who}: every shot at the middle of the chest, the belly and the hips hits, however they go`, () => {
     for (const [name, keys] of Object.entries(MOVES)) for (const more of [{}, { crouch: true }]) {
       const share = through(kind, step, keys, more);
       if (process.env.SAY) console.log(kind, who, name, more, `${(share * 100).toFixed(1)} %`);
