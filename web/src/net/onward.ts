@@ -18,7 +18,8 @@ export class Onward {
   private readonly far: number;
   private seen = 0; // how many pictures of its way are known (2: how fast it goes as well)
   private fresh = false;
-  private left = false;
+  /** Something is left of it: it is drawn off its way. */
+  left = false;
 
   /**
    * `back`: how fast it dies away (1/s): a tenth of it is left after 3.9 / `back` s. `sudden`: a new way that asks for a
@@ -49,10 +50,11 @@ export class Onward {
     this.lost();
   }
 
-  /** What number `i` is off its way is a part of that way from now on: nothing left of it. How much it was. */
-  take(i: number): number {
+  /** What number `i` is off its way is a part of that way from now on (or, not `along`, of something else): nothing left of it. How much it was. */
+  take(i: number, along = true): number {
     const was = this.off[i];
     this.off[i] = this.speed[i] = 0;
+    if (along) this.was[i] += was; // (or its way would seem to have leapt that far)
     return was;
   }
 

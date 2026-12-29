@@ -56,7 +56,7 @@ test('followed, a way that leaps now and then loses its leaps and nothing else',
   assert.ok(Math.abs(rows.at(-1).off) < 0.004);
 });
 
-test('what it is off can be made a part of the way, or held up over a floor, no faster than asked', () => {
+test('what it is off can be made a part of the way or left behind, or held up over a floor, no faster than asked', () => {
   const by = new Onward(3, 20);
   by.step(0.016, [0, 0, 0]);
   by.step(0.016, [0, 0, 0]);
@@ -64,17 +64,34 @@ test('what it is off can be made a part of the way, or held up over a floor, no 
   assert.deepEqual([...by.off], [-1, -1, -1]);
   assert.equal(by.take(0), -1);
   assert.equal(by.off[0], 0);
+  assert.equal(by.take(2, false), -1);
   by.atLeast(1, -0.2, 0.1);
   assert.ok(Math.abs(by.off[1] + 0.9) < 1e-9, 'up by 10 cm at once and no more');
   by.atLeast(1, -0.2);
   assert.ok(Math.abs(by.off[1] + 0.2) < 1e-9);
   by.atLeast(1, -0.5);
   assert.ok(Math.abs(by.off[1] + 0.2) < 1e-9, 'never down to it');
-  by.step(0.016, [1, 1, 1]);
+  by.step(0.016, [0, 1, 1]); // (the first is told where it is drawn from now on; the third goes where it was told all along)
   assert.equal(by.off[0], 0, 'what was taken does not come back');
+  assert.equal(by.off[2], 0, 'nor what was left behind');
   assert.ok(by.off[1] > -0.21 && by.off[1] < 0);
   by.clear();
   assert.deepEqual([...by.off], [0, 0, 0]);
+});
+
+test('a foot put down in the picture right after it was told to go elsewhere stays where it is put', () => {
+  // (29 Dec 2026: the way seemed to have leapt as far as it was off, which counted as its speed: the foot was thrown on 20 to 40 cm)
+  for (const hz of [30, 60, 144]) {
+    const dt = 1 / hz, by = new Onward(1, 20), rows = [];
+    by.step(dt, [0]);
+    by.step(dt, [0]);
+    by.cut(dt, [0.3], [0], [0]); // told 30 cm further on; drawn where it was
+    assert.ok(Math.abs(0.3 + by.off[0]) < 1e-9);
+    const put = 0.3 + by.take(0); // set down where it is drawn: that is its place from now on
+    for (let i = 0; i < hz; i++) by.step(dt, [put]), rows.push(put + by.off[0]);
+    const most = Math.max(...rows.map((y) => Math.abs(y - put)));
+    assert.ok(most < 1e-6, `${hz}/s: it goes ${(most * 100).toFixed(1)} cm from where it was put`);
+  }
 });
 
 test('left behind, it is where it goes at once: put elsewhere, or with nothing known of its way', () => {
