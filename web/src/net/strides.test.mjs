@@ -201,3 +201,19 @@ test('standing, one leg bears the weight and both soles are on the ground; they 
     assert.ok(head > 1, `the head goes about by ${head.toFixed(1)} cm`);
   }
 });
+
+test('gone on far off and back near you, their feet are under them: none comes from where it was drawn before', () => {
+  for (const kind of [0, 1]) for (const another of [false, true]) {
+    let most = 0, leap = 0;
+    for (let i = 0; i < 6; i++) {
+      // Near you for a second, then further off (poseTurns.ts FAR: posed without holding the ground) as they stand and set off again the other way; and near again.
+      const back = 4 + 0.11 * i, away = (t) => t > 1 && t < back;
+      const rows = takes(kind, back + 0.7, (t) => (t < 1.5 ? [0, JOG] : t < 3 ? [0, 0] : [0, -JOG]), (t) => (away(t) ? { far: 40, ground: null } : {}), 60, another);
+      for (const r of rows) for (const s of ['L', 'R']) most = Math.max(most, Math.hypot(...['x', 'y', 'z'].map((k) => r[`Foot${s}`][k] - r.Body[k])));
+      leap = Math.max(leap, leaps(rows.slice(Math.round(back * 60) - 3), ['FootL', 'FootR']));
+    }
+    if (process.env.SAY) console.log(`back from far off (${WHO[kind]}${another ? ', another' : ''}): the feet at most ${most.toFixed(2)} m from the hips, a leap of ${(leap * 100).toFixed(1)} cm`);
+    assert.ok(most < 1, `a foot ${most.toFixed(2)} m from the hips`);
+    assert.ok(leap < 0.16, `a foot leaps ${(leap * 100).toFixed(0)} cm`); // (106 cm, going on from where it was drawn three seconds before)
+  }
+});

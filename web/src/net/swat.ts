@@ -592,9 +592,10 @@ const HALT = { time: 0.1, by: 0.27, ahead: [0.03, 0.16, 0.22], next: 0.8, after:
  * is off its new way goes at `back` 1/s. A new way that changes its pace by no more than `sudden` m/s, or how it is turned by
  * `nods` rad/s, is no other way. Drawn under the ground there it comes up at `rises` m/s at the most. The hips' own height,
  * as they go, the same: at `hips` 1/s after a leap of more than `drops` m/s (a foot let go of or set on another tread; on a
- * stair they went 18 cm down in one picture).
+ * stair they went 18 cm down in one picture). Further off than `far` m neither goes on from there: it was left behind (on a
+ * floor above or below, or where it was as they went out of sight).
  */
-const ONWARD = { back: 20, sudden: 1.2, nods: 5, hips: 12, drops: 2.5, rises: 6 } as const;
+const ONWARD = { back: 20, sudden: 1.2, nods: 5, hips: 12, drops: 2.5, rises: 6, far: 0.6 } as const;
 /**
  * The strides' mix (walk, jog, run, and to the side and back) goes over to the one for the speed at `ease` per second,
  * all at the same rate, so the mix stays whole and the stride's length stays the one of the pose shown. Taken straight
@@ -1423,7 +1424,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     /** PUSH: how far the heel is up over the ball beyond what the clip has (rad) */
     heel: 0,
     /** ONWARD: it goes another way from this picture on; what it is drawn off that by: its place (m), and how far the foot points down and its toes bend up (rad); those two as drawn, and how fast they go */
-    cut: false, strays: new Onward(3, ONWARD.back, ONWARD.sudden), nods: new Onward(2, ONWARD.back, ONWARD.nods), nod: [0, 0], nodding: [0, 0],
+    cut: false, strays: new Onward(3, ONWARD.back, ONWARD.sudden, ONWARD.far), nods: new Onward(2, ONWARD.back, ONWARD.nods), nod: [0, 0], nodding: [0, 0],
   }));
   /** LOCK: from a foot's ankle to its toes over the ground, as drawn (turned with the heading it is held by); in swimT. */
   const toeOver = (l: (typeof legs)[number], legsYaw: number, hold: number) => {
@@ -1781,7 +1782,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   /** STAIRS: the treads along the way they go (net/stairs.ts), and how much of the stride keeps to them. */
   const stairs = new Stairs();
   const level = new Level(); // the height the hips hang from
-  const hipLine = new Onward(1, ONWARD.hips, ONWARD.drops), hipTo = [0], hipWas = [0], hipWent = [0]; // ONWARD: that height itself, as they go: where it is to be, was and how fast it went
+  const hipLine = new Onward(1, ONWARD.hips, ONWARD.drops, ONWARD.far), hipTo = [0], hipWas = [0], hipWent = [0]; // ONWARD: that height itself, as they go: where it is to be, was and how fast it went
   let stairW = 0;
   let stairLow = 0;
   let stairStride = NaN; // the stride that makes whole treads (m), eased
@@ -3609,7 +3610,12 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           const most = Math.max(-FOOTING.rise, step + kneeRoom);
           kneeMost = kneeMost < Infinity ? kneeMost + (most - kneeMost) * k(FOOTING.ease * (most < kneeMost ? FOOTING.up : 1)) : most;
         } else kneeMost = Infinity;
-      } else kneeMost = Infinity;
+      } else {
+        kneeMost = Infinity;
+        // ONWARD: the feet as the clips have them (too far off to see them slide): they don't go on later from where they were drawn before.
+        for (const l of legs) l.strays.clear(), l.nods.clear(), (l.cut = false), (l.last.x = NaN);
+        hipLine.clear();
+      }
 
       // Upper body: turned back to where they look (shared down the spine and neck), and the head
       // looking up and down with them.

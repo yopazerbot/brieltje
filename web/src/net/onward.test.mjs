@@ -77,6 +77,21 @@ test('what it is off can be made a part of the way, or held up over a floor, no 
   assert.deepEqual([...by.off], [0, 0, 0]);
 });
 
+test('left behind, it is where it goes at once: put elsewhere, or with nothing known of its way', () => {
+  const by = new Onward(3, 20, 1.2, 0.6);
+  by.cut(0.016, [4, 0, 0], [0, 0, 0], [0, 0, 0]);
+  assert.deepEqual([...by.off], [0, 0, 0], 'the first that is heard of it');
+  by.step(0.016, [4, 0, 0]);
+  by.cut(0.016, [4.5, 0.2, 0], [4, 0, 0], [0, 0, 0]);
+  assert.ok(Math.abs(by.off[0] + 0.5) < 1e-9 && Math.abs(by.off[1] + 0.2) < 1e-9, 'half a metre off: it goes on from there');
+  by.step(0.016, [4.5, 0.2, 0]);
+  assert.ok(by.off[0] < -0.4);
+  by.cut(0.016, [4.5, 3.2, 0], [4.05, 0, 0], [0, 0, 0]); // (a floor up)
+  assert.deepEqual([...by.off], [0, 0, 0]);
+  by.step(0.016, [4.6, 3.2, 0]);
+  assert.deepEqual([...by.off], [0, 0, 0], 'and stays there');
+});
+
 test('a picture without a time step changes nothing', () => {
   const by = new Onward(1, 20);
   by.step(0.016, [0]);
