@@ -14,10 +14,16 @@ export const REST = { shadow: 0.045, body: 0.12 }; // s
 export const FAR = 35;
 /** The most time one pose makes up for (s). */
 const MOST = 0.25;
+/**
+ * And the least: two pictures can come at one moment, and a foot that was led 3 cm on in between them went 30 m/s, and flew
+ * up a metre in the next (29 Dec 2026). The second waits for it.
+ */
+export const LEAST = 0.0015;
 
 export class PoseTurns {
   /** What was drawn of it since the last pose: 2 its body, 1 only its shadow, 0 nothing. */
   private drawn = 2;
+  private posed = false;
   private passed = 0;
   private time = 0;
 
@@ -36,9 +42,10 @@ export class PoseTurns {
     this.passed++;
     const every = far > FAR * 2 ? 4 : far > FAR ? 2 : 1;
     const rest = !waits || this.drawn === 2 ? 0 : this.drawn ? REST.shadow : REST.body;
-    if (!now && (this.passed < every || this.time < rest)) return -1;
+    if ((this.posed && this.time < LEAST) || (!now && (this.passed < every || this.time < rest))) return -1;
     const t = Math.min(this.time, MOST);
     this.time = this.passed = this.drawn = 0;
+    this.posed = true;
     return t;
   }
 }

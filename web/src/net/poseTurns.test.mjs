@@ -1,7 +1,7 @@
 // When a player's figure is posed again (net/poseTurns.ts): for every picture it is in, less often for those it isn't.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { FAR, PoseTurns, REST } from './poseTurns.ts';
+import { FAR, LEAST, PoseTurns, REST } from './poseTurns.ts';
 
 /** `n` pictures at `fps`: how often it was posed, the time that made up for, and the longest between two. `draw(mesh, i)`: what each picture drew of it. */
 function play(n, fps, draw, { far = 10, waits = true, now = () => false } = {}) {
@@ -51,6 +51,17 @@ test('back in the picture it is posed for the next one and every one after', () 
 test('who goes down or fires doesn\'t wait; nor does a figure of yours', () => {
   assert.equal(play(100, 60, nothing, { now: (i) => i >= 50 && i < 60 }).poses >= 10, true);
   assert.equal(play(100, 60, nothing, { waits: false }).poses, 100);
+});
+
+test('two pictures at one moment are one: the second waits for the next, but never the first of all', () => {
+  const turns = new PoseTurns();
+  turns.watch({});
+  assert.equal(turns.next(0, 5, false, false), 0, 'a new figure is posed at once');
+  for (const dt of [0, 0.0004, LEAST * 0.99]) for (const now of [false, true]) {
+    assert.equal(turns.next(dt, 5, false, now), -1, `${dt} s is no picture of its own`);
+    assert.ok(Math.abs(turns.next(1 / 60, 5, false, false) - 1 / 60 - dt) < 1e-12, 'and its time goes to the next');
+  }
+  assert.ok(turns.next(1 / 500, 5, false, false) > 0, 'the fastest screens there are');
 });
 
 test('far away every second picture, further every fourth', () => {
