@@ -520,6 +520,7 @@ interface Avatar {
 
 const ANGLES = [false, false, false, true, true, true] as const; // x, y, z, yaw, pitch, the way the figure faces
 const JUMP = 60; // m between two states: a teleport (the admin's turbo covers 12 m in one)
+const EDGE = [[0, 0], [0.015, 0], [-0.015, 0], [0, 0.015], [0, -0.015]] as const; // m: where the ground is looked at for a place told to the centimetre
 const STAIR = 0.6; // m: the most a figure is over the ground on its way from one stair to the next (player.ts STEP_UP is 0.5)
 
 export class Avatars {
@@ -1224,7 +1225,8 @@ export class Avatars {
   private stands(s: PlayerSample | undefined): boolean {
     if (!s || !this.groundAt) return false;
     let on = this.stood.get(s);
-    if (on === undefined) this.stood.set(s, (on = Math.abs(s.y - this.groundAt(s.x, s.z, s.y)) < 0.03));
+    // (Told to the centimetre: at the very edge of a step the place itself may lie a hair past it, a whole step over the ground.)
+    if (on === undefined) this.stood.set(s, (on = EDGE.some(([x, z]) => Math.abs(s.y - this.groundAt!(s.x + x, s.z + z, s.y)) < 0.03)));
     return on;
   }
 
