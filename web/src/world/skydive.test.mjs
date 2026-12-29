@@ -358,6 +358,23 @@ test("somebody else's harness: cut a little each picture, and the same as one cu
   assert.ok(fit.worn(true).packed.index.count > 3 * fit.worn(false).packed.index.count);
 });
 
+test("the pack is closed on the body's side: on the ground with its straps up you don't look through it", async () => {
+  // (Seen on film, 29 Dec 2026: grass where the pack's back should have been. On a back nobody sees that side.)
+  for (const who of FIGURES) {
+    const f = await figure(who), fit = fitted(f.cloth, f.person), ray = new THREE.Raycaster(), top = f.person.restOf('Neck').y - 0.08, low = f.person.restOf('Hips').y + 0.05;
+    for (const fine of [true, false]) {
+      whole(fit.cut(fine));
+      for (const [form, g] of Object.entries(fit.worn(fine))) {
+        const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial()); // drawn from one side, as it is in the game
+        for (let y = low; y <= top; y += 0.04) for (const x of [-0.07, -0.03, 0, 0.03, 0.07]) {
+          ray.set(new THREE.Vector3(x, y, 0.02), new THREE.Vector3(0, 0, -1));
+          assert.ok(ray.intersectObject(mesh)[0]?.distance < 0.25, `${who[0]}, ${fine ? 'fine' : 'plain'}, ${form}: open at ${x.toFixed(2)}, ${y.toFixed(2)}`);
+        }
+      }
+    }
+  }
+});
+
 test('the harness: close to the back and round the legs in every pose, cut to all four, and not too fine', async () => {
   for (const who of FIGURES) {
     const f = await figure(who), fit = fitted(f.cloth, f.person);
@@ -403,7 +420,9 @@ test('the harness: close to the back and round the legs in every pose, cut to al
       // By patches of 5 cm of the standing body: in each, what of the harness comes nearest the cloth; of the pack its rim, left and right.
       const at = placed(worn), patches = new Map(), { position } = g.attributes;
       for (let i = 0; i < position.count; i++) {
-        const x = position.getX(i), pack = position.getZ(i) < -0.03 && Math.abs(x) < 0.15, k = `${pack} ${pack ? x < 0 : Math.round(x / 0.05)} ${Math.round(position.getY(i) / 0.05)}`;
+        const x = position.getX(i), pack = position.getZ(i) < -0.03 && Math.abs(x) < 0.15;
+        if (pack && Math.abs(x) < 0.075) continue; // the pad on the body's side is within the cloth: it says nothing of the rim
+        const k = `${pack} ${pack ? x < 0 : Math.round(x / 0.05)} ${Math.round(position.getY(i) / 0.05)}`;
         const d = near(at[i * 3], at[i * 3 + 1], at[i * 3 + 2]), was = patches.get(k);
         if (!was || d < was[0]) patches.set(k, [d, x, position.getY(i), position.getZ(i)]);
       }

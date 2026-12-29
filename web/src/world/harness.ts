@@ -456,6 +456,13 @@ function* tailor(geometry: THREE.BufferGeometry, person: Person): Work<Fit> {
     });
     cut.sheet([row, under], GEAR, flip);
   }
+  // The pad on the body's side: two cushions, a channel between them. On a back nobody sees it. On the ground with its straps
+  // up you looked right through the pack without it.
+  const IN = fine ? [-1, -0.88, -0.5, -0.12, 0, 0.12, 0.5, 0.88, 1] : [-1, 0, 1];
+  cut.sheet(VS.filter((_, i) => i % (fine ? 2 : 3) === 0).map((v) => IN.map((u) => {
+    const x = u * HALF(v) * 1.01, y = TOP + (LOW - TOP) * v, soft = !fine || (Math.abs(u) > 0.1 && Math.abs(u) < 0.9);
+    return cut.point(P.set(x, y, lay(back, x, y) + 0.012), soft ? CORDURA : TAPE, soft ? 0.85 + 0.3 * Math.sin(v * Math.PI) : 0.6);
+  })), GEAR, true);
   /** A flap on the pack: a panel a few millimetres over it, from u0 to u1 across and v0 to v1 down, its corners cut by `corner`. */
   const flap = (u0: number, u1: number, v0: number, v1: number, lift: number, colour: string | null, taper = 0, shut = true): void => {
     const group = colour ? GEAR : ACCENT, nu = fine ? 8 : 2, nv = fine ? 8 : 5, all: number[][] = [];
