@@ -4,6 +4,12 @@ What changed in Brieltje, newest first. The game itself is described in the [REA
 
 ## 29 December 2026
 
+- **Turn round like a person.** Run and turn back: your figure brakes, goes low on both feet with the arms out, and pushes off the other way. Setting off it drives out of a low lean, and stopping it sits back into the knees. Real people were recorded doing it. You see it on everybody, with or without a gun. From Medium up.
+- **A turn takes a moment.** Turning back from a sprint you brake for a third of a second first. On Low and on phones the turn is smoother for it as well.
+- **Change your mind.** Go another way half way through, shoot, or run into a portal: arms, legs and head go on from where they are.
+- **Feet on a stair.** Stop or turn round halfway up, and no foot sinks into a step. Stop on the way down, and your body goes down with your feet. It used to float up first.
+- **Legs count too.** On one knee somebody's legs stick out in front, and almost a quarter of what you saw of them let shots through. A shot at a leg hits it now, and paint sticks to it.
+- **Jeans under the jumper.** Bend deep or crouch, and they no longer come out at the hem.
 - **Figures that move like people.** Walking, strolling, jogging, running and standing are made from recordings of people now: a woman's for her, a man's for him. They fall into their first step, brake with a foot out ahead, turn round over it, and go down in the knees before they jump.
 - **Your figure has weight.** Seen from behind you need half a second to get to a jog, and half a second to stop from a sprint. Aiming, shooting and the view from your own eyes are as quick as they were. A jump pushes you on: from a standstill you get a metre and a half.
 - **Stop, go on, turn back.** Let go of the key and press it again, turn round or go aside: a foot in the air goes on from where it is. It used to drop to its new place in one picture. On stairs the whole body sometimes hopped a step; that is over too, for you and for everybody you see. Jump on a stair and your feet leave it one after the other, instead of both at once in a flash.

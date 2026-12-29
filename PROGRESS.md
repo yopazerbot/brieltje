@@ -1,8 +1,10 @@
 # Progress
 
-Last update: 2026-12-28
+Last update: 2026-12-29
 
 <!-- The handover: rewrite these four at the end of every session (AGENTS.md, "Working efficiently"). Keep each short. -->
+
+**29 Dec, in the evening (with rows in DECISIONS.md):** **turning round, setting off and stopping at a run** as recorded people do. `tools/moves.py` makes `web/public/models/moves.bin`; `web/src/net/moves.ts` plays it over the strides of `web/src/net/swat.ts`, from Medium up. `tools/dev/figure_lab.mjs` plays the figures in Node as the game draws them; what is measured with it: `web/src/net/moves*.test.mjs` and `clothes.test.mjs` there. Left for later: bends at a run (the same recordings have them), and the villagers' jeans under their jumpers (`goes_along` in `tools/crowd.py`).
 
 **28 and 29 Dec (with rows in DECISIONS.md):** a **sprint on the bikes** (`web/src/world/bikeRider.ts`, check: `tools/dev/track_mp.mjs --only sprint`), **two more portals** (jumping course, track in the woods; `web/src/ui/typedNumber.ts` for places from 10 on) and **four horses at the jumping course** (`web/shared/horses.json`, check: `tools/dev/horse2p_mp.mjs --at jumping`). **How the bikes ride** is new too: the parts are `web/src/world/bike{Lean,Ground,Wheels,Walls,Body,Voices}.ts`, each with its own test. **How the figures move on foot** as well: `tools/player_rig.py` (whole people's recordings), `web/src/net/swat.ts` (`LEAN`), `web/src/footMove.ts` (`OWN`), `web/src/net/fidget.ts`; a foot that goes on from where it is drawn (`web/src/net/onward.ts`); checks: `web/src/net/strides.test.mjs`, `stairs.test.mjs` and `onStairs.test.mjs` there. **The parachute jump** is made anew: `web/src/world/skydive.ts` and `bodyPose.ts` (the body), `harness.ts` (the harness and the pack), `parachutes.ts` (the canopy), `dropView.ts` and `dropFrame.ts` (the camera); tests: `web/src/world/skydive.test.mjs`, `web/src/touchdown.test.mjs`; film strips: `tools/parachute/strips.mjs`.
 
