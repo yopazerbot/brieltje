@@ -1,12 +1,14 @@
 """Recorded movement of real people for the villagers (tools/villagers.py): walking, standing about, talking, waving,
 sitting and running, laid on each villager's own skeleton; for the zombies (tools/zombie_moves.py): drunk, limping;
-for Santa (tools/santa_moves.py); and for a party's guests (tools/dances.py): dancing, clapping, up from a chair and down.
+for Santa (tools/santa_moves.py); for a party's guests (tools/dances.py): dancing, clapping, up from a chair and down;
+and for the players (tools/player_rig.py, tools/moves.py): their strides, and coming to a stand from a run.
 
 The recordings are Microsoft Rocketbox's (github.com/microsoft/Microsoft-Rocketbox, Assets/Animations, MIT licence,
 credited in docs/CREDITS.md). They stay out of the repository, in tools/.bin/rocketbox (git-ignored):
 
   python tools/recorded.py fetch                       fetches the files of WANTED (about 250 MB, no login)
-  blender -b -P tools/recorded.py -- dump              reads their joints out into tools/.bin/rocketbox/moves.npz
+  blender -b -P tools/recorded.py -- dump              reads their joints out into tools/.bin/rocketbox/moves.npz (only of
+                                                       those not in it yet; with `all`, of every one again)
 
 `Moves` then gives tools/villagers.py a pose per moment. A bone's turn is taken from a figure standing straight with its
 arms down (STAND: how the recordings' bones lie then), so a recorded arm hanging down is our arm hanging down whatever
@@ -44,7 +46,8 @@ WANTED = {
             "m_walk_stroll_01", "f_walk_neutral", "f_walk_neutral_01", "f_walk_neutral_02", "f_walk_neutral_03", "f_walk_neutral_04", "f_walk_fast_01",
             "f_walk_slow_01", "f_walk_slow_02", "f_walk_stroll_01", "m_run_slow_01", "m_run_slow_02", "f_run_slow_01", "f_run_neutral_02",
             "m_run_fast_01", "m_run_fast_02", "f_run_fast_01", "m_run_neutral",
-            "m_walk_drunk", "f_walk_drunk", "f_walk_injured", "m_run_injured", "f_run_injured"],
+            "m_walk_drunk", "f_walk_drunk", "f_walk_injured", "m_run_injured", "f_run_injured",
+            "m_run_stop", "f_run_stop"],  # the players (tools/moves.py)
     FREE: ["m_sit_stand_up_chair_left", "m_sit_down_chair_right"],
 }
 BONES = ["Pelvis", "Spine", "Spine1", "Spine2", "Neck", "Head"] + [f"{s} {b}" for s in "LR" for b in
@@ -71,8 +74,16 @@ def dump():
     import bpy
     import numpy as np
     out = {}
+    if os.path.exists(FILE) and "all" not in sys.argv:
+        with np.load(FILE) as had:
+            out = {k: had[k] for k in had.files if k != "bones"}
     for names in WANTED.values():
         for n in names:
+            if "P_" + n in out:
+                continue
+            if not os.path.exists(os.path.join(RAW, n + ".fbx")):
+                print(f"{n}: not fetched")
+                continue
             bpy.ops.wm.read_factory_settings(use_empty=True)
             bpy.ops.import_scene.fbx(filepath=os.path.join(RAW, n + ".fbx"), use_anim=True)
             rig = next(o for o in bpy.data.objects if o.type == "ARMATURE")

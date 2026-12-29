@@ -754,14 +754,15 @@ def on_their_feet(P, at):
     return P + np.concatenate([off, off[:1]])[:, None]
 
 
-def people(d, clip):
+def people(d, clip, closed=True):
     """A Rocketbox recording, the whole person, as the other packs have theirs: y up, each bone's turn from standing straight
     with the arms out, and where the joints are then (`rest_P`: the legs' own lengths over a foot flat on the ground). The back,
-    the neck and the shoulders are turned from how that person holds them standing at ease, which is how our figures do."""
+    the neck and the shoulders are turned from how that person holds them standing at ease, which is how our figures do.
+    `closed`: a stride that goes round (tools/moves.py: a stop does not, and has the way of its root still)."""
     at = {str(b): k for k, b in enumerate(d["bones"])}
     ours = lambda R, b: TURNED @ R @ PEOPLE[b][1].T @ TURNED.T
     P, R = d["P_" + clip].astype(float) @ TURNED.T, d["R_" + clip].astype(float)
-    if np.linalg.norm((P[-1, at["Pelvis"]] - P[0, at["Pelvis"]]) * [1, 0, 1]) > 0.4:
+    if closed and np.linalg.norm((P[-1, at["Pelvis"]] - P[0, at["Pelvis"]]) * [1, 0, 1]) > 0.4:
         P = on_their_feet(P, at)
     ease = d[f"R_{clip[0]}_idle_neutral_01"].astype(float).mean(0)
     turn = {b: np.stack([ours(r, b) for r in R[:, at[b]]]) for b in PEOPLE}
