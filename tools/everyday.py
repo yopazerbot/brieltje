@@ -146,6 +146,7 @@ def main():
                 alive.mouth_in(F)
                 cloth_form.finish(F, T, crowd.sees(F), MORE[look])
                 crowd.stays_under(F, T["Neck"].z)
+            crowd.goes_along(F, T["Neck"].z)
             F.w = [named(w) for w in F.w]
             made.append(crowd.build(look, F))
         near, mid = made[0], crowd.lighter(made[1], look + "_mid", MID_TRIS)

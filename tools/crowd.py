@@ -37,6 +37,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
+from mathutils.kdtree import KDTree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
@@ -821,6 +822,52 @@ def stays_under(F, neck):
     low, middle = min(p.z for p in at) - 0.01, sum(p.y for p in at) / len(at)
     inner = [f for f, s, k in zip(F.faces, F.slot, F.layer) if (s == BOTTOM or s == FIXED and k < 7) and all(low < F.co[i].z < neck - 0.06 for i in f)]
     F.co = kept_in(F.co, inner, ways_out(F.co, inner, middle), BVHTree.FromPolygons([p[:] for p in F.co], outer), 0.02)
+
+
+def goes_along(F, neck, far=0.045, past=0.07):
+    """The trousers under a jumper or a jacket go with its bones, and from its hem on, over `past` m, back to their own. A
+    jumper's back follows the trunk and the seat of the jeans the thighs: bent deep, turning round at a run, they came out
+    through it by 6 mm (29 Dec 2026)."""
+    def of_arm(i):  # (a sleeve hangs beside the hip)
+        return any(x > 0.02 for b, x in F.w[i].items() if b.startswith(("UpperArm", "LowerArm", "Hand", "Clavicle")))
+
+    outer = [f for f, s in zip(F.faces, F.slot) if s == TOP and not any(of_arm(i) for i in f)]
+    if not outer:
+        return
+    at = [F.co[i] for f in outer for i in f]
+    low, middle = min(p.z for p in at) - past - 0.01, sum(p.y for p in at) / len(at)
+    inner = [f for f, s in zip(F.faces, F.slot) if s == BOTTOM and all(low < F.co[i].z < neck for i in f)]
+    tree, ways, took = BVHTree.FromPolygons([p[:] for p in F.co], outer), ways_out(F.co, inner, middle), {}
+    for i, n in ways.items():
+        hit, _, face, _ = tree.ray_cast(F.co[i] + n * 0.0006, n, far)
+        if hit is None:
+            continue
+        near = [1 / max(1e-5, (F.co[k] - hit).length) for k in outer[face]]
+        w = {}
+        for k, share in zip(outer[face], near):
+            for b, x in F.w[k].items():
+                w[b] = w.get(b, 0) + x * share / sum(near)
+        took[i] = w
+    if not took:
+        return
+    order = sorted(took)
+    under = KDTree(len(order))
+    for k, i in enumerate(order):
+        under.insert(F.co[i], k)
+    under.balance()
+    new = dict(took)
+    for i in ways:
+        if i not in took:
+            some = under.find_n(F.co[i], 4)
+            k = smooth(1 - some[0][2] / past)
+            if k > 0:
+                tot, w = sum(1 / max(1e-5, d) for _, _, d in some), {b: x * (1 - k) for b, x in F.w[i].items()}
+                for _, j, d in some:
+                    for b, x in took[order[j]].items():
+                        w[b] = w.get(b, 0) + x * k / max(1e-5, d) / tot
+                new[i] = w
+    for i, w in new.items():
+        F.w[i] = w
 
 
 def picture(pack, asset, n=256):
