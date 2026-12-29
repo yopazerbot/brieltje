@@ -465,6 +465,8 @@ const PLAY = { ease: 9, lift: 0.045, step: 0.5, tip: 0.021, back: [0.62, 0.23, 0
 const ROLL = { in: [0, 0.4], out: [0.72, 0.94], ahead: 0.2, below: 0.12, bend: 0.8, chin: 0.35 } as const;
 /** The body's hit box: the middle of the trunk on its bone, `up` and `ahead` (m), and how far `over` that its top is (the trunk gets no shorter as they go down); it is `high` m whole, and gets no lower than `least` of that. */
 const BOX = { up: 0.115, ahead: 0.05, over: 0.24, high: 1.455, least: 0.6 } as const;
+/** And the legs, as they are drawn: how thick they are for a shot (m, from the bone out), and how far a shoe goes on `past` its ball. */
+const LIMB = { thigh: 0.085, shin: 0.065, foot: 0.055, past: 0.06 } as const;
 /**
  * Wading deep, as GTA's figure does (Yoshi, 18 Dec 2026; filmed, the arms and the gun carried low swung through the
  * water): from `from` m deep, fully at `full`, the free hands come up `over` m above the surface, a little ahead and
@@ -1639,8 +1641,38 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     if (g.boundingSphere === null) g.computeBoundingSphere();
     return box === hitHead ? _ray.intersectsSphere(_sphere.copy(g.boundingSphere!)) : _ray.intersectsBox(_box.copy(g.boundingBox!));
   };
+  // The legs as well, as they are drawn: turning round, braking and on one knee they stand a stride apart, out of the box (a
+  // third of what you saw of them in a turn let shots through: measured 29 Dec 2026). How far along the ray, or not at all.
+  const from = new THREE.Vector3(), to = new THREE.Vector3(), onRay = new THREE.Vector3();
+  const meetsLeg = (ray: THREE.Ray): number => {
+    let least = Infinity;
+    if (ray.distanceSqToPoint(from.setFromMatrixPosition(hips.matrixWorld)) > 1.5) return least;
+    for (const l of legs) {
+      from.setFromMatrixPosition(l.upper.matrixWorld);
+      for (const [bone, thick] of [[l.lower, LIMB.thigh], [l.foot, LIMB.shin], [l.toe, LIMB.foot]] as const) {
+        if (!bone) continue;
+        to.setFromMatrixPosition(bone.matrixWorld);
+        if (bone === l.toe) to.addScaledVector(onRay.subVectors(to, from).normalize(), LIMB.past);
+        const off = ray.distanceSqToSegment(from, to, onRay);
+        if (off < thick * thick) least = Math.min(least, Math.max(0, onRay.distanceTo(ray.origin) - Math.sqrt(thick * thick - off)));
+        from.setFromMatrixPosition(bone.matrixWorld);
+      }
+    }
+    return least;
+  };
+  const boxRaycast = THREE.Mesh.prototype.raycast;
+  hitBody.raycast = function (raycaster, intersects) {
+    const had = intersects.length;
+    boxRaycast.call(this, raycaster, intersects);
+    if (intersects.length > had) return;
+    const distance = meetsLeg(raycaster.ray);
+    if (distance === Infinity || distance < raycaster.near || distance > raycaster.far) return;
+    const point = raycaster.ray.at(distance, new THREE.Vector3());
+    const normal = raycaster.ray.direction.clone().negate().transformDirection(_m.copy(this.matrixWorld).invert());
+    intersects.push({ distance, point, object: this, face: { a: 0, b: 0, c: 0, normal, materialIndex: 0 } });
+  };
   figure.raycast = function (raycaster, intersects) {
-    if (!crosses(hitBody, raycaster.ray) && !crosses(hitHead, raycaster.ray)) return;
+    if (!crosses(hitBody, raycaster.ray) && !crosses(hitHead, raycaster.ray) && meetsLeg(raycaster.ray) === Infinity) return;
     skinnedRaycast.call(this, raycaster, intersects);
   };
   wearPaint(figure, name, root); // the paint look's splats on the body (world/paintOn.ts)

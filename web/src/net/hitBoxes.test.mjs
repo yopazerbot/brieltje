@@ -126,6 +126,36 @@ test('another player on your screen, who turns round, sets off and stops as reco
   }
 });
 
+test('a shot at a leg you see hits it, wherever it goes; one beside it, or at nothing at all, does not', () => {
+  // (29 Dec 2026: a foot planted far ahead stood outside their boxes, and three in ten of the shots at the legs of somebody turning round went through.)
+  const at = (body, name) => new THREE.Vector3().setFromMatrixPosition(body.root.getObjectByName(name).matrixWorld), half = (a, b) => a.clone().lerp(b, 0.5);
+  for (const [name, scene] of Object.entries({ ...seen, ...still })) for (const kind of [0, 1]) {
+    let shots = 0, miss = 0, wide = 0, beside = 0, painted = 0, clean = 0;
+    watch(kind, scene, (body, _, face) => {
+      const places = [], out = [];
+      for (const s of ['L', 'R']) {
+        const [hip, knee, ankle, ball] = ['UpperLeg', 'LowerLeg', 'Foot', 'Toe'].map((n) => at(body, n + s));
+        places.push(half(hip, knee), knee, half(knee, ankle), ankle, half(ankle, ball));
+      }
+      (shots += 30), (miss += missed(body, places, face, [LEFT, RIGHT, 0]));
+      // Half a metre ahead of the foremost of these and behind the last, seen from their side; and over their heads.
+      const ahead = new THREE.Vector3(-Math.sin(face + Math.PI), 0, -Math.cos(face + Math.PI)), far = places.map((p) => p.dot(ahead));
+      for (const [i, by] of [[far.indexOf(Math.max(...far)), 0.5], [far.indexOf(Math.min(...far)), -0.5]]) out.push(places[i].clone().addScaledVector(ahead, by));
+      out.push(at(body, 'Head').add(new THREE.Vector3(0, 0.7, 0)));
+      (beside += 6), (wide += 6 - missed(body, out, face, [LEFT, RIGHT]));
+      // (And where paint lands on them: on the figure itself, which is tried for a shot only near its boxes or its legs.)
+      if (!(name in seen) || shots % 360) return;
+      const drawn = body.root.getObjectByName('SwatFigure'), side = new THREE.Vector3(Math.sin(face + LEFT), 0, Math.cos(face + LEFT));
+      drawn.updateMatrixWorld(true); // (as the scene has it do every picture: its bones hang from that)
+      for (const p of places) (painted += 1), ray.set(p.clone().addScaledVector(side, -8), side), (clean += ray.intersectObject(drawn, false).length ? 0 : 1);
+    });
+    if (process.env.SAY) console.log(kind, name, `${miss} of ${shots} go through; ${wide} of ${beside} wide of them hit; ${clean} of ${painted} leave no paint`);
+    assert.ok(shots > 400 && miss === 0, `${name}: ${miss} of ${shots} at their legs go through`);
+    assert.equal(wide, 0, `${name}: ${wide} of ${beside} shots wide of them hit`);
+    assert.ok(clean === 0 && (painted > 30 || !(name in seen)), `${name}: ${clean} of ${painted} leave no paint on them`);
+  }
+});
+
 test('and between their chest and their head there is no more than a neck to shoot through', () => {
   for (const [name, scene] of Object.entries({ ...still, 'to and fro': seen['turning round and back'] })) for (const kind of [0, 1]) {
     let sum = 0, n = 0;
