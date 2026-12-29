@@ -92,6 +92,20 @@ test('left behind, it is where it goes at once: put elsewhere, or with nothing k
   assert.deepEqual([...by.off], [0, 0, 0], 'and stays there');
 });
 
+test('gone over to other things to go by, it is drawn on from where it was, and nothing it was told before counts', () => {
+  const by = new Onward(1, 12, 2.5, 1);
+  by.step(0.016, [0]);
+  by.step(0.016, [0.1]);
+  by.from([5], [-0.3]);
+  assert.equal(by.off[0], -0.3, 'told 5, drawn 30 cm under it');
+  const seen = [];
+  for (let i = 0; i < 60; i++) by.step(1 / 60, [5 + i / 60]), seen.push(by.off[0]);
+  assert.ok(seen.every((v, i) => v <= 0 && v >= (seen[i - 1] ?? -0.3)), 'nearer every picture, not past it');
+  assert.ok(seen[0] > -0.3 && seen[0] < -0.27 && seen.at(-1) > -0.001, `${seen[0]} after one picture, ${seen.at(-1)} after a second`);
+  by.from([5], [1.4]);
+  assert.equal(by.off[0], 0, 'too far off to go on from');
+});
+
 test('a picture without a time step changes nothing', () => {
   const by = new Onward(1, 20);
   by.step(0.016, [0]);

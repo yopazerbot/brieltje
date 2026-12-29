@@ -189,6 +189,31 @@ for (const kind of [0, 1]) {
       within(`stopping ${where} ${what}`, most, rise ? { feet: [0, 25], 'feet on average': [0, what === 'and stand' ? 8.6 : 13.5], hips: [0, 10], tips: [0, 38] } : { feet: [0, 12.5], 'feet on average': [0, 8.5], hips: [0, 5], tips: [0, 32] });
     }
   });
+  // (29 Dec 2026: off a stair the feet let go of their treads all at once, 30 to 70 cm in one picture and 106 at the most; and one who
+  // came past the edge of a tread, going up or down, was on the ground for that picture: the hips went 27 cm down and up again.)
+  const WAYS = { 'and go on': (pace) => [0, pace], 'and stand': () => [0, 0], 'and turn back': (pace) => [0, -pace] };
+  for (const [where, rise] of [['up a stair', 0.175], ['down a stair', -0.175]]) test(`${WHO[kind]} jumping ${where}: no foot leaps off its tread, nor the hips`, () => {
+    for (const another of [false, true]) for (const [what, then] of Object.entries(WAYS)) {
+      const got = { feet: [], hips: [] };
+      for (let i = 0; i < 9; i++) {
+        const pace = [SPRINT, WALK, JOG][i % 3], goes = 1.5 + 0.083 * i, off = Math.round((goes + [0, 0.1, 0.22][Math.floor(i / 3)]) * 60);
+        const rows = takes(kind, goes + 1.3, (t) => [...(t < goes ? [0, pace] : then(pace)), Math.round(t * 60) === off], { armed: i % 2 > 0, weapon: 'rifle' }, 60, another, flight(rise)).slice(Math.round(goes * 60) - 3);
+        got.feet.push(leaps(rows, ['FootL', 'FootR', 'ToeL', 'ToeR']) * 100), got.hips.push(leaps(rows, ['Body']) * 100);
+      }
+      const most = Object.fromEntries(Object.entries(got).flatMap(([k, l]) => [[k, Math.max(...l)], [`${k} on average`, mean(l)]]));
+      within(`jumping ${where} ${what}${another ? ' (another)' : ''}`, most, { feet: [0, 33], 'feet on average': [0, 17.5], hips: [0, 13], 'hips on average': [0, 8.5] });
+    }
+  });
+  test(`${WHO[kind]}, another player, who hops on a stair and sprints on up it is on its treads again as they come down`, () => {
+    for (let i = 0; i < 4; i++) {
+      // Off the ground for five pictures, the next tread comes under them; and on they go, up at 2.1 m/s.
+      const off = 1.5 + 0.09 * i, rise = flight(0.175);
+      const rows = takes(kind, off + 0.8, () => [0, SPRINT], (t) => (t >= off && t < off + 0.08 ? { air: 0.12, vy: 3 } : {}), 60, true, rise).slice(-36);
+      const down = rows.filter((r) => ['L', 'R'].some((s) => Math.abs(r[`Toe${s}`].y - rise(r[`Toe${s}`].x, -r[`Toe${s}`].z)) < 0.045)).length / rows.length;
+      if (process.env.SAY) console.log(`on up the stair: a foot on its tread in ${(down * 100).toFixed(0)} % of the pictures`);
+      assert.ok(down > 0.4, `a foot on its tread in ${(down * 100).toFixed(0)} % of the pictures`); // (one whose figure stays in its jump for as long as it goes up: 0 to 11)
+    }
+  });
   // (29 Dec 2026: the hips hung from the stair they had been on, four to nine pictures long, and a foot reached for its old tread and
   // came down 1.2 m in one picture.)
   test(`${WHO[kind]} put on another floor of the same place, on a stair, is there whole at once`, () => {

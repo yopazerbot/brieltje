@@ -39,6 +39,16 @@ export class Onward {
     this.seen = 0;
   }
 
+  /** It goes `to` from now on, and is drawn `off` from there: it was going by other things (in the air, not on the ground). */
+  from(to: ArrayLike<number>, off: ArrayLike<number>): void {
+    this.clear();
+    this.off.set(off);
+    this.was.set(to);
+    this.left = true;
+    this.seen = 1;
+    this.lost();
+  }
+
   /** What number `i` is off its way is a part of that way from now on: nothing left of it. How much it was. */
   take(i: number): number {
     const was = this.off[i];
