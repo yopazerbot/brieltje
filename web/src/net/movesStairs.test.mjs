@@ -5,7 +5,7 @@
 // as somebody stopped, and jerked up as they set off again. In 1,248 stops and turns a foot was in a step 41 times.)
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { you, another, leaps, treads } from '../../../tools/dev/figure_lab.mjs';
+import { you, aloft, another, hangs, leaps, recordings, treads } from '../../../tools/dev/figure_lab.mjs';
 
 const START = 14, SAY = !!process.env.SAY;
 const KEYS = {
@@ -59,11 +59,35 @@ test('there no foot leaps, turns over or stands in a step, and the hips and the 
   }
 });
 
+test('coming to a stand on a flight the hips stay as high as they stand, a foot is soon there, and both end on their tread', () => {
+  // (29 Dec 2026, and before the recordings too: on the way down the hips stayed up to half a metre too high as somebody stopped,
+  // over feet that did not reach their steps, and one of them was left hanging.)
+  for (const people of [true, false]) for (const who of [you, another]) for (const down of [false, true]) for (const sprint of [false, true]) {
+    const longest = who === you ? 0.36 : sprint ? 0.5 : 0.3;
+    recordings(people);
+    try {
+      let up = 0, hang = 0, air = 0;
+      for (let i = 0; i < 10; i++) {
+        const at = 0.95 + i * 0.053, stairs = { from: 0.6, down }, rows = who({ kind: i % 2, seed: 3 + i, stairs, keys: (t) => (t < 0.2 || t > at ? {} : { moveY: 1, sprint }), secs: at + 1.6 });
+        const stood = rows.find((r) => r.t >= 0.15), high = stood.Body.y - stood.root.y;
+        up = Math.max(up, ...rows.filter((r) => r.t > at).map((r) => (r.Body.y - r.root.y - high) * 100)), (hang = Math.max(hang, hangs(rows, stairs))), (air = Math.max(air, aloft(rows, stairs, at)));
+        assert.ok(up < (down ? 8 : 21) && hang < (down ? 1 : 2.6), `${who.name}, ${sprint ? 'sprint' : 'jog'} ${down ? 'down' : 'up'}, stopping at ${at.toFixed(2)} s: the hips ${up.toFixed(0)} cm too high, a foot ${hang.toFixed(1)} over its tread at the end`);
+        assert.ok(air < longest, `${who.name}, ${sprint ? 'sprint' : 'jog'} ${down ? 'down' : 'up'}, stopping at ${at.toFixed(2)} s: no foot near its tread for ${air.toFixed(2)} s`);
+      }
+      if (SAY) console.log(people ? 'as people' : 'as on Low', who.name.padEnd(8), down ? 'down' : 'up  ', sprint ? 'sprint' : 'jog   ', `hips ${up.toFixed(1)} cm too high, a foot ${hang.toFixed(1)} over its tread at the end, none near for ${air.toFixed(2)} s`);
+    } finally {
+      recordings(true);
+    }
+  }
+});
+
 /** Moments that once went wrong there, by what did: whose, what they do, which of them, down it, pictures a second; and what is let by. */
 const ONCE = [
   ['a recorded stop on a flight: the second foot came down with its toes in a riser', you, 'stop', 21, true, 60],
   ['braking, a foot that stood sank to the tread below', another, 'stop', 13, true, 60],
   ['braking, a foot that stood sank to the tread below', you, 'stop', 30, true, 144],
+  ['braking, a foot that stood sank to the tread below', another, 'stop', 27, true, 144],
+  ['its toes were held at once as it came down, half over an edge', another, 'again', 47, true, 144],
   ['a step to the floor where they will stand began in the ground', you, 'stop', 28, false, 60],
   ['the last step went through the edge it came to', you, 'stop', 45, false, 144],
   ['short of its tread, as the leg did not reach yet, a foot stayed there: its heel in the step above', another, 'stop', 8, true, 144],
@@ -71,6 +95,8 @@ const ONCE = [
   ['turning round, the foot they turn on sank to the tread below', you, 'round', 28, true, 60, { deep: 4 }],
   ['one who turned round halfway was taken for one who stops', another, 'round', 14, true, 144, { turns: 22 }],
   ['a foot on its way was as low at once as another tread asked for', another, 'again', 28, false, 60, { foot: 12 }],
+  ['off again right after a stop, the ball of a foot was held where it had stood', another, 'again', 8, true, 144, { foot: 15 }],
+  ['its heel still over the tread it came from, a foot sank into that on its way down', you, 'stop', 2, true, 60],
 ];
 test('moments on a flight that once went wrong', () => {
   for (const [what, who, name, i, down, hz, lets = {}] of ONCE) {

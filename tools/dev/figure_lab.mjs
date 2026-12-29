@@ -243,6 +243,24 @@ export function treads(rows, stairs, from = 0) {
   }
   return { most: most * 100, long };
 }
+/** How high (cm) each foot is over what is under it there, in any picture. */
+function clear(rows, stairs) {
+  const world = flight(stairs), stood = rows.find((r) => r.t >= 0.15);
+  const up = (r, n) => 100 * (r[n].y - world.groundAt(r[n].x, r[n].z, r[n].y + 0.12, 0).y - (stood[n].y - stood.root.y));
+  return (r) => ['L', 'R'].map((s) => Math.min(up(r, `Foot${s}`), up(r, `Toe${s}`)));
+}
+/** And standing there in the last picture: how high (cm) a foot hangs over what is under it. */
+export const hangs = (rows, stairs) => Math.max(...clear(rows, stairs)(rows.at(-1)));
+/** And from `from` s on: how long (s) at a stretch neither foot is within 6 cm of what is under it. */
+export function aloft(rows, stairs, from) {
+  const up = clear(rows, stairs);
+  let since = null, most = 0;
+  for (const r of rows) {
+    if (r.t < from || Math.min(...up(r)) < 6) since = null;
+    else (since ??= r.t), (most = Math.max(most, r.t - since));
+  }
+  return most;
+}
 /** How far over the trunk is (degrees), and how high the hips are over the ground (cm). */
 export const over = (r) => (Math.atan2(Math.hypot(r.Neck.x - r.Body.x, r.Neck.z - r.Body.z), r.Neck.y - r.Body.y) * 180) / Math.PI;
 export const hips = (r) => (r.Body.y - r.root.y) * 100;

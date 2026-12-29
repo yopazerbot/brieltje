@@ -63,6 +63,7 @@ export class Onward {
     if (this.off[i] >= least) return;
     this.off[i] = Math.min(least, this.off[i] + by);
     this.speed[i] = Math.max(0, this.speed[i]);
+    this.left = true; // (or it stayed there for good: a foot hung 5 cm over its tread for as long as they stood)
   }
 
   /** From now on it goes `to`; it was drawn at `drawn` a picture (`dt` s) ago, going at `went` a second. (Nothing known of it yet: it begins on its way.) */

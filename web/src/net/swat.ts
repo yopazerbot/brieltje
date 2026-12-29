@@ -596,8 +596,10 @@ const GO = { rise: 8, fall: 4, halts: 3, ahead: 0.2 };
  * On a stair or a kerb each foot goes to where it lies on one tread (net/stairs.ts foothold; looked for again once that is
  * `again` m off), also one that stands more than `poor` m off such a place: in a riser, or half over an edge. It stands on the
  * ground `mid` m ahead of its ankle: its heel may stick out. A step that turns the foot lifts as one of `about` m a radian does.
+ * Down a flight (29 Dec 2026) the foot left behind on a higher tread comes once the first is `soon` of the way, and where the
+ * two stand on different treads the hips go at most `gives` m lower than those have them, for a leg that is short.
  */
-const HALT = { time: 0.1, by: 0.27, ahead: [0.03, 0.16, 0.22], next: 0.8, after: 0.1, turn: 0.35, lift: 0.05, far: 0.2, about: 0.26, toes: 0.035, ease: 0.12, mid: 0.05, again: 0.05, poor: 0.04 } as const;
+const HALT = { time: 0.1, by: 0.27, ahead: [0.03, 0.16, 0.22], next: 0.8, after: 0.1, turn: 0.35, lift: 0.05, far: 0.2, about: 0.26, toes: 0.035, ease: 0.12, mid: 0.05, again: 0.05, poor: 0.04, gives: 0.12, soon: 0.25 } as const;
 /**
  * ONWARD (net/onward.ts, 29 Dec 2026): a foot that goes another way from one picture to the next (its step to a stand begins,
  * or is cut short as they go on; a turn round, another moment of the stride) goes on from where and how it is drawn. What it
@@ -1421,7 +1423,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
     ease: new THREE.Vector3(), aims: new THREE.Vector3(), goal: new THREE.Vector3(), past: new THREE.Vector3(), time: LOCK.time as number, high: 0, arch: 0, toes: 0, flat: 0, sole: 0, out: 0, round: 0,
     last: new THREE.Vector3(NaN, 0, 0), moves: new THREE.Vector3(), swings: new THREE.Vector3(),
     /** HALT, on steps: how far it points out standing (rad; gun down, up), how far off its place it has room, looked for at (and with this heading), whether it stands badly now, and whether its step goes up one */
-    outs: [0, 0], room: new THREE.Vector3(), roomAt: new THREE.Vector3(NaN, 0, 0), roomYaw: 0, poor: false, climbs: false, sets: false,
+    outs: [0, 0], room: new THREE.Vector3(), roomAt: new THREE.Vector3(NaN, 0, 0), roomYaw: 0, poor: false, climbs: false, sets: false, lands: 0,
     /** LOCK, letting go: where it was held, in the body's frame (and its heading from the legs', rad), over `fade` s */
     lag: new THREE.Vector3(), lagYaw: 0, fade: 0.1, toeLag: new THREE.Vector3(), toeFade: 0.1,
     /** CLEAR: how far it had to go as it was let go (its toes too), where its toes were drawn last, how much it is lifted now */
@@ -1881,6 +1883,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
   const stairs = new Stairs();
   const flight = new Stairs(); // MOVE: a flight of them where a recorded one would play
   const level = new Level(); // the height the hips hang from
+  let hipGives = 0; // HALT: and how much lower than that, for a leg that is short
   let flatW = 1; // the ground is level under both feet, and has been for a moment (0..1)
   const hipLine = new Onward(1, ONWARD.hips, ONWARD.drops, ONWARD.far), hipTo = [0], hipWas = [0], hipWent = [0], hipBy = [0]; // ONWARD: that height itself, as they go: where it is to be, was and how fast it went
   let hipOff = false, hipRoot = NaN; // ONWARD: off the ground a picture ago, and how high the body was then
@@ -3178,13 +3181,14 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
             }
           }
           if (want > 0) want = Math.min(want, Math.max(0, most));
-          let ease = FOOTING.ease * (want > l.off ? FOOTING.up : 1);
+          let ease = FOOTING.ease * (want > l.off ? FOOTING.up : 1), lands = NaN;
           if (sets && l.stand && l.step >= 0 && lockW > 0.01) {
-            // HALT: with its step to the ground where it will stand, up first and down last; and over the edges between.
+            // HALT: with its step to the ground where it will stand, up first, down all along; and over the edges between. (Down last, as in a
+            // stride, both feet hung 58 cm over their treads as the body went down a flight.)
             const to = p.ground(l.goal.x + footFwd.x * mid, l.goal.z + footFwd.z * mid, floor);
             const over = Math.max(p.ground(ax - footFwd.x * STAIR.heel, az - footFwd.z * STAIR.heel, floor), p.ground(ax + footFwd.x * STAIR.toes, az + footFwd.z * STAIR.toes, floor));
-            if (Math.min(Math.abs(to - floor), Math.abs(to - ends)) <= FOOTING.most) want = l.fromY + (to - l.fromY) * swungUp(l.step, to > l.fromY) - floor;
-            if (over <= Math.max(to, l.fromY) + 0.02) want = Math.max(want, over - floor);
+            if (Math.min(Math.abs(to - floor), Math.abs(to - ends)) <= FOOTING.most) (want = l.fromY + (to - l.fromY) * (to > l.fromY ? swungUp(l.step, true) : smooth(0, 1, l.step)) - floor), (lands = to);
+            want = Math.max(want, Math.min(over, Math.max(to, l.fromY)) - floor); // (its heel still over a higher tread: as high as it set out from)
             l.climbs = to > l.fromY + 0.05;
             l.off += Math.max(-STAIR.sink * dt, Math.min(STAIR.raise * dt, want - l.off));
             ease = 0;
@@ -3221,6 +3225,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           }
           const by = (want * bed - l.off) * k(ease), fast = ease < Infinity ? FOOTING.quick * dt : Infinity;
           l.off += Math.max(-fast, Math.min(fast, by));
+          l.lands = Number.isNaN(lands) ? floor + l.off : lands;
           if (Math.abs(l.off) > 0.005) footing = true;
         }
       } else {
@@ -3228,6 +3233,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         for (let i = 0; i < legs.length; i++) {
           const l = legs[i];
           l.off += (0 - l.off) * k(FOOTING.ease);
+          l.lands = root.matrixWorld.elements[13] + l.off;
           l.stood = NaN;
           if ((wet >= 0.5 || onSeat || play?.hang !== undefined) && Math.abs(l.off) > 0.005) footing = true;
         }
@@ -3263,10 +3269,16 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
           stairLow += (Math.abs(stairs.steep(s)) * (STAIR.low + STAIR.lower * Math.max(0, p.speed - 1.4)) - stairLow) * k(8);
           step += (e0[13] - stairs.ramp(s) + stairLow - step) * stairW;
         } else stairLow = 0;
-        // HALT: standing, the hips over the lower foot, up as well where both feet stand higher than the body's middle. Not on
-        // a bike or in a car: there they stay in their seat, up a hill and down it (they came 40 cm late off a jump).
+        // HALT: standing, the hips over the lower foot, up as well where both feet stand higher than the body's middle: a foot on
+        // its way, by the tread it goes to (as high as they still were, coming to a stand on the way down a flight the hips rose 43 cm
+        // over where they belong). Not on a bike or in a car: there they stay in their seat, up a hill and down it (they came 40 cm late off a jump).
         const rests = sets && airW < 0.01 && !riding;
-        if (rests) step = -Math.min(legs[0].off, legs[1].off);
+        const lie = Math.min(legs[0].lands, legs[1].lands);
+        if (rests) step = e0[13] - lie;
+        // (A foot that stands on another tread than its fellow stands ahead of the body as well: the hips as much lower as its leg is short.)
+        let short = -Infinity;
+        if (rests && Math.abs(legs[0].lands - legs[1].lands) > 0.02) for (const l of legs) if (l.stand && (l.step < 0 ? l.held : l.step > 0.6)) short = Math.max(short, l.strain);
+        hipGives = Math.max(0, Math.min(HALT.gives, hipGives + (short > -Infinity ? short + 0.003 : -hipGives) * k(14)));
         // ONWARD: going, a foot let go or set on another tread takes the hips there bit by bit. (Coming to a stand `level` does.)
         // Off the ground they go by the body, and down on it again by the treads, on from where they were drawn either way.
         const aloft = dt > 0 ? inAir || leaving > 0 : hipOff;
@@ -3289,7 +3301,7 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
         // LEAN: down over the knees, setting off and more so stopping.
         const lean1 = (-tipX * Math.sin(p.yaw) - tipZ * Math.cos(p.yaw)) * lockW;
         const leans = lean1 > 0 ? LEAN.low[0] * Math.min(1, lean1 / LEAN.ahead) : LEAN.low[1] * Math.min(1, -lean1 / LEAN.back);
-        const drop = (CROUCH_DROP * crouchW * ownCrouch + dip + COIL.drop * coilW + sitDrop + step + PIVOT.drop * pivot.size * pivot.weight + leans + recoil.sink + jolt.sink + (playOf?.drop ?? 0) * playW + (kick?.sink ?? 0) - hipsUp) * live;
+        const drop = (CROUCH_DROP * crouchW * ownCrouch + dip + COIL.drop * coilW + sitDrop + step + hipGives + PIVOT.drop * pivot.size * pivot.weight + leans + recoil.sink + jolt.sink + (playOf?.drop ?? 0) * playW + (kick?.sink ?? 0) - hipsUp) * live;
         const ride = riding ? 1 : 0;
         const bob = flyW * Math.sin(clock * 1.7) * 0.04;
         // IDLE: the weight from one leg to the other, the hips a little lower over the one that takes it.
@@ -3542,7 +3554,9 @@ export function buildSwat(name: string, color: string, outfit: Outfit, hitMateri
             const [a, b] = legs;
             const far = a.step >= 0 ? b : b.step >= 0 ? a : off(a) >= off(b) ? a : b;
             const other = far === a ? b : a;
-            if (far.step < 0 && (far.held || far.toeHeld) && (other.step < 0 ? other.held || other.toeHeld : other.step > (settling?.m ? real!.SETTLE.lifts : HALT.next)) && off(far) > 1) setDown(far);
+            // (Down a flight the one left behind on a higher tread comes soon after the other: the hips go down past it, and took it into the step.)
+            const lifts = settling?.m ? real!.SETTLE.lifts : far.lands - other.lands > 0.05 ? HALT.soon : HALT.next;
+            if (far.step < 0 && (far.held || far.toeHeld) && (other.step < 0 ? other.held || other.toeHeld : other.step > lifts) && off(far) > 1) setDown(far);
           } else if (legs.every((l) => l.step < 0)) {
             const far = off(legs[0]) >= off(legs[1]) ? legs[0] : legs[1];
             if (far.held && (still ? legs.every((l) => l.held) && off(far) > 1 : off(far) > LOCK.stretch - 1.3 * duck)) {

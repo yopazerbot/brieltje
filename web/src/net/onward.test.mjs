@@ -79,6 +79,18 @@ test('what it is off can be made a part of the way or left behind, or held up ov
   assert.deepEqual([...by.off], [0, 0, 0]);
 });
 
+test('held up over a floor with nothing else left of it, it goes back to its way once the floor is gone', () => {
+  // (29 Dec 2026: it stayed up for good: a foot hung 5 cm over its tread for as long as somebody stood on the stairs.)
+  for (const hz of [30, 60, 144]) {
+    const by = new Onward(1, 20), dt = 1 / hz;
+    for (let i = 0; i < 3; i++) by.step(dt, [0]);
+    by.atLeast(0, 0.05);
+    assert.equal(by.off[0], 0.05);
+    for (let i = 0; i < hz; i++) by.step(dt, [0]);
+    assert.ok(Math.abs(by.off[0]) < 1e-3, `${hz}/s: still ${(by.off[0] * 100).toFixed(1)} cm up a second later`);
+  }
+});
+
 test('a foot put down in the picture right after it was told to go elsewhere stays where it is put', () => {
   // (29 Dec 2026: the way seemed to have leapt as far as it was off, which counted as its speed: the foot was thrown on 20 to 40 cm)
   for (const hz of [30, 60, 144]) {
