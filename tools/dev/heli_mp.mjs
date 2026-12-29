@@ -735,6 +735,7 @@ try {
     }
     ok('RiderC lands', c1?.chute === null, JSON.stringify(c1));
     await sleep(1500);
+    c1 = await own(C); // where it has come to a stand: a landing runs out for a step or two
     const sv = server(names[C.who]);
     ok('the server has RiderC where it landed (1 m)', !!sv && Math.hypot(sv.x - c1.x, sv.z - c1.z) < 1, sv && `${r2(Math.hypot(sv.x - c1.x, sv.z - c1.z))} m`);
     for (const b of [P, A]) {

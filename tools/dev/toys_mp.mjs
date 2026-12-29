@@ -5,7 +5,7 @@
 //   node tools/dev/toys_mp.mjs --url http://localhost:5742/ --ports 9926,9927 [--out <folder>]
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { launch, localOnly, options } from './cdp.mjs';
+import { arrived, landed, launch, localOnly, options } from './cdp.mjs';
 
 const o = options({ url: 'http://localhost:5742/', ports: '9926,9927', out: '', quality: 'medium' });
 localOnly(o.url, '--url'); // two players join: a throwaway server on this computer only
@@ -81,8 +81,10 @@ const tag = Math.random().toString(36).slice(2, 6);
 const [A, B] = [`alice${tag}`, `bob${tag}`]; // the server writes names in small letters
 const [alice, bob] = await Promise.all([player(pa, A), new Promise((r) => setTimeout(r, 4000)).then(() => player(pb, B))]);
 try {
-  // Out of the drop, onto the ground.
-  for (const b of [alice, bob]) await b.waitFor('!briel.player.chute && briel.player.feet - briel.world.groundAt(briel.player.x, briel.player.z, briel.player.feet, 0.8).y < 0.1', 60000);
+  // Out of the drop, onto the ground; not before play has begun (on a busy PC a page still stood behind its loading screen
+  // here, and walked off from there: put back at the end of it, 29 Dec 2026).
+  await arrived('', alice, bob);
+  await landed(alice, bob);
   const at = await alice.evaluate(`(() => { const t = briel.toys(), near = (p) => Math.hypot(p.x - 643, p.z - 967) < 8; const s = t.seats.at.findIndex(near), m = t.mats.findIndex(near), S = t.seats.at[s], M = t.mats[m]; return { s, m, seat: [S.x, S.y, S.z, S.yaw], mat: [M.x, M.y, M.z] }; })()`);
   ok('the swing and the trampoline by the café', at.s >= 0 && at.m >= 0, JSON.stringify(at));
   await bob.waitFor(`briel.avatars.names().includes('${A}')`, 20000).catch(() => {});
