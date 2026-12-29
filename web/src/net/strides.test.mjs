@@ -18,7 +18,7 @@ const DEG = 180 / Math.PI;
 const WALK = 1.4, JOG = 2.45, SPRINT = 3.5;
 
 /** A figure on the flat with the keys `keys(t)` (m/s to the right and ahead) for `secs`, seen as from behind (or `another`: a player who plays from their own eyes, seen by you): a row of bone places (x right, y up, z ahead; m) per picture. */
-function takes(kind, secs, keys, more = {}, hz = 60, another = false) {
+function takes(kind, secs, keys, more = {}, hz = 60, another = false, ground = null) {
   const real = Math.random;
   let seed = 5;
   Math.random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
@@ -34,9 +34,10 @@ function takes(kind, secs, keys, more = {}, hz = 60, another = false) {
       (another ? footStep : ownStep)(v, wish.x, wish.z, 1 / hz, 1);
       holder.position.x += v.x / hz;
       holder.position.z += v.z / hz;
+      if (ground) holder.position.y += (ground(holder.position.x, holder.position.z) - holder.position.y) * (1 - Math.exp(-21 / hz)); // (as the player's own feet go up a step)
       holder.updateMatrixWorld(true);
       const extra = typeof more === 'function' ? more(f / hz) : more;
-      body.animate(1 / hz, { speed: Math.hypot(v.x, v.z), forward: -v.z, side: v.x, armed: false, aim: false, alive: true, crouch: false, flying: false, pitch: 0, weapon: 'pistol', yaw: 0, air: 0, vy: 0, ground: () => 0, seat: null, far: 3, ...(another ? { look: null, rest: rest ?? undefined } : { look: { yaw: 0, pitch: 0 }, rest, wish }), ...extra });
+      body.animate(1 / hz, { speed: Math.hypot(v.x, v.z), forward: -v.z, side: v.x, armed: false, aim: false, alive: true, crouch: false, flying: false, pitch: 0, weapon: 'pistol', yaw: 0, air: 0, vy: 0, ground: ground ?? (() => 0), seat: null, far: 3, ...(another ? { look: null, rest: rest ?? undefined } : { look: { yaw: 0, pitch: 0 }, rest, wish }), ...extra });
       holder.updateMatrixWorld(true);
       rows.push(Object.fromEntries(bones.map((b, i) => (p.setFromMatrixPosition(b.matrixWorld), [PLACES[i], { x: p.x, y: p.y, z: -p.z }]))));
     }
@@ -79,6 +80,15 @@ function slides(rows) {
   }
   return most;
 }
+
+/** A place that leaps: how much further (m) it goes in one picture than it was going, at the most; and a foot that tips over: how many degrees so. */
+const leaps = (rows, places) => Math.max(...places.flatMap((n) => rows.slice(2).map((r, i) => Math.hypot(...['x', 'y', 'z'].map((k) => r[n][k] - 2 * rows[i + 1][n][k] + rows[i][n][k])))));
+const tips = (rows) => {
+  const points = (r, s) => Math.atan2(r[`Toe${s}`].y - r[`Foot${s}`].y, Math.hypot(r[`Toe${s}`].x - r[`Foot${s}`].x, r[`Toe${s}`].z - r[`Foot${s}`].z)) * DEG;
+  return Math.max(...['L', 'R'].flatMap((s) => rows.slice(2).map((r, i) => Math.abs(points(r, s) - 2 * points(rows[i + 1], s) + points(rows[i], s)))));
+};
+/** Treads of 28 cm, `rise` m each, from 1.2 m ahead on. */
+const flight = (rise) => (x, z) => rise * Math.max(0, Math.min(40, Math.floor((-z - 1.2) / 0.28) + 1));
 
 /** What a movement lab writes down of someone going straight ahead. */
 function lab(rows) {
@@ -152,6 +162,23 @@ for (const kind of [0, 1]) {
       assert.ok(slid < 4.5, `${what}: a foot on the ground slides ${slid.toFixed(1)} cm`);
       assert.ok(neck < pace + 1.5, `${what}: the neck goes ${neck.toFixed(1)} m/s`);
       assert.ok(bends < 28, `${what}: the trunk leans ${bends.toFixed(0)} degrees`);
+    }
+  });
+  // (29 Dec 2026: the last step of a stop began with the heel, up from pushing off, down on the ground in one picture; and the key
+  // pressed again at once, the foot on its way to a stand dropped 20 to 36 cm in one. On a stair the hips went a whole tread up or
+  // down in one picture as well.)
+  const THEN = { 'and stand': () => [0, 0], 'and go on': (pace) => [0, pace], 'and turn back': (pace) => [0, -pace], 'and go aside': (pace) => [pace, 0] };
+  for (const [where, rise] of [['on the flat', 0], ['up a stair', 0.175], ['down a stair', -0.175]]) test(`${WHO[kind]} stopping ${where}, to stand, to go on or to turn: no foot leaps, nor the hips`, () => {
+    for (const [what, then] of Object.entries(THEN)) {
+      const got = { feet: [], hips: [], tips: [] };
+      for (let i = 0; i < 9; i++) {
+        const pace = [SPRINT, WALK, JOG][i % 3], goes = 1.5 + 0.083 * i, waits = 0.08 + ((i * 0.19) % 0.45);
+        const rows = takes(kind, goes + waits + 0.9, (t) => (t < goes ? [0, pace] : t < goes + waits ? [0, 0] : then(pace)), { armed: i % 2 > 0, weapon: 'rifle' }, 60, false, rise ? flight(rise) : null).slice(Math.round(goes * 60) - 3);
+        got.feet.push(leaps(rows, ['FootL', 'FootR', 'ToeL', 'ToeR']) * 100), got.hips.push(leaps(rows, ['Body']) * 100), got.tips.push(tips(rows));
+      }
+      // (Before: on the flat a foot 13 to 25 cm and tips of 57 degrees; on a stair 9 to 20 cm on average, 36 at the most, and tips of 60.)
+      const most = Object.fromEntries(Object.entries(got).flatMap(([k, l]) => [[k, Math.max(...l)], [`${k} on average`, mean(l)]]));
+      within(`stopping ${where} ${what}`, most, rise ? { feet: [0, 25], 'feet on average': [0, what === 'and stand' ? 8.6 : 13.5], hips: [0, 10], tips: [0, 38] } : { feet: [0, 12.5], 'feet on average': [0, 8.5], hips: [0, 5], tips: [0, 32] });
     }
   });
   test(`${WHO[kind]} jumping from standing goes down in the knees first, the hands back`, () => {

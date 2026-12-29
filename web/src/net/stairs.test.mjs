@@ -150,6 +150,22 @@ test('the hips go up in a line wherever the stair is looked at anew: never a tre
   }
 });
 
+test('which way a stair goes on: straight on as it was looked along, round a bend turned with it', () => {
+  const at = { x: 0, z: 0 }, way = { x: 0, z: 0 };
+  for (const bend of [0, 0.8, -0.8]) {
+    const s = new Stairs();
+    s.look(0, 0, 0, -1, 0, 1.5, flight(0.175, 0.28, 14), bend);
+    for (const d of [0.1, 0.5, 1]) {
+      s.spot(d, at);
+      const { x, z } = at;
+      s.spot(d + 0.01, at);
+      s.way(d, way);
+      assert.ok(Math.abs(Math.hypot(way.x, way.z) - 1) < 1e-9);
+      assert.ok((way.x * (at.x - x) + way.z * (at.z - z)) / 0.01 > 0.999, `bend ${bend}, ${d} m on`);
+    }
+  }
+});
+
 test('a foot rises early going up and comes down late going down', () => {
   assert.ok(swungUp(0.4, true) > 0.65 && swungUp(1, true) === 1);
   assert.ok(swungUp(0.4, false) < 0.1 && swungUp(1, false) === 1);

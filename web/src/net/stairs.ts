@@ -62,10 +62,15 @@ export const STAIR = {
   bend: 0.14,
   /** Up, a foot comes down on its tread from so much (m) over it. */
   clear: 0.06,
-  /** A foot is lifted over an edge no faster than this (m/s); until then its toes stay before the riser. It comes down after it no faster than `sink`. */
-  raise: 3, sink: 2.5,
-  /** Going down the ball of the foot comes first, the heel so much (rad) higher. */
-  tip: 0.3,
+  /**
+   * A foot is lifted over an edge no faster than this (m/s); until then its toes stay before the riser. It comes down after it
+   * no faster than `sink`. It is up for the edge it comes to within `early` s, up to `sees` m on: sprinting up it stood still
+   * before each edge for a picture (measured 29 Dec 2026). To its tread it falls no faster than `falls`: another tread chosen
+   * at the last moment, as they turn back, had it down by 25 cm in one picture.
+   */
+  raise: 3, sink: 2.5, early: 0.05, sees: 0.5, falls: 8,
+  /** Going down the ball of the foot comes first, the heel so much (rad) higher. How a sole comes down on its tread changes no quicker than `lays` (per s). */
+  tip: 0.3, lays: 20,
   /** Standing: the ground is looked at so far (m) round an ankle; a foot, half its width `broad`, sticks out over an edge by no more than `stands`. */
   room: 0.25, stands: 0.05, broad: 0.065,
   /** Standing, the hips go to the height the feet ask for as quickly as this (per s). */
@@ -167,6 +172,13 @@ export class Stairs {
     const l = bent ? 1 / this.k - Math.cos(t) * (1 / this.k - q) : q;
     out.x = this.x + this.dx * a + this.dz * l;
     out.z = this.z + this.dz * a - this.dx * l;
+  }
+
+  /** Into `out` (its x and z): the way it goes on `s` m along it. */
+  way(s: number, out: { x: number; z: number }): void {
+    const t = this.k && !(this.from > 0 && s < this.from) ? this.turned(s) : 0, cos = Math.cos(t), sin = Math.sin(t);
+    out.x = this.dx * cos + this.dz * sin;
+    out.z = this.dz * cos - this.dx * sin;
   }
 
   /** Moves a point `by` m along the way, as far beside it as it was. */

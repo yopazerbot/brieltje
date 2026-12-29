@@ -143,7 +143,9 @@ test('up and down the winding stair no foot leaps, walking or jogging', () => {
   }
 });
 
-test('jogging and sprinting on the winding stair the foot lies on its tread: no heel in the step behind it, no toes in the one ahead', () => {
+test('jogging and sprinting on the winding stair the foot lies on its tread: no heel in the step behind it, no toes in the one ahead', (t) => {
+  let seed = 7;
+  t.mock.method(Math, 'random', () => (seed = (seed * 48271) % 2147483647) / 2147483647); // (how they sway, the same each time)
   // (25 Dec 2026: some 45 of these 280 landings were over 3 cm in a step, up to 25 cm. A foot goes on for some 10 cm after it is
   // down, and it took the next tread for its own; and the line the treads are looked for along bent half a second late.)
   const box = new THREE.BoxGeometry(0.1, 0.1, 0.1), p = new THREE.Vector3();
