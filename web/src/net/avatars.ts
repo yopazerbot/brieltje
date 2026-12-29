@@ -1094,9 +1094,10 @@ export class Avatars {
       const reloadFor = (SPECS[t.w as WeaponId]?.reload ?? 2) * 0.9 * 1000;
       const reload = a.reloadAt >= 0 ? Math.min(0.97, (performance.now() - a.reloadAt) / reloadFor) : null;
       // Over the ground between two states that both have them standing on it: on a stair, not in a jump or a fall.
-      // (Taken for in the air, a frame at a stair, their figure let its feet go: sprinting on one its legs jerked.)
+      // (Taken for in the air, a frame at a stair, their figure let its feet go: sprinting on one its legs jerked. A centimetre
+      // over the next tread counts as well: at 144 pictures a second their hips jerked at every step.)
       const up = Math.max(0, y - ground);
-      const stair = up > 0.03 && up <= STAIR && this.stands(a.track.from) && this.stands(a.track.to);
+      const stair = up > 0 && up <= STAIR && this.stands(a.track.from) && this.stands(a.track.to);
       const flip = !seat && !saddle ? this.toy?.flipOf(name) ?? 0 : 0;
       if (t.c && !a.ducked) a.duckAt = now;
       a.ducked = !!t.c;
