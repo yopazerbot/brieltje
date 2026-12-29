@@ -25,19 +25,27 @@ function takes(kind, secs, keys, more = {}, hz = 60, another = false, ground = n
   try {
     const body = buildSwat('', '#888', { main: '#444', dark: '#222' }, new THREE.MeshBasicMaterial(), box, box, null, undefined, kind);
     const holder = new THREE.Group().add(body.root), bones = PLACES.map((n) => body.root.getObjectByName(n)), v = { x: 0, z: 0 }, p = new THREE.Vector3(), rows = [];
-    let rest = { x: 0, z: 0 };
+    let rest = { x: 0, z: 0 }, up = null, rises = 0; // off the ground: how fast up; and how fast another one is seen to go up
     for (let f = 0; f < secs * hz; f++) {
-      const [right, ahead] = keys(f / hz), wish = { x: right, z: -ahead }, moves = Math.hypot(right, ahead) > 0;
+      const [right, ahead, jumps] = keys(f / hz), wish = { x: right, z: -ahead }, moves = Math.hypot(right, ahead) > 0;
       const went = Math.hypot(v.x, v.z);
       if (moves) rest = null;
       else rest ??= { x: holder.position.x + (v.x / went) * stopsIn(went, !another), z: holder.position.z + (v.z / went) * stopsIn(went, !another) };
       (another ? footStep : ownStep)(v, wish.x, wish.z, 1 / hz, 1);
       holder.position.x += v.x / hz;
       holder.position.z += v.z / hz;
-      if (ground) holder.position.y += (ground(holder.position.x, holder.position.z) - holder.position.y) * (1 - Math.exp(-21 / hz)); // (as the player's own feet go up a step)
+      const floor = ground ? ground(holder.position.x, holder.position.z) : 0, was = holder.position.y, gap = floor - was;
+      if (jumps) (up = 3.04), (holder.position.y = floor); // (from the tread they stand on, as the player's own feet do)
+      if (up !== null) {
+        // (down again, also on a higher tread that comes under them on the way up)
+        holder.position.y += up / hz;
+        up -= 9.81 / hz;
+        if (holder.position.y <= floor) (holder.position.y = floor), (up = null);
+      } else holder.position.y += Math.abs(gap) > 0.6 ? gap : gap * (1 - Math.exp(-21 / hz)); // (as the player's own feet go up a step)
+      rises += ((holder.position.y - was) * hz - rises) * Math.min(1, 2 * (1 - Math.exp(-12 / hz))); // (avatars.ts)
       holder.updateMatrixWorld(true);
       const extra = typeof more === 'function' ? more(f / hz) : more;
-      body.animate(1 / hz, { speed: Math.hypot(v.x, v.z), forward: -v.z, side: v.x, armed: false, aim: false, alive: true, crouch: false, flying: false, pitch: 0, weapon: 'pistol', yaw: 0, air: 0, vy: 0, ground: ground ?? (() => 0), seat: null, far: 3, ...(another ? { look: null, rest: rest ?? undefined } : { look: { yaw: 0, pitch: 0 }, rest, wish }), ...extra });
+      body.animate(1 / hz, { speed: Math.hypot(v.x, v.z), forward: -v.z, side: v.x, armed: false, aim: false, alive: true, crouch: false, flying: false, pitch: 0, weapon: 'pistol', yaw: 0, air: up === null ? 0 : holder.position.y - floor, vy: another ? rises : up ?? 0, ground: ground ?? (() => 0), seat: null, far: 3, ...(another ? { look: null, rest: rest ?? undefined } : { look: { yaw: 0, pitch: 0 }, rest, wish }), ...extra });
       holder.updateMatrixWorld(true);
       rows.push(Object.fromEntries(bones.map((b, i) => (p.setFromMatrixPosition(b.matrixWorld), [PLACES[i], { x: p.x, y: p.y, z: -p.z }]))));
     }
@@ -179,6 +187,18 @@ for (const kind of [0, 1]) {
       // (Before: on the flat a foot 13 to 25 cm and tips of 57 degrees; on a stair 9 to 20 cm on average, 36 at the most, and tips of 60.)
       const most = Object.fromEntries(Object.entries(got).flatMap(([k, l]) => [[k, Math.max(...l)], [`${k} on average`, mean(l)]]));
       within(`stopping ${where} ${what}`, most, rise ? { feet: [0, 25], 'feet on average': [0, what === 'and stand' ? 8.6 : 13.5], hips: [0, 10], tips: [0, 38] } : { feet: [0, 12.5], 'feet on average': [0, 8.5], hips: [0, 5], tips: [0, 32] });
+    }
+  });
+  // (29 Dec 2026: the hips hung from the stair they had been on, four to nine pictures long, and a foot reached for its old tread and
+  // came down 1.2 m in one picture.)
+  test(`${WHO[kind]} put on another floor of the same place, on a stair, is there whole at once`, () => {
+    for (const by of [-3, -1.1, 1.1, 3]) for (const pace of [WALK, JOG, SPRINT]) {
+      let floor = 0;
+      const rows = takes(kind, 2.2, (t) => ((floor = t < 1.7 ? 0 : by), [0, pace]), {}, 60, false, (x, z) => flight(0.175)(x, z) + floor), at = Math.round(1.7 * 60);
+      const went = rows[at].Body.y - rows[at - 1].Body.y, leap = leaps(rows.slice(at), ['FootL', 'FootR', 'Body']) * 100;
+      if (process.env.SAY) console.log(`${by} m up at ${pace} m/s: the hips ${went.toFixed(2)} m with it; after that a leap of ${leap.toFixed(1)} cm at the most`);
+      assert.ok(Math.abs(went - by) < 0.15, `${by} m up at ${pace} m/s: the hips went ${went.toFixed(2)} m with it`);
+      assert.ok(leap < 16, `${by} m up at ${pace} m/s: a leap of ${leap.toFixed(0)} cm after it`);
     }
   });
   test(`${WHO[kind]} jumping from standing goes down in the knees first, the hands back`, () => {
