@@ -34,6 +34,9 @@ import type { Church } from '../../shared/church.mjs';
  * blocks for its floors, stairs and walls. On a phone the rooms come only when you stand before the door: everyone starts
  * on the church square.
  *
+ * Its windows in their colours are seen from out of doors at any distance once the rooms have been in: before that the church's
+ * own plain panes stand there (until 30 Dec 2026 beyond NEAR as well: from the air the glass changed as one flew in).
+ *
  * Only the rooms that show are drawn (world/churchSight.ts), each in cells (world/viewCells.ts). Its windows are coloured: one
  * doesn't look through them. While nothing of the outdoors shows, the sun's shadow maps stay as they are (`still`).
  */
@@ -103,6 +106,9 @@ interface Drawn {
   group: THREE.Group;
   /** Drawn after all that is solid in there: glassware, the beams of light */
   clear: THREE.Group;
+  /** Its windows from out of doors, drawn at any distance; the tower's among them only where its rooms aren't drawn */
+  windows: THREE.Group;
+  tower: THREE.Mesh;
   rooms: { all: THREE.Mesh[]; small: THREE.Mesh[] }[];
   /** The doors' leaves, with the rooms on either side */
   leaves: { mesh: THREE.Mesh; outer: boolean; rooms: number[] }[];
@@ -147,7 +153,7 @@ export class ChurchRooms {
   private readonly middle: THREE.Vector3;
   private readonly front: THREE.Vector3;
   private readonly corner: THREE.Vector3;
-  /** Seen from afar: the shut doors and the plain windows */
+  /** Seen from afar: the shut doors; and the plain windows, until the coloured ones are in */
   private readonly shut: THREE.Mesh[] = [];
   private readonly panes: THREE.Mesh[] = [];
   /** Its walls and roofs, drawn from outside only */
@@ -162,7 +168,7 @@ export class ChurchRooms {
   private failed = 0;
   private again = 0;
   private playing = false;
-  private near = false;
+  private near: boolean | null = false;
   private last = -1;
   private readonly at = new THREE.Vector3();
   private readonly way = new THREE.Vector3();
@@ -351,11 +357,13 @@ export class ChurchRooms {
     walls.userData.ignoreRay = true;
     walls.name = 'church walls for the sun';
     group.add(walls);
-    const panes = look.glass();
-    for (const m of panes) {
-      m.userData.ignoreRay = true;
-      ((m.material as THREE.Material).transparent ? clear : group).add(m);
-    }
+    const glazed = look.glass(), panes = glazed.rooms;
+    for (const m of panes) ((m.material as THREE.Material).transparent ? clear : group).add(m);
+    const windows = new THREE.Group();
+    windows.name = 'church windows';
+    windows.position.copy(this.corner);
+    windows.add(glazed.outside, glazed.tower);
+    for (const m of [...panes, ...windows.children]) m.userData.ignoreRay = true;
     const beams = look.beams();
     for (const m of beams) clear.add(m);
     const leaves: (Drawn['leaves'][number] & { key: string })[] = [];
@@ -384,13 +392,12 @@ export class ChurchRooms {
     }
     const flames = new THREE.Group();
     group.add(flames);
-    group.updateMatrixWorld(true);
-    clear.updateMatrixWorld(true);
+    for (const g of [group, clear, windows]) g.updateMatrixWorld(true);
     await pause();
     // Its shaders on stand-ins, then its pictures onto the graphics chip a piece at a time: no frame waits for them.
     const aside = new THREE.Group();
     const seenUse = new Set<THREE.Material>();
-    for (const m of [...rooms.flatMap((r) => [...r.all, ...r.small]), ...leaves.map((l) => l.mesh), ...panes, ...beams]) {
+    for (const m of [...rooms.flatMap((r) => [...r.all, ...r.small]), ...leaves.map((l) => l.mesh), ...panes, glazed.outside, ...beams]) {
       if (seenUse.has(m.material as THREE.Material)) continue;
       seenUse.add(m.material as THREE.Material);
       const proxy = new THREE.Mesh(m.geometry, m.material);
@@ -412,9 +419,9 @@ export class ChurchRooms {
     const old = this.drawn;
     for (const l of leaves) this.panels.get(l.key)?.add(l.mesh);
     const plan = new THREE.Matrix4().makeBasis(new THREE.Vector3(head.u[0], 0, head.u[1]), new THREE.Vector3(0, 1, 0), new THREE.Vector3(head.d[0], 0, head.d[1])).setPosition(this.corner);
-    this.drawn = { fine, head, look, group, clear, rooms, leaves, beams, parts, flames, walls, sight, plan };
-    scene.add(group, clear);
-    this.near = false;
+    this.drawn = { fine, head, look, group, clear, windows, tower: glazed.tower, rooms, leaves, beams, parts, flames, walls, sight, plan };
+    scene.add(group, clear, windows);
+    this.near = null; // neither yet: the next frame says what shows
     this.last = -1;
     if (old) this.drop(old);
     this.deps.life.attach(parts, look, burning, head);
@@ -423,9 +430,10 @@ export class ChurchRooms {
 
   private drop(d: Drawn): void {
     this.deps.life.detach(d.look);
-    d.group.removeFromParent();
-    d.clear.removeFromParent();
-    for (const o of [d.group, d.clear]) o.traverse((m) => (m as THREE.Mesh).geometry?.dispose());
+    for (const o of [d.group, d.clear, d.windows]) {
+      o.removeFromParent();
+      o.traverse((m) => (m as THREE.Mesh).geometry?.dispose());
+    }
     for (const l of d.leaves) {
       l.mesh.removeFromParent();
       l.mesh.geometry.dispose();
@@ -461,14 +469,18 @@ export class ChurchRooms {
     if (mine !== this.near || !d) {
       this.near = mine;
       for (const m of this.shut) m.visible = !near;
-      for (const m of this.panes) m.visible = !mine;
-      if (d) d.group.visible = d.clear.visible = mine;
+      for (const m of this.panes) m.visible = !d;
+      if (d) {
+        d.group.visible = d.clear.visible = mine;
+        d.tower.visible = !mine;
+      }
     }
     if (!d || !mine) {
       this.room = '';
       this.last = -1;
       this.quiet = false;
       this.inside = near && this.church.contains(eye.x, eye.z) && eye.y < this.church.floor + 8;
+      d?.look.evening(night);
       for (const m of this.panes) (m.material as THREE.MeshStandardMaterial).emissive.copy(GLOW).multiplyScalar(GLOW_NIGHT * night * (0.3 + 0.7 * powerLeft.value));
       return;
     }

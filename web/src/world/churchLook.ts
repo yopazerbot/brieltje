@@ -317,7 +317,8 @@ export interface ChurchPictures extends LookPictures {
 
 /**
  * The coloured windows from outside. By day dull glass in its leads, each piece set in them a little differently, so each
- * mirrors a bit of sky of its own; by night the light in there shows their colours (`day` sets how much).
+ * mirrors a bit of sky of its own; by night the light in there shows their colours (`evening` sets how much). From afar, where
+ * a piece is smaller than a dot of the screen, the glass is even: else it would glitter.
  */
 function glassOutside(glass: THREE.Texture): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ map: glass, roughness: 0.14, metalness: 0, emissiveMap: glass, emissive: '#000000' });
@@ -333,7 +334,7 @@ diffuseColor.rgb = mix( 0.012 + 0.085 * chPane, vec3( 0.055, 0.057, 0.06 ), chLe
   vec3 id = floor( textureLod( map, vMapUv, 3.0 ).rgb * 7.0 );
   vec2 tilt = fract( sin( vec2( dot( id, vec3( 12.99, 78.23, 37.72 ) ), dot( id, vec3( 39.35, 11.14, 83.16 ) ) ) ) * 43758.55 ) - 0.5;
   vec3 up = normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz );
-  normal = normalize( normal + ( cross( up, normal ) * tilt.x + up * tilt.y ) * 0.16 * ( 1.0 - chLead ) );
+  normal = normalize( normal + ( cross( up, normal ) * tilt.x + up * tilt.y ) * 0.16 * ( 1.0 - chLead ) * ( 1.0 - smoothstep( 40.0, 80.0, length( vViewPosition ) ) ) );
 }`);
   };
   return m;
@@ -378,10 +379,11 @@ export class ChurchLook {
   }
 
   /**
-   * The windows' glass in the rooms' frame (the model's own): the coloured ones as one sees them inside and outside, and
-   * the tower's, of clear glass. Its corners are worked out from the windows' sizes: a flat arch over a rectangle.
+   * The windows' glass in the rooms' frame (the model's own). `rooms`: the coloured ones as one sees them inside, and the
+   * tower's, of clear glass. `outside`: the coloured ones from out of doors, at any distance; `tower`: the tower's from where
+   * its rooms aren't drawn. Its corners are worked out from the windows' sizes: a flat arch over a rectangle.
    */
-  glass(): THREE.Mesh[] {
+  glass(): { rooms: THREE.Mesh[]; outside: THREE.Mesh; tower: THREE.Mesh } {
     const { head } = this;
     const tower = head.rooms.indexOf('tower');
     const make = (out: number, clear: boolean) => {
@@ -423,11 +425,12 @@ export class ChurchLook {
       this.made.push(g);
       return g;
     };
-    return [[make(-BEFORE, false), this.inner], [make(0.014, false), this.outer], [make(0, true), this.see]].map(([g, m]) => {
-      const mesh = new THREE.Mesh(g as THREE.BufferGeometry, m as THREE.Material);
-      mesh.name = (m as THREE.Material).name;
+    const pane = (out: number, clear: boolean, m: THREE.Material) => {
+      const mesh = new THREE.Mesh(make(out, clear), m);
+      mesh.name = m.name;
       return mesh;
-    });
+    };
+    return { rooms: [pane(-BEFORE, false, this.inner), pane(0, true, this.see)], outside: pane(0.014, false, this.outer), tower: pane(0.014, true, this.outer) };
   }
 
   /** The tower's two windows: plain old glass in lead, one looks out over the square through them. */
@@ -609,6 +612,11 @@ export class ChurchLook {
     this.candles = share;
   }
 
+  /** The rooms' light in the windows, for who is out of doors, at any distance. */
+  evening(night: number): void {
+    this.outer.emissive.setRGB(1, 0.66, 0.36).multiplyScalar(2.3 * Math.max(0, night - 0.12) * (0.3 + 0.7 * powerLeft.value));
+  }
+
   /**
    * The light now: `night` 0 to 1, `sun` 0 to 1 of a clear midwinter noon's and `tint` its colour beside that one's,
    * `through`: how much of the game's own sun is drawn falling in by the doors.
@@ -626,9 +634,8 @@ export class ChurchLook {
     const { head } = this;
     const [su, sy, sn] = head.sun;
     (u.uSunWay.value as THREE.Vector3).set(su * head.u[0] + sn * head.d[0], sy, su * head.u[1] + sn * head.d[1]);
-    const candles = 0.3 + 0.7 * powerLeft.value;
-    this.outer.emissive.setRGB(1, 0.66, 0.36).multiplyScalar(2.3 * Math.max(0, night - 0.12) * candles);
-    (this.see.uniforms.uGlow.value as THREE.Color).setRGB(0.09, 0.05, 0.024).multiplyScalar(night * candles);
+    this.evening(night);
+    (this.see.uniforms.uGlow.value as THREE.Color).setRGB(0.09, 0.05, 0.024).multiplyScalar(night * (0.3 + 0.7 * powerLeft.value));
     if (this.air) this.air.uniforms.uAir.value = AIR;
   }
 
