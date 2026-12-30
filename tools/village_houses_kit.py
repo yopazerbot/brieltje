@@ -591,6 +591,9 @@ class House:
                     mat["normalScale"] = spec["normalScale"]
             if spec.get("streaks"):
                 mat["streaks"] = True  # drawn by the game as a multiply over the walls (web/src/world/rainStreaks.ts)
+            for k in ("shut", "dull"):  # seen from afar only: near by, the rooms behind have their own (web/src/world/cafeRooms.ts)
+                if spec.get(k):
+                    mat[k] = True
             mesh = bpy.data.meshes.new(name)
             verts, idx = [], []
             for pts, _ in polygons:

@@ -124,7 +124,7 @@ const TILES: Tile[] = [
   {
     id: 'lan', title: 'todo.lan.title', where: 'todo.lan.where', lead: () => t('todo.lan.lead'),
     tips: (c) => [{ key: k('use', c), text: t('todo.lan.sit') }, { text: t('todo.lan.night') }, { text: t('todo.lan.shut') }],
-    way: { x: 485.4, z: -798.2 }, // before the hall's front door, on the lane (tools/lan_hall_plan.py)
+    way: { x: 496.1, z: -805.1 }, // before the hall's front door, on its court (tools/lan_hall_plan.py)
   },
   {
     id: 'paintball', title: 'todo.paintball.title', where: 'todo.paintball.where', lead: () => t('todo.paintball.lead'),

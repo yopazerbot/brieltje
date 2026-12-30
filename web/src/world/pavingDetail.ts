@@ -224,8 +224,8 @@ export function detailPaving(material: THREE.MeshStandardMaterial, kind: 'clinke
   material.needsUpdate = true;
 }
 
-/** Our models' own paving (the school's yard, Molenhoek's and Kapellenhoek's pavers, the café's slabs): the stretches. */
-const MODEL_PAVING = /^(school_yard|mh_pavers|caf_slabs)$/;
+/** Our models' own paving (the school's yard, the hall's red pavers behind it, Molenhoek's and Kapellenhoek's, the café's slabs): the stretches. */
+const MODEL_PAVING = /^(school_yard|hall_pavers|mh_pavers|caf_slabs)$/;
 
 export function detailModelPaving(root: THREE.Object3D): void {
   root.traverse((o) => {

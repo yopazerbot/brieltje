@@ -242,7 +242,11 @@ const MODEL_PARTS: [RegExp, SnowLook][] = [
   [/^mh_detail(_[ewmg])?$|^mh_(stone|render)_g$|^mh_tiles$/, {}], // walls, posts, cabinets, sills; a garden's walls and tiles
   [/^school_yard$/, { amount: 0.85 }], // the playground
   [/^school_fittings$/, { blades: 0.65 }], // the square's beds and their grasses, signs, the goal's net
+  [/^school_foliage$/, { amount: 0.9, steep: true }], // the shrubs in the school garden, on Low
   [/^school_(wood|steel|plastic)_fittings$/, {}], // the playground's things, baked: the play tower, benches, goal, shelters' steel
+  [/^hall_pavers$/, { amount: 0.85 }], // the hall behind the school: the red paving in its corner (the rest of its court is the village's)
+  [/^hall_foliage$/, { amount: 0.9, steep: true }], // the balls of box by its door
+  [/^hall_fittings$/, {}], // its gutters and pipes, the tables and the stand for bicycles on its court
   [/^far_(roof|brick|render)$/, {}], // the far houses round the square
   [/^near_trim$/, { blades: 0.65 }], // the near ones' sills, copings and beds of grasses
   [/^near_foliage$/, { amount: 0.9, steep: true }], // the shrubs in the square's planters and beds

@@ -15,8 +15,8 @@
     "lantern": [[540.07, -738.31], [538.41, -725.49]]
   },
   "barriers": {
-    "_note": "For walking and driving into (tools/school.py draws them; the build keeps them as blocks only for that): the 1.8 m mesh fences round the school garden (Street View) and along the playground's south and west sides (made up), and the planter wall with its bed along the nave (Street View).",
-    "fences": [[[475.33, -789.55], [475.34, -796.71]], [[475.33, -789.55], [487.0, -787.92]], [[487.0, -787.92], [487.1, -795.35]], [[449.7, -806.08], [452.56, -810.06]], [[468.9, -843.45], [481.95, -843.05]]],
+    "_note": "For walking and driving into (tools/school.py draws them; the build keeps them as blocks only for that): the 1.8 m mesh fences round the school garden (Street View: as wide as the long block's end behind it, so the lane beside it is open to the street) and along the playground's south and west sides (made up), and the planter wall with its bed along the nave (Street View).",
+    "fences": [[[475.33, -789.55], [475.34, -796.71]], [[475.33, -789.55], [482.76, -788.51]], [[482.76, -788.51], [483.66, -795.46]], [[449.7, -806.08], [452.56, -810.06]], [[468.9, -843.45], [481.95, -843.05]]],
     "planter": [[538.63, -740.33], [525.2, -749.84], [524.42, -748.73], [537.84, -739.22]]
   },
   "bays": {

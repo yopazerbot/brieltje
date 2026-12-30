@@ -1,12 +1,15 @@
-"""The hall "Veerleheem" beside the school, for walking into: web/shared/lan_hall.json, read by the page and the server alike
+"""The hall "Veerleheem" behind the school, for walking into: web/shared/lan_hall.json, read by the page and the server alike
 (shared/lanHall.mjs), in the shape of corner_cafe.json; and every place at its tables, web/src/data/lan_hall_places.json, for the
-page: the screens' corners, where hands go, who sits where (world/lanScreens.ts, world/lanCrowd.ts).
+page: the screens' corners, where hands go, who sits where (world/lanScreens.ts, world/lanCrowd.ts). And data/lan_hall.json: where its
+lights hang at Christmas, for tools/christmas_lights.mjs.
 
     python tools/lan_hall.py          after tools/lan_hall_plan.py changed (then tools/sparrenhof_ground.py --cafe lan_hall)
 
-Its blocks (heights over the ground at its origin) stand in for the open data's one block of the building: the hall's walls round
-their openings, its floors with their rooms' names, the furniture, the roof with its wide edge and the piers under it, and all that
-is behind the hall as one closed block. Standard library only.
+Its blocks (heights over the ground at its origin) stand in for the open data's two blocks of the building: the hall's walls round
+their openings, its floors with their rooms' names, the furniture, and what is shut (the toilets, the end behind the stage) as closed
+blocks. What stands out of doors is with them, solid at any time (shared/lanHall.mjs): its steps, tubs, tables and bicycle hoops on the
+court, and what the school's long block across that court has the open data no block for (tools/school_block.py: its roof's edge,
+the piers under it, its chimney, the posts in the lane that leads here). Standard library only.
 """
 import json
 import math
@@ -16,18 +19,47 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lan_hall_plan as plan  # noqa: E402
+import school_block as school  # noqa: E402
 
 FL, P = plan.FL, plan.P
 STEP_M = {"stage": "floor_wood"}                                # underfoot; the rest is tiled
 blocks = []
 
 
-def ring_of(ring):
-    return [[round(c, 3) for c in P(u, d)] for u, d in ring]
+def relief():
+    """The ground's height at (x, z), two flat triangles in each square of its grid (shared/terrain.mjs)."""
+    g = json.loads((ROOT / "web/shared/terrain.json").read_text(encoding="utf-8"))
+    digit = {c: i for i, c in enumerate("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/")}
+    text, nx, h, k = g["d"], g["nx"], [], 0
+    for i in range(nx * g["nz"]):
+        if text[k] == "~":
+            r = (digit[text[k + 1]] << 12 | digit[text[k + 2]] << 6 | digit[text[k + 3]]) - (1 << 17)
+            k += 4
+        else:
+            r = digit[text[k]] - 32
+            k += 1
+        left, up = i % nx > 0, i >= nx
+        h.append(r + (h[i - 1] + h[i - nx] - h[i - nx - 1] if left and up else h[i - 1] if left else h[i - nx] if up else 0))
+
+    def at(x, z):
+        fx, fz = (x - g["x0"]) / g["step"], (z - g["z0"]) / g["step"]
+        i, j = int(fx), int(fz)
+        u, v, n = fx - i, fz - j, int(fz) * nx + int(fx)
+        a, b, c, d = h[n], h[n + nx + 1], h[n + 1], h[n + nx]
+        return (a + u * (c - a) + v * (b - c) if u >= v else a + v * (d - a) + u * (b - d)) / 100
+    return at
 
 
-def block(ring, y0, y1, m="nb_white", n=None):
-    blocks.append({"m": m, "p": [ring_of(ring)], "y0": round(y0, 3), "y1": round(y1, 3), **({"n": n} if n else {})})
+height = relief()
+HERE = height(*plan.ORIGIN)
+
+
+def ring_of(ring, at=P):
+    return [[round(c, 3) for c in at(u, d)] for u, d in ring]
+
+
+def block(ring, y0, y1, m="nb_white", n=None, at=P):
+    blocks.append({"m": m, "p": [ring_of(ring, at)], "y0": round(y0, 3), "y1": round(y1, 3), **({"n": n} if n else {})})
 
 
 for r in plan.ROOMS:                # the floors, each with its room's name (indoors there); their edges run under the walls
@@ -39,6 +71,11 @@ for ring, y0, y1, m in plan.rings():
     block(ring, y0, y1, m or "nb_white")
 for ring, y0, y1, m in plan.solids():
     block(ring, y0, y1, m)
+for ring, y0, y1, m in plan.yard(lambda u, d: height(*P(u, d)) - HERE):
+    block(ring, y0, y1, m)
+_up = height(*school.ORIGIN) - HERE                             # the school's heights are over the ground at its own origin
+for ring, y0, y1, m in school.rings():
+    block(ring, y0 + _up, y1 + _up, m or "nb_white", at=school.P)
 
 
 def out_side(a, b, out):
@@ -64,31 +101,19 @@ def door_out(d):
     return {"id": d["id"], "name": d["name"], "y0": round(d["y"][0], 3), "y1": round(d["y"][1], 3), "panels": panels, **({"open": True} if d.get("open") else {})}
 
 
-def lane_gate():
-    """The fence that ran across the lane's mouth, as the open data has it, and as it stands now."""
-    a, b = json.loads((ROOT / "data/smetlede.json").read_text(encoding="utf-8"))["barriers"]["fences"][plan.LANE_GATE["fence"]]
-    d = lambda q: (q[0] - plan.CORNER[0]) * plan.DVEC[0] + (q[1] - plan.CORNER[1]) * plan.DVEC[1]
-    t = (plan.LANE_GATE["stop"] - d(a)) / (d(b) - d(a))
-    c = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
-    n = math.hypot(b[0] - a[0], b[1] - a[1])
-    ox, oz = -(b[1] - a[1]) / n * 0.05, (b[0] - a[0]) / n * 0.05
-    return {"ends": [a, b], "p": [[[round(q[0] + s * ox, 3), round(q[1] + s * oz, 3)] for q, s in ((a, 1), (c, 1), (c, -1), (a, -1))]]}
-
-
-reach = max(plan.OVER["yard"], -plan.PIERS["u"]) + 0.3
-corners = [P(u, d) for u in (-reach, plan.W + 1.4) for d in (-0.6, plan.L + 0.6)]
+corners = [P(u, d) for u in (-1.4, plan.W + 0.6) for d in (-0.6, plan.END + 0.6)]
 HALL = {
-    "_source": "tools/lan_hall.py: the hall beside the school: its blocks for walking into, its rooms, doors and panes (the inside is the game's own design)",
+    "_source": "tools/lan_hall.py: the hall behind the school: its blocks for walking into, its rooms, doors and panes (the inside is the game's own design)",
     "origin": list(plan.ORIGIN),
-    "outlines": [ring_of(plan.rect(0, plan.W, 0, plan.L))],          # the open data's standing blocks in it make way
-    "clear": [ring_of(plan.rect(0, plan.W, 0, plan.L))],
+    "outlines": [ring_of(plan.OUTLINE)],                              # the open data's standing blocks in it make way
+    "clear": [ring_of(plan.OUTLINE)],
     "area": [round(f(c[i] for c in corners), 2) for f in (min, max) for i in (0, 1)],
     "stairs": [], "roofs": [],
     "floor": FL,
+    "eaves": plan.WING_EAVES,                                          # so high all its outer walls go at least
     "inside": [ring_of(plan.rect(*r)) for r in plan.INSIDE],
     "doors": [door_out(d) for d in plan.DOORS],
     "panes": [{"p": [ring_of(plan.rect(*p[:4]))], "y0": p[4], "y1": p[5]} for p in plan.PANES],
-    "gate": lane_gate(),
     "blocks": blocks,
 }
 
@@ -132,10 +157,17 @@ PLACES = {
                for p in plan.PLACES],
     "flats": {k: flat(*f) for k, f in plan.FLATS.items()},
     "lights": [spot(plan.RACK_LIGHTS["u"], y, plan.RACK_LIGHTS["d0"] + i * plan.RACK_LIGHTS["step"]) for y in plan.RACK_LIGHTS["y"] for i in range(plan.RACK_LIGHTS["n"])],
-    "bar": [spot(3.14, 0, plan.STOOLS[i]) for i in plan.AT_BAR], "keep": spot(plan.BARKEEP[0], 0, plan.BARKEEP[1]),
+    "bar": [spot(plan.STOOL_U, 0, plan.STOOLS[i]) for i in plan.AT_BAR], "keep": spot(plan.BARKEEP[0], 0, plan.BARKEEP[1]),
     "round": [spot(u, 0, d) for u, d in plan.ROUND],
 }
-for name, data in (("web/shared/lan_hall.json", HALL), ("web/src/data/lan_hall_places.json", PLACES)):
+GAME = json.loads((ROOT / "web/src/data/house_shell.json").read_text(encoding="utf-8"))["ground"] + HERE
+LIGHTS = {                                                             # what tools/christmas_lights.mjs asks of a house with a model of its own
+    "_source": "tools/lan_hall.py: where the hall behind the school stands and where its lights hang at Christmas",
+    "frame": {"A": list(plan.CORNER), "T": way(1, 0), "N": way(0, 1)}, "floor": {"game": round(GAME, 3)},
+    "blocks": {"wing": [[0, 0], [plan.WING, plan.WING_END]], "long": [[plan.LONG, plan.NOOK], [plan.W, plan.END]]},
+    "christmas": [[[round(v, 3) for v in q] for q in line] for line in plan.FESTIVE],
+}
+for name, data in (("web/shared/lan_hall.json", HALL), ("web/src/data/lan_hall_places.json", PLACES), ("data/lan_hall.json", LIGHTS)):
     path = ROOT / name
     path.write_text(json.dumps(data, separators=(",", ":"), ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
     print(f"{path.name}: {path.stat().st_size / 1e3:.0f} kB")

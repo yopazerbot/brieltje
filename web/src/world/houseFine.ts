@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clearGlass } from './glassLook';
 import { groundNoise } from './groundNoise';
 import { houseLight } from './houseLight';
-import type { LampSpot } from './lampLight';
+import { ownLamps, type LampSpot } from './lampLight';
 import { leavesLeft } from './leafFall';
 import { dayNow, leafYear, seasonOn } from './season';
 import { snowy } from './snowCover';
@@ -363,7 +363,7 @@ export class HouseFine {
     this.model.add(this.group); // unseen until all of its shaders are made: shown sooner, the next picture waited for each
     this.group.updateMatrixWorld(true);
     await houseLight(this.model, this.url.replace('_fine.glb', '_light.webp'), this.night, this.prepare, skyRoot).then(
-      () => this.lamps(((this.model.userData.ownLamps as number[][] | undefined) ?? []).map(([x, y, z, strength]) => ({ x, y, z, strength }))),
+      () => this.lamps(ownLamps(this.model)),
       () => undefined, // without it the house has the street lamps' light, as before
     );
     const leaves = new THREE.Group();

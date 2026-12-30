@@ -164,6 +164,10 @@ export interface LampSpot {
 
 const near: { lamp: LampSpot; d: number }[] = [];
 
+/** A model's own lamps (`ownLamps` in its extras: x, height, z and strength each), for StreetLights.addOwn. */
+export const ownLamps = (model: THREE.Object3D): LampSpot[] =>
+  ((model.userData.ownLamps as number[][] | undefined) ?? []).map(([x, y, z, strength]) => ({ x, y, z, strength }));
+
 /**
  * Each frame: the `count` lamps nearest the eye (at most SLOTS) into the slots, faded in and out as they come and go,
  * all times `on` (0 by day, indoors, on Low and on phones: then the first slot is 0 and no pixel pays more than one test).

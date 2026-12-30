@@ -1,109 +1,125 @@
-"""The inside of the hall "Veerleheem" beside the school, on the plan: ONE table of its walls, doors, windows, bar, stage and rows
-of tables, with a LAN party in it (Yoshi, 26 Dec 2026: "Veerleheem is here next to the school. can we make a lanparty happen
-there?").
+"""The hall "Veerleheem" behind the school, on the plan: ONE table of its walls, doors, windows, bar, stage and rows of tables, with a
+LAN party in it (Yoshi, 26 Dec 2026: "Veerleheem is here next to the school. can we make a lanparty happen there?").
 
-The inside is OUR OWN DESIGN: no picture and no plan of it is published. Somebody may measure the real one some day: change the
-numbers here, run the tools in the order below, and the blocks, the doors, the outside's openings, the furniture, the seats and the
-people move with them. Only the front of the building is a hall here; what is behind it (from END on) is a closed block.
+Where it is: the long low building across the paved court from the school's long block, at the end of the lane between that block and
+the chip shop (Yoshi, 30 Dec 2026, on the game's own map: "Veerleheem is where it is marked in red"). Until that day it stood in the
+school's block itself, because the white board with its name hangs on that block's end at the street (tools/school_block.py).
+
+The outside follows the real one as far as it can be seen from the street and from the air: a long part under a low roof with a ridge,
+and against its first half, on the court, a lower wing under a roof that leans on it, with a wide white door at the street's end. The
+inside is OUR OWN DESIGN: no picture and no plan of it is published. Somebody may measure the real one some day: change the numbers
+here, run the tools in the order below, and the blocks, the doors, the outside's openings, the furniture, the seats and the people move
+with them.
 
 Read by all its tools:
 - tools/lan_hall.py writes the blocks for walking, the doors and the panes into web/shared/lan_hall.json (the page and the server
   read it), and every place at the tables into web/src/data/lan_hall_places.json (the page only);
 - tools/sparrenhof_ground.py --cafe lan_hall cuts the ground out from under the floor;
-- tools/school.py makes the outside, with these openings in it (run its export and the outside's light again after a change);
+- tools/lan_hall_outside.py makes the outside, with these openings in it (web/public/models/lan_hall.glb; its light after a change:
+  tools/bake);
 - tools/lan_hall_rooms.py puts together what there is to see; tools/sparrenhof_inside.py and tools/sparrenhof_pack.py
   (`--cafe lan_hall`) light and pack it;
-- tools/toy_seats.py takes the free places and the stools as seats.
+- tools/toy_seats.py takes the free places, the stools and the watchers' chairs as seats.
 
-Axes: u across from the playground's side to the lane's, d into the building from the street, metres; y above the ground at the
-model's origin (tools/school.py ORIGIN), `FL` the floor. Standard library only.
+Axes: u from the court (0) across to the gardens, d into the building from its end at the street, metres; y above the ground at
+ORIGIN, `FL` the floor. Standard library only.
+
+    d  0      3.53                    16.24                                     31.9  35    37.2
+    u 0 +------------------------------+
+        | entrance | toilets|st.|kitch.|
+        +-----+----==-------=---==-----+-----------------------------------------+-----+-----+
+              |   bar, high tables      four rows of tables, chairs to watch from |stage|shut |
+        12.95 +-------------------------------------------------------------------+-----+-----+
 
 The rows leave room as a real evening needs it: 1.2 m and more between the backs of a row's chairs and the table behind them, an
-aisle of 1.3 m down the middle, a free way along the stage to the door on the playground, and nothing before either door.
+aisle of 1.25 m down the middle, a free way along the stage to the second door on the court, and nothing before either door.
 """
 import math
 import random
 
-CORNER = (475.4, -796.68)                      # tools/school.py C2: the corner at the street, on the playground's side
-_v = (481.64 - 475.4, -840.06 + 796.68)
-L = math.hypot(*_v)                            # the whole block, to its far end
-DVEC = (_v[0] / L, _v[1] / L)                  # into the building
-UVEC = (-DVEC[1], DVEC[0])                     # across, towards the lane
+CORNER = (497.37, -803.02)                     # the wing's corner at the street's end, on the court
+_v = (0.24301, -0.97002)
+_l = math.hypot(*_v)
+DVEC = (_v[0] / _l, _v[1] / _l)                # into the building
+UVEC = (-DVEC[1], DVEC[0])                     # across, from the court to the gardens
 
 
 def P(u, d):
-    """The game point (x, z) at u across and d in from the street."""
+    """The game point (x, z) at u across and d in from the street's end."""
     return (CORNER[0] + UVEC[0] * u + DVEC[0] * d, CORNER[1] + UVEC[1] * u + DVEC[1] * d)
 
 
-ORIGIN = (470.0, -815.0)                       # tools/school.py's own: its model and these heights stand on the same spot
-OUTSIDE = 0.0493                               # the outside's wall frames (its `base2`) over the ground there
+ORIGIN = (507.42, -817.20)                     # its model and these heights stand on this spot: nearly the highest ground under it
 
-FL = 0.08                                      # the floor
-BASE = -0.8                                    # how far down the floors and the walls reach
-W = 8.68                                       # across, outside to outside
-OUTER, INNER = 0.30, 0.15                      # the walls
-END = 27.9                                     # here the hall stops: the rest of the block stays shut
-TOP, ROOF = 4.28, 4.48                         # the open data's block and the slab on it
-TC = FL + 3.45                                 # the hall's ceiling
-LOW = FL + 2.75                                # the small rooms'
+FL = 0.12                                      # the floor: 21 cm over the court before the front door, 4 cm at the second one
+BASE = -1.0                                    # how far down the floors and the walls reach (the gardens' far corner lies 66 cm lower)
+WING = 6.28                                    # the wing's width, from the court to the long part's wall
+WING_END = 16.24                               # and its length
+NOOK = 3.53                                    # the long part begins so far behind the wing's front
+LONG = 4.55                                    # past the wing, the long part's own wall on the court
+W, END = 12.95, 37.20                          # the gardens' wall, the far end
+OUTER, INNER, MID = 0.30, 0.15, 0.30           # the walls: outside, inside, and the one between the wing and the long part
+OUTLINE = [(0.0, 0.0), (WING, 0.0), (WING, NOOK), (W, NOOK), (W, END), (LONG, END), (LONG, WING_END), (0.0, WING_END)]
+TC = FL + 3.30                                 # the hall's ceiling
+LOW = FL + 2.60                                # the wing's
 DOOR = FL + 2.05                               # an inner door's head
+EAVES, WING_EAVES = 3.50, 3.18                 # how high the walls go under the two roofs, on their low sides
 
 
 def rect(u0, u1, d0, d1):
     return [(u0, d0), (u1, d0), (u1, d1), (u0, d1)]
 
 
-def out_y(y):
-    """A height over the outside's wall frames, as tools/school.py measures its windows, over the ground at the origin."""
-    return round(y + OUTSIDE, 4)
-
-
 # ================================================================ THE TABLE: change the hall here
 # ---- what divides it, along d
-FRONT_ROOMS = 4.70                             # the entrance, the toilets and the kitchen end here
-TOILETS = 1.75                                 # the toilets' back wall
-SIDE = 4.45                                    # and the wall between them and the entrance
-ARCH = 21.60                                   # the wall with the stage's opening in it
-BACK = 24.20                                   # the wall behind the stage, the store behind it
+ENTRY_END = 6.20                               # the entrance ends here (its back wall, the toilets behind it: a closed block)
+STORE = (10.95, 12.70)                         # the store, between the toilets and the kitchen
+KITCHEN = 12.85                                # the kitchen, from here to the wing's end
+ARCH = 31.90                                   # the wall with the stage's opening in it
+BACK = 35.00                                   # the wall behind the stage; what is behind that stays shut
 
-# ---- the openings outside: along their wall, foot and head as tools/school.py has them (over its frames)
-STREET_WINDOWS = {"toilets": (1.90, 2.70, 0.95, 2.75), "entrance": (6.10, 6.90, 0.95, 2.75)}           # two tall narrow ones, along u
-YARD_WINDOWS = [(m - 1.2, m + 1.2, 0.90, 2.60) for m in (3.30, 7.00, 10.40, 13.80, 17.20, 23.00)]      # along d; the last is the stage's
-LANE_WINDOWS = [(m - 0.8, m + 0.8, 1.30, 2.50) for m in (9.80, 14.30, 18.80)]
-FRONT_DOOR = (1.90, 3.70)                      # the way in, two leaves, on the lane; along d
-YARD_DOOR = (19.55, 20.65)                     # the way out to the playground, by the stage; along d
-FRONT_HEAD, YARD_HEAD = FL + 2.20, FL + 2.12
+# ---- the openings outside: along their wall, foot and head over the ground at ORIGIN
+FRONT_DOOR, FRONT_HEAD = (0.85, 2.65), FL + 2.20                       # the way in on the court, two leaves
+ENTRY_WINDOW = (4.20, 5.50, 0.95, FRONT_HEAD)
+KITCHEN_WINDOW = (13.10, 14.60, 1.95, 2.55)
+LONG_WINDOWS = [(m - 1.0, m + 1.0, 0.95, 2.55) for m in (19.75, 22.35, 24.95, 27.55)]                  # on the court, between the rows
+YARD_DOOR, YARD_HEAD = (29.65, 30.75), FL + 2.12                       # the second door, by the stage; it opens outwards
+GARDEN_WINDOWS = [(m - 0.8, m + 0.8, 1.95, 2.85) for m in (7.0, 10.9, 14.8, 18.7, 22.6, 26.5)]         # high up: nobody looks into a garden
+# Of the closed rooms, only drawn outside (tools/lan_hall_outside.py): the toilets' panes, the store's slatted door.
+SHUT_WINDOWS = [(7.20, 8.30, 1.25, 2.55), (9.30, 10.70, 1.95, 2.55)]
+SLAT_DOOR = (11.10, 12.40, FL, FRONT_HEAD)
 
-# ---- the doors and ways inside, along their wall
-KITCHEN_DOOR, HATCH, HALL_DOOR = (0.90, 1.75), (2.95, 4.25), (5.60, 7.00)
+# ---- the doors and ways inside, all but the stage's in the wall between the wing and the long part; along it
+HALL_DOOR, STORE_DOOR, HATCH, KITCHEN_DOOR = (4.05, 5.65), (11.40, 12.25), (13.00, 14.30), (14.85, 15.70)
 HATCH_Y = (FL + 1.05, FL + 2.05)
-STAGE_OPEN, STAGE_HEAD = (1.00, 6.90), FL + 3.20
-WC_DOOR = 1.27                                 # the toilets' door (it stays shut) in the entrance, along d
-WINGS = (7.40, 8.25)                           # the narrow way beside the stage, and the store's door behind it
+STAGE_OPEN, STAGE_HEAD = (5.65, 11.85), FL + 3.05
+WC_DOOR = 1.40                                 # the toilets' door (it stays shut) in the entrance's back wall, along u
 
 # ---- the stage, the bar, the rows
-STAGE = dict(u1=7.20, d0=21.00, h=0.40)        # from the playground's wall to u1, from d0 to BACK, so high
-STEPS = dict(u0=5.75, u1=6.85, d0=20.68, h=0.20)
-SCREEN = dict(u=3.95, d=23.62, w=4.0, h=2.25, y=0.93)                    # the big screen: its middle, size, its foot over the floor
-BAR = dict(u0=2.20, u1=2.80, d0=5.40, d1=8.90, top=1.10)
-BACK_BAR = dict(d0=5.45, d1=8.85, deep=0.55, top=0.86)                  # under the window behind it
-ROWS = (11.10, 13.65, 16.20, 18.75)            # the middle of each row's tables, along d
+MIDDLE = (LONG + W) / 2                        # of the long part: the aisle, the stage, the big screen
+STAGE = dict(u0=LONG + OUTER, u1=W - OUTER, d0=31.30, h=0.40)           # all across, from d0 to BACK, so high
+STEPS = dict(u0=10.60, u1=11.70, d0=30.95, h=0.20)
+SCREEN = dict(u=MIDDLE, d=34.42, w=4.0, h=2.25, y=0.70)                 # the big screen: its middle, size, its foot over the floor
+BAR = dict(u0=8.18, u1=8.78, d0=6.70, d1=10.20, top=1.10)
+BACK_BAR = dict(d0=6.75, d1=10.15, deep=0.55, top=0.86)                 # against the wall behind it
+ROWS = (18.45, 21.05, 23.65, 26.25)            # the middle of each row's tables, along d
 TABLE = dict(long=1.60, deep=0.75, h=0.74)
-TABLES = (0.49, 2.09, 4.99, 6.59)              # where each of a row's four begins, along u: two, the aisle, two
+TABLES = (4.925, 6.525, 9.375, 10.975)         # where each of a row's four begins, along u: two, the aisle, two
 CHAIR = 0.72                                   # a chair's middle, so far before its table's
-RACK = (8.38, 20.28)                           # the switches: on the lane's wall
+WATCH = dict(d=(28.35, 29.20), u=(5.35, 5.92, 6.49, 7.06, 7.63, 9.87, 10.44, 11.01, 11.58, 12.15))      # chairs for who comes to look at the games
+RACK = (W - OUTER, 27.50)                      # the switches: on the gardens' wall
+VISIT = ((11.80, 11.40), (11.80, 14.60))       # two tables for who comes for a drink: their middles
 # ================================================================
 
 ROOMS = [
-    dict(n="Village hall", floor="hall", r=(OUTER, W - OUTER, FRONT_ROOMS + INNER, ARCH), ceil=TC),
-    dict(n="Stage", floor="stage", r=(OUTER, W - OUTER, ARCH + 0.2, BACK), ceil=TC),
-    dict(n="Hall entrance", floor="entrance", r=(SIDE + INNER, W - OUTER, OUTER, FRONT_ROOMS), ceil=LOW),
-    dict(n="Hall entrance", floor="toilets", r=(OUTER, SIDE, OUTER, TOILETS), ceil=LOW),                    # seen through its window only
-    dict(n="Hall kitchen", floor="kitchen", r=(OUTER, SIDE, TOILETS + INNER, FRONT_ROOMS), ceil=LOW),
-    dict(n="Hall store", floor="store", r=(OUTER, W - OUTER, BACK + INNER, END - OUTER), ceil=LOW),
+    dict(n="Village hall", floor="hall", r=(WING, W - OUTER, NOOK + OUTER, WING_END), ceil=TC),                  # with the bar
+    dict(n="Village hall", floor="hall", r=(LONG + OUTER, W - OUTER, WING_END, ARCH), ceil=TC),                  # with the rows
+    dict(n="Stage", floor="stage", r=(LONG + OUTER, W - OUTER, ARCH + 0.2, BACK), ceil=TC),
+    dict(n="Hall entrance", floor="entrance", r=(OUTER, WING - MID, OUTER, ENTRY_END), ceil=LOW),
+    dict(n="Hall kitchen", floor="kitchen", r=(OUTER, WING - MID, KITCHEN, WING_END - OUTER), ceil=LOW),
+    dict(n="Hall store", floor="store", r=(OUTER, WING - MID, *STORE), ceil=LOW),
 ]
-INSIDE = [(0.0, W, 0.0, END)]
+INSIDE = [(0.0, WING, 0.0, WING_END), (WING, W, NOOK, WING_END), (LONG, W, WING_END, END)]
 
 
 class Wall:
@@ -134,76 +150,102 @@ class Wall:
         return out
 
 
-def _window(w):
-    return (w[0], w[1], out_y(w[2]), out_y(w[3]))
-
-
+_in0, _in1 = OUTER, WING - MID                                             # the wing's rooms, across
 WALLS = [
-    Wall("street", (0.0, W, 0.0, OUTER), TC, [_window(w) for w in STREET_WINDOWS.values()], outer=True),
-    Wall("yard", (0.0, OUTER, OUTER, END - OUTER), TC, [*[_window(w) for w in YARD_WINDOWS], (*YARD_DOOR, FL, YARD_HEAD)], outer=True),
-    Wall("lane", (W - OUTER, W, OUTER, END - OUTER), TC, [(*FRONT_DOOR, FL, FRONT_HEAD), *[_window(w) for w in LANE_WINDOWS]], outer=True),
-    Wall("end", (0.0, W, END - OUTER, END), TC, outer=True),
-    Wall("toilets", (OUTER, SIDE, TOILETS, TOILETS + INNER), TC),
-    Wall("side", (SIDE, SIDE + INNER, OUTER, FRONT_ROOMS), TC),
-    Wall("front", (OUTER, W - OUTER, FRONT_ROOMS, FRONT_ROOMS + INNER), TC, [(*KITCHEN_DOOR, FL, DOOR), (*HATCH, *HATCH_Y), (*HALL_DOOR, FL, FL + 2.10)]),
-    Wall("arch", (OUTER, W - OUTER, ARCH, ARCH + 0.2), TC, [(*STAGE_OPEN, FL + STAGE["h"], STAGE_HEAD), (*WINGS, FL, DOOR)]),
-    Wall("back", (OUTER, W - OUTER, BACK, BACK + INNER), TC, [(*WINGS, FL, DOOR)]),
+    Wall("street", (0.0, WING, 0.0, OUTER), WING_EAVES, outer=True),
+    Wall("court", (0.0, OUTER, OUTER, WING_END), WING_EAVES, [(*FRONT_DOOR, FL, FRONT_HEAD), ENTRY_WINDOW, KITCHEN_WINDOW], outer=True),
+    Wall("wing_end", (OUTER, WING - MID, WING_END - OUTER, WING_END), WING_EAVES, outer=True),
+    Wall("mid", (WING - MID, WING, OUTER, WING_END), EAVES, [(*HALL_DOOR, FL, FL + 2.10), (*STORE_DOOR, FL, DOOR), (*HATCH, *HATCH_Y), (*KITCHEN_DOOR, FL, DOOR)]),
+    Wall("nook", (WING, W, NOOK, NOOK + OUTER), EAVES, outer=True),
+    Wall("garden", (W - OUTER, W, NOOK + OUTER, BACK), EAVES, GARDEN_WINDOWS, outer=True),
+    Wall("long", (LONG, LONG + OUTER, WING_END, BACK), EAVES, [*LONG_WINDOWS, (*YARD_DOOR, FL, YARD_HEAD)], outer=True),
+    Wall("entry_end", (_in0, _in1, ENTRY_END, ENTRY_END + INNER), LOW),
+    Wall("store_front", (_in0, _in1, STORE[0] - INNER, STORE[0]), LOW),
+    Wall("store_back", (_in0, _in1, STORE[1], KITCHEN), LOW),
+    Wall("arch", (LONG + OUTER, W - OUTER, ARCH, ARCH + 0.2), TC, [(*STAGE_OPEN, FL + STAGE["h"], STAGE_HEAD)]),
+    Wall("back", (LONG + OUTER, W - OUTER, BACK, BACK + INNER), TC),
 ]
 BY_NAME = {w.name: w for w in WALLS}
 
-
-# ---------------------------------------------------------------- the outside (tools/school.py draws it, tools/lan_hall.py makes blocks of it)
-OVER = dict(yard=1.38, lane=0.35, street=0.35, far=0.35, y0=3.95, y1=4.50)        # the pale roof's edge: how far out of each wall
-# Under it on the playground's side, beside the windows and clear of the way in to the playground: across, half its size (along u, d), where.
-PIERS = dict(u=-1.10, half=(0.09, 0.15), d=[1.9, 5.3, 8.7, 12.1, 15.5, 18.9, 22.3, 24.7, 27.1, 30.5, 33.9, 37.3, 39.5, 43.2])
-CANOPY = dict(d0=1.55, d1=4.05, out=1.05, y0=2.42, y1=2.54)                      # over the front door
-LANE_POSTS = [(11.35, d) for d in (6.9, 9.3, 11.7)]                  # wooden posts between the hall and the chip shop: (u, d)
-CHIMNEY = dict(u0=5.10, u1=5.80, d0=0.75, d1=1.45, top=5.75)
-SIGN = dict(u0=4.90, u1=8.08, y0=3.06, y1=3.64)                                  # the white board on the street's end, high at the right
-LAMP_OUT = dict(u=3.72, y=3.30)                                                  # the small flood light, left of the middle
+# ---------------------------------------------------------------- out of doors (tools/lan_hall_outside.py draws it all, tools/lan_hall.py makes blocks of it)
+# The roofs: the long part's ridge, how high, and its two slopes' feet; the wing's roof leans on the long part's from the court up.
+ROOF = dict(ridge=4.75, foot=3.52, out=0.30, wing_foot=3.22, wing_out=0.35)
+ROOF["slope"] = (ROOF["ridge"] - ROOF["foot"]) / (W + ROOF["out"] - MIDDLE)
+ROOF["wing_head"] = ROOF["ridge"] - ROOF["slope"] * (MIDDLE - WING)
+FASCIA = dict(y0=2.93, y1=3.25, out=0.35)                                 # the broad white board under the wing's roof on the court, so far out
+DOORSTEP = dict(u0=-1.25, d0=0.55, d1=2.95, top=0.02)                     # a slab of blue stone before the front door, half way up
+YARD_STEP = dict(u0=LONG - 1.35, d0=29.35, d1=31.05, top=0.115)           # and one before the second door, level with the floor
+FLUE = dict(u=3.10, d=14.40, r=0.09, top=4.60)                            # the kitchen's, on the wing
+CHIMNEY = dict(u=7.60, d=20.40, half=0.24, top=5.40)                      # further back, on the long part
+# Only drawn (tools/lan_hall_outside.py): white panels between piers of brick in the end at the street, (from, to) along u; the lamp beside
+# the front door; the name over that door, along d; where the rain comes down.
+PANELS = [(0.55, 1.00), (1.35, 1.80), (2.15, 2.60)]
+LAMP = dict(d=0.46, y=2.02)
+NAME = (2.75, 0.75)                            # its left first, as one reads it from the court
+PIPES = dict(court=3.86, long=36.75, garden=(4.0, 36.75))
+# What stands on the court: two tubs beside the front door, tables with their benches along the long part, a stand for bicycles.
+TUBS = [(-0.42, 0.28, 0.24), (-0.42, 3.22, 0.24)]                         # (u, d), half as wide
+PICNIC = [(1.75, 22.35), (1.75, 25.55)]                                   # their middles; long along d
+BIKES = dict(u=0.95, d0=16.95, n=5, step=0.62)                            # hoops in the corner on the red paving
+RED = (0.0, LONG, WING_END, 20.40)                                        # the red paving in the corner
+# Where lights hang at Christmas (tools/christmas_lights.mjs), from and to, (u, d, how high): under the white board over the front door, and
+# under the long part's gutter on the court.
+_AT, _HIGH = LONG - ROOF["out"] - 0.16, round(ROOF["ridge"] - ROOF["slope"] * (MIDDLE - LONG + ROOF["out"]) - 0.20, 3)
+FESTIVE = [[(-FASCIA["out"] - 0.05, -0.20, FASCIA["y0"] - 0.05), (-FASCIA["out"] - 0.05, WING_END + 0.20, FASCIA["y0"] - 0.05)],
+           [(_AT, WING_END + 0.40, _HIGH), (_AT, END + 0.20, _HIGH)]]
 
 
 def rings():
-    """The rest of the building as blocks: (outline in (u, d), bottom, top, what it is of)."""
-    o, p = OVER, PIERS
-    out = [(rect(0.0, W, 0.0, END), TC, TOP, None),                              # over the ceilings, up to the roof
-           (rect(0.0, W, END, L), BASE, TOP, None),                              # the rest of the block: shut
-           (rect(-0.2, W + 0.2, -0.2, L + 0.2), TOP, ROOF, "nb_roof"),
-           (rect(-o["yard"], -0.2, -o["street"], L + o["far"]), out_y(o["y0"]), out_y(o["y1"]), None),
-           (rect(CHIMNEY["u0"], CHIMNEY["u1"], CHIMNEY["d0"], CHIMNEY["d1"]), ROOF, out_y(CHIMNEY["top"]), None),
-           (rect(W, W + CANOPY["out"], CANOPY["d0"], CANOPY["d1"]), out_y(CANOPY["y0"]), out_y(CANOPY["y1"]), None),
-           (rect(W - OUTER, W, *FRONT_DOOR), BASE, FL, "stone"), (rect(0.0, OUTER, *YARD_DOOR), BASE, FL, "stone")]
-    out += [(rect(p["u"] - p["half"][0], p["u"] + p["half"][0], d - p["half"][1], d + p["half"][1]), BASE, out_y(o["y0"]), None) for d in p["d"]]
-    out += [(rect(u - 0.06, u + 0.06, d - 0.06, d + 0.06), BASE, 1.0, "wood") for u, d in LANE_POSTS]
-    for r in ROOMS:
-        if r["ceil"] < TC:
-            out.append((rect(*r["r"]), r["ceil"], TC, None))
+    """The rest of the building and its two steps as blocks: (outline in (u, d), bottom, top, what it is of)."""
+    s, y = DOORSTEP, YARD_STEP
+    return [(rect(0.0, WING, 0.0, WING_END), LOW, WING_EAVES, None),              # over the wing's ceilings
+            (rect(WING, W, NOOK, WING_END), TC, EAVES, None), (rect(LONG, W, WING_END, END), TC, EAVES, None),
+            (rect(_in0, _in1, ENTRY_END + INNER, STORE[0] - INNER), BASE, LOW, None),         # the toilets: shut
+            (rect(LONG, W, BACK, END), BASE, EAVES, None),                         # behind the stage: shut
+            (rect(0.0, OUTER, *FRONT_DOOR), BASE, FL, "stone"), (rect(LONG, LONG + OUTER, *YARD_DOOR), BASE, FL, "stone"),
+            (rect(s["u0"], 0.0, s["d0"], s["d1"]), BASE, s["top"], "stone"), (rect(y["u0"], LONG, y["d0"], y["d1"]), BASE, y["top"], "stone")]
+
+
+def yard(ground):
+    """What stands on the court, as `rings`; `ground(u, d)`: how high the ground lies there, over the ground at ORIGIN."""
+    out = [(rect(u - h, u + h, d - h, d + h), ground(u, d) - 0.3, ground(u, d) + 0.45, "stone") for u, d, h in TUBS]
+    for u, d in PICNIC:                                                    # the top, and a bench on either side
+        g = ground(u, d)
+        out.append((rect(u - 0.37, u + 0.37, d - 0.9, d + 0.9), g - 0.3, g + 0.74, "wood"))
+        out += [(rect(u + s * 0.66 - 0.14, u + s * 0.66 + 0.14, d - 0.9, d + 0.9), g - 0.3, g + 0.44, "wood") for s in (-1, 1)]
+    b = BIKES
+    for i in range(b["n"]):
+        d = b["d0"] + i * b["step"]
+        g = ground(b["u"], d)
+        out.append((rect(b["u"] - 0.38, b["u"] + 0.38, d - 0.03, d + 0.03), g - 0.3, g + 0.75, "steel"))
     return out
 
 
 # ---------------------------------------------------------------- the doors
 # id (`veer-` and a short name: shared/lanHall.mjs), what the game calls it, and its leaves: hinge (u, d), latch (u, d), the way it
 # swings (+1 / -1) and how far, glass or not, its colours in and out.
-DARK, GREY, WHITE, OAKEN, BLUE = "#33383b", "#c9ccc8", "#eceae2", "#9b7448", "#4c6672"
-OUT = {"lane": (1, 0), "yard": (-1, 0), "street": (0, -1)}
+WHITE, OAKEN, BLUE = "#eceae2", "#9b7448", "#4c6672"
+OUT = {"street": (0, -1), "court": (-1, 0), "wing_end": (0, 1), "nook": (0, -1), "garden": (1, 0), "long": (-1, 0)}          # each outer wall's way out
 
 
 def leaf(a, b, swing, glass=False, color=OAKEN, color_out=None, handle=True, thick=0.05, wide=1.6):
     return dict(a=a, b=b, swing=swing, glass=glass, color=color, color_out=color_out, handle=handle, thick=thick, wide=wide)
 
 
-_f, _y, _fm, _hm, _lane, _in = 0.07, 0.07, sum(FRONT_DOOR) / 2, sum(HALL_DOOR) / 2, W - 0.14, FRONT_ROOMS + INNER / 2
+_f, _c, _y = 0.07, 0.14, LONG + 0.14                                       # a frame's width; how deep the outer leaves hang in their walls
+_h, _r = WING - 0.04, WING - MID + 0.04                                    # and the inner ones, at the side they open to: the hall, the wing's rooms
+_fm, _hm = sum(FRONT_DOOR) / 2, sum(HALL_DOOR) / 2
 DOORS = [
     # The way in: two glazed leaves that open into the entrance.
-    dict(id="veer-front", name="front door of the hall", y=(FL, FRONT_HEAD - _f), wall="lane",
-         leaves=[leaf((_lane, FRONT_DOOR[0] + _f), (_lane, _fm), 1, True, DARK, DARK, wide=1.5), leaf((_lane, FRONT_DOOR[1] - _f), (_lane, _fm), -1, True, DARK, DARK, wide=1.5)]),
+    dict(id="veer-front", name="front door of the hall", y=(FL, FRONT_HEAD - _f), wall="court",
+         leaves=[leaf((_c, FRONT_DOOR[0] + _f), (_c, _fm), -1, True, WHITE, WHITE, wide=1.5), leaf((_c, FRONT_DOOR[1] - _f), (_c, _fm), 1, True, WHITE, WHITE, wide=1.5)]),
     # From the entrance to the hall: both leaves stand open for the evening.
-    dict(id="veer-hall", name="door to the hall", y=(FL, FL + 2.10), wall="front", open=True,
-         leaves=[leaf((HALL_DOOR[0], _in), (_hm, _in), 1, True, OAKEN, wide=1.62), leaf((HALL_DOOR[1], _in), (_hm, _in), -1, True, OAKEN, wide=1.62)]),
-    # The way out to the playground, with a bar to push; it opens outwards.
-    dict(id="veer-yard", name="door to the playground", y=(FL, YARD_HEAD - _y), wall="yard", leaves=[leaf((0.14, YARD_DOOR[1] - _y), (0.14, YARD_DOOR[0] + _y), -1, False, BLUE, BLUE)]),
-    dict(id="veer-kitchen", name="kitchen door", y=(FL, DOOR), wall="front", leaves=[leaf((KITCHEN_DOOR[0], _in), (KITCHEN_DOOR[1], _in), -1)]),
-    dict(id="veer-store", name="store door", y=(FL, DOOR), wall="back", leaves=[leaf((WINGS[1], BACK + INNER / 2), (WINGS[0], BACK + INNER / 2), -1)]),
+    dict(id="veer-hall", name="door to the hall", y=(FL, FL + 2.10), wall="mid", open=True,
+         leaves=[leaf((_h, HALL_DOOR[0]), (_h, _hm), -1, True, OAKEN, wide=1.62), leaf((_h, HALL_DOOR[1]), (_h, _hm), 1, True, OAKEN, wide=1.62)]),
+    # The way out to the court by the stage, with a bar to push; it opens outwards.
+    dict(id="veer-yard", name="door to the court", y=(FL, YARD_HEAD - _f), wall="long", leaves=[leaf((_y, YARD_DOOR[1] - _f), (_y, YARD_DOOR[0] + _f), -1, False, BLUE, BLUE)]),
+    dict(id="veer-kitchen", name="kitchen door", y=(FL, DOOR), wall="mid", leaves=[leaf((_r, KITCHEN_DOOR[0]), (_r, KITCHEN_DOOR[1]), 1)]),
+    dict(id="veer-store", name="store door", y=(FL, DOOR), wall="mid", leaves=[leaf((_r, STORE_DOOR[0]), (_r, STORE_DOOR[1]), 1)]),
 ]
 
 # ---------------------------------------------------------------- the panes, each a thin sheet in its hole where the outside has its frame
@@ -211,15 +253,16 @@ Z0, Z1 = 0.146, 0.162
 
 
 def _panes():
+    """Every window's glass, a wide one's in two."""
     out = []
-    for w in STREET_WINDOWS.values():
-        out.append((w[0], w[1], Z0, Z1, out_y(w[2]), out_y(w[3])))
-    for w in YARD_WINDOWS:
-        m = (w[0] + w[1]) / 2
-        out += [(Z0, Z1, a, b, out_y(w[2]), out_y(w[3])) for a, b in ((w[0], m), (m, w[1]))]
-    for w in LANE_WINDOWS:
-        m = (w[0] + w[1]) / 2
-        out += [(W - Z1, W - Z0, a, b, out_y(w[2]), out_y(w[3])) for a, b in ((w[0], m), (m, w[1]))]
+    for name in ("court", "long", "garden"):
+        wall, outwards = BY_NAME[name], OUT[name][0]
+        face = wall.box[0] if outwards < 0 else wall.box[1]                 # its outer face
+        a, b = sorted((face - outwards * Z0, face - outwards * Z1))
+        for w in wall.holes:
+            if w[2] > FL + 0.4:
+                m = (w[0] + w[1]) / 2
+                out += [(a, b, p, q, w[2], w[3]) for p, q in ([(w[0], m), (m, w[1])] if w[1] - w[0] > 1.0 else [w[:2]])]
     return [tuple(round(v, 4) for v in p) for p in out]
 
 
@@ -293,9 +336,9 @@ def _places():
 PLACES = _places()
 
 # ---------------------------------------------------------------- what stands in the rooms
-# Every thing by its kind, its middle and its turn in degrees (0: its front to -d, the street; 90: to +u). Drawn in tools/lan_hall_things.py,
-# tools/corner_cafe_things.py and tools/sparrenhof_things.py; what one walks into is here: `solid` boxes (half its width along its own x,
-# half its depth, bottom and top over the floor), turned with it.
+# Every thing by its kind, its middle and its turn in degrees (0: its front to -d, the street; 90: to +u, the gardens). Drawn in
+# tools/lan_hall_things.py, tools/corner_cafe_things.py and tools/sparrenhof_things.py; what one walks into is here: `solid` boxes (half
+# its width along its own x, half its depth, bottom and top over the floor), turned with it.
 THINGS = []
 
 
@@ -312,69 +355,91 @@ for p in PLACES:
         thing("stack_chair", round(p["u"] + p["chair"][0], 3), round(p["d"] - CHAIR - p["chair"][1], 3), round(180 + p["chair"][2], 1), seat=p["seed"] % 3)
     thing("place", p["u"], p["d"], 0, i=PLACES.index(p))
 
-# The bar with its taps, the back bar with its fridges under the window, stools before it, two high tables.
+# Behind the last row: chairs for who comes to look at the big screen. `SEATS`: where they are sat down on (tools/toy_seats.py), the
+# way one looks from them (u, d).
+_r = random.Random(20270129)
+SEATS = []
+for i, d in enumerate(WATCH["d"]):
+    for u in WATCH["u"]:
+        at = (round(u + _r.uniform(-0.03, 0.03), 3), round(d + _r.uniform(-0.035, 0.035), 3))
+        thing("stack_chair", *at, 180 + round(_r.uniform(-5, 5)), seat=_r.randrange(3))
+        SEATS.append((*at, (0, 1)))
+
+# The bar with its taps, the back bar with its fridges under the shelves, stools before it, two high tables.
 thing("hall_bar", (BAR["u0"] + BAR["u1"]) / 2, (BAR["d0"] + BAR["d1"]) / 2, 90, solid=[((BAR["d1"] - BAR["d0"]) / 2, (BAR["u1"] - BAR["u0"]) / 2, 0, BAR["top"])])
-thing("back_counter", OUTER, (BACK_BAR["d0"] + BACK_BAR["d1"]) / 2, 90, solid=[((BACK_BAR["d1"] - BACK_BAR["d0"]) / 2, BACK_BAR["deep"] / 2, 0, BACK_BAR["top"])])
-STOOLS = (6.0, 6.85, 7.7, 8.5)
+thing("back_counter", WING, (BACK_BAR["d0"] + BACK_BAR["d1"]) / 2, 90, solid=[((BACK_BAR["d1"] - BACK_BAR["d0"]) / 2, BACK_BAR["deep"] / 2, 0, BACK_BAR["top"])])
+STOOL_U = round(BAR["u1"] + 0.34, 3)
+STOOLS = (7.30, 8.15, 9.00, 9.80)
 for d in STOOLS:
-    thing("hall_stool", 3.14, d, 90, solid=[(0.15, 0.15, 0, 0.6)])
-STANDING = ((5.15, 8.55), (6.95, 8.75))
+    thing("hall_stool", STOOL_U, d, 90, solid=[(0.15, 0.15, 0, 0.6)])
+STANDING = ((11.75, 6.55), (11.75, 8.80))
 for u, d in STANDING:
     thing("high_table", u, d, 0, solid=[(0.30, 0.30, 0, 1.1)], seed=int(d * 10))
+# Two tables for who comes for a drink, four chairs to each.
+for i, (u, d) in enumerate(VISIT):
+    thing("folding_table", u, d, 0, solid=[(TABLE["long"] / 2, TABLE["deep"] / 2, 0, TABLE["h"])], seed=60 + i)
+    thing("drinks", u, d, 0, y=TABLE["h"], seed=3 + 4 * i)
+    for x in (-0.42, 0.40):
+        for s in (-1, 1):
+            at = (round(u + x + _r.uniform(-0.03, 0.03), 3), round(d + s * (CHAIR - 0.03) + _r.uniform(-0.05, 0.05), 3))
+            thing("stack_chair", *at, (180 if s < 0 else 0) + round(_r.uniform(-9, 9)), seat=_r.randrange(3))
+            SEATS.append((*at, (0, -s)))
 
-# Along the lane's wall: chairs in stacks on their trolley, folded tables, the board with notices; the rack with the switches, spares.
-thing("chair_stack", 8.02, 6.05, -90, solid=[(0.27, 0.30, 0, 1.45)], n=9)
-thing("chair_stack", 8.02, 6.72, -90, solid=[(0.27, 0.30, 0, 1.2)], n=6)
-thing("folded_tables", W - OUTER, 7.75, -90, solid=[(0.80, 0.09, 0, 0.78)], n=3)
+# Along the wall at the street's end: chairs in stacks on their trolley, folded tables; by the rows the rack with the switches, spares.
+_w = NOOK + OUTER
+thing("chair_stack", 12.28, _w + 0.36, 180, solid=[(0.27, 0.30, 0, 1.45)], n=9)
+thing("chair_stack", 11.62, _w + 0.36, 180, solid=[(0.27, 0.30, 0, 1.2)], n=6)
+thing("folded_tables", 10.30, _w, 180, solid=[(0.80, 0.09, 0, 0.78)], n=3)
 thing("rack", *RACK, -90, solid=[(0.29, 0.26, 0, 1.02)])
-thing("cable_box", 8.10, 19.60, -84, solid=[(0.22, 0.17, 0, 0.3)])
+thing("cable_box", RACK[0] - 0.28, RACK[1] - 0.64, -84, solid=[(0.22, 0.17, 0, 0.3)])
 
-# The stage: its boards, its steps, the big screen before the back curtain, loudspeakers, a desk for who runs the evening.
+# The stage: its boards, its steps, the big screen before the back curtain, a desk for who runs the evening; a loudspeaker on either
+# side before its opening.
 _s = STAGE
 thing("hall_stage", 0, 0, solid=[])
-thing("big_screen", SCREEN["u"], SCREEN["d"], 0, y=SCREEN["y"], solid=[(SCREEN["w"] / 2, 0.05, -0.4, SCREEN["h"])])
-for u in (1.28, 6.62):
-    thing("hall_speaker", u, 22.15, 0, y=_s["h"], solid=[(0.2, 0.2, 0, 1.4)])
-thing("folding_table", 5.35, 22.35, 14, y=_s["h"], solid=[(0.6, TABLE["deep"] / 2, 0, TABLE["h"])], long=1.2, seed=40, desk=True)
+thing("big_screen", SCREEN["u"], SCREEN["d"], 0, y=SCREEN["y"], solid=[(SCREEN["w"] / 2, 0.05, _s["h"] - SCREEN["y"], SCREEN["h"])])
+for u in (_s["u0"] + 0.36, _s["u1"] - 0.36):
+    thing("hall_speaker", u, 31.58, 0, y=_s["h"], solid=[(0.2, 0.2, 0, 1.4)])
+thing("folding_table", MIDDLE + 1.95, 32.75, 14, y=_s["h"], solid=[(0.6, TABLE["deep"] / 2, 0, TABLE["h"])], long=1.2, seed=40, desk=True)
 
-# The entrance: coat racks on wheels full of winter coats, an umbrella stand, a small table for the welcome, a plant.
-thing("coat_rail", 4.90, 3.35, 90, solid=[(0.72, 0.24, 0, 1.65)], seed=3, n=11)
-thing("coat_rail", 5.46, 0.62, 0, solid=[(0.38, 0.24, 0, 1.65)], seed=8, n=5, long=0.76)
-thing("umbrella_stand", 7.62, 0.52, 0, solid=[(0.12, 0.12, 0, 0.6)])
-thing("pot_plant", 8.05, 0.62, 0, solid=[(0.2, 0.2, 0, 1.0)])
+# The entrance: coat racks on wheels full of winter coats along the street's end, an umbrella stand, a small table for the welcome, a plant.
+thing("coat_rail", 2.75, 0.62, 0, solid=[(0.72, 0.24, 0, 1.65)], seed=3, n=8)
+thing("coat_rail", 4.60, 0.62, 0, solid=[(0.72, 0.24, 0, 1.65)], seed=8, n=8)
+thing("coat_rail", 5.66, 2.45, 90, solid=[(0.38, 0.24, 0, 1.65)], seed=21, n=4, long=0.76)
+thing("umbrella_stand", 0.52, 3.05, 0, solid=[(0.12, 0.12, 0, 0.6)])
+thing("pot_plant", 0.62, 5.72, 0, solid=[(0.2, 0.2, 0, 1.0)])
+WELCOME = (3.55, 5.55)                         # who sits behind it has the wall at their back
+thing("folding_table", *WELCOME, 0, solid=[(0.6, TABLE["deep"] / 2, 0, TABLE["h"])], long=1.2, seed=70)
+thing("welcome", *WELCOME, 0, y=TABLE["h"])
 
 # The kitchen and the store.
-thing("range", SIDE, 3.2, -90, solid=[(0.45, 0.31, 0, 0.92)])
-thing("kitchen_units", 2.62, TOILETS + INNER, 180, solid=[(1.5, 0.31, 0, 0.92)])
-thing("hatch_counter", (HATCH[0] + HATCH[1]) / 2, FRONT_ROOMS, 0, solid=[((HATCH[1] - HATCH[0]) / 2 + 0.1, 0.27, 0, 0.92)])
-thing("store_shelf", 2.2, END - OUTER, 0, solid=[(1.5, 0.26, 0, 2.0)], long=3.0, seed=4)
-thing("store_shelf", 5.6, END - OUTER, 0, solid=[(1.3, 0.26, 0, 2.0)], long=2.6, seed=9)
-thing("folded_tables", OUTER, 25.55, 90, solid=[(0.8, 0.13, 0, 0.78)], n=5)
-thing("chair_stack", 3.4, 24.75, 180, solid=[(0.27, 0.30, 0, 1.45)], n=8)
-thing("chair_stack", 4.1, 24.78, 184, solid=[(0.27, 0.30, 0, 1.3)], n=7)
-thing("crates", 8.05, 26.6, -90, solid=[(0.3, 0.2, 0, 0.62)], n=2)
+thing("range", 2.30, KITCHEN, 180, solid=[(0.45, 0.31, 0, 0.92)])
+thing("kitchen_units", 2.30, WING_END - OUTER, 0, solid=[(1.5, 0.31, 0, 0.92)])
+thing("hatch_counter", WING - MID, sum(HATCH) / 2, -90, solid=[((HATCH[1] - HATCH[0]) / 2 + 0.1, 0.27, 0, 0.92)])
+thing("store_shelf", 3.10, STORE[1], 0, solid=[(1.5, 0.26, 0, 2.0)], long=3.0, seed=4)
+thing("folded_tables", 3.10, STORE[0], 180, solid=[(0.8, 0.13, 0, 0.78)], n=5)
+thing("chair_stack", 0.66, 11.32, 90, solid=[(0.27, 0.30, 0, 1.45)], n=8)
+thing("crates", 0.62, 12.25, 90, solid=[(0.3, 0.2, 0, 0.62)], n=2)
 
 # Who else is there (web/src/world/lanCrowd.ts): at the bar on a stool (by its number), behind the bar, and the round of whoever
 # brings drinks: corners it walks along, in the aisles.
 AT_BAR = (1, 2)
-BARKEEP = (1.55, 6.9, 90)
-ROUND = [(3.55, 9.55), (4.34, 9.85), (4.34, 12.10), (2.4, 12.12), (4.34, 12.14), (4.34, 14.62), (6.2, 14.64), (4.34, 14.66), (4.34, 17.18), (2.6, 17.2), (4.34, 17.22), (4.34, 19.9), (6.4, 19.95), (4.34, 19.92), (4.34, 9.85)]
+BARKEEP = (BAR["u0"] - 0.65, 8.30, 90)
+_g = [a + 0.98 for a in ROWS]                  # behind each row's tables, before the next row's chairs
+ROUND = [(BAR["u1"] + 0.72, 10.90), (MIDDLE, 11.30), (MIDDLE, _g[0]), (6.75, _g[0] + 0.02), (MIDDLE, _g[0] + 0.04), (MIDDLE, _g[1]), (10.75, _g[1] + 0.02), (MIDDLE, _g[1] + 0.04), (MIDDLE, _g[2]),
+         (6.95, _g[2] + 0.02), (MIDDLE, _g[2] + 0.04), (MIDDLE, _g[3]), (10.85, _g[3] + 0.05), (MIDDLE, _g[3] + 0.02), (MIDDLE, 11.30)]
 
 # What the page draws itself (web/src/world/lanScreens.ts): the big screen's picture, the poster outside beside the door and the one in
 # the entrance, the rack's lights: the middle (u, over the floor, d), which way it looks (u, d), width and height.
 FLATS = {
     "big": ((SCREEN["u"], SCREEN["y"] + SCREEN["h"] / 2, SCREEN["d"] - 0.052), (0, -1), SCREEN["w"] - 0.08, SCREEN["h"] - 0.08),
-    "poster": ((W + 0.024, 1.52, 4.72), (1, 0), 0.62, 0.88),
-    "poster_in": ((SIDE + INNER + 0.012, 2.03, 2.12), (1, 0), 0.55, 0.78),                 # over the wooden rail
+    "poster": ((-0.024, 1.52, 3.42), (-1, 0), 0.62, 0.88),
+    "poster_in": ((5.02, 2.03, ENTRY_END - 0.012), (0, -1), 0.55, 0.78),                 # over the wooden rail, by the way into the hall
 }
 RACK_LIGHTS = dict(u=RACK[0] - 0.532, d0=RACK[1] - 0.205, step=0.0172, n=24, y=(0.655, 0.745, 0.835))        # three switches with a row of lights each
-# The garden's mesh fence at the chip shop's corner (data/smetlede.json `barriers`, the third) ran right across the lane: it stops here,
-# along d, its gate leaf back against it.
-LANE_GATE = dict(fence=2, stop=-2.55)
 
 # Things whose `u, d` is the point on the wall they stand against; their front looks into the room.
 AGAINST = {"back_counter", "folded_tables", "rack", "range", "kitchen_units", "hatch_counter", "store_shelf"}
-YARD_THINGS = []
 
 
 def solids():
@@ -387,21 +452,23 @@ def solids():
             off = h if t["kind"] in AGAINST else 0.0         # from the wall into the room
             ring = [(t["u"] + x * c - z * s, t["d"] + x * s + z * c) for x, z in ((-w, -h - off), (w, -h - off), (w, h - off), (-w, h - off))]
             out.append((ring, FL + t["y"] + y0, FL + t["y"] + y1, "oak"))
-    out.append((rect(OUTER, _s["u1"], _s["d0"], ARCH), FL, FL + _s["h"], "floor_wood"))           # the stage, before its opening and behind it
-    out.append((rect(OUTER, _s["u1"], ARCH + 0.2, BACK), FL, FL + _s["h"], "floor_wood"))
+    out.append((rect(_s["u0"], _s["u1"], _s["d0"], ARCH), FL, FL + _s["h"], "floor_wood"))           # the stage, before its opening and behind it
+    out.append((rect(_s["u0"], _s["u1"], ARCH + 0.2, BACK), FL, FL + _s["h"], "floor_wood"))
     out.append((rect(STEPS["u0"], STEPS["u1"], STEPS["d0"], _s["d0"]), FL, FL + STEPS["h"], "floor_wood"))
     return out
 
 
 def free_ways():
-    """The room there is, for whoever changes the table above: between a row's chairs and the table behind them, the aisle, the way along the stage."""
+    """The room there is, for whoever changes the table above: between a row's chairs and the table behind them, the aisle, behind the
+    first row, before the watchers' chairs, the way along the stage, between the visitors' tables."""
     half, back = TABLE["deep"] / 2, CHAIR + 0.25
     rows = [b - back - (a + half) for a, b in zip(ROWS, ROWS[1:])]
-    return dict(rows=[round(r, 2) for r in rows], aisle=round(TABLES[2] - TABLES[1] - TABLE["long"], 2), stage=round(STEPS["d0"] - ROWS[-1] - half, 2),
-                bar=round(ROWS[0] - back - BAR["d1"], 2))
+    return dict(rows=[round(r, 2) for r in rows], aisle=round(TABLES[2] - TABLES[1] - TABLE["long"], 2), first=round(ROWS[0] - back - WING_END, 2),
+                watch=round(WATCH["d"][0] - 0.25 - ROWS[-1] - half, 2), stage=round(STEPS["d0"] - WATCH["d"][-1] - 0.22, 2),
+                bar=round(STANDING[0][0] - 0.3 - STOOL_U - 0.15, 2), visit=round(VISIT[1][1] - VISIT[0][1] - 2 * (CHAIR + 0.22), 2))
 
 
 _free = free_ways()
-assert min(_free["rows"]) >= 1.2 and _free["aisle"] >= 1.2 and _free["stage"] >= 1.2 and _free["bar"] >= 1.2, _free
+assert min(_free["rows"]) >= 1.2 and all(v >= 1.2 for k, v in _free.items() if k != "rows"), _free
 if __name__ == "__main__":
-    print(_free, len(PLACES), "places,", sum(1 for p in PLACES if p["who"]), "taken,", len(THINGS), "things")
+    print(_free, len(PLACES), "places,", sum(1 for p in PLACES if p["who"]), "taken,", len(SEATS), "chairs to sit down on,", len(THINGS), "things,", len(PANES), "panes")

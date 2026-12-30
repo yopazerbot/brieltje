@@ -214,11 +214,11 @@ try {
     }
   }
   if (parts.includes('lan')) {
-    // The hall beside the school (world/lanHall.ts): up to its door, in among the people at the tables, a free computer, its small game.
-    await step('before the hall', `briel.teleport(486.2, -798.6, briel.world.groundAt(486.2, -798.6, 8, 0).y, 1.4, 0);`, 14000);
-    await step('in the hall', 'briel.teleport(481.4, -806.4, briel.lanHall().cafe.floor, -0.15, -0.1);', 12000);
+    // The hall behind the school (world/lanHall.ts): up to its door, in among the people at the tables, a free computer, its small game.
+    await step('before the hall', `briel.teleport(494.9, -805.4, briel.world.groundAt(494.9, -805.4, 8, 0).y, -1.82, 0);`, 14000);
+    await step('in the hall', 'briel.teleport(509.7, -816.4, briel.lanHall().cafe.floor, -0.25, -0.1);', 12000);
     await step('looking round the hall', round, 4500);
-    await step('by a free computer', 'briel.teleport(483.3, -805.4, briel.lanHall().cafe.floor, -0.9, -0.3);', 2500);
+    await step('by a free computer', 'briel.teleport(510.9, -821.0, briel.lanHall().cafe.floor, -1.82, -0.3);', 2500);
     await step('sat down at it', use, 4500);
     const sat = await js('return briel.lan()?.party?.seated ?? false');
     console.log(`${sat ? '     ' : 'FAIL '}the hall: ${sat ? 'sat down' : 'no seat'}`);

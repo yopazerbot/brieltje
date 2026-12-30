@@ -61,8 +61,8 @@ const one = (s: Spot, kind: ThingKind, x: number, z: number, turn = 0, color?: s
 const KEET_BACK: Spot = { x: 536.17, z: -711.36, yaw: -1.7021 };
 /** The side wall of the corner café, between its side door and the garage. */
 const CORNER_SIDE: Spot = { x: 550.45, z: -751.0, yaw: -1.7403 };
-/** The hall's long wall on the village's side, before its store door. */
-const HALL_SIDE: Spot = { x: 487.5, z: -819.9, yaw: 1.4279 };
+/** The hall's low wing on its court, under the small high window: x along the wall to the street. */
+const HALL_SIDE: Spot = { x: 500.92, z: -817.18, yaw: -1.8163 };
 /** The school's yard: x along the long block from the street, z into it (world/schoolYard.ts LONG). */
 const SCHOOL: Spot = { x: 475.4, z: -796.68, yaw: 1.4279 };
 /** The Sparrenhof's back wall on its yard, beside the back door. */

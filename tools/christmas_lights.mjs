@@ -29,8 +29,8 @@ const SHARE = 25; // percent of the village's houses with lights
 const PRIVATE = [[4, 6], [85, 190], [1505, -353], [616, -354]]; // the main house, the bungalow, the end house, the brick house: none near them
 const PRIVATE_REACH = 30;
 
-/** The hand-made houses with lights of their own lines: (u, v, height over the floor) in the house's frame. */
-const HAND_MADE = ['molenhoek_home'].map((id) => JSON.parse(readFileSync(join(ROOT, 'data', `${id}.json`), 'utf8')));
+/** The hand-made houses with lights of their own lines: (u, v, height over the floor) in the house's frame; the hall behind the school too. */
+const HAND_MADE = ['molenhoek_home', 'lan_hall'].map((id) => JSON.parse(readFileSync(join(ROOT, 'data', `${id}.json`), 'utf8')));
 
 const r2 = (v) => Math.round(v * 100) / 100;
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);

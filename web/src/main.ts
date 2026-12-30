@@ -292,6 +292,7 @@ import { switchedOff, trackVillageHouse, VILLAGE_HOUSES } from './world/villageH
 import { darkBacks } from './world/wallBacks';
 import { mood } from './world/mood';
 import { Uplights } from './world/uplights';
+import { ownLamps } from './world/lampLight';
 import { FineParts } from './world/fineParts';
 import { noGlare } from './world/noGlare';
 import { ChurchLights } from './world/churchLights';
@@ -302,7 +303,7 @@ import { keetCafe } from './world/keetRooms';
 import { ChurchRooms } from './world/churchRooms';
 import { ChurchLife } from './world/churchLife';
 import { cornerRooms } from './world/cornerCafe';
-import { hallRooms } from './world/lanHall';
+import { LAN_HALL } from './world/lanHall';
 import { LanNear } from './world/lanNear';
 import { inside as insideRing } from './world/houseKeys';
 import { Insides, type InsidePack } from './world/insides';
@@ -1393,7 +1394,7 @@ const homeLocks = new HomeLocks({
   relocked: () => (putOutside(), furnishing.redraw()),
 }, house.prisms, house.doors);
 doors.lockedHome = (id) => homeLocks.lockedOfDoor(id);
-// The hall beside the school is a team's base's: shut in Zombies and the games of two teams, for who stands outside it (the server's rule: shared/lanHall.mjs hallShutIn).
+// The hall behind the school, which is a team's base: shut in Zombies and the games of two teams, for who stands outside it (the server's rule: shared/lanHall.mjs hallShutIn).
 const hallShut = () => !!solo || games.zombies || games.flagOn || games.teamsOn;
 doors.shutNow = (id) => hallAccess.outer.includes(id) && hallShut() && !hallAccess.contains(player.x, player.z);
 // Curtains behind the panes of a home that is locked here: its inside isn't on this page, so the glass showed an empty box (world/curtains.ts).
@@ -6360,7 +6361,7 @@ renderer.setAnimationLoop((now: number) => {
     calmHint = wasCalm ? calmHint - dt : 0;
     calmTried -= dt;
     if (player.chute !== null) hud.setPrompt(dropPrompt(mode));
-    else if (calmHint > 0 && (calmTried > 0 || !prompt)) hud.setPrompt(t('prompt.noShoot'));
+    else if (calmHint > 0 && (calmTried > 0 || !prompt)) hud.setPrompt(t(noShoot(player.x, player.z)?.id === 'hall' ? 'prompt.noShootHall' : 'prompt.noShoot'));
     lockHint -= dt;
     if (lockHint > 0 || (target?.locked && !target.home)) hud.setPrompt(t(target?.locked && !target.home ? 'prompt.multiplayerOnly' : lockKey), true);
     // Somebody dropped into the end house's fenced garden without the code has no way out: put outside, in front of it.
@@ -6679,7 +6680,7 @@ async function buildVillage(begun: () => void): Promise<void> {
   const town = import.meta.env.DEV && location.search.includes('notown')
     ? Promise.reject(new Error('left out'))
     : import('./world/townCentre').then(({ loadTown }) => loadTown(renderer, (x, z) => house.ground + terrain.height(x, z)));
-  const models = (await Promise.all([loadChurch().catch(() => null), loadModel('/models/school.glb').catch(() => null), loadModel('/models/dormer_house.glb').catch(() => null), loadModel('/models/sparrenhof.glb').catch(() => null), loadModel('/models/tree_huts.glb').catch(() => null), loadModel('/models/kouter_house.glb').catch(() => null), ...VILLAGE_HOUSES.map(([n]) => loadModel(`/models/${n}.glb`).catch(() => null)), (noFootball ? Promise.resolve(null) : loadModel('/models/football.glb').catch(() => null)), town.catch(() => null)])).filter(
+  const models = (await Promise.all([loadChurch().catch(() => null), loadModel('/models/school.glb').catch(() => null), loadModel('/models/lan_hall.glb').catch(() => null), loadModel('/models/dormer_house.glb').catch(() => null), loadModel('/models/sparrenhof.glb').catch(() => null), loadModel('/models/tree_huts.glb').catch(() => null), loadModel('/models/kouter_house.glb').catch(() => null), ...VILLAGE_HOUSES.map(([n]) => loadModel(`/models/${n}.glb`).catch(() => null)), (noFootball ? Promise.resolve(null) : loadModel('/models/football.glb').catch(() => null)), town.catch(() => null)])).filter(
     (m): m is THREE.Object3D => m !== null,
   );
   const fcModel = models.find((m) => m.userData.landmark === 'football');
@@ -6780,6 +6781,12 @@ async function buildVillage(begun: () => void): Promise<void> {
   if (friendsModel && !phone) fineParts.push(new FineParts(friendsModel, [-430.7, -388.2], '/models/friends_house_fine.glb', (o, shadow) => (shadow ? precompileShadows(o) : precompile(o)), (own) => weather.lamps.addOwn(own)));
   const home6Model = models.find((m) => m.userData.landmark === 'molenhoek_home');
   if (home6Model) uplights.add(home6Model); // home 6 on Molenhoek: the lantern by its front door
+  const hallModel = models.find((m) => m.userData.landmark === 'lan_hall'); // the hall behind the school: its outside
+  for (const m of [models.find((s) => s.userData.landmark === 'school'), hallModel]) {
+    if (!m) continue;
+    uplights.add(m); // the lamp in the lane to the hall, the one by its front door
+    if (!phone) weather.lamps.addOwn(ownLamps(m)); // what they light at night, and what the lit rooms behind the hall's windows do
+  }
   if (home6Model && !phone) fineParts.push(new FineParts(home6Model, [1279.0, -409.7], '/models/molenhoek_home_fine.glb', (o, shadow) => (shadow ? precompileShadows(o) : precompile(o)), (own) => weather.lamps.addOwn(own), (id) => doors.leaf(id, 0)));
   void precompile(uplights.ready()); // not as the first night falls
   const kept = withoutLandmarks(data, models.map((m) => m.userData.landmark as string), models.flatMap((m) => (m.userData.replaces as Ring[] | undefined) ?? []));
@@ -6819,7 +6826,7 @@ async function buildVillage(begun: () => void): Promise<void> {
     plants.push(...FIELD_GARDEN.plants);
     for (const m of models) plants.push(...((m.userData.plants as typeof plants | undefined) ?? []));
     frontMod?.frontPlants.build([...plants, ...ownPlants(house.plants), ...churchBed((x, z) => house.ground + terrain.height(x, z))], (x, z) => house.ground + terrain.height(x, z), blockMaterial('bed_soil', renderer).material,
-      [built.group.getObjectByName('shrub'), ...models.filter((m) => m.userData.landmark === 'school').map(foldedPlants)]); // and in the main house's own borders
+      [built.group.getObjectByName('shrub'), ...models.filter((m) => m.userData.landmark === 'school').flatMap((m) => [foldedPlants(m), m.getObjectByName('school_foliage')])]); // and in the main house's own borders
     if (!phone) gardenProps.build([...list, ...TOY_PLACES], (x, z) => house.ground + terrain.height(x, z), !toysMod);
     gardenProps.buildSheds(sheds, (x, z) => house.ground + terrain.height(x, z), phone);
     world.addPrisms(sheds.map((s) => s.solid)); // walked against
@@ -7024,9 +7031,8 @@ async function buildVillage(begun: () => void): Promise<void> {
   if (keetHouse) cafes.push(keetCafe(keetHouse, (on) => keetLife.setPlain(on), keetIn, cafeDeps)); // the one at the church: its rooms' looks, once its floors are in
   if (cafeModel) cafes.push(new CafeRooms(SPARRENHOF, cafeAccess, cafeModel, cafeDeps));
   if (townModel) cafes.push(cornerRooms(cornerAccess, townModel, (x, z) => house.ground + terrain.height(x, z), cafeDeps));
-  const schoolModel = models.find((m) => m.userData.landmark === 'school');
-  if (schoolModel) {
-    const rooms = hallRooms(hallAccess, schoolModel, (x, z) => house.ground + terrain.height(x, z), cafeDeps), [x, z] = HALL_DATA.origin;
+  if (hallModel) {
+    const rooms = new CafeRooms(LAN_HALL, hallAccess, hallModel, cafeDeps), [x, z] = HALL_DATA.origin;
     cafes.push(rooms);
     hidden!.building(hallAccess.sight, () => rooms.shown); // it hides what stands behind it, but for what shows through its windows
     for (const d of hallAccess.doors) for (const { a, b, glass: pane } of d.panels) if (!pane) hidden!.leaf(a[0], a[1], b[0], b[1], hallAccess.sight.top, () => doors.ajar(d.id));

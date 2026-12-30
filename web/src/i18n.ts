@@ -448,7 +448,7 @@ const en = {
   'board.sub.games': 'Hide and seek, tag, treasure hunt, teams',
   'board.pageOf': '{n} / {total}',
   'prompt.board': '{use}  See the whole leaderboard',
-  // The LAN party in the hall beside the school (world/lanParty.ts)
+  // The LAN party in the hall behind the school (world/lanParty.ts)
   'lan.title': 'Game night',
   'lan.days': 'days to go',
   'lan.tomorrow': 'Tomorrow',
@@ -1134,6 +1134,7 @@ const en = {
   'prompt.edgeHere': 'During the game you stay where it is played.',
   'prompt.fly': 'Flying · hold {up} up, {down} down',
   'prompt.noShoot': 'School grounds · no shooting here',
+  'prompt.noShootHall': 'Veerleheem · no shooting here',
   'prompt.climb.kbm': '{up} to climb',
   'prompt.climb.stick': 'Left stick forward to climb',
   'prompt.climb.thumb': 'Left thumb forward to climb',
@@ -2632,7 +2633,7 @@ const nl = {
   'board.sub.games': 'Verstoppertje, tikkertje, schattenjacht, teams',
   'board.pageOf': '{n} / {total}',
   'prompt.board': '{use}: het volledige klassement bekijken',
-  // The LAN party in the hall beside the school (world/lanParty.ts)
+  // The LAN party in the hall behind the school (world/lanParty.ts)
   'lan.title': 'Game night',
   'lan.days': 'dagen te gaan',
   'lan.tomorrow': 'Morgen',
@@ -3309,6 +3310,7 @@ const nl = {
   'prompt.edgeHere': 'Tijdens het spel blijf je waar het gespeeld wordt.',
   'prompt.fly': 'Vliegen · houd {up} ingedrukt om te stijgen, {down} om te dalen',
   'prompt.noShoot': 'Schoolterrein · hier wordt niet geschoten',
+  'prompt.noShootHall': 'Veerleheem · hier wordt niet geschoten',
   'prompt.climb.kbm': '{up} om te klimmen',
   'prompt.climb.stick': 'Linkerstick naar voren om te klimmen',
   'prompt.climb.thumb': 'Linkerduim naar voren om te klimmen',
@@ -4565,7 +4567,7 @@ const PLACES_NL: Record<string, string> = {
   Bar: 'Gelagzaal', 'Party hall': 'Feestzaal', 'Back passage': 'Gang', 'Café kitchen': 'Cafékeuken',
   // the café on the corner by the church (tools/corner_cafe_plan.py)
   Taproom: 'Gelagzaal', 'Card room': 'Kaartkamer', 'Café passage': 'Gang', 'Billiard room': 'Biljartkamer',
-  // the hall beside the school (tools/lan_hall_plan.py)
+  // the hall behind the school (tools/lan_hall_plan.py)
   'Village hall': 'Zaal', Stage: 'Podium', 'Hall entrance': 'Inkomhal', 'Hall kitchen': 'Keuken van de zaal', 'Hall store': 'Berging van de zaal',
 };
 /** The church's blocks (shared/church.json) are named by id: their English names. */
@@ -4611,8 +4613,8 @@ const DOORS_NL: Record<string, string> = {
   'door to the back passage': 'deur naar de gang', 'door to the café kitchen': 'deur naar de cafékeuken', 'door to the party hall': 'deur naar de feestzaal',
   // the café on the corner by the church (tools/corner_cafe_plan.py)
   'café door': 'cafédeur', 'door to the billiard room': 'deur naar de biljartkamer',
-  // the hall beside the school (tools/lan_hall_plan.py)
-  'front door of the hall': 'voordeur van de zaal', 'door to the hall': 'deur naar de zaal', 'door to the playground': 'deur naar de speelplaats',
+  // the hall behind the school (tools/lan_hall_plan.py)
+  'front door of the hall': 'voordeur van de zaal', 'door to the hall': 'deur naar de zaal', 'door to the court': 'deur naar de binnenkoer',
   'kitchen door': 'keukendeur', 'store door': 'deur van de berging',
 };
 export function doorName(name: string): string {

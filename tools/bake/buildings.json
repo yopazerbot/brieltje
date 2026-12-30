@@ -33,6 +33,9 @@
     },
     "sparrenhof": {
       "texel": 0.1
+    },
+    "lan_hall": {
+      "texel": 0.1
     }
   }
 }

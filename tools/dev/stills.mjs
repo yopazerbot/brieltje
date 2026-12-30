@@ -26,7 +26,7 @@
 //   empty  true: none of the villagers in it (nobody put there either); calm: true: no car drives by
 //   me     your own figure in the picture: { x, z, yaw, h, look, js }
 //   keep   of what is left out of the pictures, what this one shows: portals, pickups, rewards, goals, games, flagWorld
-//   js     what else happens before the picture: still.heli, chute, horse, jump, car, party, santa, onRope, spirit, zombies, mist,
+//   js     what else happens before the picture: still.heli, chute, horse, jump, car, party, drinks, santa, onRope, spirit, zombies, mist,
 //          torch, race, players, paint (inPage below), put back after it, or a line of its own (undo: and what puts that back)
 //   wait   seconds at least before the picture; until: and until this holds
 //   expose  a longer exposure than the game's own, for a dark room (1.5 is half as long again)
@@ -59,7 +59,7 @@ const ROOMS = {
   cafe: { o: [551.91, -759.56], u: [-0.1686, 0.9857], d: [0.9857, 0.1686], floor: 'briel.cornerCafe().cafe.floor' },
   keet: { o: [543.64, -724.39], u: [-0.99139, -0.13091], d: [-0.13091, 0.99139], floor: 'briel.keetLife.frame.floor' }, // as tools/keet_plan.py counts
   sparrenhof: { o: [655.86, 948.38], u: [-0.0773, 0.997], d: [0.997, 0.0773], floor: 'briel.sparrenhof().cafe.floor' },
-  hall: { o: [475.4, -796.68], u: [0.98981, 0.14238], d: [0.14238, -0.98981], floor: 'briel.lanHall().cafe.floor' }, // as tools/lan_hall_plan.py counts
+  hall: { o: [497.37, -803.02], u: [0.97002, 0.24301], d: [0.24301, -0.97002], floor: 'briel.lanHall().cafe.floor' }, // as tools/lan_hall_plan.py counts
   church: { o: [521.51, -744.15], u: [-0.81585, -0.57826], d: [-0.57826, 0.81585], floor: 'briel.church().church.floor' },
 };
 /** A view in a room, put into the world's own places. */
@@ -352,6 +352,16 @@ function inPage() {
     B.getIn();
     undo.push(() => B.getOut());
   };
+  /** The one with the drinks in the Veerleheem's crowd (world/lanCrowd.ts) stands at stop `n` of the round (src/data/lan_hall_places.json), out of the aisle. */
+  S.drinks = async (n) => {
+    const crowd = () => B.lan()?.party?.crowd;
+    for (let i = 0; i < 120 && !crowd(); i++) await new Promise((r) => setTimeout(r, 250)); // they come in as the camera is near
+    const C = crowd(), { e } = C.people.find((p) => p.role === 'walk'), at = C.way[n], next = C.way[(n + 1) % C.way.length];
+    Object.assign(e, { x: at.x, z: at.z, yaw: Math.atan2(at.x - next.x, at.z - next.z) });
+    [C.to, C.stands] = [(n + 1) % C.way.length, 600];
+    undo.push(() => (C.stands = 1));
+  };
+
   /** The party on in the Sparrenhof's hall: its switch by the door first, then its lights. */
   S.party = async (at = 12) => {
     const k = () => B.toys().play.tables.get('sparrenhof-party');
@@ -582,7 +592,12 @@ try {
         still.stay = () => {
           clearInterval(still.hold);
           briel.teleport(from[0], from[2], from[1] - 1.65, yaw, pitch);
-          still.hold = setInterval(() => { p.place(from[0], from[2], from[1] - 1.65, yaw, pitch); p.flying = true; }, 5);
+          still.hold = setInterval(() => {
+            // Just begun, the game may take up its setting (seen from behind) only now: the camera would hang in your own head.
+            if (briel.footCam.third) briel.footCam.press(false);
+            p.place(from[0], from[2], from[1] - 1.65, yaw, pitch);
+            p.flying = true;
+          }, 5);
         };
         still.stay();
       }

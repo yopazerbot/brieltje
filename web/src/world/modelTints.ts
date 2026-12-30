@@ -42,8 +42,8 @@ export function modelTint(name: string, tint: string, texture = ''): string {
   return tint;
 }
 
-/** The church's, the school's and the Sparrenhof's. */
-const LANDMARK_BRICK = /^(church|school|caf)_/;
+/** The church's, the school's, the hall's behind it and the Sparrenhof's. */
+const LANDMARK_BRICK = /^(church|school|hall|caf)_/;
 
 /**
  * Relief from another shared texture's normal map under a model material's own colour, again without a new export.
@@ -52,9 +52,12 @@ const LANDMARK_BRICK = /^(church|school|caf)_/;
  *   texture, so it reads white and not as grey stone; but on Yoshi's photos of 5 November the brick courses show
  *   through the paint as fine lines. The paint keeps the colour even, the bricks' relief stays: the plaster's colour
  *   with the neighbours' brick's normal map (as fine as the old brick texture was, 21 x 5 cm).
+ * - hall_roof (tools/lan_hall_outside.py): corrugated sheets in a pale grey, a wave every 18 cm: the brown slats' picture can't get
+ *   that light, their relief on the plaster's even colour can.
  */
 const RELIEF: Record<string, string> = {
   caf_wall: 'nb_brick',
+  hall_roof: 'cladding',
 };
 
 /** The shared texture whose normal map a model's material `name` takes, if any. */

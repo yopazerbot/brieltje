@@ -258,6 +258,7 @@ export function wetty<T extends THREE.Material>(m: T, look: WetLook = {}): T {
 const MODEL_PARTS: [RegExp, WetLook][] = [
   [/^mh_(asphalt|pavers)$/, {}], // Molenhoek's and Kapellenhoek's streets, cycle paths and pavements
   [/^school_yard$/, {}], // the playground
+  [/^hall_pavers$/, {}], // the red paving on the court of the hall behind the school
   [/^caf_slabs$/, {}], // the café's path of slabs
   [/^(kouter|vh)_gravel$/, SOAKS], // the gravel of the house on the Kouter and of the hand-made houses (world/villageHouses.ts)
   [/^(kouter|vh)_(paving|slabs)$/, { dark: 0.65 }], // and their paving

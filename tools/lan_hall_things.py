@@ -83,12 +83,12 @@ def stack_chair(k, t=None):
     for f, off, dn in ((seat, 0.011, (0, 1, 0)), (back, 0.011, (0, 0, 1))):
         k.sheet(f, n, e if f is seat else 3, m, both=True, color=c)
         if not k.low:
-            k.sheet(lambda u, v, f=f, off=off, dn=dn: tuple(a - off * b for a, b in zip(f(u, v), dn)), n, e if f is seat else 3, m, both=True, color=c)
+            k.sheet(lambda u, v, f=f, off=off, dn=dn: tuple(a - off * b for a, b in zip(f(u, v), dn)), 5, 4 if f is seat else 2, m, both=True, color=c)
     tube, r = "tube_grey" if (t or {}).get("seat", 0) != 1 else "steel_dark", 0.0095
     for s in (-1, 1):
         x = s * (w + 0.012)
-        k.sweep(curve([(x + s * 0.03, 0.01, -0.2), (x, y - 0.03, -0.165), (x, y - 0.022, -0.1), (x, y - 0.022, 0.12), (x, y + 0.03, 0.19), (x - s * 0.012, y + 0.36, 0.245)], 2 if k.low else 4), r, tube, sides=5 if k.low else 8)
-        k.sweep([(x + s * 0.03, 0.01, 0.235), (x, y - 0.022, 0.06)], r, tube, sides=5 if k.low else 8)
+        k.sweep(curve([(x + s * 0.03, 0.01, -0.2), (x, y - 0.03, -0.165), (x, y - 0.022, -0.1), (x, y - 0.022, 0.12), (x, y + 0.03, 0.19), (x - s * 0.012, y + 0.36, 0.245)], 2 if k.low else 4), r, tube, sides=5 if k.low else 6)
+        k.sweep([(x + s * 0.03, 0.01, 0.235), (x, y - 0.022, 0.06)], r, tube, sides=5 if k.low else 6)
         if not k.low:
             for z in (-0.2, 0.235):
                 k.ball(0.015, "rubber", x + s * 0.03, 0.012, z, 6, 4)
@@ -364,18 +364,19 @@ def cables(k):
     line = lambda a, b, n: [(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n) for i in range(n + 1)]
     for r, d in enumerate(plan.ROWS):
         z = d + 0.31
-        bundle(line((0.75, z), (left, z), 6), 4, r)
-        bundle(line((8.1, z), (right, z), 6), 4, r + 2)
+        bundle(line((plan.TABLES[0] + 0.26, z), (left, z), 6), 4, r)
+        bundle(line((plan.TABLES[3] + plan.TABLE["long"] - 0.1, z), (right, z), 6), 4, r + 2)
     first = plan.ROWS[0] + 0.31
     bundle(line((left, first), (left, cross), 12), 6, 1)
     bundle(line((right, first), (right, cross), 12), 6, 3)
-    bundle([(left, cross - 0.02), (left + 0.12, cross), *line((left + 0.3, cross), (6.9, cross), 9)[0:], (7.35, cross + 0.12), (7.62, 19.75), (7.68, 20.0)], 6, 2)
+    ru, rd = plan.RACK
+    bundle([(left, cross - 0.02), (left + 0.12, cross), *line((left + 0.3, cross), (ru - 1.3, cross), 9), (ru - 0.94, cross + 0.05), (ru - 0.74, cross + 0.18), (ru - 0.69, rd - 0.26)], 6, 2)
     if not k.low:
         for x in (left, right):
             for i, d in enumerate(np.arange(first + 0.45, cross - 0.1, 0.92)):
                 with k.at(x + rnd.uniform(-0.01, 0.01), 0.0, d, turn=rnd.uniform(-6, 6)):
                     k.sheet(lambda u, v: ((u - 0.5) * 0.21, 0.0012 + 0.0135 * math.exp(-((u - 0.5) * 6.4) ** 2), (v - 0.5) * 0.05), 8, 1, "tape", out=(0, -1, 0))
-        for i, u in enumerate((5.3, 5.9, 6.5, 7.0)):
+        for u in np.linspace(right + 0.35, ru - 1.35, 4):
             with k.at(u, 0, cross, turn=90 + rnd.uniform(-6, 6)):
                 k.sheet(lambda a, v: ((a - 0.5) * 0.21, 0.0012 + 0.0135 * math.exp(-((a - 0.5) * 6.4) ** 2), (v - 0.5) * 0.05), 8, 1, "tape", out=(0, -1, 0))
     # the ramp over the bundle where people walk
@@ -454,8 +455,68 @@ class _lift:
         self.o.__exit__(*e)
 
 
+def bar_shelves(k, t):
+    """On the wall over the back counter (y 0 the counter's top): two long shelves of dark oak, `long` metres, glasses on the lower one,
+    bottles on the upper; under each a thin line of warm light."""
+    w = t["long"] / 2
+    for y, deep in ((0.56, 0.24), (0.96, 0.2)):
+        k.box(-w, w, y - 0.032, y, -deep, 0, "oak_dark", r=0.004)
+        k.box(-w + 0.03, w - 0.03, y - 0.038, y - 0.032, -deep + 0.02, -deep + 0.035, "gold_in", r=0, color="#ffe3b4")
+        k.lamp("strip", 0, y - 0.05, -deep + 0.03, way=(0, -1, 0.35), long=2 * w - 0.1, wide=0.02, colour=(1.0, 0.74, 0.44), w=0.5)
+        for x in np.linspace(-w + 0.3, w - 0.3, 3 if k.low else 4):         # iron brackets
+            k.box(x - 0.012, x + 0.012, y - 0.04, y - 0.032, -deep + 0.04, 0, "black_metal", r=0)
+            k.box(x - 0.012, x + 0.012, y - 0.2, y - 0.032, -0.008, 0, "black_metal", r=0)
+    S.shelf_of_bottles(k, -w + 0.05, w - (0.9 if k.low else 0.05), 0.96, -0.11, 21)
+    if k.low:
+        return
+    x, kind = -w + 0.11, 0
+    while x < w - 0.08:                                                    # glasses two deep in groups, a pile of saucers and cups between
+        if kind % 4 == 3:
+            for i in range(5):
+                k.lathe([(0, 0), (0.05, 0.001), (0.072, 0.01), (0.07, 0.013), (0.045, 0.006), (0, 0.006)], "ceramic", 14, x + 0.04, -0.12, 0.56 + i * 0.011)
+            x += 0.2
+        else:
+            r, h = ((0.034, 0.1), (0.037, 0.14), (0.03, 0.085))[kind % 3]
+            for i in range(5):
+                for z in (-0.17, -0.085):
+                    S.tumbler(k, x + i * (2 * r + 0.012), z, 0.56, r=r, h=h)
+            x += 5 * (2 * r + 0.012) + 0.07
+        kind += 1
+
+
+def drinks(k, t):
+    """On a table where people sit for a drink (y 0 its top): glasses at the chairs, a bowl of crisps, a bottle in the middle."""
+    s = t.get("seed", 1)
+    snack(k, "bowl", 0.03, 0.02, s)
+    drink(k, "bottle", -0.13, 0.07, s)
+    for i, (x, z) in enumerate(((-0.36, -0.22), (0.38, -0.2), (-0.4, 0.23), (0.33, 0.21))):
+        drink(k, ("glass", "mug", "glass", "can")[(i + s) % 4], x + 0.03 * math.sin(s * 2 + i * 5), z, s + i)
+    if not k.low:
+        for i, (x, z, a) in enumerate(((-0.33, -0.1, 12), (0.24, 0.06, -20))):
+            C.beer_mat(k, x, z, 0.0, a)
+
+
+def welcome(k, t=None):
+    """The welcome table by the entrance (y 0 its top): the list on a clipboard, a pen, a cash box, a bowl of sweets, a small plant."""
+    with k.at(-0.12, 0, 0.0, turn=184):
+        k.box(-0.11, 0.11, 0, 0.006, -0.16, 0.16, "oak_pale", r=0.002)
+        k.box(-0.1, 0.1, 0.006, 0.0085, -0.15, 0.13, "sheet", r=0)
+        k.box(-0.035, 0.035, 0.006, 0.02, 0.125, 0.155, "steel", r=0.003)
+        if not k.low:
+            for i in range(9):
+                k.box(-0.085, 0.02 + 0.05 * ((i * 7) % 3) / 2, 0.0086, 0.009, 0.09 - i * 0.026, 0.094 - i * 0.026, "keys", r=0)
+    k.box(0.22, 0.48, 0, 0.09, 0.02, 0.2, "steel_blue", r=0.006)
+    k.box(0.32, 0.38, 0.045, 0.056, 0.012, 0.022, "steel", r=0.002)
+    snack(k, "bowl", -0.42, 0.06, 4)
+    k.lathe([(0, 0), (0.05, 0), (0.06, 0.1), (0.055, 0.1), (0, 0.085)], "ceramic", 10 if k.low else 18, 0.1, 0.2, color="#b8573b")
+    for i in range(5 if k.low else 13):
+        k.leaf((0.1, 0.09, 0.2), (math.cos(i * 2.4), 0.55 + 0.9 * (i % 3) / 2, math.sin(i * 2.4)), 0.11 + 0.03 * math.sin(i * 1.9), "leaf" if i % 3 else "leaf_pale", 0.5)
+    if not k.low:
+        k.sweep([(0.03, 0.006, -0.1), (0.1, 0.006, 0.02)], 0.004, "plastic_blue", sides=6)
+
+
 def back_counter(k, t=None):
-    """Against the wall under the window: two fridges with glass doors, lit inside, cupboards, a coffee machine, crates of glasses."""
+    """Against the wall under the shelves: two fridges with glass doors, lit inside, cupboards, a coffee machine, crates of glasses."""
     b = plan.BACK_BAR
     w, d, h = (b["d1"] - b["d0"]) / 2, b["deep"], b["top"]
     k.box(-w, w, h - 0.035, h, -d, 0, "worktop", r=0.004)
@@ -607,12 +668,16 @@ def first_aid(k, t=None):
 
 
 def exit_sign(k, t):
-    """The green light over a way out: a plain white arrow. y 0 its foot."""
+    """The green light over a way out: a plain white arrow, down to the door under it (or with `way` to one side). y 0 its foot."""
     k.box(-0.15, 0.15, 0, 0.13, -0.05, 0, "plastic_white", r=0.004)
     plane(k, -0.142, 0.142, 0.008, 0.122, -0.0505, "exit")
     if k.low:
         return
-    s = t.get("way", 1)
+    s = t.get("way", 0)
+    if not s:
+        plane(k, -0.01, 0.01, 0.05, 0.106, -0.051, "sheet")
+        k.add([(-0.036, 0.056, -0.0512), (0.036, 0.056, -0.0512), (0, 0.018, -0.0512)], [(0, 0, -1)] * 3, [(0, 0), (1, 0), (0, 1)], [(0, 1, 2)], "sheet")
+        return
     plane(k, -0.05, 0.04, 0.055, 0.075, -0.051, "sheet")
     k.add([(s * 0.03, 0.03, -0.0512), (s * 0.075, 0.065, -0.0512), (s * 0.03, 0.1, -0.0512)], [(0, 0, -1)] * 3, [(0, 0), (1, 0), (0, 1)], [(0, 1, 2)], "sheet")
 
@@ -647,14 +712,13 @@ def coat_rail(k, t):
 def hall_stage(k, t=None):
     """The stage's deck and its front with two strips of coloured light under the edge, the step up to it. Built where it stands."""
     s, st = plan.STAGE, plan.STEPS
-    u0, u1, d0, d1, h = plan.OUTER, s["u1"], s["d0"], plan.BACK, s["h"]
+    u0, u1, d0, d1, h = s["u0"], s["u1"], s["d0"], plan.BACK, s["h"]
     n = 5 if k.low else round((u1 - u0) / 0.6)
     for i in range(n):                                                     # platforms side by side
         a, b = u0 + (u1 - u0) * i / n, u0 + (u1 - u0) * (i + 1) / n
         for p, q in ((d0, plan.ARCH + 0.1), (plan.ARCH + 0.1, d1)):
             k.box(a + 0.0015, b - 0.0015, h - 0.03, h, p, q - 0.0015, "deck", r=0.002, grain="x", skip="-y")
-    k.box(u0, u1 - 0.01, 0, h - 0.03, d0 + 0.03, d0 + 0.05, "stage_black", r=0)
-    k.box(u1 - 0.03, u1 - 0.01, 0, h - 0.03, d0 + 0.05, d1, "stage_black", r=0)
+    k.box(u0, u1, 0, h - 0.03, d0 + 0.03, d0 + 0.05, "stage_black", r=0)
     k.box(u0, u1, h - 0.034, h + 0.002, d0 - 0.006, d0 + 0.004, "steel_dark", r=0.001)
     m = (u0 + u1) / 2
     for a, b, mat, c in ((u0 + 0.05, m - 0.02, "strip_cyan", (0.18, 0.62, 1.0)), (m + 0.02, u1 - 0.05, "strip_rose", (1.0, 0.2, 0.5))):
@@ -667,12 +731,12 @@ def hall_stage(k, t=None):
 
 def big_screen(k, t=None):
     """The big screen on its two feet (y 0 its foot): the page lays the picture on it. It lights the hall."""
-    w, h = plan.SCREEN["w"] / 2, plan.SCREEN["h"]
+    w, h, foot = plan.SCREEN["w"] / 2, plan.SCREEN["h"], plan.STAGE["h"] - plan.SCREEN["y"]
     k.box(-w, w, 0, h, -0.045, 0.02, "black_metal", r=0.006)
     k.box(-w + 0.03, w - 0.03, 0.03, h - 0.03, -0.048, -0.045, "screen", r=0, skip="+z")
     for s in (-1, 1):
-        k.box(s * (w - 0.35) - 0.025, s * (w - 0.35) + 0.025, -0.53, 0.3, -0.02, 0.05, "black_metal", r=0.004)
-        k.box(s * (w - 0.35) - 0.03, s * (w - 0.35) + 0.03, -0.53, -0.5, -0.36, 0.3, "black_metal", r=0.004)
+        k.box(s * (w - 0.35) - 0.025, s * (w - 0.35) + 0.025, foot, 0.3, -0.02, 0.05, "black_metal", r=0.004)
+        k.box(s * (w - 0.35) - 0.03, s * (w - 0.35) + 0.03, foot, foot + 0.03, -0.36, 0.3, "black_metal", r=0.004)
     k.lamp("panel", 0, h / 2, -0.08, way=(0, 0, -1), long=2 * w - 0.1, wide=h - 0.1, colour=(0.62, 0.8, 1.0), w=0.62)
 
 
@@ -692,8 +756,9 @@ def stage_curtains(k):
     for x0, x1, seed in ((a - 0.18, a + 0.72, 3), (b - 0.72, b + 0.1, 5)):
         curtain(k, x0, x1, h + 0.012, top + 0.08, z, "stage_red", 5 if k.low else 9, seed, 0.05)
     cloth(k, [(a - 0.1, plan.ARCH + 0.235), (b + 0.1, plan.ARCH + 0.235)], top - 0.36, top + 0.1, "stage_red", 26, 0.03, seed=8, rows=3 if k.low else 5, a_fold=4 if k.low else 6)
-    cloth(k, [(plan.OUTER + 0.06, plan.BACK - 0.1), (plan.STAGE["u1"] - 0.02, plan.BACK - 0.1)], h + 0.012, 3.3, "stage_night", 34, 0.035, seed=2, rows=3 if k.low else 6, a_fold=3 if k.low else 6)
-    rod(k, plan.OUTER + 0.02, plan.STAGE["u1"], 3.32, plan.BACK - 0.1, 0.016, "black_metal", ends="")
+    u0, u1, up = plan.STAGE["u0"], plan.STAGE["u1"], plan.TC - plan.FL
+    cloth(k, [(u0 + 0.06, plan.BACK - 0.1), (u1 - 0.06, plan.BACK - 0.1)], h + 0.012, up - 0.07, "stage_night", 38, 0.035, seed=2, rows=3 if k.low else 6, a_fold=3 if k.low else 6)
+    rod(k, u0 + 0.02, u1 - 0.02, up - 0.045, plan.BACK - 0.1, 0.016, "black_metal", ends="")
 
 
 # ---------------------------------------------------------------- the kitchen and the store
@@ -748,10 +813,10 @@ def hatch_counter(k, t=None):
     w = (plan.HATCH[1] - plan.HATCH[0]) / 2
     k.box(-w - 0.1, w + 0.1, 0.86, 0.9, -0.54, 0, "worktop", r=0.004)
     k.box(-w - 0.08, w + 0.08, 0, 0.86, -0.5, 0, "cupboard", r=0)
-    k.box(-w - 0.02, w + 0.02, 1.0, 1.052, -0.05, plan.INNER + 0.2, "oak", r=0.005)          # the hatch's own shelf, out over the hall
+    k.box(-w - 0.02, w + 0.02, 1.0, 1.052, -0.05, plan.MID + 0.2, "oak", r=0.005)          # the hatch's own shelf, out over the hall
     k.box(-w - 0.02, w + 0.02, 2.05, 2.24, -0.12, 0.0, "tube_grey", r=0.02)
     for i, x in enumerate((-0.3, 0.28)):
-        with k.at(x, 0.9 if i else 1.052, -0.28 if i else plan.INNER + 0.03, turn=6 - 12 * i):
+        with k.at(x, 0.9 if i else 1.052, -0.28 if i else plan.MID + 0.03, turn=6 - 12 * i):
             k.box(-0.19, 0.19, 0, 0.012, -0.13, 0.13, "plastic_black", r=0.004, color="#5a4a3a")
             for j in range(3 if k.low else 6):                             # croques, halved
                 a, b = -0.11 + 0.11 * (j % 3), -0.055 + 0.11 * (j // 3)
@@ -785,7 +850,7 @@ def store_shelf(k, t):
 
 # ---------------------------------------------------------------- doors
 def door_leaf(k, t):
-    """The hall's plain flush leaves (`style` "flush"), the one to the playground with a bar to push ("push"); the glazed ones are the
+    """The hall's plain flush leaves (`style` "flush"), the one to the court with a bar to push ("push"); the glazed ones are the
     café's on the corner. As there: from its hinge (x 0) to its latch (x `w`), about z 0."""
     if t["style"] not in ("flush", "push"):
         C.door_leaf(k, t)
@@ -858,9 +923,8 @@ def bunting(k, a, b, sag, n, seed=0):
             k.add(P, [out * s] * 3, [(0, 0), (2 * w, 0), (w, h)], [(0, 1, 2)], m)
 
 
-def beam(k, d, top):
-    """A beam of glued timber across the hall under its ceiling (`top`), a steel shoe at each end."""
-    u0, u1 = plan.OUTER, plan.W - plan.OUTER
+def beam(k, d, top, u0, u1):
+    """A beam of glued timber across the hall (`u0` to `u1`) under its ceiling (`top`), a steel shoe at each end."""
     k.box(u0, u1, top - 0.26, top, d - 0.07, d + 0.07, "timber", r=0.01, grain="x", skip="+y" if k.low else "")
     for s, u in ((1, u0), (-1, u1)):
         k.box(*sorted((u, u + s * 0.16)), top - 0.275, top - 0.02, d - 0.078, d + 0.078, "steel_dark", r=0)
@@ -868,7 +932,7 @@ def beam(k, d, top):
 
 DRAW = {
     **C.DRAW,
-    "folding_table": folding_table, "stack_chair": stack_chair, "place": place, "rack": rack, "cable_box": cable_box, "hall_bar": hall_bar, "back_counter": back_counter,
+    "folding_table": folding_table, "stack_chair": stack_chair, "place": place, "rack": rack, "cable_box": cable_box, "hall_bar": hall_bar, "back_counter": back_counter, "bar_shelves": bar_shelves, "drinks": drinks, "welcome": welcome,
     "hall_stool": hall_stool, "high_table": high_table, "chair_stack": chair_stack, "folded_tables": folded_tables, "notice_board": notice_board, "wall_clock": wall_clock,
     "first_aid": first_aid, "exit_sign": exit_sign, "coat_rail": coat_rail, "hall_stage": hall_stage, "big_screen": big_screen, "hall_speaker": hall_speaker, "range": range_,
     "kitchen_units": kitchen_units, "hatch_counter": hatch_counter, "store_shelf": store_shelf, "tube_lamp": tube_lamp, "door_leaf": door_leaf, "wc_door": wc_door, "ceiling_lamp": ceiling_lamp,

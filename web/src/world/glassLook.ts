@@ -664,14 +664,17 @@ export function roomGlass<T extends THREE.MeshStandardMaterial>(m: T): T {
   return m;
 }
 
+const NO_DUSK = { value: 0 };
+
 /**
  * Glass with a real inside behind it (see-through): it mirrors the street, and lets through what it does not reflect,
  * instead of thinning its reflection with its opacity as three.js's blending would.
  * `f0`: what one drawn face mirrors seen straight on. 0.08 is double glazing (about twice one surface's 4%); a single
  * sheet indoors, whose two faces are both drawn, takes 0.04 a face. `clear`: how strongly it mirrors the street now; with one
- * of its own, that goes for the light out of doors on its tint too.
+ * of its own, that goes for the light out of doors on its tint too. `dusk`: how much of what lies behind it is held back (0 to 1): a
+ * lit room's window with the night behind it (world/cafeRooms.ts).
  */
-export function clearGlass<T extends THREE.MeshStandardMaterial>(m: T, f0 = 0.08, clear = glass.clear): T {
+export function clearGlass<T extends THREE.MeshStandardMaterial>(m: T, f0 = 0.08, clear = glass.clear, dusk = NO_DUSK): T {
   if (patched.has(m)) return m;
   patched.add(m);
   probeUsers.add(m);
@@ -681,9 +684,9 @@ export function clearGlass<T extends THREE.MeshStandardMaterial>(m: T, f0 = 0.08
     before.call(m, shader, renderer);
     probeOn(shader);
     // Numbers, not text: one shader for every sort of this glass.
-    Object.assign(shader.uniforms, { glassClear: clear, glassF0: { value: f0 }, glassOwn: { value: clear === glass.clear ? 0 : 1 } });
+    Object.assign(shader.uniforms, { glassClear: clear, glassF0: { value: f0 }, glassOwn: { value: clear === glass.clear ? 0 : 1 }, glassDusk: dusk });
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float glassClear, glassF0, glassOwn;')
+      .replace('#include <common>', '#include <common>\nuniform float glassClear, glassF0, glassOwn, glassDusk;')
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularColor = vec3( glassF0 );\nmaterial.specularColorBlended = material.specularColor;')
       .replace(
         '#include <opaque_fragment>',
@@ -693,6 +696,7 @@ export function clearGlass<T extends THREE.MeshStandardMaterial>(m: T, f0 = 0.08
           float gcNV = saturate( dot( geometryNormal, geometryViewDir ) );
           float gcF = glassClear * ( glassF0 + ( 1.0 - glassF0 ) * pow( 1.0 - gcNV, 5.0 ) );
           float gcA = clamp( diffuseColor.a + ( 1.0 - diffuseColor.a ) * gcF + 0.25 * glassWater, 0.0, 1.0 );
+          gcA = 1.0 - ( 1.0 - gcA ) * ( 1.0 - glassDusk );
           gl_FragColor = vec4( ( totalDiffuse * diffuseColor.a * mix( 1.0, glassClear, glassOwn ) + totalSpecular * max( glassClear, 0.4 * glassWater ) + totalEmissiveRadiance ) / max( gcA, 0.01 ), gcA );
         }`,
       );

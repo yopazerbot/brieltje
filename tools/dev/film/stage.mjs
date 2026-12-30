@@ -436,7 +436,7 @@ me(S, B);
 const ROOMS = {
   cafe: { o: [551.91, -759.56], u: [-0.1686, 0.9857], d: [0.9857, 0.1686], floor: () => B.cornerCafe()?.cafe.floor },
   sparrenhof: { o: [655.86, 948.38], u: [-0.0773, 0.997], d: [0.997, 0.0773], floor: () => B.sparrenhof()?.cafe.floor },
-  hall: { o: [475.4, -796.68], u: [0.14238, -0.98981], d: [0.98981, 0.14238], floor: () => B.lanHall()?.cafe.floor },
+  hall: { o: [497.37, -803.02], u: [0.24301, -0.97002], d: [0.97002, 0.24301], floor: () => B.lanHall()?.cafe.floor },
   church: { o: [521.51, -744.15], u: [-0.81585, -0.57826], d: [-0.57826, 0.81585], floor: () => B.church()?.church.floor },
 };
 /** How a shot's places become the world's: its room's, `base: 'ground'` (heights over the ground at its first key), a number (over that height), or as they are. */

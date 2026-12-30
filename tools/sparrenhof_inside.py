@@ -45,7 +45,10 @@ CAFE = option("--cafe", "sparrenhof")
 own = importlib.import_module(f"{CAFE}_rooms")
 SEEN, Rooms, corners, world, world_way = own.SEEN, own.Rooms, own.corners, own.world, own.world_way
 THIN = getattr(own, "THIN", set())                           # cloth that lets part of the light by
-# What stands round it: a model, how far that lies off (x, y, z), and what of it to leave out (the start of a mesh's name).
+# Pieces (how their names begin) so flat on a wall or a ceiling that all they would throw is the dark line under them: they take no light
+# from it, as Low draws fewer of them and showed the lines of those it leaves out.
+FLAT = tuple(getattr(own, "FLAT", ()))
+# What stands round it: a model, how far that lies off (x, y, z), and what of it to leave out (the start of a mesh's name); `more`: more of them.
 AROUND = getattr(own, "AROUND", dict(file=f"web/public/models/{CAFE}.glb", shift=(0.0, 0.0, 0.0), drop=()))
 
 ROUND = "--seen" in argv
@@ -265,15 +268,16 @@ def shell(rooms, mats, looks=False):
     return mesh("shell", np.concatenate(P), np.concatenate(N), F, np.concatenate(C), mats, S, np.concatenate(UV), np.concatenate(L))
 
 
-def furniture(name, rooms, mats, want, looks=None):
-    """The pieces whose season is in `want`, as one mesh. What shines, and glass, keeps its corners but has no faces: they stop
-    no light. `looks` (for the pictures): "solid", "glow" or "glass", only that part, in `mats` by colour."""
+def furniture(name, rooms, mats, want, looks=None, less=()):
+    """The pieces whose season is in `want`, as one mesh, but for those whose name begins as one in `less`. What shines, and glass, keeps
+    its corners but has no faces: they stop no light. `looks` (for the pictures): "solid", "glow" or "glass", only that part, in `mats`
+    by colour."""
     col = colours(rooms.palette)
     kinds = [r["kind"] for r in rooms.palette.rows]
     glow, sheer = np.array([k in GLOWS for k in kinds]), np.array([r["mat"] in THIN for r in rooms.palette.rows])
     P, N, F, C, S, UV, n = [], [], [], [], [], [], 0
     for p, g, is_cut, pts, nor in corners(rooms, looks == "glass"):
-        if p["season"] not in want:
+        if p["season"] not in want or p["piece"].startswith(less):
             continue
         M = np.concatenate(g["M"]).astype(int)
         f = np.concatenate(g["F"])
@@ -329,21 +333,22 @@ def lamps(rooms):
 
 
 def outside():
-    """What stands round the rooms and keeps the daylight off: the building's own outside, open ground, the wood."""
-    before = set(scene.objects)
-    bpy.ops.import_scene.gltf(filepath=str(OUTSIDE))
+    """What stands round the rooms and keeps the daylight off: the building's own outside, open ground, the wood; `more`: other models."""
     grey = bpy.data.materials.new("outside")
     grey.use_nodes = True
     grey.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.45, 0.44, 0.42, 1)
-    for o in set(scene.objects) - before:
-        if o.type != "MESH":
-            continue
-        if o.name.startswith(AROUND["drop"]) or any(s.material and s.material.name.split(".")[0].endswith("_in") for s in o.material_slots):
-            bpy.data.objects.remove(o)
-            continue
-        o.matrix_world = Matrix.Translation(V(AROUND["shift"])) @ o.matrix_world
-        for s in o.material_slots:
-            s.material = grey
+    for i, m in enumerate((AROUND, *AROUND.get("more", ()))):
+        before = set(scene.objects)
+        bpy.ops.import_scene.gltf(filepath=str(ROOT / m["file"] if i else OUTSIDE))
+        for o in set(scene.objects) - before:
+            if o.type != "MESH":
+                continue
+            if o.name.startswith(m.get("drop") or ("-",)) or any(s.material and s.material.name.split(".")[0].endswith("_in") for s in o.material_slots):
+                bpy.data.objects.remove(o)
+                continue
+            o.matrix_world = Matrix.Translation(V(m["shift"])) @ o.matrix_world
+            for s in o.material_slots:
+                s.material = grey
     ground = bpy.data.materials.new("ground")
     ground.use_nodes = True
     ground.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.2, 0.19, 0.15, 1)
@@ -473,6 +478,7 @@ sets = {
     "full": furniture("full", full, paint, (None,)), "full_xmas": furniture("full_xmas", full, paint, ("christmas",)), "full_plain": furniture("full_plain", full, paint, ("!christmas",)),
     "light": furniture("light", light, paint, (None,)), "light_xmas": furniture("light_xmas", light, paint, ("christmas",)), "light_plain": furniture("light_plain", light, paint, ("!christmas",)),
 }
+stand_in = furniture("stand_in", full, paint, (None,), less=FLAT) if FLAT else None     # in the place of "full" while the shell is lit
 # What stands in the rooms while each is lit: the light version of the pieces only for its own.
 WITH = {"shell": ("full", "full_xmas"), "full": ("full_xmas",), "full_xmas": ("full",), "full_plain": ("full",), "light": ("light_xmas",), "light_xmas": ("light",), "light_plain": ("light",)}
 scene.render.bake.margin = 3
@@ -535,7 +541,9 @@ for what in ("lamps", "flames", "sky", "sun"):
     for name, ob in sets.items():
         t = time.time()
         for k, o in sets.items():
-            o.hide_render = not (k == name or k in WITH[name] or k == "shell")
+            o.hide_render = not (k == name or k in WITH[name] or k == "shell") or bool(stand_in and name == "shell" and k == "full")
+        if stand_in:
+            stand_in.hide_render = name != "shell"
         bpy.ops.object.select_all(action="DESELECT")
         ob.select_set(True)
         bpy.context.view_layer.objects.active = ob

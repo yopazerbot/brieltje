@@ -1,6 +1,6 @@
-// The hall beside the school to walk about in, with its LAN party (Yoshi, 26 Dec 2026): its rooms, doors and panes
-// (tools/lan_hall_plan.py, written by tools/lan_hall.py into lan_hall.json), its place among the village's blocks, open and shut,
-// the places at its tables, and the game night's one date.
+// The hall behind the school to walk about in, with its LAN party (Yoshi, 26 Dec 2026): its rooms, doors and panes
+// (tools/lan_hall_plan.py, written by tools/lan_hall.py into lan_hall.json), where it stands (Yoshi, 30 Dec 2026: "Veerleheem is where
+// it is marked in red"), its place among the village's blocks, open and shut, the places at its tables, and the game night's one date.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -12,6 +12,7 @@ import { makeTerrain } from './terrain.mjs';
 import { loadBounds } from './bounds.mjs';
 import { ARENAS, arenaEdge, villageGround } from './arenas.mjs';
 import { makeChurch } from './church.mjs';
+import { NO_SHOOT, noShoot } from './zones.mjs';
 import { homeAt, homeOfDoor, PANE_LIMIT } from './homes.mjs';
 import { GAME_NIGHT } from './gameNight.mjs';
 import { makeNav } from './zombies.mjs';
@@ -57,6 +58,43 @@ const before = (d, m) => {
   return [(p.a[0] + p.b[0]) / 2 - ((p.b[1] - p.a[1]) / len) * p.outside * m, (p.a[1] + p.b[1]) / 2 + ((p.b[0] - p.a[0]) / len) * p.outside * m];
 };
 const outer = hall.doors.filter((d) => hall.outer.includes(d.id));
+/** Out on the street before the lane that leads to the hall, and in the lane, between the school's long block and the chip shop. */
+const STREET = [483.8, -783.3], LANE = [486.2, -800.2];
+
+test('it is the long building across the court from the school, not the school itself; one comes to its front door from the lane', () => {
+  // The school's long block, whose end with the name on it is where the lane begins (tools/school_block.py): solid, and none of the hall's.
+  const inSchool = [[480.5, -809], [482, -820], [484, -836]];
+  for (const [x, z] of inSchool) {
+    assert.ok(!hall.contains(x, z), 'the hall is not in the school');
+    assert.ok(hallPrisms(village.prisms, hall).some((p) => p.m.startsWith('nb_') && p.y0 < F + 1 && p.y1 > F + 1 && inRings(x, z, p.p)), 'the school is a closed block');
+  }
+  for (const [x, z] of [[502, -808], [509, -813], [512, -824], [514, -834]]) assert.ok(hall.contains(x, z), `${x}, ${z}`);
+  const free = (x, z) => !hallPrisms(village.prisms, hall).some((p) => p.y0 < F + 1.6 && p.y1 > F + 0.4 && inRings(x, z, p.p));
+  /** Whether a strip `wide` m wide is free all along `way`. */
+  const open = (way, wide) => {
+    for (let k = 1; k < way.length; k++) {
+      const [[ax, az], [bx, bz]] = [way[k - 1], way[k]];
+      const len = Math.hypot(bx - ax, bz - az);
+      for (const side of [-0.5, -0.25, 0, 0.25, 0.5]) {
+        for (let t = 0; t <= 1; t += 0.02) {
+          const x = ax + (bx - ax) * t - ((bz - az) / len) * side * wide, z = az + (bz - az) * t + ((bx - ax) / len) * side * wide;
+          assert.ok(free(x, z), `the way in is shut at ${x.toFixed(1)}, ${z.toFixed(1)}`);
+        }
+      }
+    }
+  };
+  // Off the street it is wide open, past the school's garden with its bicycle shelters (Yoshi, 30 Dec 2026: "The bike parking should
+  // not block the entry"); on to the door it takes a body.
+  open([STREET, LANE], 2.6);
+  open([LANE, [487.2, -801.5], before(outer[0], 1.2)], 0);
+});
+
+test('nobody shoots in it nor on its court, as on the school grounds beside it', () => {
+  assert.equal(NO_SHOOT[0].id, 'school'); // the bases of the games of two teams are laid out by the first (server/assault.mjs)
+  for (const ring of hall.outlines) for (const [x, z] of ring) assert.ok(noShoot(x, z), `${x}, ${z}`);
+  for (const s of hall.spots) assert.equal(noShoot(s.x, s.z)?.id, 'hall', s.name);
+  for (const d of outer) for (const m of [0.5, 2, 4]) assert.ok(noShoot(...before(d, m)), `${d.id}, ${m} m out`);
+});
 
 test("every door id and pane number is its own; its panes lie over the server's limit, so none of them ever breaks", () => {
   assert.equal(hall.doorIds.size, hall.doors.length);
@@ -72,7 +110,7 @@ test("every door id and pane number is its own; its panes lie over the server's 
   assert.throws(() => makeLanHall(bad, 0), /not one of its own/);
 });
 
-test("the village's blocks with the hall open: its own in place of the open data's block of the building; nothing else gone", () => {
+test("the village's blocks with the hall open: its own in place of the open data's two blocks of the building; nothing else gone", () => {
   const gone = village.prisms.filter((p) => hallReplaces(p, hall));
   assert.ok(gone.length >= 1 && gone.length <= 2, JSON.stringify(gone.map((p) => [p.m, p.y0, p.y1])));
   const now = hallPrisms(village.prisms, hall);
@@ -139,15 +177,14 @@ test('nobody looks past its plain walls, nor over its openings: closed from the 
   const free = (x, z, y0) => assert.ok(!walls.some((w) => w.y1 > y0 + 0.01 && inRings(x, z, w.p)), `${x.toFixed(2)}, ${z.toFixed(2)}`);
   for (const w of hall.prisms.filter((p) => p.m === 'glass')) free(...[0, 1].map((k) => w.p[0].reduce((s, q) => s + q[k], 0) / w.p[0].length), w.y0);
   for (const door of hall.doors) for (const { a, b } of door.panels) for (const t of [0.1, 0.5, 0.9]) free(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, door.y0);
-  // All round, 15 cm in from each side.
-  const [cx, cz] = [0, 1].map((k) => ring.reduce((s, q) => s + q[k], 0) / ring.length);
+  // All round, 15 cm in from each side (it has an inner corner: which side is in is asked of a point beside it).
   ring.forEach(([bx, bz], i) => {
     const [ax, az] = ring.at(i - 1), l = Math.hypot(bx - ax, bz - az);
     let n = [-(bz - az) / l, (bx - ax) / l];
-    if (n[0] * (cx - ax) + n[1] * (cz - az) < 0) n = n.map((v) => -v);
+    if (!inRings((ax + bx) / 2 + n[0] * 0.1, (az + bz) / 2 + n[1] * 0.1, [ring])) n = n.map((v) => -v);
     for (let s = 0.2; s < l - 0.2; s += 0.2) closed(ax + ((bx - ax) * s) / l + n[0] * 0.15, az + ((bz - az) * s) / l + n[1] * 0.15, heads[i] + 0.01, top);
   });
-  assert.deepEqual(heads.map((h) => Math.round((h - F) * 100) / 100).sort(), [0, 2.47, 2.57, 2.72]);
+  assert.deepEqual(heads.map((h) => Math.round((h - F) * 100) / 100).sort(), [0, 0, 0, 0, 0, 2.43, 2.43, 2.73]);
 });
 
 test('one walks from its front door to every room, to every free chair and round every row', (t) => {
@@ -173,8 +210,7 @@ test('one walks from its front door to every room, to every free chair and round
   };
   t.diagnostic(`${been.size} of its floor's squares reached`);
   assert.ok(been.size > 1500, `${been.size}`);
-  // The one room nobody comes in is the toilet, behind its shut door beside the front door.
-  assert.deepEqual(hall.spots.filter((s) => !reached(s.x, s.z, 0.5)).map((s) => s.name), ['Hall entrance']);
+  assert.deepEqual(hall.spots.filter((s) => !reached(s.x, s.z, 0.5)).map((s) => s.name), []);
   for (const p of places.places) assert.ok(reached(...world(p.seat), 0.75), `the chair at ${world(p.seat).map((v) => v.toFixed(2))}`);
 });
 

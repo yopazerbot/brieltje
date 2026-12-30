@@ -52,6 +52,8 @@ export interface CafeSpec {
   people: number;
   /** How much brighter its lamps look through the windows from a dark street than from within (1: the same) */
   glow?: number;
+  /** How much of the night its windows and outer doors hold back from who stands in its lit rooms (0 to 1; left out: nothing) */
+  dusk?: number;
   /** Where its sounds come from, along the front, over the floor and into the building (m): a clock, a stove, tables with glasses, a billiard; and in which rooms the voices are */
   sounds: { clock?: Spot; stove?: Spot; tables: Spot[]; balls?: Spot; talk: string[] };
   /** What its things and walls are of that no other café has */
@@ -262,6 +264,7 @@ export class CafeRooms {
   /** Its rooms in sight, by their numbers, the nearest first */
   private seen: number[] = [];
   private glow = 1;
+  private readonly dusk = { value: 0 };
   private readonly at = new THREE.Vector3();
   private readonly sunWay = new THREE.Vector3();
   private readonly sounds = new CafeSounds();
@@ -324,7 +327,7 @@ export class CafeRooms {
     const blocks = this.blocks.filter((p) => Number.isInteger(p.glass));
     const clear = (g: THREE.BufferGeometry) => g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 4).map((_, i) => (i % 4 === 3 ? 0.03 : 1)), 4));
     const pane = blocks.map((p) => clear(prismGeometry({ m: 'glass', y0: p.y0, y1: p.y1, p: p.p })));
-    const material = clearGlass(surfaceMaterial('glass', renderer).clone() as THREE.MeshPhysicalMaterial);
+    const material = clearGlass(surfaceMaterial('glass', renderer).clone() as THREE.MeshPhysicalMaterial, undefined, undefined, this.dusk);
     Object.assign(material, { vertexColors: true, opacity: 1, forceSinglePass: true });
     const all = new THREE.Mesh(new THREE.BufferGeometry(), material);
     all.renderOrder = 1;
@@ -353,9 +356,12 @@ export class CafeRooms {
     // The doors: the game's own leaves, unseen but for their glass, with the drawn ones in them.
     const specs = this.cafe.doors as unknown as DoorSpec[];
     const from = this.doorGroup.children.length;
-    const leaf = clearGlass(surfaceMaterial('glass', renderer).clone() as THREE.MeshPhysicalMaterial); // as the windows', without their colour per corner
-    Object.assign(leaf, { opacity: 0.03, forceSinglePass: true });
-    glass.add(doors.add(specs, this.doorGroup, (m) => (m.transparent ? leaf : hitBoxMaterial)), (i, gone) => doors.setBroken(i, gone));
+    const leaf = (dusk?: { value: number }) => Object.assign(clearGlass(surfaceMaterial('glass', renderer).clone() as THREE.MeshPhysicalMaterial, undefined, undefined, dusk), { opacity: 0.03, forceSinglePass: true }); // as the windows', without their colour per corner
+    const within = leaf(), street = this.spec.dusk ? leaf(this.dusk) : within;
+    for (const d of specs) {
+      const pane = d.panels.some((p) => p.outside) ? street : within;
+      glass.add(doors.add([d], this.doorGroup, (m) => (m.transparent ? pane : hitBoxMaterial)), (i, gone) => doors.setBroken(i, gone));
+    }
     addDoorways(this.cafe.doors);
     let k = from;
     for (const d of specs) d.panels.forEach((_, i) => this.panels.set(`${d.id}/${i}`, this.doorGroup.children[k++]));
@@ -653,6 +659,7 @@ export class CafeRooms {
       if (l.outer) for (const m of [l.mesh, l.light]) if (m) m.material = d.look.material(this.inside && !l.still ? 'things' : 'outdoors');
     }
     this.glow += ((this.inside ? 1 : 1 + ((this.spec.glow ?? 1) - 1) * night) - this.glow) * (1 - Math.exp(-dt * EYE));
+    this.dusk.value += ((this.inside ? (this.spec.dusk ?? 0) * night * powerLeft.value : 0) - this.dusk.value) * (1 - Math.exp(-dt * EYE));
     d.look.day(night, share, sunny, this.glow);
     d.look.tick(now);
   }
