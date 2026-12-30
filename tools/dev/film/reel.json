@@ -124,7 +124,7 @@
       ] },
     { "name": "watch", "seconds": 4.1, "day": "2027-01-01T19:00", "mood": "night", "room": "hall", "expose": 1.15,
       "js": "await stage.drinks(3); await stage.screens({ count: false });",
-      "cast": [["woman", 16.6, 8.93, [34, 8.4], "Cheer", 0.6], ["man", 16.65, 10.21, [34, 8.4], "Talk", 1.4]],
+      "cast": [["woman", 16.6, 8.93, [34, 8.4], "Cheer", 0.6], ["man", 16.65, 10.21, [34, 8.4], "Talk", 3.08]],
       "keys": [
         { "at": [13.8, 1.27, 9.8], "look": [23.6, 2.4, 9.01], "lens": 29 },
         { "at": [14.2, 1.27, 9.77], "look": [23.6, 2.4, 9.01], "lens": 29 }
