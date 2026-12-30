@@ -15,6 +15,7 @@
 //
 //   name, seconds
 //   keys, ease, soft, sway    the camera's way (path.mjs): [{ at: [x, y, z], look: [x, y, z], lens: 28 }, …]
+//   ride     [x, y, z]: the keys' places are from there, and from you once the shot's js calls stage.rides() (me.mjs)
 //   room     church, cafe or sparrenhof: all places are then [along, up from the floor, across] in it (stage.mjs ROOMS)
 //   base     'ground': heights are over the ground at the first key; a number: over that height
 //   day      the date (and time) in the page, '2027-02-20T19:30': the sun's height, the leaves, what hangs in the streets.
@@ -24,6 +25,7 @@
 //   evening  instead of a mood: how far the evening is, 0 the golden hour, 1 the blue hour with the lamps on, 2 the night;
 //            [[0, 0.4], [3, 2]]: night falls during the shot
 //   play     explore (no gun), paintball or action: which way of playing the page has (opens the game again)
+//   look     how you look yourself, where you are in the picture (me.mjs): 'b1s1o1c5h2' (opens the game again)
 //   spawn    where the page starts ('church'); near the shot, it has less to fetch
 //   expose   longer or shorter than the game's own exposure: 1.2, or [[0, 1], [3, 1.4]] over the shot
 //   rate     the game's time against the film's: 0.5 is slow motion, 8 a time lapse, [[0, 1], [2, 0.25]] slows down
@@ -31,8 +33,9 @@
 //            what is looked at). It takes many moments: `moments` 32 and more
 //   cast     people put there: [kind, x, z, facing ([x, z] or a yaw), clip, seconds into it, { palette slot: colour }, height]
 //   clock    the villagers' clock (s): the same number brings the same people to the same places
-//   empty    none of the villagers. keep: what else of the game's marks shows (portals, pickups, …)
-//   js       done before the shot, with `stage` (stage.mjs and props.mjs: stage.people, stage.heli, stage.on, …) and `briel`
+//   empty    none of the villagers. traffic: false: no moving cars in the streets. keep: what else of the game's marks shows
+//            (portals, pickups, …). names: false: the cafés' boards without their names
+//   js       done before the shot, with `stage` (stage.mjs, props.mjs and me.mjs: stage.people, stage.heli, stage.me, …) and `briel`
 //   before   the same, before the weather is set. cues: [{ t: 1.5, js: '…' }] during it
 //   part     only from here to there of it, [2.5, 5.7] (s): the same way filmed in four seasons, each its quarter
 //   seed     the page's chance starts from here (7): the same shot is the same each time
@@ -156,7 +159,7 @@ async function open(shot) {
   await b.send('Page.setBypassCSP', { enabled: true });
   const page = finished.size ? full : how;
   await b.send('Emulation.setDeviceMetricsOverride', { width: page.W, height: page.H, deviceScaleFactor: 1, mobile: false });
-  const keep = { graphics: o.quality, auto: 'off', spawn: shot.spawn ?? 'church', steps: 'done', lang: 'nl', playMode: shot.play ?? 'explore', feedback: 'later' };
+  const keep = { graphics: o.quality, auto: 'off', spawn: shot.spawn ?? 'church', steps: 'done', lang: 'nl', playMode: shot.play ?? 'explore', feedback: 'later', ...(shot.look ? { look: shot.look } : {}) };
   await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.filmClock = (${ownClock.toString()})(window, ${JSON.stringify({ day: shot.day ?? null })}); for (const [k, v] of Object.entries(${JSON.stringify(keep)})) try { localStorage.setItem('briel.' + k, v); } catch {}` });
   if (opening) await opening(b, url, shot);
   else await startGame(b, url, { village: true, noAsk: true });
@@ -174,7 +177,7 @@ const used = (s) => {
   const u = list.unit ?? 1, end = Math.max(0, ...list.cuts.map((c, i) => (c.shot === s.name ? (c.from ?? 0) + (c.for + (list.cuts[i + 1]?.over ?? 0)) * u : 0)));
   return [0, end ? Math.min(s.seconds, end + 2 / how.fps) : s.seconds];
 };
-const keyOf = (s) => [s.day ?? '', s.play ?? '', s.spawn ?? ''].join('|');
+const keyOf = (s) => [s.day ?? '', s.play ?? '', s.spawn ?? '', s.look ?? ''].join('|');
 const keys = shots.map(keyOf), queue = [...shots].sort((a, c) => keys.indexOf(keyOf(a)) - keys.indexOf(keyOf(c))); // what needs the same page, together
 /** One shot filmed, or looked over. */
 async function take(shot) {
@@ -190,7 +193,7 @@ async function take(shot) {
   const only = o.at && own === how ? o.at.split(',').map((k) => from + Number(k) * (until - from - 1 / how.fps)) : null;
   const f = join(out, only ? `${shot.name}-%02d.jpg` : `${shot.name}.going.mp4`), there = join(out, `${shot.name}.mp4`);
   const e = only ? pictures(f, own) : master(f, own);
-  const walls = await b.evaluate(`film.clear(${JSON.stringify(shot)})`, false);
+  const walls = shot.ride ? [] : await b.evaluate(`film.clear(${JSON.stringify(shot)})`, false); // one that rides along has its places from who it follows
   if (walls.length) say(`${shot.name}: TROUBLE: ${walls.map(([t, what]) => `${t} s ${what}`).join(', ').slice(0, 400)}`);
   taking = e.stdin;
   await b.evaluate(`void film.roll(${JSON.stringify({ ...shot, part: [from, until] })}, ${JSON.stringify({ ...own, only, to: `${mine}/film/picture?of=${encodeURIComponent(shot.name)}` })}); 1`, false);

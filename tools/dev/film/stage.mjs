@@ -1,6 +1,7 @@
 // The part of tools/dev/film/film.mjs that runs in the game's page (the dev or test build, for window.briel): it holds the
 // camera on a shot's way (path.mjs), sets the weather, the people and what happens, moves the page's own clock (clock.mjs)
 // and builds every picture of the film up from the game drawn several times. film.mjs loads it from its own server.
+import { me } from './me.mjs';
 import { aim, cameraWay, fovOf, moments, onLens, strewn, track } from './path.mjs';
 import { props } from './props.mjs';
 
@@ -201,13 +202,15 @@ const film = {
 const S = {
   /** Where the camera stands, { x, y, z, yaw, pitch, roll, lens, focus }; null: the game's own. */
   pose: null,
+  /** You go your own way in this shot (me.mjs): the camera no longer takes you along. carried: where its places are from. eyes: { lens, tip, side }, it is your own eyes. */
+  free: false, carried: null, eyes: null,
   /** Of this picture: which moment of how many (for the places within a pixel and on the lens). */
   k: 0, of: 1,
   /** The lens's opening (its f-number; 0: everything sharp) */
   stop: 0,
   /** Nothing is drawn (time only passes); what is drawn goes into the picture */
   blind: false, adding: false,
-  keep: [], empty: false, exposure: 1, each: [], late: [], undo: [], t: 0, shot: null, state: { shot: '', done: 0, of: 0 }, errors: [],
+  keep: [], empty: false, still: false, exposure: 1, each: [], late: [], undo: [], t: 0, shot: null, state: { shot: '', done: 0, of: 0 }, errors: [],
 };
 window.film = S;
 addEventListener('error', (e) => S.errors.push(String(e.message)));
@@ -231,12 +234,19 @@ Object.defineProperty(B.weapon, 'hiddenFlag', { get: () => true, set() {} }); //
 
 /** The game's camera put where the shot has it, its picture shifted by the moment's place within a pixel and on the lens. */
 function hold() {
-  const p = S.pose;
+  const p = S.eyes ?? S.pose;
   if (!p) return;
   const w = film.w, h = film.h, fov = fovOf(p.lens, film.W, film.H);
-  eye.up.set(0, 1, 0);
-  eye.position.set(p.x, p.y, p.z);
-  eye.rotation.set(p.pitch, p.yaw, p.roll, 'YXZ');
+  if (S.eyes) {
+    // Where the game has your eyes in this step; a picture that is higher than a screen looks a little further down (`tip`) or aside.
+    if (S.fresh) eye.rotateX(p.tip ?? 0), eye.rotateY(p.side ?? 0);
+    S.fresh = false;
+  } else {
+    const [x, y, z] = S.carried?.() ?? [0, 0, 0];
+    eye.up.set(0, 1, 0);
+    eye.position.set(p.x + x, p.y + y, p.z + z);
+    eye.rotation.set(p.pitch, p.yaw, p.roll, 'YXZ');
+  }
   eye.fov = fov;
   eye.aspect = w / h;
   eye.updateProjectionMatrix();
@@ -246,7 +256,7 @@ function hold() {
     m[8] -= (2 * x) / w;
     m[9] -= (2 * y) / h;
   }
-  if (S.stop) {
+  if (S.stop && !S.eyes) {
     // A thin lens: the camera looks from another place of its opening each time, turned so that what is in focus stays put.
     const wide = (p.lens / S.stop / 2000) * 1.0, [x, y] = onLens(S.k, S.of);
     eye.updateMatrix();
@@ -274,6 +284,9 @@ composer.render = (dt) => {
   if (S.blind) return;
   for (const k of MARKS) if (B[k]?.group) B[k].group.visible = S.keep.includes(k);
   if (S.empty) for (const g of [B.villagers.group, ...clowns]) g.visible = false;
+  if (S.still) for (const c of B.roadLife.traffic.movers) c.group.visible = false;
+  // The game draws who is between its own camera and you as a thin screen (net/seeThrough.ts). This camera stands elsewhere: whole.
+  if (!S.eyes) for (const a of B.avatars.avatars.values()) a.body.see?.(1);
   hold();
   for (const f of S.late) f(S.t);
   if (renderer.toneMappingExposure !== setExposure) ownExposure = renderer.toneMappingExposure;
@@ -285,8 +298,9 @@ composer.render = (dt) => {
 /** Yourself where the camera is, unseen and in the air: what the game draws near you and in which room goes by you. */
 function stand(p) {
   const you = B.player;
-  if (S.shot?.me) return S.shot.me.put?.();
-  you.place(p.x, p.z, p.y - EYE, p.yaw, p.pitch);
+  if (S.free) return;
+  const [x, y, z] = S.carried?.() ?? [0, 0, 0];
+  you.place(p.x + x, p.z + z, p.y + y - EYE, p.yaw, p.pitch);
   you.flying = true;
 }
 
@@ -301,6 +315,7 @@ function step(t, dt) {
   }
   for (const f of S.each) f(t, dt);
   for (const e of S.cast) if (!e.stands) e.time += dt;
+  S.fresh = true; // the game puts its camera again
   clock.to(clock.now() + dt * 1000);
 }
 
@@ -412,6 +427,7 @@ S.mood = async (mood, over = 17) => {
 /** The weather changes from here on, in the picture. */
 S.turn = (mood) => pickMood(mood);
 props(S, B);
+me(S, B);
 
 /**
  * The buildings one goes into, each with ways of its own: a corner, the way along it and the way across, and its floor. In a
@@ -458,10 +474,12 @@ async function dress(asked, how) {
   clock.hold();
   clock.seed(shot.seed ?? 7);
   setSize(how.W, how.H, how.scale, how.samples);
-  Object.assign(S, { shot, t: 0, way: cameraWay(shot), keep: shot.keep ?? [], empty: !!shot.empty, exposure: shot.expose ?? 1, stop: how.draft ? 0 : shot.stop ?? 0, k: 0, of: 1, errors: [] });
+  Object.assign(S, { shot, t: 0, way: cameraWay(shot), keep: shot.keep ?? [], empty: !!shot.empty, still: shot.traffic === false, exposure: shot.expose ?? 1, stop: how.draft ? 0 : shot.stop ?? 0, k: 0, of: 1, errors: [] });
   if (B.footCam.third) B.footCam.press(false);
+  if (shot.ride) S.carried = () => shot.ride; // until the shot's js says who takes the camera along (me.mjs rides)
   S.fired = new Set();
   S.evening = shot.evening ?? null;
+  if (shot.names === false) S.nameless();
   if (shot.before) await run(shot.before);
   const mood = shot.evening === undefined ? shot.mood ?? 'sunny' : 'auto', rain = /rain/.test(mood);
   await S.mood(mood);
@@ -508,7 +526,7 @@ async function strike() {
   for (const f of S.undo.reverse()) await f();
   S.undo = [];
   for (const e of S.cast) B.villagers.freeRow(e.pal);
-  Object.assign(S, { cast: [], each: [], late: [], way: null, shot: null, pose: null });
+  Object.assign(S, { cast: [], each: [], late: [], way: null, shot: null, pose: null, free: false, carried: null, eyes: null });
 }
 
 /** What happens at a moment of the shot: cues: [{ t: 1.2, js: '…' }]. */

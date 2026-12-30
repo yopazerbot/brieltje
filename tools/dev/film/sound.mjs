@@ -263,6 +263,47 @@ export function applause(dur, g = 1, rnd = chance(89)) {
 }
 /** A step on wood. */
 export const step = (g = 1, n = 45, rnd = chance(43)) => { const a = ring(hz(n) * 2, 4), b = ring(hz(n) * 5.1, 5), l = low(); return make(0.16, (t) => { const x = rnd() * Math.exp(-t / 0.006); return (a(x) * 5 + b(x) * 2.6 + l(x, 0.08) * 1.2) * 1.5 * g * Math.min(1, (0.16 - t) * 40); }); };
+/** A parachute opening: a crack of cloth, a thump in the harness, and the cloth shaking out. */
+export const canopy = (g = 1, dur = 1.1, rnd = chance(97)) => [0, 1].map((side) => {
+  const a = low(), h = low(), l = low(), r = ring(side ? 420 : 370, 1.1);
+  return make(dur, (t) => {
+    const x = rnd(), y = a(x, cut(2600)), shakes = 0.5 + 0.5 * Math.sin(TAU * (26 * t - 9 * t * t) + side), cloth = (y - h(y, cut(260))) * (Math.exp(-t / 0.03) * 1.5 + shakes ** 2 * Math.exp(-t / 0.3) * 0.75);
+    return (cloth + r(x) * Math.exp(-t / 0.09) * 1.3 + Math.sin(TAU * (52 * t + 1.6 * (1 - Math.exp(-22 * t)))) * Math.exp(-t / 0.16) * 0.8 + l(x, 0.03) * Math.exp(-t / 0.2)) * 0.8 * g * Math.min(1, (dur - t) * 8);
+  });
+});
+/** A shoe on wet stone: its heel, and the water under it. */
+export const shoe = (g = 1, wet = 0.6, rnd = chance(103)) => { const a = ring(165, 1.8), b = ring(980, 1.6), l = low(), h = low(); return make(0.2, (t) => { const x = rnd(), y = l(x, 0.7); return (a(x * Math.exp(-t / 0.007)) * 7 + b(x * Math.exp(-t / 0.003)) * 2.2 + (y - h(y, cut(1800))) * (Math.exp(-((t - 0.022) ** 2) / 0.0002) * 0.32 + Math.exp(-t / 0.035) * 0.12) * wet) * g * Math.min(1, (0.2 - t) * 30); }); };
+/** And one that slides over it, as somebody brakes. */
+export const skid = (dur = 0.35, g = 1, rnd = chance(107)) => { const a = ring(720, 0.9), b = ring(2300, 1), n = low(); return make(dur, (t) => { const x = rnd(), k = t / dur, grains = 0.55 + 14 * n(rnd(), 0.004); return (a(x) * 1.5 + b(x) * 0.7) * Math.max(0.1, grains) * Math.sin(Math.PI * k ** 0.45) * (1 - 0.5 * k) * 0.55 * g; }); };
+/** One stroke of a wiper over a wet windscreen, and the click where it turns. */
+export const wiper = (g = 1, rnd = chance(109)) => { const a = ring(520, 1.2), b = ring(1300, 1.4), c = ring(240, 3); return make(0.62, (t) => { const x = rnd(), k = Math.min(1, t / 0.52), rubs = Math.sin(Math.PI * k) ** 1.5 * (0.8 + 0.2 * Math.sin(TAU * 31 * t)); return ((a(x) * 0.8 + b(x) * 0.4) * rubs * 0.5 + c(x * (t > 0.52 ? Math.exp(-(t - 0.52) / 0.006) : 0)) * 3) * g; }); };
+/** A car as you hear it from its seat: the engine far off through the dashboard, the tyres on a wet road. `from`, `to`: how fast it turns (0 to 1). */
+export function cabin(dur, from = 0.3, to = 0.55, g = 1, rnd = chance(113)) {
+  return [0, 1].map(() => {
+    const a = low(), b = low(), h = low(), r = low(), r2 = low();
+    let p = 0;
+    return make(dur, (t) => {
+      const rev = from + (to - from) * (t / dur);
+      p = (p + (27 + 46 * rev) / SR) % 1;
+      const x = rnd(), hums = Math.sin(TAU * p) * 0.5 + Math.sin(TAU * 2 * p + 0.6) * 0.42 + Math.sin(TAU * 4 * p + 1.1) * 0.16, tyres = b(a(x, cut(950)), cut(700)), y = r2(r(x, 0.35), 0.35);
+      return ((tyres - h(tyres, cut(110))) * 0.5 + (y - tyres) * 0.05 + hums * 0.09) * g * Math.min(1, t * 8, (dur - t) * 8);
+    });
+  });
+}
+/** A hoof in the sand. */
+export const hoof = (g = 1, rnd = chance(127)) => { const a = ring(88, 1.6), l = low(), l2 = low(); return make(0.22, (t) => { const x = rnd(); return (a(x * Math.exp(-t / 0.012)) * 10 + l2(l(x, 0.2), 0.2) * Math.exp(-t / 0.045) * 1.5 + Math.sin(TAU * (64 * t + 0.9 * (1 - Math.exp(-50 * t)))) * Math.exp(-t / 0.05) * 0.8) * g * Math.min(1, (0.22 - t) * 30); }); };
+/** A bicycle's freewheel running, `from` and `to` clicks a second. */
+export function freewheel(dur, from = 26, to = 44, g = 1, rnd = chance(131)) {
+  const a = ring(3100, 9), b = ring(5200, 7);
+  let p = 0, e = 0;
+  return make(dur, (t) => {
+    p += (from + (to - from) * (t / dur)) / SR;
+    if (p >= 1) (p -= 1), (e = 0.7 + 0.3 * Math.abs(rnd()));
+    e *= Math.exp(-1 / (0.0011 * SR));
+    const x = rnd() * e;
+    return (a(x) * 9 + b(x) * 5) * 0.22 * g * Math.min(1, t * 20, (dur - t) * 20);
+  });
+}
 /** A dart in its board. */
 export const dart = (g = 1, rnd = chance(47)) => { const a = ring(310, 3), b = ring(1250, 5); return make(0.2, (t) => { const x = rnd() * Math.exp(-t / 0.004); return (a(x) * 6 + b(x) * 2 + Math.sin(TAU * 820 * t) * Math.exp(-t / 0.03) * 0.05) * g * 1.5; }); };
 /** One billiard ball against another. */

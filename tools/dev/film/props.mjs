@@ -15,16 +15,20 @@ export function props(S, B) {
   /**
    * A way for something else than the camera: `keys` are places ([x, z] on the ground, [x, y, z] in the air) or { at, t, yaw }.
    * Gives at(t) → { x, y (NaN: on the ground), z, vx, vz, ax, az }: from `from` to `to` (s of the shot; before the start by default),
-   * at one pace unless the keys have their seconds.
+   * at one pace unless the keys have their seconds. `over`: the seconds before and after a moment that its pace is taken from
+   * (more: what leans by it leans calmly).
    */
-  S.route = (keys, { from = 0, to = S.shot.seconds, soft = 0.35, ease = [0, 0] } = {}) => {
+  S.route = (keys, { from = 0, to = S.shot.seconds, soft = 0.35, ease = [0, 0], over = 0.04 } = {}) => {
     const list = keys.map((k) => (Array.isArray(k) ? { at: k } : k)).map((k) => ({ ...k, at: here(k.at) }));
     const flat = Number.isNaN(list[0].at[1]);
     const way = cameraWay({ keys: list.map((k) => ({ at: [k.at[0], flat ? 0 : k.at[1], k.at[2]], yaw: 0, pitch: 0, ...(k.t === undefined ? {} : { t: k.t - from }) })), seconds: to - from, soft, ease });
-    const at = (t) => way.at(Math.min(to - from, Math.max(0, t - from))), h = 0.04;
+    const long = to - from, at = (u) => way.at(Math.min(long, Math.max(0, u))), h = Math.min(over, long / 4);
     return (t) => {
-      const p = at(t), a = at(t - h), b = at(t + h);
-      return { x: p.x, y: flat ? NaN : p.y, z: p.z, vx: (b.x - a.x) / (2 * h), vz: (b.z - a.z) / (2 * h), ax: (b.x + a.x - 2 * p.x) / h ** 2, az: (b.z + a.z - 2 * p.z) / h ** 2 };
+      // Its pace is measured inside the way, at the two ends too: half outside it, a helicopter that comes in at speed seemed to set off
+      // from standing still in one picture and tipped onto its nose. Before the way and after it: nothing moves.
+      const u = t - from, p = at(u), on = u >= 0 && u <= long ? 1 : 0, m = Math.min(long - h, Math.max(h, u)), c = at(m), a = at(m - h), b = at(m + h);
+      const v = (k) => (on * (b[k] - a[k])) / (2 * h), w = (k) => (on * (b[k] + a[k] - 2 * c[k])) / h ** 2;
+      return { x: p.x, y: flat ? NaN : p.y, z: p.z, vx: v('x'), vz: v('z'), ax: w('x'), az: w('z') };
     };
   };
 
@@ -45,7 +49,7 @@ export function props(S, B) {
 
   /**
    * Other players, drawn as their own page would send them: { name, look (net/figureLook), way: keys or at: [x, z], yaw or to
-   * (what they look at), weapon, aim, crouch, chute, from, until }, or spot: [x, y, z] in the world itself, or what gives
+   * (what they look at), weapon, aim, crouch, chute (open: false, still falling), from, until }, or spot: [x, y, z] in the world itself, or what gives
    * [x, y, z, yaw] at any moment (who sits on something that goes). Gives back
    * { now, shoot(at, colour, size) } for each by its name.
    */
@@ -57,7 +61,7 @@ export function props(S, B) {
       const route = p.way ? S.route(p.way, { from: p.from, to: p.until, ...p.how }) : null;
       const still = route ? null : p.spot ?? here(p.at);
       const to = p.to && here(p.to);
-      const now = { name: p.name, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, fy: 0, alive: true, armed: !!p.weapon, aim: p.aim ?? !!p.weapon, c: !!p.crouch, flying: false, w: p.weapon || 'rifle', d: null, chute: !!p.chute, open: !!p.chute, safe: false, rl: false, gs: 0, warp: 0, age: 0 };
+      const now = { name: p.name, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, fy: 0, alive: true, armed: !!p.weapon, aim: p.aim ?? !!p.weapon, c: !!p.crouch, flying: false, w: p.weapon || 'rifle', d: null, chute: !!p.chute, open: p.open ?? !!p.chute, safe: false, rl: false, gs: 0, warp: 0, age: 0 };
       let y = NaN;
       const set = () => {
         const r = route?.(S.t), rides = typeof still === 'function' ? still() : null, [sx, sy, sz] = rides ?? still ?? [];
@@ -66,13 +70,23 @@ export function props(S, B) {
         const ahead = r && Math.hypot(r.vx, r.vz) > 0.2 ? Math.atan2(-r.vx, -r.vz) : now.fy;
         const yaw = to ? Math.atan2(-(to[0] - x), -(to[2] - z)) : rides?.[3] ?? p.yaw ?? ahead;
         const pitch = to && !Number.isNaN(to[1]) ? Math.atan2(to[1] - (y + 1.5), Math.hypot(to[0] - x, to[2] - z)) : 0;
-        Object.assign(now, { x, y, z, yaw, pitch, fy: p.weapon || rides ? yaw : ahead });
+        Object.assign(now, { x, y, z, yaw, pitch, fy: now.aim || rides ? yaw : ahead });
       };
       set();
       A.avatars.get(p.name).track = {
         at: (_, q) => (set(), ([q[0], q[1], q[2], q[3], q[4], q[5]] = [now.x, now.y, now.z, now.yaw, now.pitch, now.fy]), true),
         shown: now, from: now, to: now, rests: () => null, clear() {}, push() {},
+        /** Where they are a tenth of a second on, as their newest state would say: by it a figure turns round, sets off or stops as people do (net/moves.ts). */
+        next: (q, way) => {
+          const r = route?.(S.t + 0.1);
+          if (!r || now.aim) return false;
+          const pace = Math.hypot(r.vx, r.vz);
+          [q[0], q[1], q[2], q[3], q[4], q[5]] = [r.x, now.y, r.z, now.yaw, now.pitch, pace > 0.2 ? Math.atan2(-r.vx, -r.vz) : now.fy];
+          (way[0] = r.vx), (way[1] = r.vz);
+          return true;
+        },
       };
+      A.avatars.get(p.name).latest = now;
       S.back(() => A.remove(p.name));
       made[p.name] = {
         now,
@@ -102,14 +116,14 @@ export function props(S, B) {
    */
   S.heli = (keys, { yaw, tilt = [0, 0], id = 'church', people = ['#d8452f', '#3a6ea5'], ...how } = {}) => {
     const m = B.helis.machines.find((h) => h.spec.id === id), { park } = m.spec;
-    const route = keys.length > 1 ? S.route(keys, { soft: 0.8, ...how }) : null, one = here(Array.isArray(keys[0]) ? keys[0] : keys[0].at);
+    const route = keys.length > 1 ? S.route(keys, { soft: 0.8, over: 0.3, ...how }) : null, one = here(Array.isArray(keys[0]) ? keys[0] : keys[0].at);
     let nose = yaw ?? 0;
     const put = (t) => {
       const p = route?.(t) ?? { x: one[0], y: one[1], z: one[2], vx: 0, vz: 0, ax: 0, az: 0 };
       const pace = Math.hypot(p.vx, p.vz);
       nose = yaw ?? (pace > 0.5 ? Math.atan2(-p.vx, -p.vz) : nose);
       const ahead = -Math.sin(nose) * p.ax - Math.cos(nose) * p.az, side = Math.cos(nose) * p.ax - Math.sin(nose) * p.az;
-      Object.assign(m.s, { x: p.x, y: p.y, z: p.z, yaw: nose, pitch: -Math.atan(ahead / 9.81) - 0.006 * pace + tilt[0], roll: -Math.atan(side / 9.81) + tilt[1], vx: 0, vy: 0, vz: 0, ground: false, rotor: 1, coll: 0.5 });
+      Object.assign(m.s, { x: p.x, y: p.y, z: p.z, yaw: nose, pitch: Math.atan(ahead / 9.81) + 0.006 * pace + tilt[0], roll: Math.atan(side / 9.81) + tilt[1], vx: 0, vy: 0, vz: 0, ground: false, rotor: 1, coll: 0.5 });
     };
     m.place(one[0], one[1], one[2], nose, 1);
     S.on(put);
@@ -368,6 +382,30 @@ export function props(S, B) {
     });
     S.back(() => (light.angle = angle));
     return light;
+  };
+
+  /**
+   * The names on the two cafés' boards left off (a shot's `names: false`): a film that is shown elsewhere is no advertisement for
+   * them. Each board: the middle of its letters [x, z] and the way it faces. Letters are small flat triangles in the houses' trim
+   * (tools/town/town.py lettering).
+   */
+  const BOARDS = [[551.258, -756.388, -0.98568, -0.16864], [556.806, -758.825, 0.16987, -0.98547], [539.359, -725.041, 0.13091, -0.99139]];
+  S.nameless = () => {
+    let gone = 0;
+    scene.traverse((m) => {
+      if (m.name !== 'near_trim') return;
+      const { index, attributes } = m.geometry, own = index.array.slice(), v = [0, 1, 2].map(() => eye.position.clone());
+      for (let i = 0; i < own.length; i += 3) {
+        v.forEach((p, k) => p.fromBufferAttribute(attributes.position, own[i + k]).applyMatrix4(m.matrixWorld));
+        if (v.some((p, k) => p.distanceTo(v[(k + 1) % 3]) > 0.2)) continue;
+        if (!BOARDS.some(([x, z, ox, oz]) => v.every((p) => Math.hypot(p.x - x, p.z - z) < 1.5 && Math.abs((p.x - x) * ox + (p.z - z) * oz) < 0.012))) continue;
+        index.array.fill(own[i], i, i + 3);
+        gone++;
+      }
+      index.needsUpdate = true;
+      S.back(() => (index.array.set(own), (index.needsUpdate = true)));
+    });
+    return gone;
   };
 
   /** Zombies on their way: [kind (0 to 4; 4 the big one), [x, z] or keys of a way, yaw or null (the way they go), clip or null (by their pace)]. */

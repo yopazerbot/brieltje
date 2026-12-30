@@ -1723,6 +1723,7 @@ file's opening comment; run it again after adding, moving or removing a module.
 - `tools/dev/film/film.mjs`: Films the game: shots on a smooth camera way, one picture at a time, as an offline renderer does it.
 - `tools/dev/film/film.test.mjs`: The film tool's own sums: the camera's way, the page's clock, the sound's desk and what a film says of the game night.
 - `tools/dev/film/jumps.mjs`: Where a film jumps: a picture that differs far more from the one before it than the pictures round it do.
+- `tools/dev/film/me.mjs`: What you do yourself in a shot: the page's own player, moved by the game's own rules as if keys were held (props.mjs puts others there).
 - `tools/dev/film/path.mjs`: The camera's way through a shot, as data: a few points with what is looked at from each, a lens, and how it starts and stops.
 - `tools/dev/film/props.mjs`: What a shot can put on the stage besides the villagers (its js calls these as stage.x; stage.mjs loads this): players on their way, a helicopter in the air,...
 - `tools/dev/film/reel-sound.mjs`: The music of the game night's reel, and the sounds of what is seen in it (reel.json sounds), all made in code (sound.mjs).
