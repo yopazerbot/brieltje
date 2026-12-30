@@ -147,6 +147,15 @@ export class RiderEyes {
     return hips;
   }
 
+  /**
+   * How far (m) your own body goes down from hips at the height `y` (world), to stay with your head. Thrown up off a ramp the
+   * bike comes first and the eyes a hand's breadth later: your chest came up at them, right across the picture. Looking along
+   * the way it is never nearer to them than sitting still. After this frame's `place`.
+   */
+  keeps(y: number): number {
+    return Number.isNaN(this.y) ? 0 : Math.max(0, y - this.y) * (1 - this.bow);
+  }
+
   /** One frame of the head's own balance. */
   steady(dt: number, r: Rides, s: Spot, calm: boolean): void {
     const f = calm ? STEADY.calm : STEADY;

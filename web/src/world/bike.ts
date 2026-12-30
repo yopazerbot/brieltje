@@ -1594,6 +1594,7 @@ export class Bikes {
       hips.x += fz * swung;
       hips.z -= fx * swung;
       this.ownRoot.position.copy(hips).sub(off);
+      this.ownRoot.position.y -= this.head.keeps(hips.y); // (the eyes go by the hips themselves, below: not by this)
       const dx = hips.x - k.x, dz = hips.z - k.z;
       // Your wrists lower and further back: from up here the cuffs would hide your hands.
       const lower = spot.wrists[0] * (1 - this.head.bow), behind = spot.wrists[1] * (1 - this.head.bow);

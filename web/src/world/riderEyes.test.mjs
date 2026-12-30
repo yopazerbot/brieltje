@@ -94,6 +94,25 @@ test('up on the pedals the eyes hardly rise from the bars; looking down the hips
   assert.ok(eyes.settle(up.clone(), g, 0, 0, s).distanceTo(up) < 1e-9);
 });
 
+for (const kind of ['mtb', 'bike']) test(`thrown up off a ramp, your own chest does not come up at your eyes (${kind})`, () => {
+  const eyes = new RiderEyes(), camera = new THREE.PerspectiveCamera(), s = SPOTS[kind];
+  // Along the level, then up as the big ramp throws a bike: its hips rise by 6 m/s from one frame to the next.
+  let y = 1, nearest = 9, without = 9;
+  for (let i = 0; i < 120; i++) {
+    const was = y;
+    if (i > 60) y += 6 * DT;
+    eyes.place(camera, DT, at(was), AHEAD, s, false); // (the eyes have the hips' height of the frame before)
+    if (i > 60) nearest = Math.min(nearest, camera.position.y - (y - eyes.keeps(y))), without = Math.min(without, camera.position.y - y);
+  }
+  assert.ok(without < s.up - 0.15, `it does come nearer by itself: ${without.toFixed(2)} m under them`);
+  assert.ok(nearest > s.up - 1e-6, `${nearest.toFixed(2)} m under them, ${s.up} sitting still`);
+  // And as it drops away under them it is where it is.
+  assert.equal(eyes.keeps(y - 1), 0);
+  eyes.place(camera, DT, at(y), { yaw: 0, tilt: -1 }, s, false);
+  assert.equal(eyes.keeps(y + 1), 0, 'looking down at yourself: where you really are');
+  assert.equal(new RiderEyes().keeps(5), 0, 'before the first frame');
+});
+
 test('the mouse up looks up', () => {
   const eyes = new RiderEyes(), camera = new THREE.PerspectiveCamera();
   eyes.place(camera, DT, at(), AHEAD, SPOTS.bike, false);
