@@ -1,203 +1,208 @@
 {
   "size": [1080, 1920], "fps": 30, "unit": 0.5, "safe": [65, 270, 1015, 1248],
-  "all": { "day": "2027-02-20T14:00", "spawn": "church" },
+  "all": { "day": "2027-02-20T14:00", "spawn": "church", "look": "b1s1o1c6h1", "names": false },
   "shots": [
-    { "name": "tower", "seconds": 2.6, "clouds": [15, 27], "evening": [[0, 0.35], [2, 1.75]], "rate": 5, "wet": 0.8, "base": 5.9, "ease": [0, 0], "empty": true, "calm": { "speed": 2.6 },
+    { "name": "fall", "seconds": 3.1, "runUp": 5, "evening": 0.22, "base": 0, "ride": [600, 110, -807], "calm": { "speed": 40, "gain": 120, "turn": 400, "turnGain": 4000 },
+      "js": "stage.drops({ at: [600, -807], yaw: 2.413, from: -4.6 }); stage.rides();",
       "keys": [
-        { "at": [543.6, 0.55, -774.5], "look": [536.6, 11.5, -738], "lens": 26 },
-        { "at": [542.2, 1.5, -768.5], "look": [536.2, 13.0, -738], "lens": 26 }
+        { "t": 0, "at": [-1.43, 0.25, 1.37], "look": [0, 0.95, 0], "lens": 20 },
+        { "t": 0.5, "at": [-1.79, 0.35, 0.95], "look": [0, 0.95, 0], "lens": 20 },
+        { "t": 0.85, "at": [-2.29, 0.8, -0.44], "look": [0, 0.95, 0], "lens": 20 },
+        { "t": 1.15, "at": [-1.81, 1.45, -1.88], "look": [0, 0.95, 0], "lens": 20 },
+        { "t": 1.5, "at": [-0.24, 2.05, -2.36], "look": [-0.23, 0.8, 0.26], "lens": 20 },
+        { "t": 1.9, "at": [0.84, 2.3, -2.14], "look": [-0.43, 0.68, 0.48], "lens": 20 },
+        { "t": 3.1, "at": [1.38, 2.4, -1.99], "look": [-0.53, 0.6, 0.6], "lens": 20 }
       ] },
-    { "name": "nave", "seconds": 4.6, "part": [0, 3], "mood": "sunny", "room": "church",
-      "calm": { "speed": 9, "gain": 14 }, "near": 0.3, "ease": [0, 0.35], "soft": 0.4,
-      "before": "stage.door('church-front'); stage.door('church-porch');",
+    { "name": "open", "seconds": 1.1, "runUp": 12.8, "evening": 0.22, "base": 0, "ride": [541, 60, -723], "calm": { "speed": 40, "gain": 120, "turn": 400, "turnGain": 4000 },
+      "js": "stage.drops({ at: [541, -762], yaw: 0, from: -12.5 }); stage.rides();",
       "keys": [
-        { "at": [-21.71, 1.45, 0.0], "look": [-10, 1.6, 0], "lens": 22, "t": 0 },
-        { "at": [-17.71, 1.4, 0.3], "look": [-6, 1.6, 0.1], "lens": 22, "t": 0.6 },
-        { "at": [-13.2, 1.45, 0.3], "look": [0, 2.0, 0], "lens": 23, "t": 1.25 },
-        { "at": [-3.2, 1.9, 0.0], "look": [11, 3.4, 0], "lens": 24, "t": 4.6 }
+        { "at": [2.2, 1.3, 3.3], "look": [-0.3, 3, -0.4], "lens": 17 },
+        { "at": [2.35, 1.35, 3.5], "look": [-0.3, 3, -0.4], "lens": 17 }
       ] },
-    { "name": "nave-night", "seconds": 4.6, "part": [2.4, 4.6], "mood": "night", "room": "church",
-      "calm": { "speed": 9, "gain": 14 }, "near": 0.3, "ease": [0, 0.35], "soft": 0.4,
-      "before": "stage.door('church-front'); stage.door('church-porch');",
-      "js": "const l = briel.church().deps.life; l.setAll(Array.from({ length: 60 }, (_, i) => [i, 9e6])); stage.back(() => l.setAll([]));",
+    { "name": "land", "seconds": 2.1, "runUp": 22.2, "evening": 0.3, "base": 5, "wet": 0.5, "empty": true, "traffic": false,
+      "js": "stage.drops({ at: [540.5, -759], yaw: 0, from: -22 });",
       "keys": [
-        { "at": [-21.71, 1.45, 0.0], "look": [-10, 1.6, 0], "lens": 22, "t": 0 },
-        { "at": [-17.71, 1.4, 0.3], "look": [-6, 1.6, 0.1], "lens": 22, "t": 0.6 },
-        { "at": [-13.2, 1.45, 0.3], "look": [0, 2.0, 0], "lens": 23, "t": 1.25 },
-        { "at": [-3.2, 1.9, 0.0], "look": [11, 3.4, 0], "lens": 24, "t": 4.6 }
+        { "t": 0, "at": [542, 0.5, -774.6], "look": [540.5, 3.5, -768.5], "lens": 26 },
+        { "t": 1.1, "at": [541.8, 0.48, -773.8], "look": [540.6, 2.4, -768.4], "lens": 26 },
+        { "t": 2.1, "at": [541.7, 0.46, -773.3], "look": [540.6, 1.9, -768.3], "lens": 26 }
       ] },
-    { "name": "climb", "seconds": 2.6, "mood": "sunny", "room": "church", "expose": 1.25,
-      "calm": { "speed": 6, "gain": 14, "turn": 60, "turnGain": 120 }, "near": 0.12, "soft": 0.35,
-      "cues": [{ "t": 0, "js": "const l = briel.church().deps.life, now = performance.now() / 1000; l.rung[1] = { from: now - 2.14, strokes: [[0.53, 1]], swings: true }; l.rung[0] = { from: now, strokes: [[1, 1], [2, 1]], swings: false };" }],
+    { "name": "weather-1", "seconds": 0.6, "base": 5.9, "empty": true, "traffic": false, "soft": 0, "ease": [0, 0], "mood": "sunny", "clouds": [9, 11],
       "keys": [
-        { "at": [-16.35, 3.55, -0.1], "yaw": 0.6, "pitch": 1.47, "lens": 18 },
-        { "at": [-16.2, 10.4, 0.0], "yaw": 1.7, "pitch": 1.5, "lens": 18 }
+        { "at": [541.5, 1.5, -771.5], "look": [535.5, 9.1, -738], "lens": 24 },
+        { "at": [540.87, 1.68, -770.33], "look": [535.5, 9.1, -738], "lens": 24 }
       ] },
-    { "name": "view", "seconds": 2.6, "clouds": [9, 14], "evening": 0.08, "base": 0,
-      "calm": { "speed": 5, "gain": 5 },
-      "cast": [["teen", 547.73, -749.27, 1.941, "Walk", 0.4, {}, { "y": 15.42 }]],
-      "js": "stage.walks(stage.cast[0], [[547.73, 15.42, -749.27], [549.08, 15.31, -749.79], [550.43, 15.22, -750.32]]);",
+    { "name": "weather-2", "seconds": 0.6, "base": 5.9, "empty": true, "traffic": false, "soft": 0, "ease": [0, 0], "mood": "rain",
       "keys": [
-        { "at": [559.4, 16.9, -754.5], "look": [543.5, 19.6, -743.2], "lens": 22 },
-        { "at": [561.6, 20.2, -757.2], "look": [541.5, 20.4, -741.4], "lens": 22 }
+        { "at": [540.98, 1.65, -770.52], "look": [535.5, 9.1, -738], "lens": 24 },
+        { "at": [540.35, 1.83, -769.35], "look": [535.5, 9.1, -738], "lens": 24 }
       ] },
-    { "name": "street", "seconds": 1.4, "evening": 1.95, "base": "ground", "wet": 0.6, "expose": 1.25,
+    { "name": "weather-3", "seconds": 0.6, "base": 5.9, "empty": true, "traffic": false, "soft": 0, "ease": [0, 0], "mood": "night", "wet": 0.8,
       "keys": [
-        { "at": [588.6, 1.95, -760.25], "look": [530, 12.6, -755.2], "lens": 28 },
-        { "at": [586.6, 1.9, -760.45], "look": [529, 12.4, -755.6], "lens": 28 }
+        { "at": [540.45, 1.8, -769.55], "look": [535.5, 9.1, -738], "lens": 24 },
+        { "at": [539.82, 1.98, -768.38], "look": [535.5, 9.1, -738], "lens": 24 }
       ] },
-    { "name": "cafe", "seconds": 2.6, "mood": "night", "room": "cafe", "clock": 1200,
+    { "name": "weather-4", "seconds": 0.6, "base": 5.9, "empty": true, "traffic": false, "soft": 0, "ease": [0, 0], "mood": "snow", "evening": 1.3, "snow": 1,
       "keys": [
-        { "at": [1.5, 1.6, 1.5], "look": [5.0, 1.4, 5.3], "lens": 22 },
-        { "at": [2.3, 1.5, 2.7], "look": [5.5, 1.35, 6.0], "lens": 24 }
+        { "at": [539.92, 1.95, -768.57], "look": [535.5, 9.1, -738], "lens": 24 },
+        { "at": [539.29, 2.13, -767.4], "look": [535.5, 9.1, -738], "lens": 24 }
       ] },
-    { "name": "bar", "seconds": 6.4, "mood": "night", "room": "cafe", "clock": 1200,
-      "cast": [["woman", 4.24, 3.78, [5.0, 4.1], "Sit", 1.2, {}, 0.39], ["man", 4.24, 6.12, [5.0, 5.7], "Sit2", 0.4, {}, 0.39], ["woman", 4.24, 6.9, [5.0, 6.6], "Sit", 2.2, {}, 0.39], ["man", 3.1, 7.5, [3.6, 6.7], "Talk", 0.6], ["woman", 3.6, 6.75, [3.1, 7.5], "Talk2", 1.4]],
+    { "name": "bridge", "seconds": 1.1, "runUp": 3.6, "evening": 1, "base": 0, "wet": 0.7, "empty": true, "traffic": false, "ride": [546.6, 15.5, -748.8], "calm": { "speed": 40, "gain": 120, "turn": 400, "turnGain": 4000 },
+      "js": "stage.me({ at: [555.1, -752.13], yaw: 1.941 }); stage.holds([[-3.4, { moveY: 1, sprint: true }]]); stage.rides();",
       "keys": [
-        { "at": [1.88, 1.49, 2.1], "look": [5.2, 2.98, 5.7], "lens": 22 },
-        { "at": [2.3, 1.47, 2.75], "look": [5.4, 2.9, 6.25], "lens": 22 }
+        { "at": [2.1, 1.75, -1.78], "look": [-1.92, 1, 1.12], "lens": 21 },
+        { "at": [1.91, 1.7, -1.71], "look": [-1.92, 1, 1.12], "lens": 21 }
       ] },
-    { "name": "party", "seconds": 2.6, "mood": "night", "room": "sparrenhof", "expose": 2, "spawn": "church",
-      "js": "await stage.party(17);",
-      "cast": [["woman", 3.5, 20.7, -1.57, "Cheer", 0.5], ["man", 3.7, 21.8, -1.5, "Cheer", 1.3], ["teen", 3.6, 22.8, -1.8, "Wave", 0.9], ["child", 3.1, 21.3, -1.57, "Cheer", 0.3], ["teen", 4.6, 21.3, -1.4, "Cheer", 0.1], ["woman", 4.7, 22.4, -1.7, "Talk", 1], ["man", 4.5, 20.1, -1.2, "Wave", 0.4], ["woman", 5.6, 21.8, -1.57, "Cheer", 0.8], ["man", 5.7, 20.7, -1.4, "Talk2", 2], ["elder", 5.5, 23.3, -1.8, "Talk", 0.6]],
+    { "name": "kneel", "seconds": 1.1, "runUp": 2.3, "evening": 1, "base": 0, "wet": 0.7, "empty": true, "traffic": false, "ride": [548, 8, -759], "calm": { "speed": 40, "gain": 120, "turn": 400, "turnGain": 4000 },
+      "js": "stage.me({ at: [555.2, -759], yaw: 1.5708 }); stage.holds([[-2.15, { moveY: 1, sprint: true }]]); stage.rides();",
       "keys": [
-        { "at": [0.8, 1.95, 19.3], "look": [4.4, 1.7, 21.9], "lens": 22 },
-        { "at": [1.4, 1.9, 19.8], "look": [4.6, 1.8, 22.0], "lens": 22 }
+        { "at": [-1.1, 0.55, -2.8], "look": [-0.75, 0.9, 0], "lens": 23 },
+        { "at": [-1.2, 0.5, -2.7], "look": [-0.7, 0.95, 0], "lens": 23 }
       ] },
-    { "name": "drop", "seconds": 2.6, "evening": 0.15, "base": 0, "calm": { "speed": 8, "gain": 6 },
-      "js": "stage.players([{ name: 'Rood', look: 'b0s1o1c1h1', chute: true, way: [[484, 49.5, -697], [494, 45.5, -704.5]], yaw: -1.05 }]);",
+    { "name": "turn", "seconds": 2.1, "runUp": 2.3, "evening": 1, "base": "ground", "wet": 0.7, "empty": true, "traffic": false, "rate": [[0, 1], [0.25, 1], [0.45, 0.48], [1.65, 0.48], [1.9, 1]], "calm": { "speed": 40, "gain": 120, "turn": 400, "turnGain": 4000 },
+      "js": "stage.me({ at: [537.5, -757.7], yaw: 0 }); stage.holds([[-2.1, { moveY: 1, sprint: true }], [0.2, { moveY: -1, sprint: true }]]);",
       "keys": [
-        { "at": [473.5, 51.2, -689.0], "look": [486, 51.4, -698.4], "lens": 25 },
-        { "at": [483.2, 47.6, -696.3], "look": [496, 47.1, -706.0], "lens": 25 }
+        { "t": 0, "at": [538.05, 0.43, -765.9], "look": [536.97, 1.47, -759.2], "lens": 25 },
+        { "t": 0.4, "at": [538.05, 0.42, -766.75], "look": [536.95, 1.45, -760], "lens": 25 },
+        { "t": 2.1, "at": [538, 0.42, -767.1], "look": [536.9, 1.5, -760], "lens": 25 }
       ] },
-    { "name": "heli", "seconds": 2.6, "evening": 0.3, "base": 0, "calm": { "speed": 6, "gain": 6 },
-      "js": "stage.heli([[563, 32.6, -749.7], [553.2, 31.7, -758.8], [541, 31.2, -771]]);",
+    { "name": "seat", "seconds": 2.1, "runUp": 4.2, "mood": "nightrain", "base": "ground", "traffic": false, "calm": { "speed": 40, "gain": 120, "turn": 400, "turnGain": 4000 },
+      "js": "stage.own({ lens: 22, side: -0.07, tip: 0.02 }); await stage.drives([[592.8,-762.3],[586.4,-759.6],[579.1,-761.5],[571.9,-763.4],[564.7,-765.5],[557.5,-767.6],[550.3,-769.5],[542.9,-770.7],[535.4,-771.6],[528.1,-773],[520.8,-774.8],[504.44,-776.92]], { pace: 9.5, from: -4, at: 1 });",
       "keys": [
-        { "at": [563, 27.0, -789], "look": [558, 31.5, -757], "lens": 26 },
-        { "at": [561, 28.0, -786], "look": [543, 31.0, -765], "lens": 26 }
+        { "at": [575, 1.4, -762.5], "look": [560, 1.4, -767], "lens": 22 },
+        { "at": [550, 1.4, -769.5], "look": [530, 1.4, -773], "lens": 22 }
       ] },
-    { "name": "paint", "seconds": 2.6, "mood": "sunny", "play": "paintball", "base": "ground",
-      "js": "stage.team = stage.players([{ name: 'Oranje', look: 'b1s2o1c2h2', weapon: 'rifle', at: [-210.71, 394.34], to: [-213.4, 1.3, 396.2] }, { name: 'Blauw', look: 'b0s1o1c1h1', weapon: 'rifle', way: [[-213.2, 397.1], [-213.5, 395.9]], to: [-210.7, 1.3, 394.4] }, { name: 'Achter', look: 'b0s3o2c3h0', weapon: 'rifle', at: [-204, 393.16], to: [-208.43, 1.6, 395.33] }]); stage.paint([[0.25, 0.33, '#1f7bff', 0.8], [0.27, 0.61, '#ff7a14', 0.75], [0.2, 0.7, '#1f7bff', 0.6], [0.55, 0.8, '#ff7a14', 0.7], [0.85, 0.74, '#1f7bff', 0.7]]);",
-      "cues": [{ "t": 0.02, "js": "stage.team.Achter.shoot([-208.43, 1.72, 395.27], '#ff7a14', 0.95)" }, { "t": 0.25, "js": "stage.team.Oranje.shoot([-213.4, 1.3, 396.1], '#ff7a14')" }, { "t": 0.4, "js": "stage.team.Achter.shoot([-208.35, 1.32, 395.2], '#1f7bff', 0.9)" }, { "t": 0.65, "js": "stage.team.Blauw.shoot([-210.5, 0.9, 394.5], '#1f7bff', 0.7)" }, { "t": 0.9, "js": "stage.team.Achter.shoot([-208.5, 2.08, 395.26], '#ff7a14', 0.9)" }, { "t": 1.2, "js": "stage.team.Oranje.shoot([-213.3, 1.4, 395.9], '#ff7a14', 0.6)" }],
+    { "name": "stick", "seconds": 2.1, "evening": 0.9, "base": 0, "calm": { "speed": 40, "gain": 120, "turn": 400, "turnGain": 4000 },
+      "js": "stage.own({ lens: 17, side: 0.2, tip: -0.08 }); await stage.flies([[572, 35, -822], [558, 33, -797], [545, 31.5, -777], [535, 30.5, -760]], { tilt: [0.12, -0.12] });",
       "keys": [
-        { "at": [-205.65, 1.45, 394.05], "look": [-208.57, 1.5, 394.73], "lens": 26 },
-        { "at": [-205.95, 1.42, 394.05], "look": [-208.6, 1.5, 394.72], "lens": 26 }
+        { "at": [572, 35, -822], "look": [545, 30, -757], "lens": 17 },
+        { "at": [535, 30.5, -760], "look": [515, 30, -722], "lens": 17 }
       ] },
-    { "name": "zombies", "seconds": 2.4, "mood": "night", "base": 5.9, "empty": true,
-      "js": "stage.mist(0.4); stage.torch(1.9, 0.6, 0.02); await stage.zombies([[0, [[540.6, -762], [540.2, -765.4]]], [3, [[538.6, -761.3], [539.4, -764.5]]], [1, [[537.7, -763.1], [539, -766]]], [4, [[535.0, -760], [536.4, -763]]], [2, [[541.0, -758.4], [540.6, -761.6]]], [0, [[535.6, -758], [537, -761]]], [1, [[538, -756], [538.4, -759.3]]], [3, [[541.3, -753], [541, -756.4]]]]); await stage.gear([{ turret: [539.9, -768.7], yaw: 2.88 }, { stakes: [540.9, -766.7], yaw: 2.88 }, { stakes: [538.7, -767.2], yaw: 2.88 }]); stage.team = stage.players([{ name: 'Links', look: 'b1s1o1c5', weapon: 'rifle', at: [541.35, -768.3], to: [540.5, 1.1, -763.5] }, { name: 'Rechts', look: 'b0s3o1c4h1', weapon: 'rifle', at: [538.35, -768.95], to: [537, 1.3, -762] }]);",
+    { "name": "ramp", "seconds": 4.1, "runUp": 2.8, "evening": 0.25, "base": -0.1, "rate": [[0, 1.1], [0.3, 1.28], [1.4, 1.28], [1.5, 1]], "calm": { "speed": 40, "gain": 120, "turn": 400, "turnGain": 4000 },
+      "js": "stage.own({ lens: 17 }); const k = await stage.pedals('track1', { line: 'ramp', from: 1.4, top: 14, speed: 0, go: -2.5 });",
+      "keys": [
+        { "at": [-363.1, 13.5, -129.7], "look": [-355.8, 6.6, -122.1], "lens": 17 },
+        { "at": [-338, 7, -103], "look": [-330, 3, -95], "lens": 17 }
+      ] },
+    { "name": "horse", "seconds": 2.1, "runUp": 2.4, "evening": 1.3, "base": 0, "ride": [-45, 0, 392.91], "wet": 0.2, "calm": { "speed": 40, "gain": 120, "turn": 400, "turnGain": 4000 },
+      "js": "const h = await stage.horse(1, null, { rider: 'Ruiter', look: 'b1s1o1c6h1', fence: 2, over: 0.78 }); stage.rides(() => h);",
+      "keys": [
+        { "at": [-4.6, 0.8, 2.6], "look": [0.2, 1.55, 0.5], "lens": 29 },
+        { "at": [-4.3, 0.8, 3.4], "look": [0.2, 1.55, 0.5], "lens": 29 }
+      ] },
+    { "name": "paint", "seconds": 2.1, "runUp": 1.7, "evening": 0.25, "play": "paintball", "base": 0, "ride": [-362.17, -1.19, -115.3], "calm": { "speed": 40, "gain": 120, "turn": 400, "turnGain": 4000 },
+      "js": "stage.me({ at: [-365.95,-108.67], yaw: -0.519, armed: true }); stage.holds([[-1.6, { moveY: 1, sprint: true }]]); stage.rides(); stage.team = stage.players([{ name: 'Oranje', look: 'b0s3o1c3h0', weapon: 'rifle', aim: false, way: [{ t: -1.6, at: [-366.78,-106.93] }, { t: 0, at: [-364.19,-111.47] }, { t: 2.4, at: [-360.3,-118.27] }] }, { name: 'Geel', look: 'b0s1o1c5h2', weapon: 'rifle', at: [-368.52,-122.4], to: [-361.43,0.21,-114.88] }]);",
       "cues": [
-        { "t": 0.1, "js": "stage.team.Links.fire()" }, { "t": 0.22, "js": "stage.team.Links.fire()" }, { "t": 0.34, "js": "stage.team.Links.fire()" },
-        { "t": 0.75, "js": "stage.team.Rechts.fire()" }, { "t": 0.87, "js": "stage.team.Rechts.fire()" },
-        { "t": 1.25, "js": "stage.team.Links.fire()" }, { "t": 1.37, "js": "stage.team.Links.fire()" }, { "t": 1.65, "js": "stage.team.Rechts.fire()" }
+        { "t": 0.4, "js": "stage.team.Geel.shoot([-361.43,0.31,-114.88], '#ff7a14', 0.95)" },
+        { "t": 0.85, "js": "stage.team.Geel.shoot([-361.38,-0.14,-114.96], '#1f7bff', 0.9)" },
+        { "t": 1.1, "js": "stage.team.Geel.shoot([-361.45,0.76,-114.83], '#ff7a14', 0.95)" },
+        { "t": 1.45, "js": "stage.team.Geel.shoot([-361.4,0.11,-114.92], '#ffd21a', 0.85)" }
       ],
       "keys": [
-        { "at": [541.0, 1.5, -773.8], "look": [537.6, 1.9, -757], "lens": 26 },
-        { "at": [540.85, 1.45, -773.1], "look": [537.5, 1.9, -757], "lens": 26 }
+        { "at": [-3.04, 0.85, -1.16], "look": [-0.36, 1.12, 0.63], "lens": 22 },
+        { "at": [-2.76, 0.85, -1.34], "look": [-0.36, 1.12, 0.63], "lens": 22 }
       ] },
-    { "name": "quad", "seconds": 1.1, "evening": 0.2, "base": "ground", "runUp": 1.5, "moments": 16,
-      "js": "await stage.trail('quad1', { people: [{ name: 'Rood', look: 'b0s1o1c1h1' }, { name: 'Blauw', look: 'b1s2o1c5h2' }], from: 98.4, top: 9.5, lead: 2 });",
+    { "name": "zombies", "seconds": 2.1, "mood": "night", "base": 4.9, "empty": true, "traffic": false,
+      "js": "stage.mist(0.4); stage.torch(1.3, 0.42, 0.02); await stage.zombies([[0, [[540.6, -762], [540.2, -765.4]]], [3, [[538.6, -761.3], [539.4, -764.5]]], [1, [[537.7, -763.1], [539, -766]]], [4, [[535.0, -760], [536.4, -763]]], [2, [[541.0, -758.4], [540.6, -761.6]]], [0, [[535.6, -758], [537, -761]]], [1, [[538, -756], [538.4, -759.3]]], [3, [[541.3, -753], [541, -756.4]]]]); await stage.gear([{ turret: [539.9, -768.7], yaw: 2.88 }, { stakes: [540.9, -766.7], yaw: 2.88 }, { stakes: [538.7, -767.2], yaw: 2.88 }]); stage.team = stage.players([{ name: 'Links', look: 'b1s1o1c6h1', weapon: 'rifle', at: [541.35, -768.3], to: [540.5, 1.1, -763.5] }, { name: 'Rechts', look: 'b0s3o1c4h1', weapon: 'rifle', at: [538.35, -768.95], to: [537, 1.3, -762] }]);",
+      "cues": [
+        { "t": 0.1, "js": "stage.team.Links.fire()" },
+        { "t": 0.22, "js": "stage.team.Links.fire()" },
+        { "t": 0.34, "js": "stage.team.Links.fire()" },
+        { "t": 0.95, "js": "stage.team.Links.fire()" },
+        { "t": 1.07, "js": "stage.team.Links.fire()" },
+        { "t": 1.5, "js": "stage.team.Links.fire()" },
+        { "t": 1.62, "js": "stage.team.Links.fire()" }
+      ],
       "keys": [
-        { "at": [-360.36, 0.75, -79.17], "look": [-368.1, 1.5, -73.8], "lens": 27 },
-        { "at": [-359.85, 0.75, -79.54], "look": [-362.54, 1.3, -74.46], "lens": 27 }
+        { "at": [540.5, 1.5, -771], "look": [540.25, 1.5, -760], "lens": 24 },
+        { "at": [540.38, 1.5, -770.7], "look": [540.25, 1.5, -760], "lens": 24 }
       ] },
-    { "name": "boards", "seconds": 1.2, "evening": 0.25, "base": -0.1, "runUp": 1.5, "moments": 16, "calm": { "speed": 12, "gain": 30, "turn": 90, "turnGain": 400 },
-      "js": "await stage.trail('track1', { people: [{ name: 'Rood', look: 'b0s3o0c3h1' }], line: 'climb', from: 74, top: 4.4, lead: 1.5 });",
-      "keys": [
-        { "at": [-380.35, 8.52, -118.62], "look": [-377.17, 10.28, -127.14], "lens": 28 },
-        { "at": [-377.81, 8.77, -117.58], "look": [-375.2, 10.66, -126.19], "lens": 28 }
-      ] },
-    { "name": "edge", "seconds": 1.2, "evening": 0.25, "base": -0.1, "runUp": 1.5, "moments": 16, "calm": { "speed": 12, "gain": 30, "turn": 90, "turnGain": 400 },
-      "js": "await stage.trail('track1', { people: [{ name: 'Rood', look: 'b0s3o0c3h1' }], line: 'ramp', from: 1.4, top: 14, speed: 3.4, lead: 0.6 });",
-      "keys": [
-        { "at": [-363.13, 13.5, -129.69], "look": [-355.84, 6.6, -122.12], "lens": 19 },
-        { "at": [-361.2, 13.4, -127.96], "look": [-353.83, 4.6, -119.89], "lens": 19 }
-      ] },
-    { "name": "flight", "seconds": 2.4, "evening": 0.25, "base": -0.1, "runUp": 1.5, "moments": 16, "rate": [[0, 1], [0.25, 1], [0.5, 0.45], [2.4, 0.45]], "calm": { "speed": 12, "gain": 30, "turn": 90, "turnGain": 400 },
-      "js": "await stage.trail('track1', { people: [{ name: 'Rood', look: 'b0s3o0c3h1' }], line: 'ramp', from: 1.2, top: 14, speed: 2.4, lead: 3.31 });",
-      "keys": [
-        { "t": 0, "at": [-344.39, 1.3, -97.45], "look": [-345.77, 2.73, -110.94], "lens": 34 },
-        { "t": 0.4, "at": [-344.39, 1.3, -97.45], "look": [-342.66, 5.29, -107.49], "lens": 34 },
-        { "t": 0.8, "at": [-344.39, 1.3, -97.45], "look": [-341.09, 6.09, -105.74], "lens": 34 },
-        { "t": 1.2, "at": [-344.39, 1.3, -97.45], "look": [-339.61, 6.51, -104.1], "lens": 34 },
-        { "t": 1.6, "at": [-344.39, 1.3, -97.45], "look": [-338.13, 6.61, -102.45], "lens": 34 },
-        { "t": 2, "at": [-344.39, 1.3, -97.45], "look": [-336.65, 6.4, -100.8], "lens": 34 },
-        { "t": 2.4, "at": [-344.39, 1.3, -97.45], "look": [-335.16, 5.87, -99.16], "lens": 34 }
-      ] },
-    { "name": "jump", "seconds": 2.4, "evening": 1.8, "wet": 0.2, "base": "ground", "expose": 1.15, "runUp": 1.5, "moments": 16, "rate": [[0, 1], [0.75, 1], [1.0, 0.5], [1.5, 0.5], [1.8, 1]],
-      "cast": [["child", -32.71, 390.74, [-37.81, 389.32], "Cheer", 0.3], ["woman", -33.31, 393.01, [-37.81, 389.32], "Cheer", 0.6]],
-      "js": "await stage.horse(1, null, { rider: 'Ruiter', look: 'b1s1o1c5h2', fence: 2, over: 1.15 });",
-      "keys": [
-        { "at": [-29.45, 1.3, 392.91], "look": [-37.94, 2.05, 389.8], "lens": 31 },
-        { "at": [-29.63, 1.3, 393.17], "look": [-38.1, 2.05, 390.38], "lens": 31 }
-      ] },
-    { "name": "hall", "seconds": 5.2, "day": "2027-01-01T19:00", "mood": "night", "room": "hall", "calm": { "speed": 3 },
+    { "name": "play", "seconds": 4.1, "day": "2027-01-01T19:00", "mood": "night", "room": "hall", "expose": 1.15,
       "js": "await stage.drinks(3); await stage.screens({ count: false });",
       "keys": [
-        { "at": [7.4, 1.45, 4.5], "look": [17, 1.3, 4.1], "lens": 22 },
-        { "at": [16.0, 1.38, 4.3], "look": [23.6, 1.72, 3.98], "lens": 22 }
+        { "at": [11.55, 1.36, 3], "look": [16, 1.6, 3.9], "lens": 27 },
+        { "at": [11.95, 1.37, 3.1], "look": [16.4, 1.62, 3.92], "lens": 27 }
       ] },
-    { "name": "end", "seconds": 4.6, "mood": "night", "wet": 0.6, "base": 5.9, "ease": [0, 0],
+    { "name": "watch", "seconds": 4.1, "day": "2027-01-01T19:00", "mood": "night", "room": "hall", "expose": 1.15,
+      "js": "await stage.drinks(3); await stage.screens({ count: false });",
+      "cast": [["woman", 8.4, 4.52, [22, 4], "Cheer", 0.6], ["man", 8.45, 5.8, [22, 4], "Talk", 1.4]],
       "keys": [
-        { "at": [542.2, 1.5, -768.5], "look": [536.2, 13.0, -738], "lens": 26 },
-        { "at": [543.1, 1.2, -772.0], "look": [536.4, 12.6, -738], "lens": 26 }
+        { "at": [5.6, 1.27, 5.39], "look": [15.4, 2.4, 4.6], "lens": 29 },
+        { "at": [6, 1.27, 5.36], "look": [15.4, 2.4, 4.6], "lens": 29 }
       ] },
-    { "name": "cover", "off": true, "seconds": 0.5, "evening": 1.15, "wet": 0.9, "base": 5.9, "empty": true, "moments": 24,
-      "keys": [{ "at": [542.2, 1.1, -769.5], "look": [536.4, 4.3, -738], "lens": 23 }] }
+    { "name": "end", "seconds": 6.1, "evening": 1.3, "wet": 0.6, "base": 0, "ease": [0, 0],
+      "keys": [
+        { "at": [577, 40, -802], "look": [533, 19, -738], "lens": 30 },
+        { "at": [569.2, 37.4, -803.4], "look": [533, 19, -738], "lens": 30 }
+      ] },
+    { "name": "cover", "off": true, "seconds": 0.5, "moments": 24, "runUp": 12.2, "evening": 0.22, "base": 0, "ride": [600, 110, -807], "calm": { "speed": 40, "gain": 120, "turn": 400, "turnGain": 4000 },
+      "js": "stage.drops({ at: [600, -807], yaw: 2.413, from: -11.8 }); stage.rides();",
+      "keys": [
+        { "at": [0.99, 1.75, -1.93], "look": [-0.96, -1.35, 1.29], "lens": 20 }
+      ] }
   ],
   "cuts": [
-    { "shot": "tower", "for": 4 }, { "shot": "nave", "for": 5 }, { "shot": "nave-night", "for": 3, "from": 0.1 }, { "shot": "climb", "for": 4 }, { "shot": "view", "for": 2 }, { "shot": "street", "for": 2 },
-    { "shot": "cafe", "for": 3 }, { "shot": "party", "for": 3 }, { "shot": "jump", "for": 4, "from": 0.325 }, { "shot": "quad", "for": 2 },
-    { "shot": "boards", "for": 2 }, { "shot": "edge", "for": 2 }, { "shot": "flight", "for": 4 },
-    { "shot": "drop", "for": 3 }, { "shot": "heli", "for": 2.5 }, { "shot": "paint", "for": 2.5 }, { "shot": "zombies", "for": 4 }, { "shot": "bar", "for": 6 }, { "shot": "hall", "for": 10 }, { "shot": "end", "for": 8 }
+    { "shot": "fall", "for": 6 }, { "shot": "open", "for": 2 }, { "shot": "land", "for": 4 }, { "shot": "weather-1", "for": 1 }, { "shot": "weather-2", "for": 1 }, { "shot": "weather-3", "for": 1 },
+    { "shot": "weather-4", "for": 1 }, { "shot": "bridge", "for": 2 }, { "shot": "kneel", "for": 2 }, { "shot": "turn", "for": 4 }, { "shot": "seat", "for": 4 }, { "shot": "stick", "for": 4 },
+    { "shot": "ramp", "for": 8 }, { "shot": "horse", "for": 4 }, { "shot": "paint", "for": 4 }, { "shot": "zombies", "for": 4 }, { "shot": "play", "for": 8 }, { "shot": "watch", "for": 8 },
+    { "shot": "end", "for": 12 }
   ],
+  "marks": { "lip": 3, "lands": 6 },
   "words": [
     { "kind": "veil", "at": 0, "until": 52, "side": "top", "dark": 0.42, "reach": 40, "in": 0.01 },
-    { "kind": "line", "at": 0.2, "until": 3.9, "y": 300, "text": "Herken je deze toren?" },
-    { "kind": "line", "at": 5.6, "until": 11.6, "y": 300, "text": "Je kunt nu naar binnen." },
-    { "kind": "line", "at": 12.2, "until": 15.9, "y": 300, "text": "Klim tot bij de klokken." },
-    { "kind": "line", "at": 16.2, "until": 19.9, "y": 300, "text": "Smetlede, nagebouwd in 3D." },
-    { "kind": "line", "at": 20.15, "until": 22.9, "y": 300, "text": "Stap een café binnen." },
-    { "kind": "line", "at": 23.15, "until": 25.9, "y": 300, "text": "Zet de feestzaal op stelten." },
-    { "kind": "line", "at": 26.3, "until": 29.8, "y": 300, "text": "Spring over de hindernis." },
-    { "kind": "line", "at": 30.15, "until": 33.9, "y": 300, "text": "Race door het bos." },
-    { "kind": "line", "at": 34.2, "until": 39.8, "y": 300, "text": "Durf jij van deze schans?" },
-    { "kind": "line", "at": 40.15, "until": 42.9, "y": 300, "text": "Zweef met je parachute." },
-    { "kind": "line", "at": 43.1, "until": 45.4, "y": 300, "text": "Vlieg over de kerk." },
-    { "kind": "line", "at": 45.6, "until": 47.9, "y": 300, "text": "Speel ploeg tegen ploeg." },
-    { "kind": "line", "at": 48.3, "until": 51.9, "y": 300, "text": "Hou samen de zombies tegen." },
-    { "kind": "veil", "at": 52, "until": 58, "side": "all", "dark": 0.55, "in": 0.35, "out": 0.01 },
-    { "kind": "card", "at": 52.2, "until": 58, "out": 0.12, "y": 460, "lines": [["ask", "Zelf spelen?"], ["say", "Je bent welkom."], ["say", "Meedoen is gratis."], ["note", "Schrijf je in op"], ["web", "brieltje.be/inschrijven"]] },
-    { "kind": "veil", "at": 58, "until": 64.6, "side": "top", "dark": 0.72, "reach": 46, "in": 0.01, "out": 0.4 },
-    { "kind": "card", "at": 58.3, "until": 64.5, "out": 0.25, "y": 280, "lines": [["ask", "Niet spelen?"], ["say", "Kom iets drinken."], ["say", "Kijk mee op het grote scherm."], ["note", "Inschrijven hoeft niet."]] },
-    { "kind": "veil", "at": 68, "until": 76.1, "side": "all", "dark": 0.5, "in": 0.01, "out": 0.01 },
-    { "kind": "card", "at": 68.1, "until": 76.1, "y": 276, "lines": [["with", "In samenwerking met"], ["logo", "brand/partners/gezinsbond-smetlede-impe-papegem.png"]] },
-    { "kind": "card", "at": 68.2, "until": 76.1, "y": 576, "scale": 0.86, "tight": true, "lines": [["kicker", "BRIELTJE"], ["pill", "GAME NIGHT"], ["date", "{date}"], ["time", "{hour}"], ["place", "{place}"], ["free", "Spelen? Schrijf je in op"], ["web", "brieltje.be/inschrijven"], ["note", "Kijken? Kom gewoon langs."]] }
+    { "kind": "line", "at": 0.3, "until": 5.7, "y": 300, "text": "Herken je dit dorp?" },
+    { "kind": "line", "at": 6.1, "until": 7.9, "y": 300, "text": "Dit is Smetlede." },
+    { "kind": "line", "at": 8.2, "until": 11.8, "y": 300, "text": "Land op het kerkplein." },
+    { "kind": "line", "at": 12.02, "until": 12.96, "y": 300, "text": "Zon." },
+    { "kind": "line", "at": 13.02, "until": 13.96, "y": 300, "text": "Regen." },
+    { "kind": "line", "at": 14.02, "until": 14.96, "y": 300, "text": "Nacht." },
+    { "kind": "line", "at": 15.02, "until": 15.96, "y": 300, "text": "Sneeuw." },
+    { "kind": "line", "at": 16.2, "until": 19.8, "y": 300, "text": "Ren over de daken." },
+    { "kind": "line", "at": 20.3, "until": 23.8, "y": 300, "text": "Nu nog mooier." },
+    { "kind": "line", "at": 24.2, "until": 27.8, "y": 300, "text": "Kruip achter het stuur." },
+    { "kind": "line", "at": 28.2, "until": 31.8, "y": 300, "text": "Neem de helikopter." },
+    { "kind": "line", "at": 32.2, "until": 39.3, "y": 300, "text": "Kijk niet naar beneden." },
+    { "kind": "line", "at": 40.2, "until": 43.8, "y": 300, "text": "Zadel je paard." },
+    { "kind": "line", "at": 44.2, "until": 47.8, "y": 300, "text": "Speel met je vrienden." },
+    { "kind": "line", "at": 48.3, "until": 51.8, "y": 300, "text": "Hou de zombies tegen." },
+    { "kind": "veil", "at": 52, "until": 60, "side": "top", "dark": 0.74, "reach": 52, "in": 0.01, "out": 0.01 },
+    { "kind": "card", "at": 52.2, "until": 59.9, "out": 0.12, "y": 290, "lines": [["ask", "Zelf spelen?"], ["say", "Je bent welkom."], ["say", "Meedoen is gratis."], ["note", "Schrijf je in op"], ["web", "brieltje.be/inschrijven"]] },
+    { "kind": "veil", "at": 60, "until": 68, "side": "top", "dark": 0.74, "reach": 48, "in": 0.01, "out": 0.01 },
+    { "kind": "card", "at": 60.2, "until": 67.9, "out": 0.12, "y": 290, "lines": [["ask", "Niet spelen?"], ["say", "Kom iets drinken."], ["say", "Kijk mee op het grote scherm."], ["note", "Inschrijven hoeft niet."]] },
+    { "kind": "veil", "at": 68, "until": 80.1, "side": "all", "dark": 0.55, "in": 0.01, "out": 0.01 },
+    { "kind": "card", "at": 68.1, "until": 80.1, "y": 276, "lines": [["with", "In samenwerking met"], ["logo", "brand/partners/gezinsbond-smetlede-impe-papegem.png"]] },
+    { "kind": "card", "at": 68.2, "until": 80.1, "y": 576, "scale": 0.86, "tight": true, "lines": [["kicker", "BRIELTJE"], ["pill", "GAME NIGHT"], ["date", "{date}"], ["time", "{hour}"], ["place", "{place}"], ["free", "Spelen? Schrijf je in op"], ["web", "brieltje.be/inschrijven"], ["note", "Kijken? Kom gewoon langs."]] }
   ],
   "sounds": [
-    { "at": 3.3, "sound": "whoosh", "with": [0.4, true, 0.7] },
-    { "at": 8.5, "sound": "whoosh", "with": [0.25, true, 0.5], "gain": 0.6, "hall": 0.3 }, { "at": 9, "sound": "boom", "with": [0.5], "gain": 0.6, "hall": 0.4 }, { "at": 9, "sound": "bell", "with": [74, 0.6, 4], "gain": 0.35, "hall": 0.5 },
-    { "at": 12, "sound": "whoosh", "with": [1.5, true, 0.5], "gain": 0.7, "hall": 0.4 },
-    { "at": 13, "sound": "bell", "with": [62, 0.8, 4], "gain": 0.5, "hall": 0.4 }, { "at": 14, "sound": "bell", "with": [57, 0.8, 4], "gain": 0.45, "pan": 0.3, "hall": 0.4 }, { "at": 15, "sound": "bell", "with": [62, 0.9, 4], "gain": 0.6, "hall": 0.35 },
-    { "at": 16, "sound": "wind", "with": [2.0], "gain": 0.45 },
-    { "at": 26.05, "sound": "step", "with": [0.9, 43], "gain": 0.7, "pan": 0.3 }, { "at": 26.3, "sound": "step", "with": [1, 38], "gain": 0.8, "pan": 0.25 }, { "at": 26.55, "sound": "step", "with": [1, 40], "gain": 0.9, "pan": 0.2 }, { "at": 26.78, "sound": "step", "with": [1.1, 36], "gain": 1.1, "pan": 0.2 },
-    { "at": 26.85, "sound": "whoosh", "with": [1.0, true, 0.45], "gain": 0.6, "hall": 0.3 },
-    { "at": 29.1, "sound": "step", "with": [1.1, 36], "gain": 1.1, "pan": -0.25 }, { "at": 29.25, "sound": "step", "with": [1, 40], "gain": 1, "pan": -0.3 }, { "at": 29.62, "sound": "step", "with": [0.9, 43], "gain": 0.8, "pan": -0.35 },
-    { "at": 28.6, "sound": "applause", "with": [1.3], "gain": 0.55, "hall": 0.2 },
-    { "at": 30, "sound": "motor", "with": [1.05, 0.35, 0.8], "gain": 0.75 },
-    { "at": 32, "sound": "wind", "with": [1.1], "gain": 0.4 },
-    { "at": 34.6, "sound": "whoosh", "with": [0.75, true, 0.7], "gain": 0.8 },
-    { "at": 36, "sound": "wind", "with": [2.0], "gain": 0.75 }, { "at": 36.3, "sound": "whoosh", "with": [1.3, true, 0.5], "gain": 0.7, "hall": 0.3, "pan": 0.15 },
-    { "at": 40, "sound": "wind", "with": [1.5], "gain": 0.8 },
-    { "at": 43, "sound": "chopper", "with": [1.25], "gain": 0.5 },
-    { "at": 45.7, "sound": "splat", "gain": 0.9, "pan": -0.25 }, { "at": 46, "sound": "puff", "gain": 0.7, "pan": 0.3 }, { "at": 46.5, "sound": "splat", "with": [1, 50], "gain": 0.95, "pan": -0.2 },
-    { "at": 46.8, "sound": "puff", "gain": 0.6 }, { "at": 47, "sound": "splat", "gain": 0.5, "pan": 0.3 }, { "at": 47.5, "sound": "splat", "with": [1, 48], "gain": 1, "pan": -0.25 }, { "at": 47.8, "sound": "puff", "gain": 0.6, "pan": 0.3 },
-    { "at": 48, "sound": "boom", "with": [0.6], "gain": 0.6, "hall": 0.3 }, { "at": 48.1, "sound": "groan", "with": [0.9, 40], "gain": 0.7, "pan": -0.35, "hall": 0.3 },
-    { "at": 48.2, "sound": "puff", "gain": 0.6, "pan": -0.3 }, { "at": 48.44, "sound": "puff", "gain": 0.6, "pan": -0.3 }, { "at": 48.68, "sound": "puff", "gain": 0.6, "pan": -0.3 },
-    { "at": 49.5, "sound": "puff", "gain": 0.6, "pan": 0.3 }, { "at": 49.74, "sound": "puff", "gain": 0.6, "pan": 0.3 }, { "at": 50.5, "sound": "puff", "gain": 0.6, "pan": -0.3 }, { "at": 50.74, "sound": "puff", "gain": 0.6, "pan": -0.3 }, { "at": 49.5, "sound": "groan", "with": [0.95, 36], "gain": 0.75, "pan": 0.35, "hall": 0.3 }
+    { "at": 0, "sound": "wind", "with": [3.05], "gain": 1.15 }, { "at": 0, "sound": "wind", "with": [1.4], "gain": 0.5, "pan": 0.4 }, { "at": 1.5, "sound": "whoosh", "with": [0.6, true, 0.6], "gain": 0.8, "pan": 0.3 },
+    { "at": 4.4, "sound": "whoosh", "with": [0.8, true, 0.6], "gain": 0.7 }, { "at": 6, "sound": "wind", "with": [1], "gain": 0.5 }, { "at": 6.1, "sound": "canopy", "with": [1, 1.1], "gain": 1, "hall": 0.2 },
+    { "at": 8, "sound": "wind", "with": [2], "gain": 0.3 }, { "at": 10.16, "sound": "shoe", "with": [1, 0.4], "gain": 0.8, "hall": 0.15 }, { "at": 10.7, "sound": "canopy", "with": [0.35, 0.9], "gain": 0.6, "pan": 0.25, "hall": 0.2 },
+    { "at": 10.84, "sound": "shoe", "with": [0.8, 0.4], "gain": 0.6, "pan": 0.05, "hall": 0.15 }, { "at": 11.5, "sound": "shoe", "with": [0.7, 0.4], "gain": 0.55, "pan": 0.05, "hall": 0.15 }, { "at": 12, "sound": "birds", "with": [0.5, 6], "gain": 0.7, "pan": 0.3 },
+    { "at": 13, "sound": "rain", "with": [0.5], "gain": 0.8 }, { "at": 14.04, "sound": "bell", "with": [72, 0.6, 2.4], "gain": 0.5, "hall": 0.6 }, { "at": 15, "sound": "wind", "with": [0.5], "gain": 0.7 },
+    { "at": 16, "sound": "wind", "with": [1], "gain": 0.45 }, { "at": 16.16, "sound": "step", "with": [0.8, 47], "gain": 0.7, "pan": -0.1 }, { "at": 16.84, "sound": "step", "with": [0.8, 50], "gain": 0.7, "pan": 0.1 },
+    { "at": 17.52, "sound": "step", "with": [0.8, 47], "gain": 0.7, "pan": -0.1 }, { "at": 18.54, "sound": "step", "with": [1.2, 36], "gain": 1.1, "pan": -0.15, "hall": 0.15 }, { "at": 18.54, "sound": "shoe", "with": [1, 0.8], "gain": 0.9, "pan": -0.15, "hall": 0.1 },
+    { "at": 19.5, "sound": "shoe", "with": [0.8, 0.8], "gain": 0.7, "pan": -0.05 }, { "at": 20, "sound": "shoe", "with": [0.9, 0.8], "gain": 0.8, "pan": 0.1 }, { "at": 20.1, "sound": "shoe", "with": [0.9, 0.8], "gain": 0.8, "pan": 0.05 },
+    { "at": 20.48, "sound": "skid", "with": [0.5, 1], "gain": 1.7, "pan": 0.15, "hall": 0.2 }, { "at": 20.54, "sound": "shoe", "with": [1, 0.8], "gain": 0.9, "pan": 0.15, "hall": 0.2 }, { "at": 21.9, "sound": "shoe", "with": [0.7, 0.8], "gain": 0.6, "pan": 0.05, "hall": 0.4 },
+    { "at": 23, "sound": "shoe", "with": [0.8, 0.8], "gain": 0.7, "hall": 0.3 }, { "at": 23.7, "sound": "shoe", "with": [0.8, 0.8], "gain": 0.7, "hall": 0.2 }, { "at": 24, "sound": "rain", "with": [2], "gain": 0.5 },
+    { "at": 24, "sound": "cabin", "with": [2, 0.45, 0.6, 1], "gain": 1.3 }, { "at": 24.6, "sound": "wiper", "with": [1], "gain": 1.5, "pan": -0.1 }, { "at": 25.9, "sound": "wiper", "with": [0.9], "gain": 1.5, "pan": 0.1 },
+    { "at": 27.2, "sound": "wiper", "with": [1], "gain": 1.5, "pan": -0.1 }, { "at": 28, "sound": "chopper", "with": [2], "gain": 0.55 }, { "at": 30.4, "sound": "whoosh", "with": [0.8, true, 0.5], "gain": 0.5, "pan": -0.3 },
+    { "at": 32, "sound": "freewheel", "with": [1.5, 30, 62, 1], "gain": 1.1 }, { "at": 32.2, "sound": "wind", "with": [1.5], "gain": 0.4 }, { "at": 34.6, "sound": "whoosh", "with": [0.45, true, 0.5], "gain": 0.6 },
+    { "at": 34.9, "sound": "wind", "with": [1.6], "gain": 1.1 }, { "at": 38, "sound": "step", "with": [1.3, 34], "gain": 1.2, "hall": 0.1 }, { "at": 38.04, "sound": "skid", "with": [0.45, 1], "gain": 1.6 },
+    { "at": 38.2, "sound": "freewheel", "with": [0.9, 60, 48, 1], "gain": 1 }, { "at": 40.06, "sound": "hoof", "with": [1], "gain": 0.8, "pan": -0.1 }, { "at": 40.56, "sound": "hoof", "with": [1], "gain": 0.8, "pan": -0.1 },
+    { "at": 40.8, "sound": "hoof", "with": [1], "gain": 0.8, "pan": -0.1 }, { "at": 40.92, "sound": "whoosh", "with": [0.45, true, 0.45], "gain": 0.5 }, { "at": 42, "sound": "hoof", "with": [1.3], "gain": 0.8, "pan": 0.1 },
+    { "at": 42.16, "sound": "hoof", "with": [1.3], "gain": 0.8, "pan": 0.1 }, { "at": 42.6, "sound": "hoof", "with": [1], "gain": 0.8, "pan": 0.1 }, { "at": 42.84, "sound": "hoof", "with": [1], "gain": 0.8, "pan": 0.1 },
+    { "at": 43.08, "sound": "hoof", "with": [1], "gain": 0.8, "pan": 0.1 }, { "at": 43.56, "sound": "hoof", "with": [1], "gain": 0.8, "pan": 0.1 }, { "at": 43.8, "sound": "hoof", "with": [1], "gain": 0.8, "pan": 0.1 },
+    { "at": 44.2, "sound": "shoe", "with": [0.7, 0.2], "gain": 0.5 }, { "at": 44.66, "sound": "puff", "gain": 0.5, "pan": 0.35 }, { "at": 44.8, "sound": "splat", "with": [1, 48], "gain": 0.95, "pan": -0.45 },
+    { "at": 44.84, "sound": "shoe", "with": [0.7, 0.2], "gain": 0.5 }, { "at": 45.5, "sound": "shoe", "with": [0.7, 0.2], "gain": 0.5 }, { "at": 45.56, "sound": "puff", "gain": 0.5, "pan": 0.35 },
+    { "at": 45.7, "sound": "splat", "with": [1, 50], "gain": 0.95, "pan": -0.15 }, { "at": 46.06, "sound": "puff", "gain": 0.5, "pan": 0.35 }, { "at": 46.16, "sound": "shoe", "with": [0.7, 0.2], "gain": 0.5 },
+    { "at": 46.2, "sound": "splat", "with": [1, 52], "gain": 0.95, "pan": 0.15 }, { "at": 46.76, "sound": "puff", "gain": 0.5, "pan": 0.35 }, { "at": 46.8, "sound": "shoe", "with": [0.7, 0.2], "gain": 0.5 },
+    { "at": 46.9, "sound": "splat", "with": [1, 48], "gain": 0.95, "pan": 0.45 }, { "at": 47.44, "sound": "shoe", "with": [0.7, 0.2], "gain": 0.5 }, { "at": 48.2, "sound": "puff", "gain": 0.65, "pan": -0.2 },
+    { "at": 48.24, "sound": "groan", "with": [0.9, 40], "gain": 0.7, "pan": 0.3, "hall": 0.3 }, { "at": 48.44, "sound": "puff", "gain": 0.65, "pan": -0.2 }, { "at": 48.68, "sound": "puff", "gain": 0.65, "pan": -0.2 },
+    { "at": 49.9, "sound": "puff", "gain": 0.65, "pan": -0.2 }, { "at": 50.1, "sound": "groan", "with": [0.95, 36], "gain": 0.75, "pan": -0.3, "hall": 0.3 }, { "at": 50.14, "sound": "puff", "gain": 0.65, "pan": -0.2 },
+    { "at": 51, "sound": "puff", "gain": 0.65, "pan": -0.2 }, { "at": 51.24, "sound": "puff", "gain": 0.65, "pan": -0.2 }, { "at": 60.7, "sound": "applause", "with": [2.6], "gain": 0.35, "hall": 0.35 }
   ],
   "cover": { "picture": "cover-01.jpg", "at": 0.9, "words": [
-    { "kind": "veil", "at": 0, "until": 9, "side": "bottom", "dark": 0.82, "reach": 76, "in": 0.01 },
-    { "kind": "card", "at": 0, "until": 9, "y": 668, "scale": 0.78, "tight": true, "lines": [["kicker", "BRIELTJE", 0], ["pill", "GAME NIGHT", 0], ["date", "{date}", 0], ["place", "{place}", 0], ["free", "Spelers en kijkers welkom", 0], ["web", "brieltje.be/inschrijven", 0]] },
-    { "kind": "card", "at": 0, "until": 9, "y": 1312, "scale": 0.82, "lines": [["with", "In samenwerking met", 0], ["logo", "brand/partners/gezinsbond-smetlede-impe-papegem.png", 0]] }
+    { "kind": "veil", "at": 0, "until": 9, "side": "bottom", "dark": 0.86, "reach": 70, "in": 0.01 },
+    { "kind": "card", "at": 0, "until": 9, "y": 1034, "scale": 0.78, "tight": true, "lines": [["kicker", "BRIELTJE", 0], ["pill", "GAME NIGHT", 0], ["date", "{date}", 0], ["time", "{hour}", 0], ["place", "{place}", 0], ["free", "Spelers en kijkers welkom", 0], ["web", "brieltje.be/inschrijven", 0]] },
+    { "kind": "card", "at": 0, "until": 9, "y": 1786, "scale": 0.82, "lines": [["with", "In samenwerking met", 0], ["logo", "brand/partners/gezinsbond-smetlede-impe-papegem.png", 0]] }
   ] }
 }
