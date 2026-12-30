@@ -97,7 +97,7 @@ try {
         for (let n = 0; n < 120; n++) {
           const d = Math.hypot(tx - p.x, tz - p.z);
           if (d < 1.2) break;
-          briel.teleport(p.x, p.z, p.feet, Math.atan2(-(tx - p.x), -(tz - p.z)), 0);
+          Object.assign(p, { yaw: Math.atan2(-(tx - p.x), -(tz - p.z)), pitch: 0 }); // (put there anew each step, you would start from standing still each time)
           const before = [p.x, p.z, p.feet];
           briel.walk(Math.min(0.25, d / 4), 0, 1);
           await this.frame();

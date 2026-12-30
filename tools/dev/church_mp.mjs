@@ -65,33 +65,33 @@ async function page(port, name) {
   await b.waitFor("(() => { const p = document.getElementById('start-panel'); if (!p || p.offsetParent === null) return true; const s = getComputedStyle(p); return s.visibility === 'hidden' || Number(s.opacity) < 0.05; })()", 240000);
   await b.waitFor('!!briel.combat.me', 60000);
   await b.evaluate("document.getElementById('cc-close')?.click()", false);
-  await b.evaluate(`window.__walk = async (list, near = 0.3) => {
-    // On the ground at a player's own pace, a twentieth of a second at a time: the server follows every step.
-    for (const [x, z] of list) {
-      for (let n = 0, stuck = 0; ; n++) {
-        const p = briel.player, d = Math.hypot(x - p.x, z - p.z);
-        if (d < near) break;
-        const was = [p.x, p.z], dt = Math.min(0.05, d / 4);
-        briel.teleport(p.x, p.z, p.feet, Math.atan2(-(x - p.x), -(z - p.z)), 0);
-        briel.walk(dt, 0, 1);
-        await new Promise((r) => setTimeout(r, dt * 1000));
-        stuck = Math.hypot(p.x - was[0], p.z - was[1]) < 0.01 ? stuck + 1 : 0;
-        // Someone in the way: a step aside, to the one side and then to the other.
-        if (stuck && stuck % 10 === 0) for (let k = 0, aside = Math.atan2(-(x - p.x), -(z - p.z)) + (stuck % 20 ? 1.4 : -1.4); k < 12; k++) {
-          briel.teleport(p.x, p.z, p.feet, aside, 0);
-          briel.walk(0.05, 0, 1);
-          await new Promise((r) => setTimeout(r, 50));
-        }
-        if (stuck > 40 || n > 1200) return { ok: false, to: [x, z], at: [p.x, p.z, p.feet] };
-      }
-    }
-    return { ok: true, feet: briel.player.feet };
-  }`, false);
+  await b.evaluate(`window.__walk = (list, near = 0.3, slow = false) => new Promise((done) => {
+    // The key held, and in every picture the eyes turned to the next point: on at a body's own pace (web/src/footMove.ts), and the
+    // server follows. (Moved on a twentieth of a second at a time, each from standing still, one hardly gets anywhere.)
+    const p = briel.player, keys = slow ? ['KeyW', 'AltLeft'] : ['KeyW'];
+    const press = (type) => keys.forEach((code) => window.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true })));
+    const end = (r) => (press('keyup'), done(r));
+    let i = 0, least = Infinity, since = performance.now();
+    const picture = (now) => {
+      for (; i < list.length && Math.hypot(list[i][0] - p.x, list[i][1] - p.z) < near; i++) (least = Infinity), (since = now);
+      if (i === list.length) return end({ ok: true, feet: p.feet });
+      const [x, z] = list[i], d = Math.hypot(x - p.x, z - p.z);
+      if (d < least - 0.05) (least = d), (since = now);
+      const held = now - since;
+      if (held > 9000) return end({ ok: false, to: [x, z], at: [p.x, p.z, p.feet] });
+      // Someone in the way: a step aside, to the one side and then to the other.
+      const aside = held > 1000 && held % 1500 < 600 ? (held % 3000 < 1500 ? 1.4 : -1.4) : 0;
+      Object.assign(p, { yaw: Math.atan2(-(x - p.x), -(z - p.z)) + aside, pitch: 0 });
+      requestAnimationFrame(picture);
+    };
+    press('keydown');
+    requestAnimationFrame(picture);
+  })`, false);
   return b;
 }
 const js = JSON.stringify;
 const spot = (list) => list.map((q) => (Array.isArray(q) ? church.point(q) : q)).map((p) => [p.x, p.z]);
-const walk = (b, list, near) => b.evaluate(`__walk(${js(spot(list))}, ${near ?? 0.3})`, true);
+const walk = (b, list, near = 0.3, slow = false) => b.evaluate(`__walk(${js(spot(list))}, ${near}, ${slow})`, true);
 const look = (b, p, pitch) => b.evaluate(`(() => { const q = briel.player; briel.teleport(q.x, q.z, q.feet, Math.atan2(-(${p.x} - q.x), -(${p.z} - q.z)), ${pitch}); })()`, false);
 const use = async (b) => {
   for (const type of ['keyDown', 'keyUp']) await b.send('Input.dispatchKeyEvent', { type, code: 'KeyE', key: 'e', windowsVirtualKeyCode: 69 });
@@ -156,10 +156,10 @@ try {
   const late = await page(ports[2], names[2]);
   ok('one who joins later finds them burning', js(await burning(late)) === js(await burning(ringer)), js(await burning(late)));
   late.close();
-  // Back and up the tower, at a sprint's pace, and the server follows: where Watcher sees Ringer.
+  // Back and up the tower, and the server follows: where Watcher sees Ringer.
   w = await walk(ringer, [[3.4, 0.4], [-3, 0], nave, [-12.8, -1.55]]);
   ok('back to the tower door', w.ok, js(w));
-  w = await walk(ringer, [[-14.1, -1.5], ...stairs], 0.24);
+  w = await walk(ringer, [[-14.1, -1.5], ...stairs], 0.24, true);
   ok('up the stairs', w.ok, js(w));
   w = await walk(ringer, [[-16.9, 1.5], [-14.45, 1.5], [-14.4, 0], [-12.6, 0], roof], 0.35);
   await ringer.sleep(1500);

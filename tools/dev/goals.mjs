@@ -185,22 +185,42 @@ async function helpers() {
         }
         return { ...(await this.straight(tx, tz, r, maxSteps)), round: true };
       },
+      /**
+       * Together: the forward key held and the eyes turned to (tx, tz) in every picture, for so many seconds at most. So you go at a body's own
+       * pace (web/src/footMove.ts) and the server can follow; moved on in small steps, each from standing still, one hardly gets anywhere.
+       */
+      held(tx, tz, r, secs) {
+        const p = briel.player, press = (type) => window.dispatchEvent(new KeyboardEvent(type, { code: 'KeyW', bubbles: true }));
+        return new Promise((done) => {
+          const t0 = performance.now(), end = (w) => (press('keyup'), done(w));
+          let least = Infinity, since = t0;
+          const picture = (now) => {
+            const d = Math.hypot(tx - p.x, tz - p.z);
+            if (d < r) return end({ ok: true });
+            if (d < least - 0.05) (least = d), (since = now);
+            if (now - since > 1500) return end({ ok: false, stuck: [+p.x.toFixed(1), +p.z.toFixed(1)] });
+            if (now - t0 > secs * 1000) return end({ ok: false, secs });
+            Object.assign(p, { yaw: Math.atan2(-(tx - p.x), -(tz - p.z)), pitch: 0 });
+            requestAnimationFrame(picture);
+          };
+          press('keydown');
+          requestAnimationFrame(picture);
+        });
+      },
       /** Walk towards (tx, tz) in steps of 0.25 s with a frame between, until within r. */
       async straight(tx, tz, r, maxSteps = 200) {
+        if (window.__together) return this.held(tx, tz, r, maxSteps / 4);
         let stuck = 0;
-        for (let n = 0; n < maxSteps * (window.__together ? 5 : 1); n++) {
+        for (let n = 0; n < maxSteps; n++) {
           const p = briel.player;
           const d = Math.hypot(tx - p.x, tz - p.z);
           if (d < r) return { ok: true, n };
           const yaw = Math.atan2(-(tx - p.x), -(tz - p.z));
           briel.teleport(p.x, p.z, p.feet, yaw, 0);
           const before = [p.x, p.z];
-          // Together: at the real pace, a twentieth of a second at a time (the page then sends a state each step).
-          const dt = window.__together ? Math.min(0.05, d / 4) : Math.min(0.25, d / 4);
-          briel.walk(dt, 0, 1);
-          if (window.__together) await new Promise((r) => setTimeout(r, dt * 1000));
-          else await frame();
-          if (Math.hypot(p.x - before[0], p.z - before[1]) < (window.__together ? 0.01 : 0.05)) { if (++stuck > (window.__together ? 30 : 6)) return { ok: false, n, stuck: [+p.x.toFixed(1), +p.z.toFixed(1)] }; } else stuck = 0;
+          briel.walk(Math.min(0.25, d / 4), 0, 1);
+          await frame();
+          if (Math.hypot(p.x - before[0], p.z - before[1]) < 0.05) { if (++stuck > 6) return { ok: false, n, stuck: [+p.x.toFixed(1), +p.z.toFixed(1)] }; } else stuck = 0;
         }
         return { ok: false, n: maxSteps };
       },
