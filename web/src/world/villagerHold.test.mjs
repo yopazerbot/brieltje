@@ -170,3 +170,28 @@ test('a man’s shoulder bag is clear of his arms, and its strap goes over the s
     for (const p of at) assert.ok(far(p) < 0.05, `${f.name}: the strap ${cm(far(p))} from what he wears, at ${p.toArray().map((x) => x.toFixed(2))}`);
   }
 });
+
+// (30 Dec 2026: at the LAN party's tables the jeans came out through a jumper's back, 52 cm2 of them, and further off also of who
+// walks; tools/crowd.py `goes_along` and `stays_under`. `SAY=1` tells how much there is.)
+test('their trousers stay under a jumper or a jacket when they sit down, crouch, walk and run', () => {
+  const ray = new THREE.Ray(), hit = new THREE.Vector3();
+  let seen = 0;
+  for (const kind of KINDS.filter((k) => k !== 'dog' && k !== 'cyclist')) for (const f of figures(kind)) {
+    if (!/_(jumper|jacket)/.test(f.name)) continue;
+    const [top, legs] = [2, 3].map((s) => f.faces.filter((t) => f.slot[t[0]] === s && !f.group[t[0]])); // tools/crowd_layout.py
+    const look = (at, t) => { const [a, b, c] = t.map((i) => at[i]), n = b.clone().sub(a).cross(c.clone().sub(a)); return { p: middle([a, b, c]), cm2: (n.length() / 2) * 1e4, n: n.normalize() }; };
+    const meets = (at, p, way, far) => (ray.set(p, way), top.some((t) => at[t[0]].distanceToSquared(p) < 0.0169 && ray.intersectTriangle(...t.map((i) => at[i]), false, hit) && hit.distanceTo(p) < far));
+    const under = legs.filter((t) => { const { p, n } = look(f.at, t); return meets(f.at, p, n, 0.06); });
+    assert.ok(under.length > 2, `${f.name}: ${under.length} faces of the trousers lie under it`);
+    for (const name of ['Sit', 'Sit2', 'Duck', 'Walk', 'Run'].filter((n) => me.crowdBase.kinds.get(kind).clips.has(n))) { // (nobody old crouches)
+      const most = Math.max(...rowsOf(kind, name, 3).rows.map((row) => {
+        const at = f.now(f.points, row);
+        return under.reduce((sum, t) => { const { p, cm2, n } = look(at, t); return sum + (!meets(at, p, n, 0.08) && meets(at, p, n.negate(), 0.05) ? cm2 : 0); }, 0);
+      }));
+      if (process.env.SAY) console.log(`${f.name}, ${name}: ${most.toFixed(1)} cm2`);
+      assert.ok(most < (/jacket/.test(f.name) ? 26 : 10), `${f.name}, ${name}: ${most.toFixed(1)} cm2 of the trousers came through`);
+      seen++;
+    }
+  }
+  assert.ok(seen > 60);
+});

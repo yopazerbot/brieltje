@@ -37,6 +37,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
+from mathutils.interpolate import poly_3d_calc
 from mathutils.kdtree import KDTree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -761,9 +762,9 @@ def sunk(co, faces, tree, deep=0.009):
     return out
 
 
-def kept_in(co, faces, ways, tree, far=0.03, by=0.002):
+def kept_in(co, faces, ways, tree, far=0.03, by=0.002, clear=lambda z: 0.0):
     """The points of these faces moved in, against their `ways` out, until nothing of a face lies outside the garment `tree`, nor
-    between a lapel and the front. `far`: how far outside it may be to count."""
+    between a lapel and the front, nor less than `clear` (by the height) under it. `far`: how far outside it may be to count."""
     out = [p.copy() for p in co]
     faces = [f for f in faces if all(i in ways for i in f)]
     for _ in range(5):
@@ -772,7 +773,8 @@ def kept_in(co, faces, ways, tree, far=0.03, by=0.002):
             pts, n = [out[i] for i in f], sum((ways[i] for i in f), Vector()).normalized()
             mid = sum(pts, Vector()) / len(pts)
             for p in [mid, *pts, *((a + b) / 2 for a, b in zip(pts, pts[1:] + pts[:1])), *((a + mid) / 2 for a in pts)]:
-                at, m, _, dist = tree.ray_cast(p, -n, far)
+                off = clear(p.z)
+                at, m, _, dist = tree.ray_cast(p + n * off, -n, far + off)
                 if at and abs(m.dot(n)) > 0.5:
                     for i in f:
                         push[i] = max(push.get(i, 0), dist + by)
@@ -813,15 +815,21 @@ def tucked(co, faces, slots, neck, over=0.004, deep=0.012, near=0.008):
     return kept_in(out, [f for f, s in zip(faces, slots) if s in (FIXED, BOTTOM) and all(low < co[i].z < neck - 0.06 for i in f)], ways, tree)
 
 
-def stays_under(F, neck):
-    """A finished figure's trousers and shirt once more, wherever its garment's new edges let them through."""
+def stays_under(F, neck, hem=0.0, deep=0.0):
+    """A finished figure's trousers and shirt once more, wherever its garment's new edges let them through, or leave them less
+    room than `hem` m at its lower edge and `deep` from 8 cm over it."""
     outer = [f for f, s in zip(F.faces, F.slot) if s == TOP]
     if not outer:
         return
     at = [F.co[i] for f in outer for i in f]
     low, middle = min(p.z for p in at) - 0.01, sum(p.y for p in at) / len(at)
     inner = [f for f, s, k in zip(F.faces, F.slot, F.layer) if (s == BOTTOM or s == FIXED and k < 7) and all(low < F.co[i].z < neck - 0.06 for i in f)]
-    F.co = kept_in(F.co, inner, ways_out(F.co, inner, middle), BVHTree.FromPolygons([p[:] for p in F.co], outer), 0.02)
+    F.co = kept_in(F.co, inner, ways_out(F.co, inner, middle), BVHTree.FromPolygons([p[:] for p in F.co], outer), 0.02, clear=lambda z: hem + (deep - hem) * smooth((z - low) / 0.08))
+
+
+# m the trousers lie at least under a jumper or a jacket, at its hem and higher up: less, and they came through when somebody sat
+# down. The copy for further off has a jacket's back of a few large faces, straight where the trousers go round.
+SITS, SITS_FAR = (0.004, 0.008), (0.004, 0.03)
 
 
 def goes_along(F, neck, far=0.045, past=0.07):
@@ -842,11 +850,10 @@ def goes_along(F, neck, far=0.045, past=0.07):
         hit, _, face, _ = tree.ray_cast(F.co[i] + n * 0.0006, n, far)
         if hit is None:
             continue
-        near = [1 / max(1e-5, (F.co[k] - hit).length) for k in outer[face]]
         w = {}
-        for k, share in zip(outer[face], near):
+        for k, share in zip(outer[face], poly_3d_calc([F.co[k] for k in outer[face]], hit)):  # as that very place of it goes
             for b, x in F.w[k].items():
-                w[b] = w.get(b, 0) + x * share / sum(near)
+                w[b] = w.get(b, 0) + x * share
         took[i] = w
     if not took:
         return
@@ -1621,6 +1628,7 @@ def figures(look, looks, kinds, pack):
                         w["Foot" + s] = w.get("Foot" + s, 0) + w.pop("Toe" + s)
         elif looks is not KIT:
             things(F, mine, T, base, kind)
+            goes_along(F, T["Neck"].z)
         made.append(build(look, F))
     o = made[0]
     full = tris(o)
@@ -1632,11 +1640,18 @@ def figures(look, looks, kinds, pack):
         F = near_by(o, T, [sum(b, Vector()) / len(b) for b in balls])
         if looks is LOOKS:  # and the edges of their clothes as thick as cloth
             cloth_form.edged(F, T, sees(F))
-            stays_under(F, T["Neck"].z)
+            stays_under(F, T["Neck"].z, *SITS)
+            goes_along(F, T["Neck"].z)
         near = build(look + "_near", F)
+    mid = lighter(made[1], look + "_mid", want_mid)
+    if looks is LOOKS:  # its few faces let the trousers through once more
+        F = taken(mid)
+        stays_under(F, T["Neck"].z, *SITS_FAR)
+        goes_along(F, T["Neck"].z, far=0.06)
+        mid = build(look + "_mid", F)
     bones = [b for b in BONES] + (["Bike", "Crank", "WheelF", "WheelR"] if kind == "cyclist" else [])
     out = []
-    for ob, name in ((near, look), (lighter(made[1], look + "_mid", want_mid), look + "_mid")):
+    for ob, name in ((near, look), (mid, look + "_mid")):
         hidden = {p.index for p in ob.data.polygons if ob.data.uv_layers["uv1"].data[p.loop_indices[0]].uv[0] >= 16 and int(ob.data.uv_layers["uv1"].data[p.loop_indices[0]].uv[0]) not in (FIXED, HAIR + 16 * UNDER_HAT)}
         extras = dict(kind=kind, bones=bones, shoes=looks[look][4], joints=limbs(T), turns=[[round(T[b].z, 4), round(-T[b].y, 4)] for b in ("Neck", "Head")])
         out.append((name, dict(extras, face=alive) if alive and ob is near else extras, arrays(ob, shade(ob, hidden), bones)))
