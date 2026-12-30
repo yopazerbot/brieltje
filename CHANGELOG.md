@@ -2,6 +2,11 @@
 
 What changed in Brieltje, newest first. The game itself is described in the [README](README.md). Every choice and the reason for it is in [DECISIONS.md](DECISIONS.md).
 
+## 30 December 2026
+
+- **Stained glass from afar.** The church shows its coloured windows from any distance, also from the air. They used to turn from plain orange into colours as you flew in. Not on phones.
+- **Off the ramp with a clear view.** Riding a bike through your own eyes, your chest no longer comes up into the picture as a ramp throws you up.
+
 ## 29 December 2026
 
 - **Turn round like a person.** Run and turn back: your figure brakes, goes low on both feet with the arms out, and pushes off the other way. Setting off it drives out of a low lean, and stopping it sits back into the knees. Real people were recorded doing it. You see it on everybody, with or without a gun. From Medium up.

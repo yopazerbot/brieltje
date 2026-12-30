@@ -1,8 +1,10 @@
 # Progress
 
-Last update: 2026-12-29
+Last update: 2026-12-30
 
 <!-- The handover: rewrite these four at the end of every session (AGENTS.md, "Working efficiently"). Keep each short. -->
+
+**30 Dec (with rows in DECISIONS.md):** a **new reel** for the game night (`tools/dev/film/reel.json`, music in `reel-sound.mjs`; `me.mjs` plays the page's own figure in a shot). Two faults seen while filming are put right in the game: your own chest at the lip of a ramp (`web/src/world/riderEyes.ts`) and the church's windows from afar (`web/src/world/churchRooms.ts`).
 
 **29 Dec, in the evening (with rows in DECISIONS.md):** **turning round, setting off and stopping at a run** as recorded people do. `tools/moves.py` makes `web/public/models/moves.bin`; `web/src/net/moves.ts` plays it over the strides of `web/src/net/swat.ts`, from Medium up. `tools/dev/figure_lab.mjs` plays the figures in Node as the game draws them; what is measured with it: `web/src/net/moves*.test.mjs` and `clothes.test.mjs` there. Left for later: bends at a run (the same recordings have them), and the villagers' jeans under their jumpers (`goes_along` in `tools/crowd.py`).
 
