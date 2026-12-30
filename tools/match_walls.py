@@ -82,7 +82,7 @@ RAILS = re.compile(r"steel|alu|metal|iron|rail|fence|chrome")
 PANES = re.compile(r"glass|clear")
 # Drawn blocks that make no house: a room is not closed off by a hedge or a parked thing.
 GARDEN = re.compile(r"hedge|fence|pole|oak|alu|steel|wood|car|glass|bluestone")
-LEAVE = {"church", "sparrenhof", "tree_huts", "corner_cafe", "friends_house", "kapellenhoek_home", "molenhoek_home", "cemetery", "school"}
+LEAVE = {"church", "sparrenhof", "tree_huts", "corner_cafe", "friends_house", "kapellenhoek_home", "molenhoek_home", "cemetery", "school", "lan_hall"}
 LOOSE = {"school"}  # a model of things in the open (racks, shelters, fences): its lines close nothing off
 FLOWERS = [(519, -757, 6.5)]  # x, z, m round it: a bed along the town's square whose flowers are drawn in the trim's material
 # Where a house's drawn corner takes the room a walker had into the gardens behind it (a zombie needs a metre), the fence
@@ -427,7 +427,8 @@ class Map:
         rings = [read(f)["outline"] for f in sorted(DATA.glob("*_shell.json")) if "outline" in read(f)]
         for f in sorted(SHARED.glob("*.json")):
             j = read(f)
-            rings += [*j["outlines"], *j.get("yard", [])] if isinstance(j, dict) and isinstance(j.get("outlines"), list) else []
+            here = isinstance(j, dict) and isinstance(j.get("outlines"), list) and isinstance(j["outlines"][0][0], list)  # rings of points: the church's are boxes along its own axes
+            rings += [*j["outlines"], *j.get("yard", [])] if here else []
         self.kept = union([polygon(r) for r in rings])
 
     def over_ground(self, q, y):
