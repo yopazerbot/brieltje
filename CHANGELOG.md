@@ -4,6 +4,9 @@ What changed in Brieltje, newest first. The game itself is described in the [REA
 
 ## 30 December 2026
 
+- **The Veerleheem stands where it belongs.** The LAN party has left the school for the long building across the court. The hall has a front of its own now, with a bar, four rows of computers and a stage inside. The map shows the right spot.
+- **The way in is open.** The bicycle shelters and their fence stood across the lane to that court. You walk straight in from the street now.
+- **The school is a school again.** Its long block has its classrooms back. In front of it lies a green garden with shrubs.
 - **Stained glass from afar.** The church shows its coloured windows from any distance, also from the air. They used to turn from plain orange into colours as you flew in. Not on phones.
 - **Off the ramp with a clear view.** Riding a bike through your own eyes, your chest no longer comes up into the picture as a ramp throws you up.
 
