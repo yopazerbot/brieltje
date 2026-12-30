@@ -15,6 +15,12 @@ import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+/**
+ * What keeps Edge to itself: with an empty profile it signs in with the account Windows has and fetches that person's history, bookmarks
+ * and extensions into it (seen on 29 Dec 2026). So a guest's window, no sync, no extensions, and no other host than the game's.
+ */
+const ALONE = ['--guest', '--disable-sync', '--disable-extensions', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1, EXCLUDE brieltje.be, EXCLUDE *.brieltje.be'];
+
 /** The newest Playwright Chromium on this PC, or the browser in BRIEL_BROWSER (Edge's msedge.exe, say: always with an empty profile of its own). */
 export function chromePath() {
   if (process.env.BRIEL_BROWSER) return process.env.BRIEL_BROWSER;
@@ -83,7 +89,7 @@ export async function launch({ port = 9340, width = 1600, height = 900, swiftsha
   const profile = mkdtempSync(join(tmpdir(), 'briel-cdp-'));
   const gpu = swiftshader ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'];
   const args = [
-    '--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, ...gpu,
+    '--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, ...gpu, ...(/msedge/i.test(chromePath()) ? ALONE : []),
     '--no-first-run', '--no-default-browser-check', `--window-size=${width},${height}`, ...extra, 'about:blank',
   ];
   const proc = spawn(chromePath(), args, { stdio: 'ignore' });
