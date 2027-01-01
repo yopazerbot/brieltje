@@ -64,6 +64,7 @@ const OURS = [
   'varying float vY;', 'vY = w.y - gtBase;', // world/grassTufts.ts
   'gl_FragColor.rgb = min( gl_FragColor.rgb, vec3( 60000.0 ) );', // the wet's ceiling (world/wetGround.ts, world/glassLook.ts)
   'float scFar = 1.0;', 'float scIn = ', 'if ( scIn > 0.0 ) scFar = mix( 1.0, ', 'scLit = mix( scLit, scFar, scOut );', // world/sunShadow.ts
+  '// other cut-outs', // where a set of rooms puts cut-outs of its own (world/cafeRoomsLook.ts)
   '_fine.glb', // a file's name (world/houseFine.ts)
 ];
 

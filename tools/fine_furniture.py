@@ -32,22 +32,32 @@ SEE = 0.025                       # metres a dot of the picture with the shade o
 ROUND = 0.4                       # how far round a piece that reaches
 
 if not bpy:
+    import fine_desk as D
+    import fine_soft as SOFT
+    import fine_wall as W
+    import fine_young as YOUNG
     import home_things as T
     from home_rooms import KINDS, MATS
-    from home_things import bent, disc, dowel, loft, pillow, ripple, shellform, smooth
+    from home_things import bent, disc, dowel, loft, ripple, shellform, smooth
     from sparrenhof_kit import Kit, Palette, circle, curve, grid, round_rect, unit
 
     # What only this furniture is made of, more than the homes' rooms (web/src/world/homeLook.ts): drawn in fineFurniture.ts.
-    OWN = ["rug_arcs", "rug_fleck", "jute", "stripe", "quilt", "opal", "emperador", "melange", "joint", "grooved", "slotted"]
+    OWN = ["rug_fleck", "jute", "quilt", "opal", "emperador", "melange", "joint", "grooved", "speckle", "net"]
     MINE = {
-        "walnut_top": ("#806b5c", "veneer", 0.38, 0), "walnut_groove": ("#806b5c", "grooved", 0.38, 0), "walnut_foot": ("#b18c78", "veneer", 0.46, 0), "walnut_box": ("#7d5a41", "oak", 0.48, 0), "walnut_slots": ("#7d5a41", "slotted", 0.48, 0), "ash": ("#d3b795", "oak", 0.52, 0), "oak_slat": ("#b0855a", "oak", 0.52, 0),
+        "walnut_top": ("#806b5c", "veneer", 0.38, 0), "walnut_groove": ("#806b5c", "grooved", 0.38, 0), "walnut_foot": ("#b18c78", "veneer", 0.46, 0), "walnut_box": ("#7d5a41", "oak", 0.48, 0), "ash": ("#d3b795", "oak", 0.52, 0), "oak_slat": ("#b0855a", "oak", 0.52, 0),
         "rose_oak": ("#c3a08a", "veneer", 0.5, 0), "acorn": ("#c39763", "oak", 0.5, 0),
         "boucle_cream": ("#efebe2", "melange", 0.98, 0), "boucle_sofa": ("#e6dccb", "boucle", 0.98, 0), "cloth_bark": ("#57493e", "linen", 0.97, 0), "cloth_dove": ("#a9a8a5", "linen", 0.95, 0), "cloth_mist": ("#c9c6bf", "linen", 0.95, 0),
         "joint_white": ("#a3a09a", "matt", 0.9, 0), "lacquer_joint": ("#efece6", "joint", 0.3, 0), "screen": ("#08090b", "matt", 0.13, 0), "cream_metal": ("#e6dfd2", "metal_paint", 0.42, 0), "olive_brass": ("#77692f", "metal", 0.42, 1), "white_lacquer": ("#efece6", "matt", 0.3, 0), "champagne_": ("#cdb489", "metal", 0.32, 1),
-        "rug_arcs": ("#d2c4ae", "rug_arcs", 1.0, 0), "rug_fleck": ("#5b5d63", "rug_fleck", 1.0, 0), "rug_plum": ("#5d4a62", "rug_fleck", 1.0, 0), "jute": ("#c6ae86", "jute", 1.0, 0),
-        "stripe": ("#f1eee7", "stripe", 0.95, 0), "quilt": ("#f0eef3", "quilt", 0.95, 0), "opal_bowl": ("#fff4e2", "opal", 0.22, 0), "emperador": ("#54382a", "emperador", 0.14, 0),
+        "rug_fleck": ("#5b5d63", "rug_fleck", 1.0, 0), "jute": ("#cbbea4", "jute", 1.0, 0),
+        "quilt": ("#f0eef3", "quilt", 0.95, 0), "opal_bowl": ("#fff4e2", "opal", 0.22, 0), "emperador": ("#54382a", "emperador", 0.14, 0),
         "leaf_palm": ("#3e6b34", "matt", 0.42, 0), "stalk": ("#5f7f3f", "matt", 0.5, 0), "rubber": ("#1c1c1e", "matt", 0.62, 0), "keys": ("#303135", "matt", 0.6, 0), "felt": ("#33343a", "boucle", 1.0, 0),
+        "oak_desk": ("#cdb390", "oak", 0.5, 0), "felt_grey": ("#7d7e80", "boucle", 1.0, 0), "cognac": ("#9a5c34", "leather", 0.46, 0), "cap_light": ("#cfcbc2", "matt", 0.52, 0), "cap_mid": ("#74767a", "matt", 0.52, 0),
+        "cap_graphite": ("#3b3d41", "matt", 0.46, 0), "aluminium": ("#b3b6b9", "metal", 0.4, 1), "silver_": ("#c6c8ca", "metal_paint", 0.36, 0), "stoneware": ("#aeb8a3", "gloss", 0.3, 0),
+        "shell_black": ("#1d1e21", "matt", 0.42, 0), "led": ("#e6eef6", "glow_soft", 0.4, 0), "frame": ("#50545a", "metal_paint", 0.36, 0), "speckle": ("#55575a", "speckle", 0.95, 0),
+        "chair_shell": ("#3b3d41", "matt", 0.44, 0), "chair_net": ("#3a3c40", "net", 0.7, 0), "straw_": ("#c7ae7c", "matt", 0.7, 0), "tail_": ("#e9dfc8", "boucle", 1.0, 0), "bound": ("#b3a48c", "linen", 0.82, 0), "jacket": ("#b3a48c", "matt", 0.36, 0), "brass_old": ("#a98a4c", "metal", 0.38, 1), "ball_rubber": ("#55585d", "matt", 0.5, 0),
         "toy_red": ("#cf4f3e", "matt", 0.4, 0), "toy_yellow": ("#e9b949", "matt", 0.4, 0), "toy_green": ("#4d9a63", "matt", 0.4, 0), "toy_blue": ("#3d6fc4", "matt", 0.4, 0), "toy_pink": ("#e7c8be", "matt", 0.45, 0), "mint": ("#83b392", "matt", 0.45, 0),
+        "throw_wool": ("#bd9d6c", "knit", 1.0, 0),
+        "linen_clay": ("#a8725a", "linen", 0.95, 0),
     }
 
 
@@ -99,15 +109,6 @@ def milled(k, l, b, profile, mats, n=12, m=6, hard=0.6, color=None):
         k.add(P, N, S, F, mat, color, raw=True)
 
 
-def turned(k, profile, mat, sides=24, **more):
-    k.lathe(profile, mat, sides, **more)
-
-
-def front(k, x0, x1, y0, y1, z, mat, t=0.018, grain="x", r=0.002):
-    """A drawer's or a door's face, its outside at -z `z`."""
-    k.box(x0, x1, y0, y1, z, z + t, mat, r=r, grain=grain)
-
-
 def jointed(k, x0, x1, y0, y1, z, lines="lrtb", s=0.014, grain="y"):
     """A white lacquered door's or drawer's face at -z `z`, up against what is beside it, along its edges `lines` (left, right, top, bottom)
     the joint drawn as a line (fineFurniture.ts): a gap of 3 mm is thinner than a dot from two metres on, and showed as dashes."""
@@ -125,16 +126,6 @@ def jointed(k, x0, x1, y0, y1, z, lines="lrtb", s=0.014, grain="y"):
                 P.append((across, v_, z) if along else (v_, across, z))
                 S.append((v_ + 3, 4 + abs(across - out)))
         k.add(P, [(0, 0, -1)] * len(P), S, grid(np.arange(len(P)).reshape(len(cut), 2)), "lacquer_joint", raw=True)
-
-
-def lies(k, draw, x, y, z, turn=0.0, **more):
-    with k.at(x, y, z, turn=turn):
-        draw(k, **more)
-
-
-def seam(k, pts, mat, r=0.004, closed=False):
-    """A sewn edge: a thin cord along it."""
-    k.sweep(pts, r, mat, sides=5, closed=closed)
 
 
 def cushion_seam(k, x0, x1, z0, z1, y, mat, r=0.05, w=0.0035):
@@ -225,55 +216,6 @@ def eucalyptus(k, y, n=6, long=0.42, seed=4):
             b = a + j * 1.5 + rnd.uniform(-0.3, 0.3)
             for g in (0, math.pi):
                 k.leaf(pts[j], (math.cos(b + g), rnd.uniform(0.05, 0.6), math.sin(b + g)), rnd.uniform(0.036, 0.058) * (1.1 - 0.4 * j / len(pts)), "leaf_pale", 0.25, 0.62, color=("#8aa08e", "#7c937f", "#97aa93")[(i + j) % 3])
-
-
-def oval220(k, w, d, h):
-    """An oval table: a dark walnut top, thin at its edge, a groove round in it (drawn by fineFurniture.ts for this table's size: cut in, it
-    broke into dashes from across the room); its foot one long round column."""
-    t, e = "walnut_top", h - 0.045
-    prof = [(d / 2, e), (0.3, e), (0.2, e), (0.04, h - 0.021), (0.003, h - 0.0135), (0.0, h - 0.0105), (0.0, h - 0.004), (0.0032, h), (0.08, h), (0.18, h), (0.28, h), (0.4, h), (d / 2, h)]
-    assert (w, d) == (2.2, 1.1)
-    milled(k, w, d, prof, [t] * 8 + ["walnut_groove"] * 4, n=16, m=8)
-    foot = [(0.02, 0.0), (0.02, 0.018), (0.0, 0.018), (0.0, 0.1), (0.0, 0.3), (0.0, 0.52), (0.0, e)]
-    milled(k, w * 0.43, d * 0.4, foot, ["gap", "gap", *["walnut_foot"] * 4], n=16, m=4)
-    # A tall glass with stems in it, a candle in another.
-    with k.at(0.12, h, 0.02):
-        with k.into(k.group + ":glass"):
-            k.lathe([(0, 0.0), (0.05, 0.0), (0.054, 0.006), (0.047, 0.14), (0.043, 0.21), (0.047, 0.24), (0.0445, 0.24), (0.0405, 0.21), (0.0445, 0.14), (0.05, 0.012), (0, 0.01)], "glass", 26, hard=0.7)
-        eucalyptus(k, 0.23)
-    with k.at(-0.2, h, -0.1):
-        with k.into(k.group + ":glass"):
-            k.lathe([(0, 0), (0.036, 0), (0.038, 0.004), (0.038, 0.075), (0.0355, 0.075), (0.0355, 0.008), (0, 0.007)], "glass", 22, hard=0.7)
-        k.lathe([(0, 0.008), (0.033, 0.008), (0.033, 0.045), (0.028, 0.0485), (0, 0.046)], "wax", 18, hard=0.9)
-        dowel(k, (0, 0.046, 0), (0.001, 0.058, 0), 0.0008, "black_wood", 4)
-
-
-def lsofa(k, w, d, h):
-    """A low sofa of looped wool, all soft blocks: a back along the wall, a deep seat, at its right end a long seat beside a
-    broad arm that runs its whole depth."""
-    m = "boucle_sofa"
-    arm, back, deep, chaise = 0.3, 0.27, 0.92, 0.77
-    x0, x1, zb, zf = -w / 2, w / 2, d / 2, -d / 2
-    k.box(x0 + 0.05, x1 - 0.05, 0.0, 0.05, zb - deep + 0.06, zb - 0.04, "gap", r=0)                       # stands on a dark plinth
-    k.box(x1 - arm - chaise + 0.05, x1 - 0.05, 0.0, 0.05, zf + 0.06, zb - deep + 0.08, "gap", r=0)
-    a = x1 - arm                                                                                       # where the arm starts
-    k.cushion(x0, a - chaise - 0.002, 0.035, 0.27, zb - deep, zb - back + 0.02, m, r=0.045, mid=5, seg=3)     # the base
-    k.cushion(a - chaise + 0.002, a - 0.002, 0.035, 0.27, zf, zb - back + 0.02, m, r=0.045, mid=5, seg=3)
-    half = (x0 + a - chaise) / 2
-    for p, q in ((x0, half), (half, a - chaise)):
-        k.cushion(p + 0.003, q - 0.003, 0.262, 0.42, zb - deep - 0.006, zb - back + 0.01, m, r=0.058, mid=6, puff=0.014, seg=4)
-        cushion_seam(k, p + 0.006, q - 0.006, zb - deep - 0.003, zb - back - 0.002, 0.341, m, 0.056)
-    k.cushion(a - chaise + 0.003, a - 0.003, 0.262, 0.42, zf - 0.006, zb - back + 0.01, m, r=0.058, mid=7, puff=0.014, seg=4)
-    cushion_seam(k, a - chaise + 0.006, a - 0.006, zf - 0.003, zb - back - 0.002, 0.341, m, 0.056)
-    mid = (x0 + a) / 2
-    for p, q in ((x0, mid), (mid, a)):
-        k.cushion(p + 0.002, q - 0.002, 0.035, h - 0.05, zb - back, zb, m, r=0.075, mid=6, puff=0.01, seg=4)
-    k.cushion(a + 0.002, x1, 0.035, 0.6, zf, zb, m, r=0.075, mid=7, puff=0.01, seg=4)
-    # Loose ones: two against the back, one on the long seat; a knitted throw over it.
-    for x, y, z, turn, tilt, roll, size, m2, s in ((x0 + 0.36, 0.625, zb - back - 0.1, 9, 21, 4, 0.48, "cloth_mist", 3), (x0 + 0.66, 0.6, zb - back - 0.15, -11, 26, -5, 0.42, "knit_sage", 5), (a - 0.33, 0.625, zb - back - 0.1, -7, 20, -3, 0.5, "cloth_mist", 7)):
-        with k.at(x, y, z, turn=turn, tilt=tilt, roll=roll):
-            pillow(k, size, size * 0.95, 0.17, m2, 10, seed=s)
-    T.blanket(k, (a - chaise + 0.12, a - 0.16), (zf - 0.006, 0.447, 0.43), 0.6, "knit_grey", hang=0.24)
 
 
 def pouf(k, w, d, h):
@@ -499,11 +441,11 @@ def rattandome(k, w, d, h):
 
 
 def tracklight(k, w, d, h):
-    """A black rail on the ceiling with three small round spots, each turned its own way."""
+    """A black rail on the ceiling with three small round spots: two turned a little to one side, the middle one further to the other."""
     m = "black_metal"
     k.box(-w / 2, w / 2, h - 0.024, h, -0.0175, 0.0175, m, r=0.0015)
     k.box(-w / 2 + 0.01, w / 2 - 0.01, h - 0.0246, h - 0.02, -0.004, 0.004, "gap", r=0)
-    for x, tilt in ((-0.5, 0.5), (0.05, -0.4), (0.55, 0.45)):
+    for x, tilt in ((-0.5, 0.56), (0.05, -1.1), (0.55, 0.5)):
         k.box(x - 0.045, x + 0.045, h - 0.046, h - 0.022, -0.015, 0.015, m, r=0.002)
         dowel(k, (x, h - 0.046, 0), (x, h - 0.078, 0), 0.006, m, 10)
         with k.at(x, h - 0.128, 0, tilt=-math.degrees(tilt) + 0.0):
@@ -515,18 +457,6 @@ def tracklight(k, w, d, h):
 
 
 # ---------------------------------------------------------------- beds and chests
-def bed180(k, w, d, h):
-    """A wide low bed of oiled walnut boards, a cloth head, a duvet in white, slate and taupe stripes."""
-    with k.at(0, 0, d / 2):
-        T.bed(k, w - 0.04, d - 0.05, cover="stripe", under="linen_white2", head="cloth_dove", throw="knit_grey", pillows=2, seed=2, base="walnut_box")
-
-
-def bed90(k, w, d, h):
-    """A child's bed: a low walnut box, a white quilted cover, a grey pillow."""
-    with k.at(0, 0, d / 2):
-        T.bed(k, w - 0.04, d - 0.05, cover="quilt", under="cloth_dove", head=None, throw=None, pillows=1, seed=5, base="walnut_box")
-
-
 def nightstand(k, w, d, h):
     """A walnut bedside chest, a small clay lamp and a book on it."""
     with k.at(0, 0, d / 2):
@@ -608,32 +538,6 @@ def dresser(k, w, d, h):
         T.candle(k, 0.06)
 
 
-def lowdresser(k, w, d, h):
-    """A long low walnut chest, two times three drawers, a slot of shadow between them to pull them by. Its front is one sheet, with
-    the slots and the joints beside the uprights drawn on it (fineFurniture.ts, for a chest of this size): cut in, the drawer under
-    each slot hid most of the dark in it from where one stands, and what was left broke into dots and dashes, as each joint did."""
-    m, zf = "walnut_box", -d / 2
-    k.box(-w / 2 + 0.03, w / 2 - 0.03, 0, 0.05, zf + 0.04, d / 2 - 0.02, "gap", r=0)
-    k.box(-w / 2, w / 2, h - 0.022, h, zf, d / 2, m, r=0.003, grain="x")
-    k.box(-w / 2, w / 2, 0.05, 0.07, zf + 0.005, d / 2, m, r=0.002, grain="x")
-    for x in (-w / 2 + 0.01, 0, w / 2 - 0.01):
-        k.box(x - 0.01, x + 0.01, 0.07, h - 0.022, zf + 0.0022, d / 2, m, r=0, grain="y")
-    assert (w, h) == (1.6, 0.6)
-    k.box(-w / 2 + 0.018, w / 2 - 0.018, 0.068, h - 0.022, zf + 0.0022, zf + 0.02, m, r=0, skip="-z", grain="x")
-    xs, ys = np.array([-0.8, -0.79, -0.6, -0.4, -0.2, 0, 0.2, 0.4, 0.6, 0.79, 0.8]), np.array([*np.linspace(0.068, h - 0.0225, 7), h - 0.02])        # on up behind the top's rounded edge
-    n = len(xs) * len(ys)
-    k.add([(x, y, zf + 0.002) for x in xs for y in ys], [(0, 0, -1)] * n, [(x + 3, y - 0.07 + 0.00725 + 4) for x in xs for y in ys], grid(np.arange(n).reshape(len(xs), len(ys))), "walnut_slots", raw=True)
-    with k.at(-0.55, h, 0.02, turn=5):
-        T.books_flat(k, 3, 0.24, 0.17, seed=31)
-    with k.at(0.0, h, 0.03):
-        k.lathe([(0, 0), (0.05, 0), (0.054, 0.005), (0.054, 0.1), (0.05, 0.106), (0, 0.106)], "cloth_dove", 26, hard=0.8)              # a small speaker
-        k.lathe([(0, 0.1063), (0.045, 0.1063), (0.045, 0.108), (0, 0.108)], "plastic_white", 24, hard=0.8)
-    with k.at(0.2, h, 0.02):
-        T.vase(k, 0.16, "enamel_blue", 1)
-    with k.at(0.58, h, 0.02, turn=-7):
-        T.books_flat(k, 2, 0.24, 0.17, seed=37)
-
-
 # ---------------------------------------------------------------- desks and shelves
 def desk(k, w, d, h):
     """A walnut desk on two bent steel runners, a board between them at the back, a drawer under its top."""
@@ -665,177 +569,8 @@ def pencils(k, x, y, z, seed=1):
         a = i * 1.05 + seed
         lean = (0.017 * math.cos(a), 0.017 * math.sin(a))
         tall = 0.15 + 0.02 * ((i * 7 + seed) % 3)
-        dowel(k, (x - lean[0], y + 0.007, z - lean[1]), (x + lean[0] * 1.6, y + tall, z + lean[1] * 1.6), 0.0036, "toy_red", 6)
+        k.sweep([(x - lean[0], y + 0.007, z - lean[1]), (x + lean[0] * 1.6, y + tall, z + lean[1] * 1.6)], 0.0036, "toy_red", sides=6, color=c)
         dowel(k, (x + lean[0] * 1.6, y + tall, z + lean[1] * 1.6), (x + lean[0] * 1.75, y + tall + 0.014, z + lean[1] * 1.75), 0.0036, "ash", 6, 0.0006)
-
-
-def desksetup(k, w, d, h):
-    """An oak desk on a black frame, a drawer unit under it, two screens and all that lies on a desk in use."""
-    m, top = "black_metal", h
-    k.box(-w / 2, w / 2, top - 0.028, top, -d / 2, d / 2, "oak_table", r=0.003, grain="x")
-    for x in (-w / 2 + 0.12, w / 2 - 0.5):
-        k.box(x - 0.03, x + 0.03, 0.02, top - 0.066, 0.015, 0.075, m, r=0.003)
-        k.box(x - 0.025, x + 0.025, 0.3, top - 0.068, 0.02, 0.07, "gunmetal", r=0.002)
-        k.box(x - 0.035, x + 0.035, 0, 0.022, -d / 2 + 0.06, d / 2 - 0.02, m, r=0.004)
-        k.box(x - 0.03, x + 0.03, top - 0.066, top - 0.028, -d / 2 + 0.09, d / 2 - 0.05, m, r=0.002)
-    k.box(-w / 2 + 0.12, w / 2 - 0.5, top - 0.075, top - 0.034, 0.05, 0.09, m, r=0.002)
-    x = w / 2 - 0.24                                                                     # the drawer unit
-    k.box(x - 0.21, x + 0.21, 0.035, 0.63, -d / 2 + 0.17, d / 2 - 0.05, "graphite", r=0.003)
-    for i, (y0, y1) in enumerate(((0.04, 0.29), (0.294, 0.455), (0.459, 0.62))):
-        front(k, x - 0.208, x + 0.208, y0, y1, -d / 2 + 0.15, "graphite")
-        k.box(x - 0.208, x + 0.208, y1 - 0.0005, y1 + 0.0036, -d / 2 + 0.16, -d / 2 + 0.17, "gap", r=0)
-    for sx in (-1, 1):
-        for z in (-d / 2 + 0.21, d / 2 - 0.09):
-            with k.at(x + sx * 0.17, 0.02, z, roll=90):
-                k.lathe([(0, -0.008), (0.019, -0.008), (0.02, 0), (0.019, 0.008), (0, 0.008)], "rubber", 12)
-    k.slab(round_rect(0.9, 0.4, 0.012, 3, -0.12, -0.1), top, top + 0.003, "felt", r=0.001)
-    # The keyboard: its keys row by row.
-    kx, kz, ky = -0.12, -0.1, top + 0.003
-    k.box(kx - 0.22, kx + 0.22, ky, ky + 0.011, kz - 0.068, kz + 0.068, "graphite", r=0.004)
-    for r in range(5):
-        x0 = kx - 0.213
-        wide = ((1.5,) + (1,) * 12 + (1.6,) if r == 1 else (1.8,) + (1,) * 11 + (2.3,) if r == 2 else (2.3,) + (1,) * 10 + (2.8,) if r == 3 else (1.3, 1.3, 1.3, 6.2, 1.3, 1.3, 1.2, 1.2) if r == 4 else (1,) * 13 + (2.1,))
-        unit_ = 0.426 / sum(wide)
-        for q in wide:
-            k.box(x0 + 0.0012, x0 + q * unit_ - 0.0012, ky + 0.011, ky + 0.0165, kz + 0.062 - r * 0.0252 - 0.0225, kz + 0.062 - r * 0.0252, "keys", r=0.0012, skip="")
-            x0 += q * unit_
-    with k.at(0.3, ky, -0.12, turn=6):
-        loft(k, [T.soft_ring(0.06 * a, 0.108 * a, 0.028 * a, 0, 0, 3, y) for a, y in ((0.94, 0.0), (1.0, 0.008), (0.93, 0.022), (0.7, 0.032), (0.3, 0.036))], "graphite")
-        k.box(-0.004, 0.004, 0.03, 0.0385, -0.04, -0.022, "gunmetal", r=0.002)
-    # The wide screen on its stand, a bar of light on it; the tall one turned in beside it.
-    k.box(-0.12 - 0.13, -0.12 + 0.13, top, top + 0.012, 0.11, 0.29, m, r=0.004)
-    k.box(-0.12 - 0.024, -0.12 + 0.024, top + 0.01, top + 0.36, 0.232, 0.246, m, r=0.004)
-    k.box(-0.12 - 0.41, -0.12 + 0.41, top + 0.152, top + 0.518, 0.1905, 0.214, "plastic_black", r=0.004)
-    k.box(-0.12 - 0.2, -0.12 + 0.2, top + 0.22, top + 0.42, 0.212, 0.234, "plastic_black", r=0.004)
-    k.sweep([(-0.12 - 0.23, top + 0.533, 0.217), (-0.12 + 0.23, top + 0.533, 0.217)], 0.0105, m, sides=12)
-    k.box(0.55 - 0.09, 0.55 + 0.09, top, top + 0.012, 0.11, 0.25, m, r=0.004)
-    k.box(0.55 - 0.02, 0.55 + 0.02, top + 0.01, top + 0.45, 0.19, 0.204, m, r=0.003)
-    with k.at(0.55, top + 0.43, 0.17, turn=-math.degrees(0.35)):
-        k.box(-0.185, 0.185, -0.31, 0.31, -0.0165, 0.006, "plastic_black", r=0.004)
-        k.box(-0.08, 0.08, -0.12, 0.12, 0.004, 0.03, "plastic_black", r=0.004)
-    with k.at(0.4, top, 0.02):
-        T.mug(k, "ceramic")
-    pencils(k, -0.78, top, 0.2, 3)
-    with k.at(-0.6, top, 0.24):                                                             # a speaker
-        k.box(-0.055, 0.055, 0, 0.18, -0.06, 0.05, "plastic_black", r=0.006)
-        for y, r in ((0.062, 0.038), (0.135, 0.017)):
-            with k.at(0, y, -0.0605, tilt=-90):
-                k.lathe([(r, 0), (r * 0.96, 0.0025), (r * 0.8, -0.003), (r * 0.3, -0.001), (0, 0.003)], "rubber", 24, hard=0.9)
-    with k.at(0.78, top, -0.14, turn=8):
-        T.books_flat(k, 3, 0.22, 0.16, seed=51)
-    with k.at(0.82, top, 0.25):                                                             # headphones on their stand
-        k.lathe([(0, 0), (0.06, 0), (0.06, 0.006), (0.008, 0.012), (0.006, 0.02), (0.006, 0.25), (0, 0.25)], m, 24, hard=0.8)
-        k.box(-0.02, 0.02, 0.246, 0.262, -0.018, 0.018, m, r=0.004)
-        k.sweep([(0.088 * math.cos(a), 0.18 + 0.092 * math.sin(a), 0) for a in np.linspace(-0.1, math.pi + 0.1, 15)], (0.006, 0.014), "rubber", "rect", worn=0.003, up=(1, 0, 0))
-        for s in (-1, 1):
-            k.cushion(s * 0.088 - 0.017, s * 0.088 + 0.017, 0.118, 0.205, -0.036, 0.036, "leather_black", r=0.016, seg=2)
-    with k.at(-0.83, top, -0.18):
-        T.herbs(k, 2, "terracotta", "leaf")
-
-
-def shelves(k, w, d, h):
-    """Two oak shelves that float on the wall, books, small plants and a few loved things on them."""
-    wall = d / 2
-    for y in (1.4, 1.8):
-        k.box(-w / 2, w / 2, y, y + 0.035, -d / 2, wall, "oak_table", r=0.003, grain="x")
-        k.box(-w / 2 + 0.02, w / 2 - 0.02, y - 0.001, y + 0.004, -d / 2 + 0.022, -d / 2 + 0.036, "champagne_", r=0)
-    with k.at(-w / 2 + 0.05, 1.835, wall - 0.02):
-        T.books_row(k, 0.4, 0.25, 0.17, seed=61)
-    with k.at(0.05, 1.835, 0.0, turn=9):
-        T.books_flat(k, 2, 0.2, 0.15, seed=64)
-    with k.at(0.05, 1.878, 0.0):
-        T.bowl(k, 0.045, 0.035, "ceramic_sand")
-    with k.at(w / 2 - 0.13, 1.835, 0.01):
-        T.vase(k, 0.2, "ceramic_black", 0)
-    with k.at(-w / 2 + 0.16, 1.435, 0.01):
-        T.trailing_pot(k, 0.42, 9, 3, "ceramic")
-    with k.at(0.0, 1.435, 0.07, tilt=-9):                                                   # a small framed drawing leaning on the wall
-        k.box(-0.08, 0.08, 0, 0.21, -0.006, 0.006, "black_wood", r=0.002)
-        k.quad((-0.07, 0.01, -0.0065), (0.14, 0, 0), (0, 0.19, 0), (0, 0, -1), "paper", color="#ece7dc")
-        with k.at(0.0, 0.1, -0.0068, tilt=-90):
-            k.lathe([(0.042, 0), (0, 0)], "matt_sand", 28, color="#b5795a")
-    with k.at(0.17, 1.435, 0.0):
-        T.flask(k, 0.23, "#2b3130")
-    with k.at(w / 2 - 0.14, 1.435, 0.0):
-        T.herbs(k, 5, "ceramic", "leaf_pale")
-
-
-def slatwall(k, w, d, h):
-    """Upright oak slats on dark felt, from floor to ceiling."""
-    z = d / 2
-    k.box(-w / 2, w / 2, 0, h, z - 0.012, z, "felt", r=0)
-    n = round(w / 0.05)
-    for i in range(n):
-        x = -w / 2 + (i + 0.5) * w / n
-        k.box(x - 0.0145, x + 0.0145, 0, h, z - 0.036, z - 0.011, "oak_slat", r=0.0016, grain="y")
-
-
-def print_(k, w, d, h):
-    """A slim black wooden frame round a picture (the picture itself is furnishing.ts's)."""
-    y0, z = 1.25, -d / 2
-    for a, b, c, e in ((-w / 2, w / 2, y0, y0 + 0.017), (-w / 2, w / 2, h - 0.017, h), (-w / 2, -w / 2 + 0.017, y0 + 0.017, h - 0.017), (w / 2 - 0.017, w / 2, y0 + 0.017, h - 0.017)):
-        k.box(a, b, c, e, z - 0.006, d / 2, "black_wood", r=0.0015)
-    k.box(-w / 2 + 0.015, w / 2 - 0.015, y0 + 0.015, h - 0.015, z, d / 2, "matt_white", r=0)
-
-
-def gymball(k, w, d, h):
-    """A large ball of black rubber, ribbed, a little flat where it rests."""
-    r, prof = w / 2, []
-    for a in np.linspace(-math.pi / 2, math.pi / 2, 61):
-        rib = 0.0022 * max(0.0, math.cos(a * 22)) * (abs(a) < 1.25)
-        prof.append((max(0.0, (r + rib) * math.cos(a)), max(0.002, h / 2 + (r + rib) * math.sin(a))))
-    with k.at(0, h / 2, 0, tilt=14, roll=20):
-        with k.at(0, -h / 2, 0):
-            k.lathe(prof, "rubber", 44, hard=2)
-    k.lathe([(0, 0.0015), (0.09, 0.0015), (0.11, 0.004)], "rubber", 24, hard=1)
-
-
-def smartbike(k, w, d, h):
-    """An indoor bike on its mat, a wide screen on a stand before the rider."""
-    m, g = "graphite", "gunmetal"
-    k.slab(round_rect(w, 1.4, 0.03, 4, 0, 0.25), 0, 0.008, "rubber", r=0.003)
-    Z = lambda z: -z                                                                       # the rider looks to the front (-z)
-    for z in (-0.75, 0.3):
-        k.box(-0.27, 0.27, 0.008, 0.045, Z(z) - 0.035, Z(z) + 0.035, g, r=0.012)
-        for s in (-1, 1):
-            k.lathe([(0, 0.008), (0.02, 0.008), (0.022, 0.02), (0, 0.022)], "rubber", 14, s * 0.25, Z(z))
-    # One long beam, two posts, the wheel in its shell between them.
-    k.sweep(curve([(0, 0.075, Z(-0.75)), (0, 0.12, Z(-0.45)), (0, 0.13, Z(-0.1)), (0, 0.075, Z(0.3))], 5), (0.045, 0.04), m, "rect", worn=0.015)
-    k.sweep([(0, 0.12, Z(-0.38)), (0, 0.6, Z(-0.47))], (0.045, 0.034), m, "rect", worn=0.014)
-    k.sweep([(0, 0.55, Z(-0.46)), (0, 0.84, Z(-0.515))], (0.021, 0.017), "steel", "rect", worn=0.006)
-    k.sweep([(0, 0.12, Z(0.02)), (0, 0.62, Z(0.17))], (0.05, 0.036), m, "rect", worn=0.014)
-    k.sweep([(0, 0.58, Z(0.158)), (0, 0.93, Z(0.262))], (0.021, 0.017), "steel", "rect", worn=0.006)
-    with k.at(0, 0.36, Z(-0.12), roll=90):
-        k.lathe([(0, -0.05), (0.19, -0.05), (0.225, -0.035), (0.232, 0), (0.225, 0.035), (0.19, 0.05), (0, 0.05)], m, 44, hard=0.7)
-        for s in (-1, 1):
-            k.lathe([(0.15, s * 0.0505), (0.153, s * 0.053), (0.17, s * 0.053), (0.173, s * 0.0505)][::s], "champagne_", 40, hard=0.8)
-    with k.at(0, 0.3, Z(-0.2), roll=90):
-        k.lathe([(0, -0.085), (0.03, -0.085), (0.03, 0.085), (0, 0.085)], g, 20, hard=0.8)
-    for s in (-1, 1):                                                                       # cranks and pedals
-        k.box(s * 0.09 - 0.009, s * 0.09 + 0.009, 0.3 - 0.185 * (s > 0), 0.3 + 0.185 * (s < 0), Z(-0.2) - 0.014, Z(-0.2) + 0.014, g, r=0.005)
-        k.box(min(s * 0.1, s * 0.2), max(s * 0.1, s * 0.2), 0.3 - s * 0.172 - 0.012, 0.3 - s * 0.172 + 0.012, Z(-0.2) - 0.045, Z(-0.2) + 0.045, "rubber", r=0.006)
-    # The saddle: narrow in front, wide behind.
-    rings = []
-    for t in np.linspace(0, 1, 11):
-        z, half, tall = Z(-0.38 - 0.27 * t), float(np.interp(t, (0, 0.1, 0.45, 0.8, 0.95, 1), (0.008, 0.02, 0.03, 0.07, 0.072, 0.045))), 0.03
-        y = 0.885 + 0.012 * math.cos(t * 5) + 0.012 * t
-        rings.append([(half * math.cos(a), y + (tall * 0.55 if math.sin(a) > 0 else tall * 0.75) * math.sin(a) * (1 - 0.25 * math.cos(a) ** 2), z) for a in np.linspace(0, 2 * math.pi, 14, endpoint=False)])
-    loft(k, rings, "leather_black")
-    k.box(-0.018, 0.018, 0.83, 0.868, Z(-0.515) - 0.05, Z(-0.515) + 0.05, g, r=0.006)
-    # The bars: a cross bar, two that drop, hoods to rest on, a bottle, a towel over it.
-    k.box(-0.02, 0.02, 0.915, 0.955, Z(0.31), Z(0.2), g, r=0.008)
-    dowel(k, (-0.21, 0.955, Z(0.29)), (0.21, 0.955, Z(0.29)), 0.0155, "rubber", 14)
-    for s in (-1, 1):
-        bent(k, [(s * 0.205, 0.955, Z(0.29)), (s * 0.214, 0.956, Z(0.34)), (s * 0.217, 0.94, Z(0.385)), (s * 0.219, 0.895, Z(0.385)), (s * 0.221, 0.862, Z(0.34)), (s * 0.222, 0.856, Z(0.27))], 0.0155, "rubber", 5, 12)
-        k.cushion(s * 0.217 - 0.017, s * 0.217 + 0.017, 0.95, 0.99, Z(0.43), Z(0.35), "rubber", r=0.014)
-    with k.at(0, 0.44, Z(0.06), tilt=16):
-        k.lathe([(0, 0), (0.034, 0), (0.0365, 0.006), (0.0365, 0.13), (0.03, 0.15), (0.033, 0.165), (0.02, 0.185), (0, 0.188)], "plastic_white", 22, z=-0.085, hard=0.8)
-    # The screen's stand (its picture is furnishing.ts's, at z 0.761).
-    z = Z(0.78)
-    k.slab(round_rect(0.5, 0.36, 0.03, 4, 0, z), 0, 0.012, "black_metal", r=0.004)
-    k.box(-0.025, 0.025, 0.012, 1.15, z - 0.0125, z + 0.0125, "black_metal", r=0.006)
-    k.box(-0.488, 0.488, 0.952, 1.527, z - 0.014, z + 0.0175, "plastic_black", r=0.004)
-    k.box(-0.2, 0.2, 1.08, 1.4, z - 0.028, z - 0.012, "plastic_black", r=0.004)
 
 
 def washer(k, w, d, h):
@@ -870,13 +605,13 @@ def kidsdesk(k, w, d, h):
         k.box(-0.15, 0.15, 0, 0.0012, -0.105, 0.105, "paper", r=0, color="#fbf8f0")
         dowel(k, (-0.08, 0.005, 0.03), (0.05, 0.005, -0.04), 0.0038, "toy_green", 6)
     with k.at(x0 + 0.2, t, 0.0, turn=4):
-        T.books_flat(k, 4, 0.28, 0.2, seed=71)
+        T.books_flat(k, 4, 0.28, 0.2, seed=24)
     with k.at(x0 + 0.54, t, 0.02, turn=-5):
-        T.books_flat(k, 2, 0.29, 0.21, seed=74)
+        T.books_flat(k, 2, 0.29, 0.21, seed=23)
     with k.at(x0 + 0.05, (h - t) / 2 + t * 0.8, zb - 0.02):
-        T.books_row(k, 0.52, 0.215, 0.16, seed=77)
+        T.books_row(k, 0.52, 0.215, 0.16, seed=142)
     with k.at(x0 + 0.05, h, zb - 0.02):
-        T.books_row(k, 0.24, 0.3, 0.19, seed=79)
+        T.books_row(k, 0.24, 0.3, 0.19, seed=22)
     with k.at(x0 + 0.225, h + 0.4, 0.0, turn=5):
         T.books_flat(k, 2, 0.24, 0.17, seed=81)
     with k.at(x0 + 0.36, h, -0.03):                                                         # a wooden bear's worth of blocks
@@ -934,12 +669,13 @@ def kidschair(k, w, d, h):
 
 # id: (what draws it, whether it stands on a floor, the wall behind it: metres from its middle or None)
 PIECES = {
-    "chair": (chair, 1, None), "oval220": (oval220, 1, None), "lsofa": (lsofa, 1, None), "pouf": (pouf, 1, None), "roundcoffee": (roundcoffee, 1, None),
-    "rug200": (lambda k, w, d, h: flat_rug(k, w, d, "rug_arcs"), 1, None), "rug160": (lambda k, w, d, h: flat_rug(k, w, d, "rug_fleck", 0.018, 0.016), 1, None),
-    "ruground": (lambda k, w, d, h: round_rug(k, w, "rug_plum", 0.018, 0.016), 1, None), "rugjute": (lambda k, w, d, h: round_rug(k, w, "jute", 0.012, 0.007), 1, None),
+    "chair": (chair, 1, None), "oval220": (lambda k, *size: SOFT.oval220(k, milled, eucalyptus, *size), 1, None), "lsofa": (lambda k, *size: SOFT.lsofa(k, cushion_seam, *size), 1, None), "pouf": (pouf, 1, None), "roundcoffee": (roundcoffee, 1, None),
+    "rug200": (lambda k, w, d, h: SOFT.fans(k, flat_rug, w, d), 1, None), "rug160": (lambda k, w, d, h: SOFT.shag(k, w, d), 1, None),
+    "ruground": (lambda k, *size: YOUNG.ruground(k, *size), 1, None), "rugjute": (lambda k, w, d, h: round_rug(k, w, "jute", 0.012, 0.007), 1, None),
     "tvunit": (tvunit, 1, 0.229), "plant": (palm, 1, None), "pendants": (pendants, 0, None), "globes": (globes, 0, None), "rattandome": (rattandome, 0, None), "tracklight": (tracklight, 0, None),
-    "bed180": (bed180, 1, 1.05), "bed90": (bed90, 1, 1.025), "nightstand": (nightstand, 1, 0.2), "wardrobe200": (wardrobe, 1, 0.3), "wardrobe100": (wardrobe, 1, 0.3), "dresser": (dresser, 1, 0.225), "lowdresser": (lowdresser, 1, 0.225),
-    "desk": (desk, 1, None), "desksetup": (desksetup, 1, None), "shelves": (shelves, 0, 0.12), "slatwall": (slatwall, 0, 0.02), "print": (print_, 0, 0.015), "gymball": (gymball, 1, None), "smartbike": (smartbike, 1, None), "washer": (washer, 1, 0.3),
+    "bed180": (lambda k, *size: SOFT.bed180(k, *size), 1, 1.05), "bed90": (lambda k, *size: YOUNG.bed90(k, *size), 1, 1.025), "nightstand": (nightstand, 1, 0.2), "wardrobe200": (wardrobe, 1, 0.3), "wardrobe100": (wardrobe, 1, 0.3), "dresser": (dresser, 1, 0.225), "lowdresser": (lambda k, *size: YOUNG.lowdresser(k, *size), 1, 0.225),
+    "desk": (desk, 1, None), "desksetup": (lambda k, *size: D.desksetup(k, *size), 1, None), "shelves": (lambda k, *size: W.shelves(k, *size), 0, 0.12), "slatwall": (lambda k, *size: W.slatwall(k, *size), 0, 0.02), "print": (lambda k, *size: W.print_(k, *size), 0, 0.015), "gymball": (lambda k, *size: W.gymball(k, *size), 1, None),
+    "officechair": (lambda k, *size: W.officechair(k, *size), 1, None), "smartbike": (lambda k, *size: D.smartbike(k, *size), 1, None), "washer": (washer, 1, 0.3),
     "kidsdesk": (kidsdesk, 1, 0.225), "kidstable": (kidstable, 1, None), "kidschair": (kidschair, 1, None),
 }
 
@@ -1029,7 +765,8 @@ def shade(work):
             F.append(f + base)
             base += len(P)
         V, F = np.concatenate(V), np.concatenate(F)
-        tree = BVHTree.FromPolygons([Vector(p) for p in V], [tuple(int(c) for c in f) for f in F])
+        points = [Vector(p) for p in V]
+        tree = BVHTree.FromPolygons(points, [tuple(int(c) for c in f) for f in F])
         for g, kind in enumerate(piece["groups"]):
             if kind != 2:
                 out[f"{key}_{g}"] = light(tree, data[f"{key}_{g}_P"], data[f"{key}_{g}_N"], piece["stands"], piece["wall"], True)
@@ -1039,8 +776,10 @@ def shade(work):
             x0, x1, z0, z1 = low[:, 0].min() - ROUND, low[:, 0].max() + ROUND, low[:, 2].min() - ROUND, low[:, 2].max() + ROUND
             nx, nz = math.ceil((x1 - x0) / SEE), math.ceil((z1 - z0) / SEE)
             xs, zs = x0 + (np.arange(nx) + 0.5) * SEE, z0 + (np.arange(nz) + 0.5) * SEE
+            # A mat under it is the floor there: the shade falls on it, as it lies over the floor in the game.
+            over = BVHTree.FromPolygons(points, [tuple(int(c) for c in f) for f in F[V[F][:, :, 1].max(axis=1) > 0.0065]])
             P = np.array([(x, 0.001, z) for z in zs for x in xs])
-            got = light(tree, P, np.tile([0.0, 1.0, 0.0], (len(P), 1)), False, None, False).reshape(nz, nx)
+            got = light(over, P, np.tile([0.0, 1.0, 0.0], (len(P), 1)), False, None, False).reshape(nz, nx)
             out[f"{key}_floor"] = got
             out[f"{key}_at"] = np.array([x0, z0, SEE])
         print(key, len(V), "corners", flush=True)

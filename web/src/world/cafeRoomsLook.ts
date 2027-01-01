@@ -312,6 +312,9 @@ const THINGS = /* glsl */ `${START}
 }
 `;
 
+/** Where another place's own cut-outs go (LookExtra.cut) */
+const OWN_CUT = '// other cut-outs';
+
 /** Needles and leaves, their outlines cut out of flat strips as tools/sparrenhof_inside.py cuts them. */
 const CUT = /* glsl */ `${START}
 {
@@ -325,7 +328,9 @@ const CUT = /* glsl */ `${START}
     diffuseColor.a = mix( each_, all_, smoothstep( 0.35, 0.8, seen ) );
     float one = spHash( vec2( floor( k ), plume ) );
     c *= mix( 0.7 + 0.6 * one, 0.95, smoothstep( 0.35, 0.8, seen ) ) * ( 0.75 + 0.5 * across );
-  } else {
+  }
+  ${OWN_CUT}
+  else {
     float s = clamp( g.x * 10.0, 0.0, 1.0 ), across = abs( g.y - 1.0 ) * 20.0;
     float shape = pow( max( sin( 3.14159 * pow( s, 0.62 ) ), 0.0 ), 0.75 );
     diffuseColor.a = 0.5 + ( shape - across ) * 1.2;
@@ -627,6 +632,8 @@ export interface LookExtra {
   pars: string;
   things: string;
   shell: string;
+  /** What else is cut out of flat strips, as an `else if` on `spKind` */
+  cut?: string;
   light: string;
   lit?: string;
   /** How strong it takes the lamps, the flames, what the sun throws back and the sky, as a part of the café's; read each time */
@@ -723,7 +730,7 @@ export class CafeRoomsLook {
           float spA = clamp( spBody + spEdge + dot( totalSpecular, vec3( 0.4 ) ), 0.0, 1.0 );
           gl_FragColor = vec4( ( totalDiffuse * spBody + vTone * spBent * spEdge + totalSpecular ) / max( spA, 0.01 ), spA );
           ${OWN_GLASS_OUT}`);
-      } else f = f.replace('#include <color_fragment>', `#include <color_fragment>\n${use === 'shell' ? withKinds(SHELL, this.extra?.shell) : cut ? CUT : withKinds(THINGS, this.extra?.things)}`);
+      } else f = f.replace('#include <color_fragment>', `#include <color_fragment>\n${use === 'shell' ? withKinds(SHELL, this.extra?.shell) : cut ? CUT.replace(OWN_CUT, () => this.extra?.cut ?? '') : withKinds(THINGS, this.extra?.things)}`);
       if (use !== 'glass' && !cut) f = f.replace('#include <normal_fragment_maps>', RELIEF);
       if (use !== 'outdoors' && use !== 'leaves') f = f.replace('#include <lights_fragment_begin>', this.begin).replace('#include <lights_fragment_maps>', `${withLight(LIGHT, this.extra?.lit)}${this.extra?.light ?? ''}`);
       shader.fragmentShader = f;
@@ -742,7 +749,7 @@ export class CafeRoomsLook {
     m.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, this.uniforms);
       shader.vertexShader = this.vertex(shader.vertexShader, use);
-      const look = use === 'shell' ? withKinds(SHELL, this.extra?.shell) : use === 'cut' ? CUT : use === 'glass' ? `${START}\nfloat spBody = 0.3;\ndiffuseColor.rgb = vTone * 0.8;\n${OWN_GLASS}\ndiffuseColor.a = spBody;` : withKinds(THINGS, this.extra?.things);
+      const look = use === 'shell' ? withKinds(SHELL, this.extra?.shell) : use === 'cut' ? CUT.replace(OWN_CUT, () => this.extra?.cut ?? '') : use === 'glass' ? `${START}\nfloat spBody = 0.3;\ndiffuseColor.rgb = vTone * 0.8;\n${OWN_GLASS}\ndiffuseColor.a = spBody;` : withKinds(THINGS, this.extra?.things);
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>\n${this.pars(use)}`)
         .replace('#include <color_fragment>', `#include <color_fragment>\n${look}${lit ? `\n{\n${withLight(LIT, this.extra?.lit)}\ndiffuseColor.rgb = diffuseColor.rgb * light * RECIPROCAL_PI + spGlow * SP_LAMPS( spRoom ) * RECIPROCAL_PI;\n}` : ''}`);

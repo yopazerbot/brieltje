@@ -19,36 +19,34 @@ const FILE = '/models/furniture.bin';
 const LAMPS_DAY = 0.16;
 
 /** The names of those below: one that an older file doesn't know is never met in it */
-const KINDS = ['RUG_ARCS', 'RUG_FLECK', 'JUTE', 'STRIPE', 'QUILT', 'OPAL', 'EMPERADOR', 'MELANGE', 'JOINT', 'GROOVED', 'SLOTTED'].map((k) => `#ifndef K_${k}\n#define K_${k} -1\n#endif\n`).join('');
+const KINDS = ['RUG_FLECK', 'JUTE', 'QUILT', 'OPAL', 'EMPERADOR', 'MELANGE', 'JOINT', 'GROOVED', 'SPECKLE', 'NET'].map((k) => `#ifndef K_${k}\n#define K_${k} -1\n#endif\n`).join('');
 
 /** What only this furniture is made of (OWN in the tool): patterns that count from a piece's middle, at (4, 4) metres of its grain. */
 const OWN = /* glsl */ `
-  else if ( spKind == K_RUG_ARCS ) {
-    // Wool in sand and cream with brown brushed across it, and wide fans of dark dashes over that.
-    vec2 p = g - 4.0;
-    float h = hmRise( 2.0, g, 0.27, 1.0, spLean ), bent = spN( p * 0.31 ) - 0.5;
-    float dab = spN( vec2( p.x * 0.83 + bent * 0.2, p.y * 2.9 ) ) * 0.62 + spN( vec2( p.x * 2.1 + 0.4, p.y * 6.7 + bent ) ) * 0.38;
-    c = mix( c, c * vec3( 0.5, 0.4, 0.32 ), smoothstep( 0.47, 0.66, dab ) );
-    c = mix( c, c * vec3( 1.16, 1.15, 1.12 ), smoothstep( 0.45, 0.28, dab ) );
-    float ink = 0.0;
-    for ( int i = 0; i < 3; i ++ ) {
-      vec2 at = i == 0 ? vec2( - 0.95, 0.35 ) : i == 1 ? vec2( 1.12, - 0.62 ) : vec2( 0.55, 1.75 ), q = p - at;
-      float r = length( q ) + bent * 0.05, a = atan( q.y, q.x ), n = floor( r / 0.095 ), px_ = max( fwidth( r ), 1e-4 );
-      float line = 1.0 - smoothstep( 0.012, 0.022 + px_, abs( fract( r / 0.095 ) - 0.5 ) * 0.095 );
-      float dash = smoothstep( 0.33, 0.5, spN( vec2( a * r * 1.9 + n * 0.37, n * 0.21 ) ) ), fan = smoothstep( 1.25, 1.0, r ) * smoothstep( 0.22, 0.34, r );
-      ink = max( ink, line * dash * fan * ( i == 0 ? step( - 1.9, a ) * step( a, 1.5 ) : i == 1 ? step( 1.1, abs( a ) ) : step( a, 0.2 ) ) );
+  else if ( spKind == K_RUG_FLECK ) {
+    // Thick loose wool, tone on tone: short yarns lying their own way over and under each other, each a little lighter or darker than the
+    // next, one in five a warmer grey. No two places alike (out of the noise, the pattern came back every few centimetres). They stand
+    // in tufts as wide as two fingers, paler and darker: from four metres on, where the yarns run together, those are what one sees.
+    vec2 q = g / 0.0095, id = floor( q ), f = q - id - 0.5, lean = vec2( 0.0 );
+    float near = 1.0 - smoothstep( 0.0028, 0.008, px ), top = - 1.0;
+    vec3 wool = vec3( 0.85 );
+    if ( near > 0.0 ) for ( float i = - 1.0; i < 1.5; i ++ ) for ( float j = - 1.0; j < 1.5; j ++ ) {
+      vec2 n = id + vec2( i, j );
+      float a = spHash( n ), b = spHash( n + 5.3 ), over = spHash( n + 9.1 );
+      vec2 way = vec2( cos( 3.14159 * a ), sin( 3.14159 * a ) ), d = f - vec2( i, j ) - ( vec2( b, fract( b * 7.31 ) ) - 0.5 ) * 0.56;
+      float run = dot( d, way ), off = ( dot( d, vec2( - way.y, way.x ) ) + 0.1 * run * run ) / 0.27;
+      if ( over > top && abs( run ) < 0.78 && abs( off ) < 1.0 ) {
+        float tone = fract( a * 13.7 + b );
+        top = over;
+        wool = ( tone < 0.2 ? vec3( 1.02, 0.985, 0.935 ) : vec3( 0.76 + 0.44 * tone ) ) * ( 0.95 + 0.1 * over ) * ( 1.0 - 0.1 * off * off );
+        lean = vec2( - way.y, way.x ) * off;
+      }
     }
-    c = mix( c, vec3( 0.06, 0.042, 0.03 ), ink * 0.72 );
-    c *= ( 0.6 + 0.5 * h ) * ( 0.93 + 0.13 * spN( g * 0.53 ) );
-    spSheen = 0.8;
-  } else if ( spKind == K_RUG_FLECK ) {
-    // A deep pile of twisted yarns in several greys, brushed this way and that: strands of a centimetre or two, two layers of
-    // them across each other and bent by how the pile lies, or their pattern would come back every few of them.
-    vec2 q = vec2( g.x * 0.8 - g.y * 0.6, g.x * 0.6 + g.y * 0.8 ), n = vec2( g.x * 0.28 + g.y * 0.96, g.y * 0.28 - g.x * 0.96 );
-    float h = hmRise( 2.0, q, 0.31, 1.25, spLean ), near = 1.0 - smoothstep( 0.002, 0.008, px ), lies = spN( g * 0.61 ), b = lies * 0.17;
-    float yarn = near > 0.0 ? spN( vec2( ( q.x + b ) * 7.9, ( q.y + b ) * 19.0 ) ) * 0.5 + spN( vec2( ( n.x - b ) * 15.1, ( n.y + b ) * 6.7 + 0.3 ) ) * 0.5 : 0.46;
-    c *= mix( vec3( 1.0 ), mix( vec3( 1.0 ), vec3( 1.75, 1.72, 1.7 ), smoothstep( 0.55, 0.66, yarn ) ) * mix( 1.0, 0.55, smoothstep( 0.45, 0.35, yarn ) ), near );
-    c *= ( 0.42 + 0.72 * h ) * ( 0.9 + 0.18 * lies );
+    vec2 u = g / 0.031 + 0.9 * vec2( spN( g * 2.3 ), spN( g * 2.1 + 3.3 ) ), k = floor( u ), e = u - k;
+    e *= e * ( 3.0 - 2.0 * e );
+    float tuft = mix( mix( spHash( k ), spHash( k + vec2( 1.0, 0.0 ) ), e.x ), mix( spHash( k + vec2( 0.0, 1.0 ) ), spHash( k + 1.0 ), e.x ), e.y ) - 0.5;
+    c *= mix( vec3( 0.97 ), wool, near ) * ( 0.88 + 0.12 * spN( g * 0.61 ) + 0.12 * spN( g * 0.083 + 0.37 ) ) * ( 1.0 + 0.3 * tuft * ( 1.0 - smoothstep( 0.008, 0.026, px ) ) );
+    spLean += lean * 0.5 * near;
     spSheen = 0.9;
   } else if ( spKind == K_JUTE ) {
     // A plait laid round and round from the middle: two strands over each other.
@@ -58,15 +56,6 @@ const OWN = /* glsl */ `
     c *= mix( 0.8, ( 0.4 + 0.72 * ( 1.0 - 3.6 * w * w ) ) * ( 0.72 + 0.4 * twist ), near ) * ( 0.86 + 0.28 * spN( vec2( n * 0.13, run * 0.02 ) ) ) * ( 0.88 + 0.24 * spN( g * 9.0 ) );
     spLean += p / max( r, 0.01 ) * w * 1.5 * near + spRise( g * 7.0 ) * 0.6 * near;
     spSheen = 0.3;
-  } else if ( spKind == K_STRIPE ) {
-    // Woven bands across the bed: white, slate, white, taupe.
-    float s = fract( g.y / 0.262 ) * 4.0, k = floor( s ), e = 0.5 - abs( fract( s ) - 0.5 ), soft_ = clamp( e / max( fwidth( s ), 0.012 ) * 2.0, 0.0, 1.0 );
-    vec3 band = k == 1.0 ? vec3( 0.1, 0.108, 0.13 ) : k == 3.0 ? vec3( 0.21, 0.165, 0.13 ) : c;
-    c = mix( mix( c, vec3( 0.16, 0.14, 0.135 ), 0.4 ), band, soft_ );
-    float h = hmRise( 0.0, g, 0.09, 0.8, spLean );
-    c *= ( 0.8 + 0.28 * h ) * ( 0.95 + 0.09 * spN( g * 1.3 ) );
-    spLean += spRise( g * 1.6 ) * 0.4;
-    spSheen = 0.6;
   } else if ( spKind == K_QUILT ) {
     // Stitched through in diamonds, full between the seams.
     vec2 d = vec2( g.x + g.y, g.x - g.y ) / 0.19, f = fract( d ) - 0.5, up = 0.5 - abs( f );
@@ -109,15 +98,28 @@ const OWN = /* glsl */ `
     c *= 1.0 - 0.66 * line;
     spRough = mix( spRough, 0.72, line );
     spLean -= sign( p ) * q / r * clamp( off / 0.011, - 1.0, 1.0 ) * line * 0.6 * ( 1.0 - smoothstep( 0.002, 0.008, across ) );
-  } else if ( spKind == K_SLOTTED ) {
-    // The long chest's walnut front: two times three drawers, each from another board, between three uprights. The slots over them that one
-    // pulls them by, 14.5 mm of shadow each, and the joints beside the uprights are drawn, as the groove.
-    float s = ( g.y - 4.0 ) / 0.16933, k = floor( s + 0.5 ), x = abs( g.x - 3.0 ), ax = max( fwidth( g.x ), 1e-5 ), drawer = min( x - 0.01, 0.78 - x );
-    float line = ( k < 0.5 ? 0.0 : hmLine( abs( s - k ) * 0.16933, 0.00725, max( fwidth( g.y ), 1e-5 ) ) ) * clamp( drawer / ax + 0.5, 0.0, 1.0 );
-    vec2 way = drawer > 0.0 ? g : g.yx;
-    c = hmWood( c, way.x, way.y, drawer > 0.0 ? floor( s ) : 7.3, 0.7, spRough, spLean ) * ( 1.0 - 0.93 * line ) * ( 1.0 - 0.6 * hmLine( abs( drawer ), 0.0008, ax ) );
-    spRough = mix( spRough, 0.95, line );
-    spLean *= 1.0 - line;
+  } else if ( spKind == K_SPECKLE ) {
+    // A mat pressed from crumbs of rubber: black ones, here and there a grey or a sandy one. From further off no more than a breath of them.
+    vec2 q = g / 0.0047, id = floor( q + vec2( spHash( floor( q ) ), spHash( floor( q ) + 3.1 ) ) * 0.9 );
+    float one = spHash( id ), two = spHash( id + 7.7 ), near = 1.0 - smoothstep( 0.0015, 0.005, px );
+    vec3 crumb = two < 0.55 ? vec3( 0.26, 0.265, 0.27 ) : vec3( 0.34, 0.29, 0.21 );
+    c = mix( mix( c, crumb, 0.1 ), mix( c * ( 0.75 + 0.5 * two ), crumb, step( 0.9, one ) ), near );
+    spLean += ( vec2( one, two ) - 0.5 ) * 0.5 * near;
+  }
+`;
+
+/** Cut out of a sheet as leaves are: the chair's net. Flat bands across, pairs of thin threads down, looser and denser every two centimetres. */
+const HOLES = /* glsl */ `
+  else if ( spKind == K_NET ) {
+    vec2 q = vec2( g.y / 0.0028, g.x / 0.0042 );
+    float band = 0.5 + 0.5 * sin( g.x * 300.0 ), wide = 0.22 + 0.07 * band, away = smoothstep( 0.09, 0.2, max( fwidth( q.x ), fwidth( q.y ) ) );
+    vec2 off = abs( fract( q ) - 0.5 );
+    float near = max( wide * 0.72 - off.x, wide - off.y );
+    // How much of this pixel is thread: its own shape from close by; from half a metre on, where threads and pixels would beat, what the net
+    // covers of it. Handed on as a tiny step round the cut, which the soft edge (src/world/softCut.ts) turns into just that much. A preset
+    // without several samples a pixel has no soft edge: there the net is a closed sheet from half a metre on.
+    diffuseColor.a = 0.5 + 0.02 * ( mix( clamp( near / max( fwidth( near ), 0.02 ) + 0.5, 0.0, 1.0 ), 0.69, away ) - 0.5 );
+    c *= mix( 0.75 + 0.5 * smoothstep( 0.5, 0.0, off.y ), 0.95, away ) * ( 0.88 + 0.24 * band );
   }
 `;
 
@@ -170,7 +172,7 @@ export class FineFurniture {
 
   constructor({ got, shade }: FineFile, home: LookExtra) {
     const head: FineHead = got.head;
-    this.look = new CafeRoomsLook({ ...head, rooms: ['all'] }, { lamps: none(), day: none(), seen: none(), way: none(), art: null }, new THREE.Vector3(), { ...home, pars: `${home.pars}${KINDS}`, things: `${home.things}${OWN}` });
+    this.look = new CafeRoomsLook({ ...head, rooms: ['all'] }, { lamps: none(), day: none(), seen: none(), way: none(), art: null }, new THREE.Vector3(), { ...home, pars: `${home.pars}${KINDS}`, things: `${home.things}${OWN}`, cut: HOLES });
     const shaded = (m: THREE.Material, name: string) => {
       const before = m.onBeforeCompile;
       m.onBeforeCompile = (shader, renderer) => {
@@ -216,7 +218,8 @@ export class FineFurniture {
       shade.close();
       map.onUpdate = null;
     };
-    this.floor = new THREE.MeshBasicMaterial({ color: '#000000', alphaMap: map, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, fog: false });
+    // No factor: a pull that grows with the slope laid it over a thin foot, as a dark ring, the more so at fewer dots.
+    this.floor = new THREE.MeshBasicMaterial({ color: '#000000', alphaMap: map, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2, fog: false });
     this.floor.name = 'furniture shade';
   }
 

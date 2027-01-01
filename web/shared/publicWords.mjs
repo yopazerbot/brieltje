@@ -52,7 +52,7 @@ const ALLOWED = [
   { file: /^web\/public\/legal\/credits\.html$/, line: /Landbouwgebruikspercelen/, words: /^perceel$/i, why: 'the open data of farm land' },
 ];
 /** Files with no words to look for, by their ending or whole name. Not every .pdf: one of those is looked at before it goes in. npz: packed arrays of numbers (tools/assets/people). */
-export const KINDS = ['.png', '.jpg', '.jpeg', '.webp', '.ktx2', '.glb', '.gltf', '.hdr', '.woff', '.woff2', '.wasm', '.br', '.ico', '.enc', '.lock', '.bin', '.npz', '.mp3', '.ogg', '.wav', '.mp4', '.svg', 'package-lock.json', 'lan/Start local game server.pdf', 'tools/assets/fps_arms.blend'];
+export const KINDS = ['.png', '.jpg', '.jpeg', '.webp', '.ktx2', '.glb', '.gltf', '.hdr', '.woff', '.woff2', '.wasm', '.br', '.ico', '.enc', '.lock', '.bin', '.npz', '.mp3', '.ogg', '.wav', '.mp4', '.ivf', '.svg', 'package-lock.json', 'lan/Start local game server.pdf', 'tools/assets/fps_arms.blend'];
 export const NO_TEXT = { test: (file) => KINDS.some((k) => file.endsWith(k)) };
 
 /** The words on `line` of `file` that may not be there. */

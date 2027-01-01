@@ -3,7 +3,7 @@ import * as THREE from 'three';
 /**
  * What the screens in the house show, drawn in code (no images, no logos): an indoor
  * ride on the bike's screen in the style of Zwift (road, rider, power and the riders
- * around you), a desktop and a code editor on the office screens, a framed print.
+ * around you), a desktop on the office screens, a framed print.
  */
 
 const W = 512;
@@ -162,61 +162,44 @@ export function drawRide(g: CanvasRenderingContext2D, t: number): void {
   g.fill();
 }
 
-/** The ultrawide screen: a mountain wallpaper at dusk and a taskbar. */
+/** The ultrawide screen: a page and a week's calendar over misty hills, as tools/fine_screens.mjs has them, plainer. */
 export function drawDesktop(g: CanvasRenderingContext2D): void {
   const w = g.canvas.width;
   const h = g.canvas.height;
-  const sky = g.createLinearGradient(0, 0, 0, h);
-  sky.addColorStop(0, '#26324a');
-  sky.addColorStop(0.55, '#8a6a74');
-  sky.addColorStop(1, '#d59a72');
+  const sky = g.createLinearGradient(0, 0, 0, h * 0.7);
+  sky.addColorStop(0, '#dfe5e6');
+  sky.addColorStop(1, '#f0ece2');
   g.fillStyle = sky;
   g.fillRect(0, 0, w, h);
-  const ridge = (base: number, amp: number, color: string, seed: number) => {
+  ['#cfd8d5', '#b6c4bf', '#98aaa4', '#7b9088'].forEach((color, k) => {
     g.fillStyle = color;
     g.beginPath();
     g.moveTo(0, h);
-    for (let x = 0; x <= w; x += 6) g.lineTo(x, base - amp * Math.abs(Math.sin(x * 0.011 + seed)) - amp * 0.35 * Math.sin(x * 0.043 + seed * 2));
+    for (let x = 0; x <= w; x += 8) g.lineTo(x, h * (0.57 + 0.11 * k) - 9 * Math.sin(x * 0.011 + k * 2.1) - 4 * Math.sin(x * 0.031 + k));
     g.lineTo(w, h);
     g.fill();
+  });
+  const page = (x: number, y: number, wide: number, high: number) => {
+    g.fillStyle = '#f7f7f5';
+    g.beginPath();
+    g.roundRect(x, y, wide, high, 3);
+    g.fill();
   };
-  ridge(h * 0.62, 60, '#4a4f63', 0.4);
-  ridge(h * 0.74, 48, '#33384a', 1.7);
-  ridge(h * 0.88, 30, '#1f2331', 2.9);
-  g.fillStyle = 'rgba(20, 22, 28, 0.92)';
-  g.fillRect(0, h - 14, w, 14);
-  for (let i = 0; i < 8; i++) {
-    g.fillStyle = ['#4f8ff7', '#f1c84b', '#e2574c', '#7ac36a', '#c9d1db', '#9a7cf0', '#f08a4b', '#5fc4d8'][i];
-    g.fillRect(w / 2 - 64 + i * 16, h - 11, 9, 8);
-  }
-}
-
-/** The portrait screen: a code editor. */
-export function drawCode(g: CanvasRenderingContext2D): void {
-  const w = g.canvas.width;
-  const h = g.canvas.height;
-  g.fillStyle = '#1e1f25';
-  g.fillRect(0, 0, w, h);
-  g.fillStyle = '#17181d';
-  g.fillRect(0, 0, 34, h);
-  g.fillStyle = '#2a2c34';
-  g.fillRect(0, 0, w, 14);
-  const colours = ['#c792ea', '#82aaff', '#c3e88d', '#f78c6c', '#89ddff', '#d6deeb', '#7f8696'];
-  let seed = 7;
-  const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  for (let y = 24, indent = 0; y < h - 6; y += 9) {
-    if (rand() < 0.12) {
-      indent = Math.max(0, indent + (rand() < 0.5 ? -1 : 1));
-      continue;
-    }
-    let x = 42 + indent * 12;
-    const words = 1 + Math.floor(rand() * 5);
-    for (let k = 0; k < words && x < w - 10; k++) {
-      const len = 8 + rand() * 34;
-      g.fillStyle = colours[Math.floor(rand() * colours.length)];
-      g.fillRect(x, y, len, 4);
-      x += len + 5;
-    }
+  const bar = (x: number, y: number, wide: number, high: number, color: string) => {
+    g.fillStyle = color;
+    g.fillRect(x, y, wide, high);
+  };
+  page(59, 20, 179, 158);
+  bar(75, 37, 62, 7, '#33383c');
+  for (const [y, wide] of [[52, 148], [59, 140], [66, 60], [130, 92], [139, 78], [148, 96], [157, 84]]) bar(75, y, wide, 2.5, '#a3a8ab');
+  g.strokeStyle = '#6b8c76';
+  g.lineWidth = 1.5;
+  g.beginPath();
+  for (let i = 0; i <= 12; i++) g.lineTo(80 + i * 11, 112 - i * 1.8 - 4 * Math.sin(i * 0.9));
+  g.stroke();
+  page(248, 32, 205, 132);
+  for (const [day, from, long, color] of [[0, 1, 1, '#a9c2b0'], [0, 5, 2, '#d8c6a4'], [1, 2, 1.5, '#a9c2b0'], [2, 1, 3, '#d8c6a4'], [2, 9, 1, '#dcae92'], [3, 3, 1, '#a8bccd'], [3, 6, 2, '#a9c2b0'], [4, 1.5, 1, '#a8bccd'], [4, 8.5, 1, '#dcae92']] as const) {
+    bar(264 + day * 37, 54 + from * 10.4, 34, long * 10.4 - 1, color);
   }
 }
 
@@ -333,27 +316,30 @@ export function drawLlama(g: CanvasRenderingContext2D): void {
   g.restore();
 }
 
-/** The warm light a strip under a shelf throws on the wall: strongest at the top, fading out. */
+/** A strip of light under a shelf, `long` metres of it `out` from the wall, and the piece of wall its light is drawn on. */
+export const WASH = { long: 0.86, out: 0.21, wide: 2.3, high: 1.15 };
+
+/** The warm light it throws there, as it falls: none close under the shelf, most of it a hand further down, fading out below and past the ends. */
 export function washTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
-  c.width = 64;
-  c.height = 64;
+  c.width = c.height = 64;
   const g = c.getContext('2d')!;
-  const v = g.createLinearGradient(0, 0, 0, 64);
-  v.addColorStop(0, 'rgba(255, 196, 120, 0.55)');
-  v.addColorStop(0.35, 'rgba(255, 186, 110, 0.18)');
-  v.addColorStop(1, 'rgba(255, 180, 100, 0)');
-  g.fillStyle = v;
-  g.fillRect(0, 0, 64, 64);
-  // Fade at both ends of the strip.
-  g.globalCompositeOperation = 'destination-in';
-  const u = g.createLinearGradient(0, 0, 64, 0);
-  u.addColorStop(0, 'rgba(0,0,0,0)');
-  u.addColorStop(0.15, 'rgba(0,0,0,1)');
-  u.addColorStop(0.85, 'rgba(0,0,0,1)');
-  u.addColorStop(1, 'rgba(0,0,0,0)');
-  g.fillStyle = u;
-  g.fillRect(0, 0, 64, 64);
+  const picture = g.createImageData(64, 64);
+  const at = (x: number, y: number) => {
+    let light = 0;
+    for (let i = 0; i <= 24; i++) light += (WASH.out * y) / ((x - (i / 24 - 0.5) * WASH.long) ** 2 + y * y + WASH.out ** 2) ** 2;
+    return light;
+  };
+  const full = at(0, WASH.out / Math.sqrt(3));
+  for (let j = 0; j < 64; j++) for (let i = 0; i < 64; i++) {
+    // Nothing is left at the edges of the picture: the light runs on, a little, and would end there in a line.
+    const u = (i + 0.5) / 64 - 0.5, v = (j + 0.5) / 64;
+    const soft = (k: number) => k * k * (3 - 2 * k);
+    const ends = soft(Math.min(1, (0.5 - Math.abs(u) - 1 / 64) / 0.25)) * soft(Math.min(1, (1 - v - 1 / 64) / 0.5));
+    const light = (at(u * WASH.wide, v * WASH.high) / full) * Math.max(0, ends);
+    picture.data.set([255, 205, 142, Math.round(255 * Math.min(1, light))], (j * 64 + i) * 4);
+  }
+  g.putImageData(picture, 0, 0);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;

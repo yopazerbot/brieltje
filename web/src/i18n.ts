@@ -4632,7 +4632,7 @@ const FURNITURE_NL: Record<string, string> = {
   wardrobe200: 'Kleerkast 200 cm', wardrobe100: 'Kleerkast 100 cm', sofa3: 'Driezitszetel', sofa2: 'Tweezitszetel', cornersofa: 'Hoekzetel',
   armchair: 'Fauteuil', coffeetable: 'Salontafel', dining200: 'Eettafel 200 x 100', dining160: 'Eettafel 160 x 90', roundtable: 'Ronde tafel 120',
   chair: 'Eetkamerstoel (kuip in bouclé)', terracechair: 'Terrasstoel (grijs, zwart frame)', desk: 'Bureau 140 x 70',
-  officechair: 'Bureaustoel (mesh, grafiet)', desksetup: 'Bureau 180 met twee schermen (eik)', shelves: 'Zwevende planken met lichtstrips',
+  officechair: 'Bureaustoel (mesh, grafiet)', desksetup: 'Bureau 180 met ultrawide scherm (eik)', shelves: 'Zwevende planken met lichtstrips',
   slatwall: 'Wandpaneel met houten latten', print: 'Ingelijste print', rugjute: 'Rond jute tapijt 200', pendants: 'Vijf hanglampen in eikelvorm',
   globes: 'Drie bolvormige hanglampen', rattandome: 'Koepelvormige hanglamp in rotan', tracklight: 'Plafondrail met drie spots (zwart)',
   bookcase: 'Boekenkast', bookwall: 'Boekenwand (van vloer tot plafond)', jacuzzi: 'Jacuzzi',

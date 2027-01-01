@@ -7,10 +7,11 @@ import type { World } from './collision';
 import type { FineFurniture, FineUse } from './fineFurniture';
 import type { HomeAir } from './homeAir';
 import type { Sight } from './homeRooms';
+import type { FineScreens } from './fineScreens';
 import type { FixtureSpec } from './houseData';
 import { mood } from './mood';
 import { drawDartboard } from './dartboard';
-import { drawCode, drawDesktop, drawLlama, drawPainting, drawPrint, drawRide, washTexture } from './screens';
+import { drawDesktop, drawLlama, drawPainting, drawPrint, drawRide, WASH, washTexture } from './screens';
 
 /**
  * Furniture spawned with /name (src/spawn.ts): simple shapes at real sizes (a bed is
@@ -437,7 +438,7 @@ function parts(id: string, [w, d, h]: [number, number, number]): Part[] {
       ];
     }
     case 'gymball':
-      return [coloured(new THREE.SphereGeometry(w / 2, 16, 12).translate(0, h / 2, 0), C.black)];
+      return [coloured(new THREE.SphereGeometry(w / 2, 16, 12).translate(0, h / 2, 0), '#55585d')];
     case 'loungesofa': {
       // Round wicker garden sofa from the video: an oval seat with a curved back, dark cushions.
       const p = [coloured(new THREE.CylinderGeometry(0.5, 0.45, 0.36, 28).scale(w, 1, d).translate(0, 0.18, 0), C.wicker)];
@@ -483,33 +484,27 @@ function parts(id: string, [w, d, h]: [number, number, number]): Part[] {
       ];
     }
     case 'desksetup': {
-      // Oak top on a black frame, a black drawer unit at the right, an ultrawide screen and a
-      // portrait one, keyboard and mouse on a felt mat, and the small things of a desk in use.
+      // Oak on a white leg and white drawers, one ultrawide screen over its middle, a flat keyboard with its mouse, a slim lamp,
+      // the laptop in its dock, a notebook and a plant.
       const top = 0.75;
       const p = [
-        box(w, d, 0.03, 0, top - 0.03, 0, C.oak),
-        box(0.06, 0.06, top - 0.07, -w / 2 + 0.12, 0.03, -0.05, C.black), box(0.06, 0.06, top - 0.07, w / 2 - 0.5, 0.03, -0.05, C.black),
-        box(0.07, d - 0.08, 0.03, -w / 2 + 0.12, 0, -0.05, C.black), box(0.07, d - 0.08, 0.03, w / 2 - 0.5, 0, -0.05, C.black),
-        box(w - 0.3, 0.05, 0.05, -0.15, top - 0.09, -0.12, C.black),
-        box(0.42, 0.55, 0.62, w / 2 - 0.24, 0.02, -0.05, C.black),
-        box(0.38, 0.01, 0.005, w / 2 - 0.24, 0.22, 0.225, C.grey), box(0.38, 0.01, 0.005, w / 2 - 0.24, 0.42, 0.225, C.grey),
-        box(0.9, 0.4, 0.004, -0.12, top, 0.1, C.felt),
-        box(0.44, 0.14, 0.018, -0.12, top + 0.004, 0.1, C.black), box(0.42, 0.12, 0.012, -0.12, top + 0.012, 0.1, C.keys),
-        box(0.065, 0.11, 0.032, 0.3, top + 0.004, 0.12, C.black),
-        // Ultrawide on a stand, a light bar on top; a portrait screen beside it, turned in a little.
-        box(0.26, 0.18, 0.015, -0.12, top, -0.2, C.black), box(0.06, 0.04, 0.22, -0.12, top, -0.24, C.black),
-        box(0.82, 0.04, 0.37, -0.12, top + 0.15, -0.21, C.black), box(0.46, 0.03, 0.022, -0.12, top + 0.522, -0.22, C.black),
-        box(0.18, 0.14, 0.015, 0.55, top, -0.18, C.black), box(0.05, 0.04, 0.2, 0.55, top, -0.21, C.black),
-        coloured(new THREE.BoxGeometry(0.37, 0.62, 0.035).rotateY(-0.35).translate(0.55, top + 0.12 + 0.31, -0.17), C.black),
-        cyl(0.04, 0.04, 0.1, -0.78, top, -0.2, C.mat, 14), cyl(0.004, 0.004, 0.15, -0.79, top + 0.02, -0.2, C.black, 4), cyl(0.004, 0.004, 0.14, -0.77, top + 0.02, -0.19, C.pot, 4),
-        box(0.1, 0.1, 0.17, -0.6, top, -0.24, C.black), cyl(0.035, 0.035, 0.002, -0.6, top + 0.11, -0.19, C.grey, 14).rotateX(Math.PI / 2).translate(0, 0.03, 0),
-        cyl(0.04, 0.04, 0.09, 0.4, top, -0.02, C.white, 14),
-        box(0.16, 0.22, 0.025, 0.78, top, 0.14, '#2f4a6b'), box(0.15, 0.21, 0.022, 0.78, top + 0.025, 0.14, '#c9b27a'), box(0.15, 0.2, 0.02, 0.77, top + 0.047, 0.14, C.black),
-        cyl(0.06, 0.07, 0.012, 0.82, top, -0.25, C.black, 16), cyl(0.008, 0.008, 0.26, 0.82, top + 0.01, -0.25, C.black, 6),
-        coloured(new THREE.TorusGeometry(0.085, 0.014, 6, 18, Math.PI).translate(0.82, top + 0.2, -0.25), C.felt),
-        cyl(0.06, 0.05, 0.1, -0.84, top, 0.18, C.pot, 14),
+        box(w, d, 0.028, 0, top - 0.028, 0, C.oak),
+        box(0.05, 0.67, 0.014, -0.82, 0, 0, C.white), box(0.05, 0.014, top - 0.042, -0.82, 0.014, 0.328, C.white), box(0.05, 0.014, top - 0.042, -0.82, 0.014, -0.328, C.white),
+        box(0.412, 0.688, top - 0.074, 0.676, 0.046, 0.014, C.white), box(0.37, 0.6, 0.046, 0.676, 0, 0, C.black),
+        ...[0.325, 0.53].map((y) => box(0.4, 0.004, 0.012, 0.676, y, 0.3585, C.black)),
+        box(1.25, 0.088, 0.066, -0.155, top - 0.094, -0.284, C.white),
+        box(0.296, 0.119, 0.008, -0.02, top, 0.135, C.grey), box(0.284, 0.105, 0.003, -0.02, top + 0.007, 0.135, C.white),
+        box(0.058, 0.11, 0.026, 0.212, top, 0.14, C.white),
+        // The screen, bent a little round who sits before it, on a thin foot.
+        box(0.27, 0.18, 0.006, 0, top, -0.208, C.grey), box(0.072, 0.011, 0.35, 0, top, -0.266, C.grey),
+        coloured(bend(new THREE.BoxGeometry(0.946, 0.41, 0.022, 8, 1, 1), 3.4).translate(0, top + 0.318, -0.182), C.black),
+        cyl(0.076, 0.076, 0.012, -0.745, top, -0.262, C.black, 18), cyl(0.005, 0.005, 0.43, -0.745, top + 0.01, -0.262, C.black, 6),
+        coloured(new THREE.BoxGeometry(0.0156, 0.009, 0.526).translate(0, 0, 0.221).rotateY(0.349).translate(-0.745, top + 0.436, -0.262), C.black),
+        box(0.058, 0.112, 0.03, 0.6, top, -0.19, C.grey), box(0.014, 0.312, 0.221, 0.6, top + 0.01, -0.21, C.grey),
+        box(0.136, 0.205, 0.013, 0.47, top, 0.135, C.felt),
+        cyl(0.056, 0.045, 0.088, 0.785, top, -0.22, C.mat, 14), cyl(0.11, 0.096, 0.3, -0.64, 0, -0.17, C.mat, 16),
       ];
-      for (let i = 0; i < 4; i++) p.push(coloured(new THREE.IcosahedronGeometry(0.05, 0).translate(-0.84 + Math.cos(i * 1.6) * 0.03, top + 0.14 + i * 0.03, 0.18 + Math.sin(i * 1.6) * 0.03), C.leaf));
+      for (let i = 0; i < 5; i++) p.push(coloured(new THREE.IcosahedronGeometry(0.05, 0).translate(0.785 + Math.cos(i * 1.6) * 0.045, top + 0.13 + i * 0.022, -0.22 + Math.sin(i * 1.6) * 0.045), C.leaf));
       return p;
     }
     case 'shelves': {
@@ -542,7 +537,7 @@ function parts(id: string, [w, d, h]: [number, number, number]): Part[] {
       return p;
     }
     case 'print':
-      return [box(w, d, h - 1.25, 0, 1.25, 0, C.black)];
+      return [box(w, d, h - 1.25, 0, 1.25, 0, C.oak)];
     case 'pendants': case 'globes': {
       // Pendant lights hanging from the ceiling (h). The acorns: an oak cap (tools/interior.py) over
       // an opal globe, on light cords, in three sizes; the globes: clear glass with a black cap. The
@@ -805,6 +800,20 @@ function parts(id: string, [w, d, h]: [number, number, number]): Part[] {
       const r = h / 8;
       const p = [cloth(cyl(w / 2 - r, w / 2 - r, h - 0.02, 0, 0.01, 0, C.ring, 24))];
       for (let i = 0; i < 4; i++) p.push(cloth(coloured(new THREE.TorusGeometry(w / 2 - r, r, 7, 20).rotateX(Math.PI / 2).translate(0, r + i * 2 * r, 0), C.ring)));
+      return p;
+    }
+    case 'tent': {
+      // A play tent: cloth over four poles that cross at its top, open at the front.
+      const half = w / 2 - 0.02, top = h * 0.84, lean = Math.atan2(half, top), long = 1.18 * Math.hypot(half, top, half);
+      const door = new THREE.Shape([new THREE.Vector2(-0.28 * w, 0), new THREE.Vector2(0.28 * w, 0), new THREE.Vector2(0, 0.7 * h)]);
+      const p = [
+        coloured(new THREE.ConeGeometry(half * Math.SQRT2, top, 4, 1, true).rotateY(Math.PI / 4).translate(0, top / 2, 0), '#ece6d8'),
+        coloured(new THREE.ShapeGeometry(door).rotateX(-lean).translate(0, 0.01, half + 0.006), '#9a907c'),
+      ];
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        const way = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(-sx * half, top, -sz * half).normalize());
+        p.push(coloured(new THREE.CylinderGeometry(0.012, 0.012, long, 6).translate(0, long / 2, 0).applyQuaternion(way).translate(sx * half, 0, sz * half), C.oak));
+      }
       return p;
     }
     case 'bench':
@@ -1106,7 +1115,7 @@ function parts(id: string, [w, d, h]: [number, number, number]): Part[] {
 
 // Where the globes of the pendant lights hang: x, z, height of the globe's centre above the floor,
 // its radius. The acorns in three sizes at different heights.
-const TRACK: [number, number][] = [[-0.5, 0.5], [0.05, -0.4], [0.55, 0.45]]; // spots on the track: x, tilt
+const TRACK: [number, number][] = [[-0.5, 0.56], [0.05, -1.1], [0.55, 0.5]]; // spots on the track: x, tilt
 const LAMPS: Record<string, [number, number, number, number][]> = {
   pendants: [[-0.46, 0.08, 1.45, 0.115], [-0.22, -0.1, 1.86, 0.075], [0.02, 0.1, 1.62, 0.1], [0.25, -0.08, 1.98, 0.07], [0.47, 0.05, 1.52, 0.105]],
   globes: [[-0.22, 0.05, 1.72, 0.12], [0.04, -0.14, 1.9, 0.12], [0.24, 0.12, 1.62, 0.12]],
@@ -1167,6 +1176,14 @@ function pebble(rx: number, ry: number): THREE.Shape {
   return new THREE.Shape(pts);
 }
 
+/** A flat shape bent round who sits before it, as a wide screen is: its sides come forward, `r` metres to the middle of the bend. */
+function bend(g: THREE.BufferGeometry, r: number): THREE.BufferGeometry {
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) p.setZ(i, p.getZ(i) + r - Math.sqrt(r * r - p.getX(i) ** 2));
+  g.computeVertexNormals();
+  return g;
+}
+
 /** A clear glass globe, a little squarer than a ball. */
 function bubble(r: number): THREE.BufferGeometry {
   const g = new THREE.SphereGeometry(r, 16, 12);
@@ -1183,28 +1200,28 @@ function bubble(r: number): THREE.BufferGeometry {
 }
 
 /** Screens, light strips, lamps and glass on a piece, in its own frame (front +z): what they show, size, where, turn. */
-type Show = 'ride' | 'desktop' | 'code' | 'off' | 'print' | 'glow' | 'wash' | 'lamp' | 'glass' | 'painting' | 'mirror' | 'llama' | 'dartboard';
+type Show = 'ride' | 'desktop' | 'off' | 'print' | 'glow' | 'wash' | 'lamp' | 'glass' | 'painting' | 'mirror' | 'llama' | 'dartboard';
 interface Extra { show: Show; w: number; h: number; x: number; y: number; z: number; ry?: number; geo?: () => THREE.BufferGeometry }
 
-function extras(id: string, [w, d, h]: [number, number, number]): Extra[] {
+/** `fine`: for the finer shapes, on Medium and up. */
+function extras(id: string, [w, d, h]: [number, number, number], fine = false): Extra[] {
   switch (id) {
     case 'smartbike': // faces the rider (towards -z)
-      return [{ show: 'ride', w: 0.94, h: 0.54, x: 0, y: 1.24, z: 0.761, ry: Math.PI }];
+      return [{ show: 'ride', w: 0.944, h: 0.531, x: 0, y: 1.2435, z: 0.761, ry: Math.PI }];
     case 'tvunit':
       return [{ show: 'off', w: 1.645, h: 0.94, x: 0, y: 1.2, z: -d / 2 - 0.029 + 0.062 }];
     case 'desksetup':
-      return [
-        { show: 'desktop', w: 0.79, h: 0.34, x: -0.12, y: 0.75 + 0.335, z: -0.189 },
-        { show: 'code', w: 0.34, h: 0.58, x: 0.55 + Math.sin(-0.35) * 0.019, y: 0.75 + 0.43, z: -0.17 + Math.cos(-0.35) * 0.019, ry: -0.35 },
-        { show: 'glow', w: 0.42, h: 0.006, x: -0.12, y: 0.75 + 0.519, z: -0.21 },
-      ];
-    case 'shelves':
+      // Where tools/fine_desk.py has the screen's face (WIDE).
+      return [{ show: 'desktop', w: 0.93, h: 0.392, x: 0, y: 0.75 + 0.3205, z: -0.1685, geo: () => bend(new THREE.PlaneGeometry(0.93, 0.392, 16, 1), 3.4) }];
+    case 'shelves': {
+      const [wide, high] = fine ? [WASH.wide, WASH.high] : [w + 0.2, 0.45]; // Low counts its pixels: a small one
       return [1.4, 1.8].flatMap((y) => [
-        { show: 'glow' as Show, w: w - 0.04, h: 0.008, x: 0, y: y - 0.006, z: d / 2 - 0.03 },
-        { show: 'wash' as Show, w: w + 0.2, h: 0.45, x: 0, y: y - 0.23, z: -d / 2 + 0.003 },
+        { show: 'glow' as Show, w: w - 0.04, h: 0.0036, x: 0, y: y - 0.001, z: d / 2 - 0.03 },
+        { show: 'wash' as Show, w: wide, h: high, x: 0, y: y - high / 2, z: -d / 2 + 0.003 },
       ]);
+    }
     case 'slatwall':
-      return [{ show: 'glow', w: 0.018, h: 1.7, x: -w / 2 + 0.07, y: 1.1, z: -d / 2 + 0.04 }];
+      return [{ show: 'glow', w: 0.019, h: h - 0.02, x: -w / 2 + 0.1, y: h / 2, z: 0.0057 }];
     case 'print':
       return [{ show: 'print', w: 0.56, h: 0.76, x: 0, y: 1.65, z: d / 2 + 0.001 }];
     case 'pendants':
@@ -1264,12 +1281,11 @@ function showMaterials(): Record<Show, THREE.Material> {
   shows = {
     ride: new THREE.MeshBasicMaterial({ map: rideTexture }),
     desktop: new THREE.MeshBasicMaterial({ map: canvasTexture(512, 220, drawDesktop) }),
-    code: new THREE.MeshBasicMaterial({ map: canvasTexture(256, 438, drawCode) }),
     off: new THREE.MeshStandardMaterial({ color: '#060708', roughness: 0.1, metalness: 0.4 }),
     print: new THREE.MeshStandardMaterial({ map: canvasTexture(256, 348, drawPrint), roughness: 0.7 }),
     glow: new THREE.MeshBasicMaterial({ color: '#ffd7a0' }),
     lamp: new THREE.MeshBasicMaterial({ color: '#fff3e0' }),
-    wash: new THREE.MeshBasicMaterial({ map: washTexture(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }),
+    wash: new THREE.MeshBasicMaterial({ map: washTexture(), color: '#8c8c8c', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }),
     // Clear glass (the globe pendants): faint, with the room's reflections on it.
     glass: new THREE.MeshStandardMaterial({ color: '#e9eff0', roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.22, depthWrite: false }),
     painting: new THREE.MeshStandardMaterial({ map: canvasTexture(256, 332, drawPainting), roughness: 0.85 }),
@@ -1479,8 +1495,8 @@ const NO_SHADOW = new Set(['speaker', 'relief', 'painting', 'llama', 'dartboard'
 const OWN_LAMPS = new Set(['pendants', 'globes', 'rattandome', 'tracklight']);
 /** Metres from a piece at which the finer shapes are fetched */
 const FINE_FROM = 60;
-/** How high over the floor, or over a rug, the shade of a piece lies */
-const SHADE_AT = 0.004;
+/** How high over the floor, or over a rug, the shade of a piece lies: over a mat of its own (6 mm), under the thinnest foot (9 mm) */
+const SHADE_AT = 0.008;
 const ON_RUG = 0.0225;
 
 /** What it takes to draw the furniture finer, and in the light of the homes' rooms. */
@@ -1534,6 +1550,7 @@ export class Furnishing {
   private meshes = new Map<string, { meshes: THREE.InstancedMesh[]; ids: number[]; sight: Sight | null }>();
   private shown = new THREE.Group();
   private rides: THREE.Mesh[] = [];
+  private screens: FineScreens | null = null;
   private rideClock = 0;
   private rideFrame = 0;
   private deps: FineDeps | null = null;
@@ -1556,7 +1573,7 @@ export class Furnishing {
   }
 
   /**
-   * The ride on the bike's screen moves on (15 frames a second, only when someone is near it). By night the
+   * The ride on the bike's screen moves on (the film at its own 24 pictures a second, the drawn one at 15, only when someone is near it). By night the
    * screens are dimmed by the eyes' adaptation (the exposure doubles at night, world/weather.ts): they kept
    * their day look instead of turning a third brighter and washed out. The lamps glow on as they are.
    */
@@ -1564,10 +1581,17 @@ export class Furnishing {
     if (this.deps) this.follow(this.deps, eye);
     if (shows) {
       const screen = 1 / (1 + mood.night);
-      for (const k of ['ride', 'desktop', 'code'] as const) (shows[k] as THREE.MeshBasicMaterial).color.setScalar(screen);
+      (shows.ride as THREE.MeshBasicMaterial).color.setScalar(screen);
+      (shows.desktop as THREE.MeshBasicMaterial).color.setScalar(screen * (0.42 - 0.08 * mood.night)); // white pages on it: no brighter than paper in that light
     }
     this.rideClock += dt;
     if (!rideCanvas || !rideTexture || !this.rides.some((m) => m.position.distanceToSquared(eye) < 144)) return;
+    if (this.screens) {
+      const { screens } = this, before = screens.rides;
+      screens.step(dt, this.rideClock);
+      if (screens.rides !== before) this.show();
+      if (screens.rides) return;
+    }
     this.rideFrame += dt;
     if (this.rideFrame < 1 / 15) return;
     this.rideFrame = 0;
@@ -1591,6 +1615,7 @@ export class Furnishing {
           if (deps.on()) {
             this.fine = fine;
             void this.swap(deps);
+            void this.pictures(deps, fine);
           } else {
             fine.dispose();
             this.asked = false;
@@ -1602,8 +1627,11 @@ export class Furnishing {
     if (!on && this.asked && this.fine) {
       const { fine } = this;
       this.fine = null;
-      this.asked = false;
+      this.screens?.dispose();
+      this.screens = null;
       this.airs = [];
+      this.show();
+      this.asked = false;
       this.refresh();
       fine.dispose();
       return;
@@ -1622,6 +1650,29 @@ export class Furnishing {
         m.visible = sight?.seen ?? true;
         if (m.userData.shade) m.castShadow = sight?.shade ?? true;
       }
+    }
+  }
+
+  /** The finer pieces' own pictures: on the wide screen, in the frame on the wall, on the bike's screen. */
+  private async pictures(deps: FineDeps, fine: FineFurniture): Promise<void> {
+    try {
+      const screens = await (await import('./fineScreens')).FineScreens.load(deps.renderer);
+      if (this.fine !== fine) return screens.dispose(); // gone to Low in between
+      this.screens = screens;
+      this.show();
+    } catch (e) {
+      console.warn('furniture', e); // the drawn ones stay
+    }
+  }
+
+  /** What the screens and the frame show now: the finer pictures, or those drawn in code. In the rooms' light too, where that came first. */
+  private show(): void {
+    const mats = showMaterials();
+    for (const k of ['desktop', 'print', 'ride'] as const) {
+      const m = mats[k] as THREE.MeshBasicMaterial;
+      m.userData.drawn ??= m.map;
+      m.map = (k === 'ride' ? this.screens?.rides && this.screens.ride.texture : this.screens?.[k]) || m.userData.drawn;
+      for (const air of this.airs) (air.lit(m) as THREE.MeshBasicMaterial).map = m.map;
     }
   }
 
@@ -1822,6 +1873,7 @@ export class Furnishing {
     const mats = showMaterials();
     const at = new THREE.Matrix4();
     const local = new THREE.Matrix4();
+    const strip = new THREE.Vector3();
     const byAir = new Map<HomeAir | null, Map<Show, THREE.BufferGeometry[]>>();
     for (const p of this.pieces.values()) {
       const size = ITEMS.find((it) => it.id === p.item)?.size;
@@ -1829,9 +1881,11 @@ export class Furnishing {
       const air = this.airOf(p);
       if (!byAir.has(air)) byAir.set(air, new Map());
       const byShow = byAir.get(air)!;
-      for (const e of extras(p.item, size)) {
+      for (const e of extras(p.item, size, !!this.fine)) {
         local.makeRotationY(e.ry ?? 0).setPosition(e.x, e.y, e.z);
         at.makeRotationY(p.yaw).setPosition(p.x, p.y, p.z).multiply(local);
+        // The strip under a shelf that still hangs where the rooms' light was made with it: its light is on the wall, and on all else near it.
+        if (e.show === 'wash' && air?.hasStrip(strip.set(0, e.h / 2, WASH.out).applyMatrix4(at))) continue;
         if (e.show === 'ride') {
           // Each bike's screen is a mesh of its own: its place tells whether anyone is near it.
           const mesh = new THREE.Mesh(extraGeometry(e), mats.ride);
