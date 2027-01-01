@@ -188,11 +188,13 @@ const FACES = /* glsl */ `
     hmRise( 4.0, g, 1.3, 0.07, spLean );
     spLean += spRise( g * 13.0 ) * 0.045 * near;
   } else if ( spKind == K_LIMEWASH ) {
-    // Brushed on crosswise, coat over coat: clouds, with the strokes in them.
-    vec2 a = vec2( g.x * 0.8 + g.y * 0.6, g.y * 0.8 - g.x * 0.6 ), b = vec2( g.x * 0.7 - g.y * 0.7, g.y * 0.7 + g.x * 0.7 );
-    float cloud = spN( g * vec2( 0.43, 0.61 ) ) * 0.6 + spN( g * 1.3 + 0.2 ) * 0.4;
-    float strokes = spN( a * vec2( 0.7, 5.3 ) ) * 0.5 + spN( b * vec2( 5.9, 0.8 ) ) * 0.5;
-    c *= ( 0.8 + 0.34 * cloud ) * ( 0.9 + 0.2 * strokes );
+    // Brushed on crosswise, coat over coat: clouds first, and in them, hardly seen, the strokes: bent, here the one way, there the other.
+    float bend = spN( g * 1.7 );
+    vec2 h = g + 0.16 * vec2( bend, spN( g * 1.5 + 9.1 ) );
+    vec2 a = vec2( h.x * 0.8 + h.y * 0.6, h.y * 0.8 - h.x * 0.6 ), b = vec2( h.x * 0.74 - h.y * 0.67, h.y * 0.74 + h.x * 0.67 );
+    float cloud = spN( g * vec2( 0.43, 0.61 ) ) * 0.45 + spN( h * 1.3 + 0.2 ) * 0.35 + spN( h * 3.3 + 2.9 ) * 0.2;
+    float strokes = mix( spN( a * vec2( 1.1, 5.9 ) ), spN( b * vec2( 1.3, 4.7 ) + 3.1 ), smoothstep( 0.2, 0.8, bend ) );
+    c *= ( 0.84 + 0.3 * cloud ) * ( 0.965 + 0.07 * strokes );
     c = mix( c, c * vec3( 1.05, 1.0, 0.94 ), cloud );
     hmRise( 4.0, g, 0.9, 0.16, spLean );
   } else if ( spKind == K_TILE_BIG || spKind == K_TILE_STONE || spKind == K_TILE_STICK ) {

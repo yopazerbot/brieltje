@@ -131,6 +131,12 @@ export class HomeAir {
     return out.setRGB(part(0, s.r), part(1, s.g), part(2, s.b), THREE.LinearSRGBColorSpace);
   }
 
+  /** Whether a strip of light at `at` in the world is one of those the rooms' own light was worked out with: what it throws on its wall is there already. */
+  hasStrip(at: THREE.Vector3): boolean {
+    const w = this.at.copy(at).sub(this.corner);
+    return (this.head.strips ?? []).some(([x, y, z]) => Math.hypot(w.x - x, w.y - y, w.z - z) < 0.1);
+  }
+
   /**
    * `m` lit by the rooms: a copy, the same one for every use of it. The scene's own lights stay as `m` has them (the sun, with
    * its real shadows, as far as it shines into the rooms: the moon laid a hard blue edge over a sofa by the lamps; none in a

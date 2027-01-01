@@ -518,6 +518,34 @@ def calm(a, narrow=18, reach=5.0):
     return np.moveaxis(total / much, 0, int(a.shape[1] > a.shape[0]))
 
 
+def round_it(a, n):
+    """Every dot's neighbours, `n` to each side and itself: one picture for each of them."""
+    p = np.pad(a, [(n, n), (n, n)] + [(0, 0)] * (a.ndim - 2), "edge")
+    return [p[i:i + a.shape[0], j:j + a.shape[1]] for i in range(2 * n + 1) for j in range(2 * n + 1)]
+
+
+def still(a, reach=3.0):
+    """Here and there the light's own filter (home_light.py clean) takes grain for a pattern and leaves it in: pale blotches on a
+    wall. It shows where most dots stand off from the middle one of the nine round them, which they don't along the edge of a
+    shadow. Evened out there, over what differs no more than the grain itself."""
+    if min(a.shape[:2]) < 7:
+        return a
+    grey = a.sum(axis=2)
+    middle = np.median(round_it(grey, 1), axis=0)
+    grain = np.median(round_it(np.abs(grey - middle), 3), axis=0) / (soft(grey, 3) + 1e-6)
+    much = np.clip((grain - 0.003) / 0.005, 0, 1)
+    if not much.any():
+        return a
+    n = int(2 * reach)
+    here, span = np.log(middle + 1e-5), 4 * grain + 0.02
+    total, weight = np.zeros_like(a), np.zeros(grey.shape, np.float32)
+    for (i, j), b, g in zip(((i, j) for i in range(-n, n + 1) for j in range(-n, n + 1)), round_it(a, n), round_it(here, n)):
+        w = np.exp(-(i * i + j * j) / (2 * reach * reach) - ((g - here) / span) ** 2 / 2).astype(np.float32)
+        total += b * w[:, :, None]
+        weight += w
+    return a + (total / weight[:, :, None] - a) * much[:, :, None].astype(np.float32)
+
+
 def charts(light, head, more, data):
     """The light's pictures, with `more` of the sky's light a room; back come the four scales each chart is kept against."""
     size, dens, pad = head["size"], head["dens"], head["pad"]
@@ -538,7 +566,7 @@ def charts(light, head, more, data):
         if c["seen"]:
             both = shown(np.concatenate([lamps, day], axis=2), c["seen"], k, along)
             lamps, day = both[:, :, :3], both[:, :, 3:]
-        lamps, day = calm(lamps), np.concatenate([calm(day[:, :, i:i + 1]) for i in range(3)], axis=2)
+        lamps, day = calm(still(lamps)), np.concatenate([calm(still(day[:, :, i:i + 1])) for i in range(3)], axis=2)
         top = [min(MOST, max(1e-4, float(np.percentile(lamps.max(axis=2), 99.9)) * 1.02)), *[max(1e-4, float(np.percentile(day[:, :, i], 99.8)) * 1.02) for i in range(3)]]
         tops.append(top)
         for page, a in ((pages[0], held(lamps, top[0])), (pages[1], np.sqrt(np.clip(day / np.array(top[1:]), 0, 1)))):
@@ -833,11 +861,12 @@ def pack(work, path):
     print("by day (the sky's light, how many times more, the lamps on):", " ".join(f"{r['key']} {sky:.3f} x{m:.1f} {o:.2f}" for r, (_, sky), m, o in zip(rooms, round_, more, on)))
     keep = [[l["kind"], next(i for i, r in enumerate(rooms) if r["key"] == l["room"]), *[round(v, 2) for v in l["at"]]] for l in head_["lamps"] if l["kind"] in KEPT]
     shine = sorted([next(i for i, r in enumerate(rooms) if r["key"] == l["room"]), *[round(v, 3) for v in l["at"]], SHINE[l["kind"]]] for l in head_["lamps"] if l["kind"] in SHINE and not l.get("season"))
+    strips = [[round(a - b, 3) for a, b in zip(l["at"], (head_["corner"][0], 0, head_["corner"][1]))] for l in head_["lamps"] if l["kind"] == "strip"]
     head = dict(
         kinds=head_["kinds"], rooms=[r["key"] for r in rooms], step=STEP, grain=GRAIN, scale=[round(s, 5) for s in scale],
         palette=[[r["color"], int(k), r["rough"], r["metal"]] for r, k in zip(rows_, kinds)], pieces=pieces,
         places=[[p["piece"], next(i for i, r in enumerate(rooms) if r["key"] == p["room"]), round(p["u"], 4), round(p["y"], 4), round(p["d"], 4), round(p["turn"], 2), SEASONS[p["season"]], *p.get("door", []), *p.get("sides", [])] for p in head_["places"]],
-        shell=shell, lamps=keep, shine=shine, through=head_["through"], bright=BRIGHT,
+        shell=shell, lamps=keep, shine=shine, strips=strips, through=head_["through"], bright=BRIGHT,
         seen=[[*[round(v, 3) for v in r["eye"]], *r["box"], r["y1"], *round_[i]] for i, r in enumerate(rooms)], byDay=on,
         floors=[r["y0"] for r in rooms], areas=[r["area"] for r in rooms],
         corner=[round(v, 5) for v in head_["corner"]], u=[round(v, 6) for v in head_["u"]], d=[round(v, 6) for v in head_["d"]], floor=0,

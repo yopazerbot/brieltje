@@ -22,6 +22,8 @@ export interface HomeHead extends PackHead {
   open: number;
   /** The small bright lamps (room, where it hangs from the home's middle, how wide it is from its own; below 0: flat in the ceiling), which a window mirrors sharp */
   shine?: [number, number, number, number, number][];
+  /** Where the strips of light hang that are in the rooms' own light (x, y, z from `corner` on the ground floor) */
+  strips?: [number, number, number][];
 }
 
 /** The pictures in the file, as webp: the lamps' light on the faces, the day's, which way it comes from, and what each room mirrors. */
