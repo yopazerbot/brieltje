@@ -2,6 +2,14 @@
 
 What changed in Brieltje, newest first. The game itself is described in the [README](README.md). Every choice and the reason for it is in [DECISIONS.md](DECISIONS.md).
 
+## 1 January 2027
+
+- **Our house, done again inside.** Every room is furnished and lit anew. You need the code to go in. (Medium and High)
+- **A desk for work.** One wide screen on an oak top, a flat keyboard, a slim lamp and a plant. The second screen is gone. (Medium and High)
+- **Furniture made again.** Fifteen of the things you put down with /name: among them the corner sofa, the beds, the rugs, the desk chair and the oval table. (Medium and High)
+- **A ride on the exercise bike's screen.** Somebody rides through our own streets there on a summer evening. (Medium and High)
+- **The roof terrace has its chairs back.** Alone in our house you missed the table and the chairs up there, and the garden sofa below. They stand there now.
+
 ## 30 December 2026
 
 - **The Veerleheem stands where it belongs.** The LAN party has left the school for the long building across the court. The hall has a front of its own now, with a bar, four rows of computers and a stage inside. The map shows the right spot.
