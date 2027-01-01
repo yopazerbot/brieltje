@@ -202,8 +202,11 @@ const film = {
 const S = {
   /** Where the camera stands, { x, y, z, yaw, pitch, roll, lens, focus }; null: the game's own. */
   pose: null,
-  /** You go your own way in this shot (me.mjs): the camera no longer takes you along. carried: where its places are from. eyes: { lens, tip, side }, it is your own eyes. */
-  free: false, carried: null, eyes: null,
+  /**
+   * You go your own way in this shot (me.mjs): the camera no longer takes you along. carried: where its places are from, [x, y, z], and with a
+   * fourth number how far they are turned round that (a yaw); along: that, for who rides along a road. eyes: { lens, tip, side }, it is your own eyes.
+   */
+  free: false, carried: null, along: null, eyes: null,
   /** Of this picture: which moment of how many (for the places within a pixel and on the lens). */
   k: 0, of: 1,
   /** The lens's opening (its f-number; 0: everything sharp) */
@@ -232,6 +235,12 @@ B.avatars.showNames = false;
 Object.defineProperty(B.footCam, 'mirrored', { get: () => false, set() {} }); // nobody holds this camera: a mirror shows the room alone
 Object.defineProperty(B.weapon, 'hiddenFlag', { get: () => true, set() {} }); // and no gun in front of it
 
+/** A pose of the shot's camera in the world: from where it is carried along, turned as that is (me.mjs rides, follows). */
+function taken(p) {
+  const [x, y, z, turn = 0] = S.carried?.() ?? [0, 0, 0], c = Math.cos(turn), s = Math.sin(turn);
+  return { x: p.x * c + p.z * s + x, y: p.y + y, z: p.z * c - p.x * s + z, yaw: p.yaw + turn };
+}
+
 /** The game's camera put where the shot has it, its picture shifted by the moment's place within a pixel and on the lens. */
 function hold() {
   const p = S.eyes ?? S.pose;
@@ -242,10 +251,10 @@ function hold() {
     if (S.fresh) eye.rotateX(p.tip ?? 0), eye.rotateY(p.side ?? 0);
     S.fresh = false;
   } else {
-    const [x, y, z] = S.carried?.() ?? [0, 0, 0];
+    const at = taken(p);
     eye.up.set(0, 1, 0);
-    eye.position.set(p.x + x, p.y + y, p.z + z);
-    eye.rotation.set(p.pitch, p.yaw, p.roll, 'YXZ');
+    eye.position.set(at.x, at.y, at.z);
+    eye.rotation.set(p.pitch, at.yaw, p.roll, 'YXZ');
   }
   eye.fov = fov;
   eye.aspect = w / h;
@@ -299,8 +308,8 @@ composer.render = (dt) => {
 function stand(p) {
   const you = B.player;
   if (S.free) return;
-  const [x, y, z] = S.carried?.() ?? [0, 0, 0];
-  you.place(p.x + x, p.z + z, p.y + y - EYE, p.yaw, p.pitch);
+  const at = taken(p);
+  you.place(at.x, at.z, at.y - EYE, at.yaw, p.pitch);
   you.flying = true;
 }
 
@@ -526,7 +535,7 @@ async function strike() {
   for (const f of S.undo.reverse()) await f();
   S.undo = [];
   for (const e of S.cast) B.villagers.freeRow(e.pal);
-  Object.assign(S, { cast: [], each: [], late: [], way: null, shot: null, pose: null, free: false, carried: null, eyes: null });
+  Object.assign(S, { cast: [], each: [], late: [], way: null, shot: null, pose: null, free: false, carried: null, along: null, eyes: null });
 }
 
 /** What happens at a moment of the shot: cues: [{ t: 1.2, js: '…' }]. */

@@ -6,10 +6,12 @@
 //   stage.holds([[0, { moveY: 1 }], …]) the keys you hold, from each second of the shot on (none before the first)
 //   stage.drops({ at, yaw, from, keys }) you jump, `from` seconds into the shot, to come down at `at`
 //   stage.drives(keys, { pace })        you at the wheel of the car you came with, along places on a road
-//   stage.pedals(id, { line, from })    you on a mountain bike on the track in the woods, or on its big ramp
+//   stage.pedals(id, { line, from })    you on a mountain bike on the track in the woods, or on its big ramp; or along a road, its `line` places
 //   stage.flies(keys, { … })            you at the stick of the church's helicopter, along places in the air
 //   stage.rides()                       the camera goes along with you: its places are from your feet (the shot's `ride`: where that
 //                                       is at first, [x, y, z], so that the page fetches what is there)
+//   stage.follows()                     the camera behind you as you pedal along a road, and round its bends with you: its places are
+//                                       [right of you, up from the road, behind you]
 //   stage.own({ lens, tip })            the camera is your own eyes, as the game places them; the lens is the shot's
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), within = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -90,6 +92,16 @@ export function me(S, B) {
     return S.carried;
   };
 
+  /**
+   * The camera's places are [right of you, up from the road, behind you] as you pedal along a road, and turn with it: behind you, round every
+   * bend. They go by the road's own line, not by your pushes and leans on it, so the camera is as calm as the road is.
+   */
+  S.follows = () => {
+    if (!S.along) throw new Error('nobody on a road to follow: stage.pedals with places for its `line` goes first');
+    S.carried = S.along;
+    S.back(() => (S.carried = null));
+  };
+
   S.own = ({ lens = 18, tip = 0, side = 0 } = {}) => {
     loose();
     S.eyes = { lens, tip, side };
@@ -109,16 +121,39 @@ export function me(S, B) {
     const [x, z] = at(now + look[0] + look[1] * v), err = wrap(Math.atan2(-(x - k.x), -(z - k.z)) - k.yaw);
     return { s: now, off: best, keys: { steer: within(-err * hard, -1, 1), throttle: within((most - v) * 0.8 + 0.12, 0, 1), brake: v > most + 1 ? within((v - most - 1) * 0.4, 0, 0.8) : 0 } };
   };
-  /** A line through places on the ground, by its metres: at(s) → [x, z, dx, dz]. */
+  /** A line through places on the ground, by its metres (`long` in all): at(s) → [x, z, dx, dz]. */
   const lineOf = (keys) => {
     const P = keys.map((k) => here(k)), D = [0];
     for (let i = 1; i < P.length; i++) D.push(D[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][2] - P[i - 1][2]));
-    return (s) => {
+    return Object.assign((s) => {
       let i = 1;
       while (i < P.length - 1 && s > D[i]) i++;
       const a = P[i - 1], b = P[i], f = (s - D[i - 1]) / (D[i] - D[i - 1]), dx = (b[0] - a[0]) / (D[i] - D[i - 1]), dz = (b[2] - a[2]) / (D[i] - D[i - 1]);
       return [a[0] + (b[0] - a[0]) * f, a[2] + (b[2] - a[2]) * f, dx, dz];
+    }, { long: D.at(-1) });
+  };
+  /**
+   * A road through `keys`, places on its middle, as one rides it: { long, at(s) → [x, z, dx, dz], up(s) }, `aside` metres to the right of them,
+   * every corner spread over `round` metres to either side and more; `up`: the height of the road, its slabs and seams evened out.
+   */
+  const roadOf = (keys, aside = 0, round = 6) => {
+    const line = lineOf(keys), by = 0.5, n = Math.ceil(line.long / by) + 1;
+    const spread = (of, over) => {
+      const far = Math.ceil((over * 3) / by), part = Array.from({ length: far * 2 + 1 }, (_, i) => Math.exp(-((((i - far) * by) / over) ** 2) / 2)), whole = part.reduce((a, w) => a + w);
+      const rows = Array.from({ length: n + far * 2 }, (_, i) => of((i - far) * by));
+      return Array.from({ length: n }, (_, i) => rows[0].map((_, c) => part.reduce((sum, w, k) => sum + w * rows[i + k][c], 0) / whole));
     };
+    const read = (rows) => (s) => {
+      const i = within(Math.floor(s / by), 0, n - 2), f = s / by - i;
+      return rows[i].map((v, c) => v + (rows[i + 1][c] - v) * f);
+    };
+    const mid = read(spread(line, round));
+    const at = (s) => {
+      const [x, z, a, b] = mid(s), l = Math.hypot(a, b), dx = a / l, dz = b / l;
+      return [x - dz * aside, z + dx * aside, dx, dz];
+    };
+    const high = read(spread((s) => { const [x, z] = at(within(s, 0, line.long)); return [ground(x, z)]; }, 4));
+    return { long: line.long, at, up: (s) => high(s)[0] };
   };
 
   /**
@@ -158,14 +193,18 @@ export function me(S, B) {
   /**
    * On mountain bike `id` on the track in the woods, by the game's own riding: `line` as for stage.trail ('ramp': from the big ramp's
    * platform down and off its lip), `from` metres along it, at no more than `top` m/s, setting off at second `go` of the shot.
+   *
+   * Along a road: `line` are places on its middle, [[x, z], …], and you ride `aside` metres to the right of it, from second `go` on at the pace
+   * `top` itself, to the metre (or at what gives it at each second of the shot: (t) => 9 + 0.2 * Math.sin(t)), your legs going round uphill as well.
    */
-  S.pedals = async (id, { line = 'side', from = 0, top = 9, speed = 0, go = 0 } = {}) => {
+  S.pedals = async (id, { line = 'side', from = 0, top = 9, speed = 0, go = 0, aside = 0 } = {}) => {
     loose();
     inTime('pedals', go);
+    const road = Array.isArray(line) ? roadOf(line, aside) : null, pace = typeof top === 'function' ? top : () => top;
     const { trailLine, trailAt } = await import('./shared/trail.mjs'), big = await import('./shared/bigRamp.mjs');
     // Past the big ramp's landing the way goes on along the line of the track it comes out on.
     const off = () => { const [x, z] = big.onRun(big.LAND_TO), a = trailAt(x, z), next = trailLine(a.line === 'land' ? 'back' : a.line), from = a.line === 'land' ? 0 : a.s; return { long: big.LAND_TO + next.long - from, at: (s) => (s < big.LAND_TO ? [...big.onRun(s), ...big.runWay()] : next.at(from + s - big.LAND_TO)) }; };
-    const raised = { climb: () => big.climbLine(), ramp: off }, L = raised[line]?.() ?? trailLine(line);
+    const raised = { climb: () => big.climbLine(), ramp: off }, L = road ?? raised[line]?.() ?? trailLine(line);
     const k = B.bikes.byId.get(id), way = (s) => L.at(within(s, 0, L.long)), [x, z, dx, dz] = way(from), yaw = Math.atan2(-dx, -dz);
     for (let i = 0; i < 80 && !k.ready; i++) await S.pass(0.25), await S.clock.wait(80);
     if (!k.ready) throw new Error(`no ${id} yet: is the camera near the track?`);
@@ -178,16 +217,29 @@ export function me(S, B) {
     for (let i = 0; i < 40 && B.bikes.mounted !== id; i++) await S.pass(0.2);
     if (B.bikes.mounted !== id) throw new Error(`not on ${id}`);
     B.bikes.eyes = !!S.eyes;
+    let s = from, gone = false, due = from; // due: where on the road you have to be by now
+    if (road) S.along = () => {
+      const [x, z] = way(due), [ax, az] = way(due - 4), [bx, bz] = way(due + 8);
+      return [x, road.up(due), z, Math.atan2(ax - bx, az - bz)];
+    };
+    // The game's legs stop where a hill is too much for the pace: here they don't.
+    const { kind } = k, own = { pedal: kind.pedal, sprint: kind.sprint };
+    if (road) Object.assign(kind, { pedal: 30, sprint: { ...kind.sprint, top: 30 } });
     await S.pass(3); // in the saddle
-    let s = from, gone = false;
-    S.on((t) => {
+    S.on((t, dt) => {
       if (t < go) return stand(), B.hold({ brake: 1 });
       if (!gone) (gone = true), (k.speed = speed);
-      const now = steers(k, way, s, { pace: top, bends: 9 });
+      const now = steers(k, way, s, { pace: pace(t), bends: 9 });
       s = now.s;
-      B.hold({ throttle: now.keys.throttle, brake: now.keys.brake, moveX: now.keys.steer });
+      if (!road) return B.hold({ throttle: now.keys.throttle, brake: now.keys.brake, moveX: now.keys.steer });
+      const [x, z, dx, dz] = way(due);
+      k.speed = pace(t) + 1.5 * ((x - k.x) * dx + (z - k.z) * dz); // it makes up what it lost setting off: give it some seconds before the shot
+      due += pace(t) * dt;
+      B.hold({ throttle: 1, moveX: now.keys.steer });
     });
     S.back(() => {
+      Object.assign(kind, own);
+      S.along = null;
       B.bikes.eyes = false;
       B.bikes.dismount?.();
       Object.assign(k, was, { speed: 0 });

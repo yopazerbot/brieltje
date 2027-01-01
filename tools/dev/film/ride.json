@@ -1,0 +1,12 @@
+{
+  "size": [960, 540],
+  "fps": 24,
+  "shots": [
+    {
+      "name": "ride", "seconds": 25.25, "day": "2027-06-20T19:30", "evening": 0, "expose": 1.6, "spawn": "church", "base": 0, "look": "b1s1o1c6h1",
+      "traffic": false, "names": false, "seed": 5, "clock": 250, "runUp": 4, "ride": [603, 4, -430],
+      "js": "const { parked } = briel.roadLife.traffic, had = parked.map((p) => p.out); parked.forEach((p) => (p.out = true)); stage.back(() => parked.forEach((p, i) => (p.out = had[i]))); const lamps = briel.three.scene.getObjectByName('car lights'); stage.lately(() => (lamps.visible = false)); await stage.pedals('track2', { line: [[603.4, -366.5], [607.5, -381], [609.3, -388.2], [610.5, -395.6], [610.1, -403.1], [608, -413.9], [574.4, -498.8], [565.4, -540.8], [564.8, -578.1], [570.5, -655.7], [574.9, -676.6], [582.5, -690.6]], aside: 1, from: 22.75, go: -3.8, top: (t) => 9.267 + 0.3 * Math.cos(2 * Math.PI * (t / 23.75 - 0.87)) }); stage.follows();",
+      "keys": [{ "at": [0.55, 2.12, 4.5], "look": [0.33, 0.72, -5.3], "lens": 25 }]
+    }
+  ]
+}
