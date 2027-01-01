@@ -39,7 +39,7 @@ import { bruteDamage, hurtBy, newBrute, stepBrute } from '../shared/brutes.mjs';
 import { makeTerrain } from '../shared/terrain.mjs';
 import { loadBounds } from '../shared/bounds.mjs';
 import { CAR_REACH, PORTALS, portalNear, REACH } from '../shared/portals.mjs';
-import { HOMES, homeAt, homeOfDoor, inEndGarden, makePaneHomes, PANE_LIMIT, registerDoors } from '../shared/homes.mjs';
+import { HOMES, homeAt, homeOfDoor, inEndGarden, makePaneHomes, PANE_LIMIT, pieceHomeAt, registerDoors } from '../shared/homes.mjs';
 import { mergeHouse } from '../shared/insideData.mjs';
 import { defaultLayout, housePacks, packFor } from './insides.mjs';
 import { HomeGate } from './homeGate.mjs';
@@ -527,8 +527,8 @@ function horseOnLoop(i, t) {
 }
 
 const num = (v, lo, hi) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : 0);
-/** The home whose inside a furniture piece stands in, or null (shared/homes.mjs homeAt). */
-const pieceHome = (f) => (f ? homeAt(f.x, f.z, f.y) : null);
+/** The home whose inside a furniture piece stands in or hangs on a wall of, or null (shared/homes.mjs pieceHomeAt). */
+const pieceHome = (f) => (f ? pieceHomeAt(f.x, f.z, f.y) : null);
 
 /**
  * What a room refuses (server/rooms.mjs): changes to the open world's furniture, Teslas, characters,
@@ -2576,7 +2576,8 @@ export class Game {
       // when the admin allows it (off at first); in front of where the server has them, inside the game's edge.
       if (!admin && !this.rules.spawn) return refuse('spawnOff', 'The admin has turned spawning off.');
       const at = this.spawnSpot(player, m);
-      if (!at) return refuse('spawnFar', 'That is too far from you.');
+      const home = pieceHome(at); // on a wall of a home, or in its doorway: as in it
+      if (!at || (home && !this.gate.may(player, home))) return refuse('spawnFar', 'That is too far from you.');
       // The pieces still on their way into the database count too: a burst of puts sent before the first was written
       // would otherwise all pass the limits.
       const mine = this.furnishingBy.get(player.key) ?? 0;

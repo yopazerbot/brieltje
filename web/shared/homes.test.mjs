@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { barrierHeights, DOOR_GLASS, distanceToHome, END_DOOR_GLASS, findHome, HOMES, homeAt, homeOfDoor, inEndGarden, makePaneHomes, PANE_LIMIT, WALK_IN_GLASS, WALK_INS } from './homes.mjs';
+import { barrierHeights, DOOR_GLASS, distanceToHome, END_DOOR_GLASS, findHome, HOMES, homeAt, homeOfDoor, inEndGarden, makePaneHomes, PANE_LIMIT, pieceHomeAt, WALK_IN_GLASS, WALK_INS } from './homes.mjs';
 import { brick, brickInside, end, friends, friendsInside, HAVE_PRIVATE, home6, home6Inside, house, packs, pickupsInside, SKIP, spawnsInside } from './testData.mjs';
 import { loadBounds } from './bounds.mjs';
 import { PUBLIC_WALK_INS } from './keet.mjs';
@@ -181,6 +181,59 @@ test('rooms of every floor are inside their home, sampled all over, standing and
   }
   assert.ok(home6Rooms >= 10, `${home6Rooms} rooms of home 6`);
   assert.ok(n > 3000, `${n} samples`);
+});
+
+test('what hangs on the inner face of an outer wall belongs to the home, flat on it or not; what stands outside never does', { skip: SKIP }, () => {
+  const levels = Object.fromEntries(house.levels.map((l) => [l.id, l.floor]));
+  let n = 0;
+  let walls = 0;
+  for (const r of house.rooms) {
+    for (const [x, z] of samples(r.p[0], 0)) {
+      if (edgeDist(x, z, r.p[0]) < 0.015) continue;
+      assert.equal(pieceHomeAt(x, z, levels[r.level] + 0.01), 'house', `${r.level} ${x},${z}`);
+      n++;
+    }
+    for (let i = 0; i < r.p[0].length; i++) {
+      // All along each of its walls, 1.5 cm before it (the middle of a picture) and 12 cm (of a shelf); nothing that hangs is so narrow
+      // that its middle comes within 22 cm of a corner.
+      const [[ax, az], [bx, bz]] = [r.p[0][i], r.p[0][(i + 1) % r.p[0].length]];
+      const far = Math.hypot(bx - ax, bz - az);
+      for (let t = 0.22; t < far - 0.22; t += 0.1) for (const off of [0.015, 0.12]) for (const s of [-1, 1]) {
+        const [x, z] = [ax + ((bx - ax) * t - s * off * (bz - az)) / far, az + ((bz - az) * t + s * off * (bx - ax)) / far];
+        if (!inPoly(x, z, r.p[0])) continue;
+        assert.equal(pieceHomeAt(x, z, levels[r.level] + 0.01), 'house', `wall ${r.level} ${x},${z}`);
+        walls++;
+      }
+    }
+  }
+  // The bungalow's rooms have no outlines in its data: from its line out to the plaster of the wall, and 1.5 cm back.
+  const plaster = (x, z, y) => house.prisms.some((p) => p.m === 'old_plaster' && y > p.y0 && y < p.y1 && inPoly(x, z, p.p[0]) && !p.p.slice(1).some((hole) => inPoly(x, z, hole)));
+  const { ring } = findHome('bungalow').bands[0];
+  for (let i = 0; i < ring.length; i++) {
+    const [[ax, az], [bx, bz]] = [ring[i], ring[(i + 1) % ring.length]];
+    const far = Math.hypot(bx - ax, bz - az);
+    for (const s of [-1, 1]) for (let t = 0.22; t < far - 0.22; t += 0.1) {
+      const at = (d) => [ax + ((bx - ax) * t - s * d * (bz - az)) / far, az + ((bz - az) * t + s * d * (bx - ax)) / far];
+      if (inPoly(...at(0.02), ring)) continue;
+      let d = 0.01;
+      while (d < 0.35 && !plaster(...at(d), 1.2)) d += 0.005;
+      if (d >= 0.35) continue; // a window or a door
+      assert.equal(pieceHomeAt(...at(Math.max(0, d - 0.015)), 0.01), 'bungalow', `wall ${at(d)}`);
+      walls++;
+    }
+  }
+  assert.ok(n > 200 && walls > 2000, `${n} spots, ${walls} on walls`);
+  // What stands outside with its back to a wall, all the way round each home: in the garden, on a terrace, on the pavement.
+  for (const h of HOMES) for (const b of h.bands) {
+    for (let i = 0; i < b.ring.length; i++) {
+      const [[ax, az], [bx, bz]] = [b.ring[i], b.ring[(i + 1) % b.ring.length]];
+      const far = Math.hypot(bx - ax, bz - az);
+      for (const s of [-1, 1]) for (const t of [0.25, 0.5, 0.75]) {
+        const [x, z] = [ax + (bx - ax) * t - (s * 0.3 * (bz - az)) / far, az + (bz - az) * t + (s * 0.3 * (bx - ax)) / far];
+        if (!inPoly(x, z, b.ring) && edgeDist(x, z, b.ring) >= 0.295) assert.equal(pieceHomeAt(x, z, b.y1 - 0.01), homeAt(x, z, b.y1 - 0.01), `${h.id} ${x},${z}`);
+      }
+    }
+  }
 });
 
 test('outside stays free: the roof terrace and its stair, the carport, terraces, paths, gardens, roofs', () => {

@@ -115,6 +115,26 @@ test('the inside of a home is never sent to a session without its right: doors, 
   assert.ok(before >= 0);
 });
 
+test("a piece flat on a home's outer wall takes the right to go in, and only whoever has that is told of it", async () => {
+  const { game, sent, grants, player } = setup();
+  game.auth.store = { addFurniture: async () => 7, setMeta: async () => {} };
+  game.rules.spawn = true;
+  game.furniture.clear();
+  const [x, y, z] = [8.64, 3.05, 6]; // on the first floor of the main house, past the line of its inside (shared/homes.mjs)
+  assert.equal(homeAt(x, z, y), null);
+  const a = player('a', x - 1, z), c = player('c', x - 1, z); // a has no right, c has
+  grants.add('k-c|house');
+  a.state.y = c.state.y = y;
+  const piece = { op: 'put', item: 'print', x, y, z, yaw: -1.57 };
+  await game.furnish('a', a, piece);
+  assert.equal(game.furniture.size, 0);
+  assert.equal(sent.at(-1).code, 'spawnFar');
+  await game.furnish('c', c, piece);
+  assert.equal(game.furniture.size, 1);
+  assert.deepEqual([a.got.length, c.got.length], [0, 1]);
+  assert.deepEqual([game.furnitureFor(a).length, game.furnitureFor(c).length], [0, 1]);
+});
+
 test('without the private data a home has a shell only: no inside doors, no inside panes, nothing breaks', () => {
   assert.ok(house.doors.every((d) => /^(house-out|bungalow-out)-\d+$/.test(d.id)) || HAVE_PRIVATE);
 });

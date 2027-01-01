@@ -20,7 +20,7 @@ function setup() {
   game.broadcastHome = () => {};
   const told = [];
   game.send = (ws, m) => told.push(m);
-  game.spawnSpot = () => ({ x: 5, y: 0, z: 5 }); // the place's own checks are not what this test is about
+  game.spawnSpot = () => ({ x: 400, y: 0, z: 400 }); // outside every home; the place's own checks are not what this test is about
   game.rules.spawn = true;
   game.furniture.clear();
   game.owners.clear();

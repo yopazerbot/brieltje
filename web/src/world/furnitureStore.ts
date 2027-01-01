@@ -5,7 +5,7 @@
  * starting furniture comes with it (shared/homes.mjs, server/homes.mjs, src/world/insides.ts). So nothing of an inside
  * is ever written to the browser's storage, where the next person on a shared laptop or iPad could read it:
  * - a home's starting pieces, wherever they stand (some stand on a terrace or in the garden, outside the home's
- *   rooms), and any piece inside a home (shared/homes.mjs homeAt) are kept in memory for this visit only;
+ *   rooms), and any piece inside a home (shared/homes.mjs pieceHomeAt) are kept in memory for this visit only;
  * - the stored list holds only the other pieces, the ones a player put elsewhere (a chair on the church square);
  * - a home's starting pieces go in once a visit, when its inside comes while playing alone;
  * - `scrubFurniture` cleans the storage: at every page load and whenever the session ends (src/start.ts: a logout,
@@ -19,7 +19,7 @@
  *
  * Only shared/homes.mjs is imported (no three.js), so the start screen can clean the storage before the world exists.
  */
-import { homeAt } from '../../shared/homes.mjs';
+import { pieceHomeAt } from '../../shared/homes.mjs';
 import type { Piece } from './furnishing';
 
 const KEY = 'briel.furnitureAlone';
@@ -40,7 +40,7 @@ function valid(v: unknown): Piece | null {
   return { id: p.id, item: p.item, x: p.x, y: p.y, z: p.z, yaw: p.yaw };
 }
 /** The piece stands inside one of the code-locked homes. */
-const inHome = (p: Pick<Piece, 'x' | 'y' | 'z'>): boolean => homeAt(p.x, p.z, p.y) !== null;
+const inHome = (p: Pick<Piece, 'x' | 'y' | 'z'>): boolean => pieceHomeAt(p.x, p.z, p.y) !== null;
 /** A stored list's pieces, or null (none, or unreadable). */
 function parse(raw: string | null): Piece[] | null {
   if (raw === null) return null;

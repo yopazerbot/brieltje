@@ -24,6 +24,7 @@ export const WALK_INS: Record<'molenhoek_end' | 'kapellenhoek_home' | 'friends_h
 export function registerDoors(home: string, ids: string[]): void;
 export function findHome(id: unknown, list?: Home[]): Home | null;
 export function homeAt(x: number, z: number, y: number): string | null;
+export function pieceHomeAt(x: number, z: number, y: number): string | null;
 export function bandsOf(id: string): Band[];
 export function distanceToHome(id: string, x: number, z: number, y0?: number, y1?: number): number;
 export function homeOfDoor(id: unknown): string | null;

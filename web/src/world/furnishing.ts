@@ -1528,7 +1528,7 @@ export class Furnishing {
    * Whether a piece is drawn and in the way: not those inside a home this page has no right to (main.ts, shared/homes.mjs).
    * Call redraw() when the answer changes.
    */
-  visible: (p: Piece) => boolean = () => true;
+  visible: (p: Pick<Piece, 'x' | 'y' | 'z'>) => boolean = () => true;
   readonly pieces = new Map<number, Piece>();
   /** By item, place, light and room: its meshes (the first is the one a ray finds) and the pieces they draw */
   private meshes = new Map<string, { meshes: THREE.InstancedMesh[]; ids: number[]; sight: Sight | null }>();

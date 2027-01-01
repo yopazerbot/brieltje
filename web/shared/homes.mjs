@@ -134,6 +134,23 @@ function edgeDistance(x, z, ring) {
 }
 
 /**
+ * The home a piece of furniture belongs to, or null: the one it stands in, and the one whose outer wall it hangs on from within. The
+ * rings lie up to 27 cm in from the inner faces of those walls, so that the middle of what hangs there was outside. What is flat against
+ * the outside of such a wall counts as well: only whoever may go in is told of it. What stands free in a garden or on a terrace never does.
+ */
+const ON_WALL = 0.27;
+export function pieceHomeAt(x, z, y) {
+  const home = homeAt(x, z, y);
+  if (home) return home;
+  for (const h of HOMES) {
+    const b = h.box;
+    if (!(x >= b[0] - ON_WALL && x <= b[2] + ON_WALL && z >= b[1] - ON_WALL && z <= b[3] + ON_WALL)) continue;
+    if (h.bands.some((band) => y >= band.y0 && y < band.y1 && edgeDistance(x, z, band.ring) <= ON_WALL)) return h.id;
+  }
+  return null;
+}
+
+/**
  * How far a point is from a home's inside: 0 inside a band, else the distance to the nearest ring edge. Only the bands
  * that reach into the heights `y0` to `y1` count (all of them when no heights are given).
  */

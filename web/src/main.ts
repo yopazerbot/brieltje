@@ -74,7 +74,7 @@ import { ASK_AFTER, FeedbackCard } from './ui/feedback';
 import { HomeCodeCard } from './ui/homeCode';
 import { gunInHand, startingWeapons } from '../shared/loadout.mjs';
 import { HomeLocks } from './world/homeLocks';
-import { barrierHeights, findHome, homeAt, inEndGarden } from '../shared/homes.mjs';
+import { barrierHeights, findHome, homeAt, inEndGarden, pieceHomeAt } from '../shared/homes.mjs';
 import { ControlsCard } from './ui/controlsCard';
 import { curtainDown, curtainTried, curtainUp } from './ui/curtain';
 import type { ThingsBoard } from './ui/thingsBoard';
@@ -1863,7 +1863,7 @@ let localId = -1;
 // Pieces inside a home are neither drawn nor in the way until the home is open to this page (the starting layout is private
 // data too: it comes with each home's inside, see seedLocalFurniture).
 furnishing.visible = (p) => {
-  const h = homeAt(p.x, p.z, p.y);
+  const h = pieceHomeAt(p.x, p.z, p.y);
   return !h || homeLocks.isOpen(h);
 };
 // Alone, the furniture is this browser's; nothing of a code-locked home's inside is stored (world/furnitureStore.ts).
@@ -4000,11 +4000,11 @@ function spawnThing(thing: Thing): void {
   if (!combat.alive || driving || riding || helis.aboard || bikes.mounted || trip) return chat.system(() => t('spawn.notNow'));
   const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
   const eye = { x: player.x, y: player.feet + 1.2, z: player.z };
-  // A spot `d` m ahead on the floor near your level, with no wall between it and you; or null.
+  // A spot `d` m ahead on the floor near your level, with no wall between it and you, and none of a home you may not enter at its back; or null.
   const ahead = (d: number) => {
     const x = player.x + fx * d, z = player.z + fz * d;
     const y = world.groundAt(x, z, player.feet + 0.8, 0).y;
-    return Math.abs(y - player.feet) < 1.5 && !world.blocked(eye, { x, y: y + 0.5, z }) ? { x: +x.toFixed(2), y: +y.toFixed(3), z: +z.toFixed(2) } : null;
+    return Math.abs(y - player.feet) < 1.5 && !world.blocked(eye, { x, y: y + 0.5, z }) && furnishing.visible({ x, y, z }) ? { x: +x.toFixed(2), y: +y.toFixed(3), z: +z.toFixed(2) } : null;
   };
   if (thing.kind === 'tesla') {
     for (const d of [4.5, 6, 3.5]) {

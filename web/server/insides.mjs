@@ -7,7 +7,7 @@
 // recipient).
 import { privateData } from './privateData.mjs';
 import { PACK_IDS, packOf, ROOM_FILES, WALK_IN_FILES } from '../shared/insideData.mjs';
-import { homeAt } from '../shared/homes.mjs';
+import { pieceHomeAt } from '../shared/homes.mjs';
 
 function readJson(name) {
   const b = privateData.get(name);
@@ -38,7 +38,9 @@ export const roomsFor = (id) => (Object.hasOwn(ROOM_FILES, id) ? privateData.get
 const PACKS = new Map(PACK_IDS.flatMap((id) => {
   const pack = packOf(id, inside, walkIns);
   if (!pack) return [];
-  const furniture = (defaultLayout?.pieces ?? []).filter(([, x, y, z]) => homeAt(x, z, y) === id);
+  // What stands in no home stands on the main house's terraces and in its garden: the layout is the main house's. Without this a page
+  // playing alone had an empty roof terrace.
+  const furniture = (defaultLayout?.pieces ?? []).filter(([, x, y, z]) => (pieceHomeAt(x, z, y) ?? 'house') === id);
   return [[id, { ...pack, furniture, layoutRestore: defaultLayout?.restore ?? 0, ...(roomsFor(id) ? { lit: true } : {}) }]];
 }));
 if (PACKS.size < PACK_IDS.length) console.log(JSON.stringify({ event: 'insides-missing', have: PACKS.size, of: PACK_IDS.length }));
